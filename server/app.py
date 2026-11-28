@@ -7,6 +7,9 @@
   GET  /season.json   the bots' season leaderboard
   GET  /exhibition.json  the exhibition game's board ({"none": true} without one): an external
                       game feed (EXHIBITION_FEED), e.g. bot vs bot games played off AWBW
+  GET  /exhibition-chat.json  that game's team chat so far ({"game", "lines": [...]})
+  GET  /exhibition-leaderboard.json  the exhibition bots' leaderboard
+  GET  /exhibition    the exhibition page (web/exhibition.html)
   GET  /ws            websocket: {"type": "board"|"season"|"exhibition", ...} on connect and on every change
   GET  /health
 
@@ -101,6 +104,8 @@ class Hub:
         self.board = {"none": True}
         self.exhibition = {"none": True}   # the external feed's game (bot exhibitions), if any
         self.exhibition_at = 0.0
+        self.exhibition_chat = []          # the exhibition game's team chat so far
+        self.exhibition_lb = None          # the exhibition bots' leaderboard
         self.clients = set()
         self.walker = None
         self.want = asyncio.Event()
@@ -206,6 +211,8 @@ class Hub:
 
     # The exhibition feed (external games, e.g. bot vs bot off AWBW) ---------------------------
     async def set_exhibition(self, doc):
+        if doc.get("game") != self.exhibition.get("game"):
+            self.exhibition_chat = []
         self.exhibition = doc; self.exhibition_at = time.time()
         await self.send(json.dumps({"type": "exhibition", "board": doc, "age": 0}))
 
@@ -231,6 +238,14 @@ class Hub:
                             m = relay.exhibition_event(data)
                             if m:
                                 await self.set_exhibition(m)
+                            lb = relay.exhibition_leaderboard(data)
+                            if lb:
+                                self.exhibition_lb = lb
+                            line = relay.exhibition_chat(data)
+                            if line and str(line.get("game")) == str(self.exhibition.get("game")):
+                                self.exhibition_chat.append(line)
+                                del self.exhibition_chat[:-500]
+                                await self.send(json.dumps({"type": "exhibition_chat", "line": line}))
             except asyncio.CancelledError:
                 raise
             except Exception as e:
@@ -491,6 +506,15 @@ async def exhibition_json(r):
     return json_resp({**hub.exhibition, "age": hub.exhibition_age()})
 
 
+async def exhibition_chat_json(r):
+    hub = r.app["hub"]
+    return json_resp({"game": hub.exhibition.get("game"), "lines": hub.exhibition_chat})
+
+
+async def exhibition_lb_json(r):
+    return json_resp(r.app["hub"].exhibition_lb or {"games": 0, "bots": [], "cos": [], "engines": []})
+
+
 async def season_json(r):
     return json_resp(r.app["hub"].season.doc())
 
@@ -509,6 +533,12 @@ async def water_json(r):
 
 async def sound_js(r):
     return web.FileResponse(WEB / "sound.js", headers={"Cache-Control": "no-cache"})
+
+
+def page_file(name, ctype=None):
+    async def h(r):
+        return web.FileResponse(WEB / name, headers={"Cache-Control": "no-cache", **({"Content-Type": ctype} if ctype else {})})
+    return h
 
 
 async def favicon(r):
@@ -541,12 +571,20 @@ def make_app(store=None, background=True):
     app.router.add_get("/board.json", board_json)
     app.router.add_get("/season.json", season_json)
     app.router.add_get("/exhibition.json", exhibition_json)
+    app.router.add_get("/exhibition-chat.json", exhibition_chat_json)
+    app.router.add_get("/exhibition-leaderboard.json", exhibition_lb_json)
     app.router.add_get("/health", healthz)
     app.router.add_get("/", index)
     app.router.add_get("/config.js", config_js)
     app.router.add_get("/awbw-water.json", water_json)
     app.router.add_get("/sound.js", sound_js)
     app.router.add_get("/favicon.svg", favicon)
+    # The pages' shared script and style, and the exhibition page (bot games played off AWBW).
+    app.router.add_get("/lab.js", page_file("lab.js"))
+    app.router.add_get("/lab.css", page_file("lab.css"))
+    app.router.add_get("/exhibition.js", page_file("exhibition.js"))
+    app.router.add_get("/exhibition", page_file("exhibition.html"))
+    app.router.add_get("/exhibition.html", page_file("exhibition.html"))
     if LIBAW_WEB.exists():
         app.router.add_static("/libaw/", LIBAW_WEB)
     app.router.add_static("/static/", WEB)

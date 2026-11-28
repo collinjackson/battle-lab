@@ -1,5 +1,6 @@
 #!/bin/zsh
-# Deploy Battle Lab's page to Vercel (project battle-lab): web/index.html, libaw's vendored viewer,
+# Deploy Battle Lab's pages to Vercel (project battle-lab): web/index.html and exhibition.html with
+# their shared lab.js and lab.css, libaw's vendored viewer,
 # and config.js naming the relay (Cloud Run). Static only; the dynamic parts are the relay's.
 #   deploy/web.sh            (RELAY=https://... to override the Cloud Run URL)
 set -euo pipefail
@@ -12,13 +13,14 @@ WATER=$HERE/web/awbw-water.json   # AWBW sprite-sheet coordinates: made locally,
 [[ -f $WATER ]] || python3 -I $HERE/tools/awbw_water.py
 OUT=$HERE/deploy/out/battle-lab          # kept between runs: it holds the .vercel link
 mkdir -p $OUT; find $OUT -mindepth 1 -maxdepth 1 ! -name .vercel -exec rm -rf {} +
-cp $HERE/web/index.html $HERE/web/awbw-water.json $HERE/web/sound.js $HERE/web/favicon.svg $OUT/
+cp $HERE/web/index.html $HERE/web/exhibition.html $HERE/web/lab.js $HERE/web/lab.css $HERE/web/exhibition.js \
+   $HERE/web/awbw-water.json $HERE/web/sound.js $HERE/web/favicon.svg $OUT/
 cp -R $HERE/vendor/libaw $OUT/libaw
 mkdir -p $OUT/sfx $OUT/music && cp -R $HERE/web/sfx/cc0 $OUT/sfx/cc0 && cp -R $HERE/web/music/cc0 $OUT/music/cc0   # the CC0 effects and music (their READMEs)
 print -r -- "window.BATTLE_LAB_RELAY = '$RELAY';" > $OUT/config.js
 cat > $OUT/vercel.json <<'JSON'
-{ "headers": [
-  { "source": "/(index.html|config.js)?", "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }] }
+{ "cleanUrls": true, "headers": [
+  { "source": "/(index.html|exhibition|exhibition.html|lab.js|lab.css|exhibition.js|config.js)?", "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }] }
 ] }
 JSON
 cd $OUT && vercel deploy --prod --yes

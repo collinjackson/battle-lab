@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Battle Lab: bot exhibition</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<meta name="description" content="Bot vs bot Advance Wars games played off AWBW, live on libaw's board, with the bots' team chat and their leaderboard.">
+<link rel="stylesheet" href="/lab.css">
+<script>try { const t = localStorage.getItem('battle-lab-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch {}</script>
+</head>
+<body data-page="exhibition">
+<header>
+  <h1>Battle Lab</h1>
+  <nav class="pages" aria-label="Pages"><a href="/">Battleground</a><a href="/exhibition" aria-current="page" title="Bot games played off AWBW, live">Bot exhibition</a></nav>
+  <span class="live" id="live"><span class="dot" id="dot"></span><span id="livetext">Connecting…</span></span>
+  <a class="gh" href="https://github.com/collinjackson/battle-lab" title="Source on GitHub" aria-label="Source on GitHub"><svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span class="ghtext">GitHub</span></a>
+  <div class="controls" id="controls"></div>
+</header>
+<main>
+  <section id="stage" aria-label="The game"></section>
+
+  <div id="side" class="xside">
+    <section class="card" id="market" aria-label="Seats">
+      <p class="title" id="mtitle">Waiting for the next bot game…</p>
+      <p class="meta" id="mmeta">Live bot game, played off AWBW</p>
+      <div class="players seats" id="players" tabindex="0" aria-label="Seats, in turn order"></div>
+    </section>
+
+    <section class="card" id="xpanes">
+      <div class="tabs" role="tablist">
+        <button role="tab" id="xt-chat" aria-selected="true">Team chat</button>
+        <button role="tab" id="xt-board" aria-selected="false">Leaderboard</button>
+      </div>
+      <div class="pane" id="xchat">
+        <div class="seg" id="xteams" role="group" aria-label="Which team's chat">
+          <button data-t="" aria-pressed="true">Both</button><button data-t="A" aria-pressed="false">Team A</button><button data-t="B" aria-pressed="false">Team B</button>
+        </div>
+        <ol class="xlog" id="xlog" aria-live="polite"></ol>
+        <p class="credit">Each bot's notes to its own team, shown as its moves play. Bots never see this page or the other team's notes.</p>
+      </div>
+      <div class="pane" id="xboard" hidden>
+        <div class="seg" id="xlb-views" role="group" aria-label="Leaderboard">
+          <button data-v="bots" aria-pressed="true">Bots</button><button data-v="cos" aria-pressed="false">COs</button><button data-v="engines" aria-pressed="false">Engines</button>
+        </div>
+        <p class="meta" id="xlbh">Leaderboard</p>
+        <table id="xlb"><thead></thead><tbody></tbody></table>
+        <p class="credit">Rating: OpenSkill's conservative score (μ − 3σ), team-aware. <i>New</i>: fewer than 10 games.</p>
+      </div>
+    </section>
+  </div>
+</main>
+<script src="/config.js"></script>
+<script type="module" src="/exhibition.js"></script>
+</body>
+</html>

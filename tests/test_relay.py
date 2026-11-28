@@ -216,3 +216,17 @@ def test_exhibition_event_passes_only_storyboards():
     assert relay.exhibition_event(json.dumps({"type": "board", "board": {"steps": []}})) is None
     assert relay.exhibition_event(json.dumps({"type": "chatter", "board": sb})) is None
     assert relay.exhibition_event("not json") is None
+
+
+def test_exhibition_chat_keeps_only_page_fields():
+    line = {"game": 1, "turn": 2, "step": 3, "team": "A", "name": "Repairbot", "text": "Build a Tank.", "secret": "x"}
+    got = relay.exhibition_chat(json.dumps({"type": "chat", "line": line}))
+    assert got == {k: v for k, v in line.items() if k != "secret"}
+    assert relay.exhibition_chat(json.dumps({"type": "chat", "line": {"text": " "}})) is None
+    assert relay.exhibition_chat(json.dumps({"type": "board", "board": {}})) is None
+
+
+def test_exhibition_leaderboard_keeps_only_its_tables():
+    lb = {"games": 2, "bots": [{"name": "Repairbot"}], "cos": [], "engines": [], "results": "private"}
+    assert relay.exhibition_leaderboard(json.dumps({"type": "leaderboard", "leaderboard": lb})) == {k: lb[k] for k in ("games", "bots", "cos", "engines")}
+    assert relay.exhibition_leaderboard(json.dumps({"type": "chat", "line": {}})) is None

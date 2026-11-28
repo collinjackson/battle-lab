@@ -250,3 +250,34 @@ def exhibition_event(data):
     if b.get("format") != "libaw-storyboard" or not isinstance(b.get("steps"), list) or "start" not in b:
         return None
     return b
+
+
+CHAT_KEYS = ("game", "turn", "step", "day", "team", "pid", "name", "country", "phase", "text", "engine")
+
+
+def exhibition_chat(data):
+    """A team chat line in one exhibition feed event ({"type": "chat", "line": {...}}), with only
+    the fields pages use (text capped), or None."""
+    try:
+        m = json.loads(data) if data else None
+    except ValueError:
+        return None
+    if not isinstance(m, dict) or m.get("type") != "chat" or not isinstance(m.get("line"), dict):
+        return None
+    line = {k: m["line"].get(k) for k in CHAT_KEYS if k in m["line"]}
+    if not isinstance(line.get("text"), str) or not line["text"].strip():
+        return None
+    line["text"] = line["text"][:400]
+    return line
+
+
+def exhibition_leaderboard(data):
+    """The bots' leaderboard in one exhibition feed event ({"type": "leaderboard", ...}), or None."""
+    try:
+        m = json.loads(data) if data else None
+    except ValueError:
+        return None
+    lb = m.get("leaderboard") if isinstance(m, dict) and m.get("type") == "leaderboard" else None
+    if not isinstance(lb, dict):
+        return None
+    return {k: lb.get(k) for k in ("games", "bots", "cos", "engines")}

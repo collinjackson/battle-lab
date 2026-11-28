@@ -72,23 +72,34 @@ plays fine without it.
 - libaw's `awbw-replay --storyboard` turns the turn into a storyboard, which the server pushes to
   every open page over `/ws`.
 
-The page (`web/index.html`) embeds libaw's replay viewer and hands it each new storyboard in place,
+The page (`web/index.html`, its script in `web/lab.js`) embeds libaw's replay viewer and hands it each new storyboard in place,
 so the board never reloads between moves or turns. Pages connect to your server, not to AWBW, so
 extra viewers cost AWBW nothing. AWBW is run by volunteers, so please run one server per game.
 
 ## Exhibition games (an external game feed)
 
-Besides Battleground's stream game, the relay can follow one more game from any source:
-set `EXHIBITION_FEED` to a Server-Sent Events URL whose events are
-`{"type": "board", "board": <libaw storyboard of the turn so far>}` (libaw `docs/storyboard.md`;
-a game the engine referees itself gets its storyboards from `storyboard::steps_of_action`). The
-page shows it at `/?exhibition`, labelled as a bot game played off AWBW, with a link from the
-main page while one is running. Each board's `game` id is where a market can attach later.
+Besides Battleground's stream game, the relay can follow one more game from any source, shown on
+its own page, `/exhibition` (Battleground | Bot exhibition in the header). Set `EXHIBITION_FEED`
+to a Server-Sent Events URL whose events are:
+
+- `{"type": "board", "board": <libaw storyboard of the turn so far>}` (libaw `docs/storyboard.md`;
+  a game the engine referees itself gets its storyboards from `storyboard::steps_of_action`).
+  `board.exhibition.seats` names each seat and the brain playing it.
+- `{"type": "chat", "line": {game, turn, step, day, team, pid, name, country, text}}`: a seat's
+  note to its team. The page shows it once the board has played `step` steps of that turn, never
+  ahead, grouped by team with an A / B / both filter.
+- `{"type": "leaderboard", "leaderboard": {games, bots, cos, engines}}`: the bots' ratings.
+
+The relay passes on only those fields, and serves `/exhibition.json`, `/exhibition-chat.json`
+and `/exhibition-leaderboard.json`. Each board's `game` id is where a market can attach later.
 
     EXHIBITION_ONLY=1 EXHIBITION_FEED=http://127.0.0.1:8091/feed PORT=8095 .venv/bin/python server/app.py
-    open 'http://127.0.0.1:8095/?exhibition'
+    open http://127.0.0.1:8095/exhibition
 
 `EXHIBITION_ONLY=1` follows only the feed (nothing from Battleground or AWBW).
+
+Both pages share `web/lab.js` (the libaw board, sound, settings, the player cards) and
+`web/lab.css`; `web/exhibition.js` adds the exhibition's seat panel, team chat and leaderboard.
 
 ## Hosting it
 
