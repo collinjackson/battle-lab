@@ -150,7 +150,7 @@ tr.house td { color: var(--muted); font-style: italic; }
 .empty { color: var(--muted); }
 .pane .credit { color: var(--muted); font-size: 12px; margin: 12px 0 0; }
 /* The global leaderboard's views: gold now, or profit over a window. */
-.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; margin-bottom: 8px; }
+.seg { display: inline-grid; grid-auto-flow: column; grid-auto-columns: 1fr; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; margin-bottom: 8px; }
 .seg button { border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 13px; font-weight: 600; padding: 4px 10px; cursor: pointer; }
 .seg button + button { border-left: 1px solid var(--line); }
 .seg button[aria-pressed="true"] { background: var(--accent); color: #fff; }
