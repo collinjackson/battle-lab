@@ -98,6 +98,12 @@ and `/exhibition-leaderboard.json`. Each board's `game` id is where a market can
 
 `EXHIBITION_ONLY=1` follows only the feed (nothing from Battleground or AWBW).
 
+A feed source with no public address can push instead: set `EXHIBITION_TOKEN` (a secret) on the
+relay, and the source POSTs the same events to `/exhibition/ingest`, one JSON object per line
+(gzip welcome), with `Authorization: Bearer <token>`. After a reconnect it should resend its board,
+chat and leaderboard; chat lines already kept are not kept twice. `deploy/relay.sh` sets the token
+from the `battle-lab-exhibition-token` secret when it exists.
+
 Both pages share `web/lab.js` (the libaw board, sound, settings, the player cards) and
 `web/lab.css`; `web/exhibition.js` adds the exhibition's seat panel, team chat and leaderboard.
 

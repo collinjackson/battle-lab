@@ -25,9 +25,17 @@ gcloud iam service-accounts describe $SA --project $P >/dev/null 2>&1 ||
 gcloud storage buckets describe gs://$BUCKET --project $P >/dev/null 2>&1 ||
   gcloud storage buckets create gs://$BUCKET --project $P --location $R --uniform-bucket-level-access >/dev/null
 gcloud storage buckets add-iam-policy-binding gs://$BUCKET --member serviceAccount:$SA --role roles/storage.objectAdmin >/dev/null
+# The exhibition's push token (POST /exhibition/ingest), if its secret exists. The runner's copy
+# lives on its own host, root-only; it is never in a repo.
+TOKEN_SECRET=battle-lab-exhibition-token SECRETS=()
+if gcloud secrets describe $TOKEN_SECRET --project $P >/dev/null 2>&1; then
+  gcloud secrets add-iam-policy-binding $TOKEN_SECRET --project $P --member serviceAccount:$SA \
+    --role roles/secretmanager.secretAccessor >/dev/null
+  SECRETS=(--set-secrets "EXHIBITION_TOKEN=$TOKEN_SECRET:latest")
+fi
 gcloud run deploy $SVC --project $P --region $R --source $CTX --service-account $SA \
   --allow-unauthenticated --min-instances 1 --max-instances 1 --no-cpu-throttling \
   --cpu 1 --memory 512Mi --concurrency 250 --timeout 3600 \
-  --set-env-vars "STORE=gs://$BUCKET/battle-lab,SEASON=season-1,SEASON_START=14508" --quiet
+  --set-env-vars "STORE=gs://$BUCKET/battle-lab,SEASON=season-1,SEASON_START=14508" "${SECRETS[@]}" --quiet
 rm -rf $CTX
 gcloud run services describe $SVC --project $P --region $R --format 'value(status.url)'

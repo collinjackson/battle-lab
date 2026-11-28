@@ -230,3 +230,41 @@ def test_exhibition_leaderboard_keeps_only_its_tables():
     lb = {"games": 2, "bots": [{"name": "Repairbot"}], "cos": [], "engines": [], "results": "private"}
     assert relay.exhibition_leaderboard(json.dumps({"type": "leaderboard", "leaderboard": lb})) == {k: lb[k] for k in ("games", "bots", "cos", "engines")}
     assert relay.exhibition_leaderboard(json.dumps({"type": "chat", "line": {}})) is None
+
+
+def test_exhibition_ingest_needs_the_token_and_rebroadcasts(tmp_path, monkeypatch):
+    import gzip
+    from aiohttp.test_utils import TestClient, TestServer
+    sb = {"format": "libaw-storyboard", "game": 7, "turn": 1, "steps": [], "start": {}}
+    line = {"game": 7, "turn": 1, "step": 0, "team": "A", "pid": 1, "name": "Fixbot", "text": "push east", "secret": "x"}
+    events = [{"type": "board", "board": sb}, {"type": "chat", "line": line},
+              {"type": "leaderboard", "leaderboard": {"games": 1, "bots": [], "cos": [], "engines": [], "log": "x"}}]
+    body = "\n".join(json.dumps(e) for e in events)
+
+    async def run():
+        monkeypatch.setattr(appmod, "EXHIBITION_TOKEN", None)
+        a = appmod.make_app(store=appmod.LocalStore(tmp_path), background=False)
+        async with TestClient(TestServer(a)) as c:
+            assert (await c.post("/exhibition/ingest", data=body)).status == 404   # off without a token
+        monkeypatch.setattr(appmod, "EXHIBITION_TOKEN", "s3cret")
+        a = appmod.make_app(store=appmod.LocalStore(tmp_path), background=False)
+        async with TestClient(TestServer(a)) as c:
+            assert (await c.post("/exhibition/ingest", data=body)).status == 401
+            assert (await c.post("/exhibition/ingest", data=body, headers={"Authorization": "Bearer nope"})).status == 401
+            ws = await c.ws_connect("/ws")
+            kinds = [json.loads((await ws.receive()).data)["type"] for _ in range(5)]
+            assert "exhibition" in kinds   # a pushed feed is announced like a pulled one
+            auth = {"Authorization": "Bearer s3cret"}
+            r = await c.post("/exhibition/ingest", data=gzip.compress(body.encode()), headers={**auth, "Content-Encoding": "gzip"})
+            assert (await r.json()) == {"ok": True, "events": 3, "used": 3}
+            assert json.loads((await ws.receive()).data) == {"type": "exhibition", "board": sb, "age": 0}
+            got = json.loads((await ws.receive()).data)
+            assert got["type"] == "exhibition_chat" and "secret" not in got["line"]
+            # A resend after the feed reconnects doesn't double the chat.
+            await c.post("/exhibition/ingest", data=body, headers=auth)
+            chat = await (await c.get("/exhibition-chat.json")).json()
+            assert chat["game"] == 7 and len(chat["lines"]) == 1 and chat["lines"][0]["text"] == "push east"
+            assert (await (await c.get("/exhibition.json")).json())["game"] == 7
+            assert "log" not in await (await c.get("/exhibition-leaderboard.json")).json()
+            await ws.close()
+    asyncio.run(run())

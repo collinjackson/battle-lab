@@ -10,16 +10,21 @@
   GET  /exhibition-chat.json  that game's team chat so far ({"game", "lines": [...]})
   GET  /exhibition-leaderboard.json  the exhibition bots' leaderboard
   GET  /exhibition    the exhibition page (web/exhibition.html)
+  POST /exhibition/ingest  an external game feed pushed to the relay (EXHIBITION_TOKEN): the same
+                      events as EXHIBITION_FEED's, one JSON object per line, with
+                      "Authorization: Bearer <EXHIBITION_TOKEN>". For a feed source with no public
+                      address (it pushes; the relay never connects to it)
   GET  /ws            websocket: {"type": "board"|"season"|"exhibition", ...} on connect and on every change
   GET  /health
 
 Env: PORT (8080), AWBW_REPLAY_BIN (awbw-replay), SEASON (season-1), SEASON_START (14508),
 STORE (a local dir, default ./var; or gs://bucket/prefix), LIBAW_WEB (vendored libaw dir),
 EXHIBITION_ONLY=1 (follow that feed only: no Battleground, no AWBW), EXHIBITION_FEED (an external game feed: Server-Sent Events, each event {"type": "board", "board":
-<libaw storyboard of the turn so far>}; the relay follows it and rebroadcasts it as "exhibition").
+<libaw storyboard of the turn so far>}; the relay follows it and rebroadcasts it as "exhibition"),
+EXHIBITION_TOKEN (a secret: turns on POST /exhibition/ingest, the push form of the same feed).
 Run one instance only: it is the one poller AWBW sees.
 """
-import asyncio, json, os, subprocess, sys, tempfile, time
+import asyncio, hmac, json, os, subprocess, sys, tempfile, time
 from pathlib import Path
 
 from aiohttp import ClientSession, ClientTimeout, WSMsgType, web
@@ -35,6 +40,13 @@ BIN = os.environ.get("AWBW_REPLAY_BIN", "awbw-replay")
 # copy). Battleground's feed, the market and the season are then left out.
 OWN_GAME = int(os.environ["GAME"]) if os.environ.get("GAME", "").strip().isdigit() else None
 EXHIBITION_FEED = os.environ.get("EXHIBITION_FEED", "").strip() or None
+EXHIBITION_TOKEN = os.environ.get("EXHIBITION_TOKEN", "").strip() or None
+INGEST_MAX = 16 * 1024 * 1024   # one push (a batch of boards; a big map's storyboard is a few hundred KB)
+
+
+def exhibition_on():
+    """Whether an external game feed can reach the relay (pulled from EXHIBITION_FEED or pushed)."""
+    return bool(EXHIBITION_FEED or EXHIBITION_TOKEN)
 
 
 def log(*a):
@@ -216,6 +228,28 @@ class Hub:
         self.exhibition = doc; self.exhibition_at = time.time()
         await self.send(json.dumps({"type": "exhibition", "board": doc, "age": 0}))
 
+    async def exhibition_data(self, data):
+        """One external feed event (the JSON text of {"type": "board" | "chat" | "leaderboard"}),
+        pulled or pushed. Only the fields pages use pass. A chat line already kept (a feed resending
+        its game after a reconnect) isn't kept twice. True if it was used."""
+        m = relay.exhibition_event(data)
+        if m:
+            await self.set_exhibition(m)
+            return True
+        lb = relay.exhibition_leaderboard(data)
+        if lb:
+            self.exhibition_lb = lb
+            return True
+        line = relay.exhibition_chat(data)
+        if line and str(line.get("game")) == str(self.exhibition.get("game")):
+            if line in self.exhibition_chat:
+                return True
+            self.exhibition_chat.append(line)
+            del self.exhibition_chat[:-500]
+            await self.send(json.dumps({"type": "exhibition_chat", "line": line}))
+            return True
+        return False
+
     def exhibition_age(self):
         return round(time.time() - self.exhibition_at, 1) if self.exhibition_at else None
 
@@ -235,17 +269,7 @@ class Hub:
                         while "\n\n" in buf:
                             event, buf = buf.split("\n\n", 1)
                             data = "".join(line[5:].strip() for line in event.split("\n") if line.startswith("data:"))
-                            m = relay.exhibition_event(data)
-                            if m:
-                                await self.set_exhibition(m)
-                            lb = relay.exhibition_leaderboard(data)
-                            if lb:
-                                self.exhibition_lb = lb
-                            line = relay.exhibition_chat(data)
-                            if line and str(line.get("game")) == str(self.exhibition.get("game")):
-                                self.exhibition_chat.append(line)
-                                del self.exhibition_chat[:-500]
-                                await self.send(json.dumps({"type": "exhibition_chat", "line": line}))
+                            await self.exhibition_data(data)
             except asyncio.CancelledError:
                 raise
             except Exception as e:
@@ -411,7 +435,7 @@ async def ws_handler(req):
     ws = web.WebSocketResponse(heartbeat=30)
     await ws.prepare(req)
     await ws.send_str(json.dumps({"type": "board", "board": hub.board, "age": hub.board_age()}))
-    if EXHIBITION_FEED:
+    if exhibition_on():
         await ws.send_str(json.dumps({"type": "exhibition", "board": hub.exhibition, "age": hub.exhibition_age()}))
     await ws.send_str(json.dumps({"type": "season", "season": hub.season.doc()}))
     await ws.send_str(json.dumps({"type": "clock", "clock": hub.clock()}))
@@ -506,6 +530,23 @@ async def exhibition_json(r):
     return json_resp({**hub.exhibition, "age": hub.exhibition_age()})
 
 
+async def exhibition_ingest(r):
+    """A pushed external game feed: one event per line, bearer token. 404 without EXHIBITION_TOKEN."""
+    if not EXHIBITION_TOKEN:
+        raise web.HTTPNotFound()
+    got = r.headers.get("Authorization", "")
+    if not hmac.compare_digest(got.encode(), f"Bearer {EXHIBITION_TOKEN}".encode()):
+        return web.json_response({"ok": False, "error": "unauthorized"}, status=401)
+    body = await r.text()
+    hub = r.app["hub"]
+    used = n = 0
+    for line in body.splitlines():
+        if line.strip():
+            n += 1
+            used += await hub.exhibition_data(line)
+    return json_resp({"ok": True, "events": n, "used": used})
+
+
 async def exhibition_chat_json(r):
     hub = r.app["hub"]
     return json_resp({"game": hub.exhibition.get("game"), "lines": hub.exhibition_chat})
@@ -565,7 +606,7 @@ async def index(r):
 
 
 def make_app(store=None, background=True):
-    app = web.Application(middlewares=[cors])
+    app = web.Application(middlewares=[cors], client_max_size=INGEST_MAX)
     app["hub"] = Hub(store or make_store(os.environ.get("STORE", str(ROOT / "var"))))
     app.router.add_get("/ws", ws_handler)
     app.router.add_get("/board.json", board_json)
@@ -573,6 +614,7 @@ def make_app(store=None, background=True):
     app.router.add_get("/exhibition.json", exhibition_json)
     app.router.add_get("/exhibition-chat.json", exhibition_chat_json)
     app.router.add_get("/exhibition-leaderboard.json", exhibition_lb_json)
+    app.router.add_post("/exhibition/ingest", exhibition_ingest)
     app.router.add_get("/health", healthz)
     app.router.add_get("/", index)
     app.router.add_get("/config.js", config_js)
