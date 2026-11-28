@@ -233,3 +233,20 @@ class Season:
 
     def doc(self):
         return {"season": self.name, "start_market": self.start, **season_rows(self.results, self.start)}
+
+
+def exhibition_event(data):
+    """The board in one exhibition feed event ({"type": "board", "board": <storyboard>}), or None.
+    Only a storyboard (or {"none": true}) passes: the feed's own extras stay out of the relay."""
+    try:
+        m = json.loads(data) if data else None
+    except ValueError:
+        return None
+    if not isinstance(m, dict) or m.get("type") != "board" or not isinstance(m.get("board"), dict):
+        return None
+    b = m["board"]
+    if b.get("none"):
+        return {"none": True}
+    if b.get("format") != "libaw-storyboard" or not isinstance(b.get("steps"), list) or "start" not in b:
+        return None
+    return b

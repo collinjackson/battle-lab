@@ -207,3 +207,12 @@ def test_season_backfills_from_results(tmp_path):
     doc = {"games": [{**R2, "game_id": "1"}, CANCELLED, {**R1, "game_id": "2"}, {"market_id": 14000, "status": "resolved"}]}
     assert s.add_results(doc) == 2 and [r["market_id"] for r in s.results] == [14508, 14509, 14510]
     assert s.add_results(doc) == 0 and s.add_results(None) == 0 and s.add_results({"games": "x"}) == 0
+
+
+def test_exhibition_event_passes_only_storyboards():
+    sb = {"format": "libaw-storyboard", "version": 1, "start": {}, "steps": [], "game": 1}
+    assert relay.exhibition_event(json.dumps({"type": "board", "board": sb})) == sb
+    assert relay.exhibition_event(json.dumps({"type": "board", "board": {"none": True, "x": 1}})) == {"none": True}
+    assert relay.exhibition_event(json.dumps({"type": "board", "board": {"steps": []}})) is None
+    assert relay.exhibition_event(json.dumps({"type": "chatter", "board": sb})) is None
+    assert relay.exhibition_event("not json") is None

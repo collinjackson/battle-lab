@@ -5,11 +5,15 @@
   GET  /board.json    the stream game's last finished turn as a libaw storyboard ({"fog": true}
                       for fog games, {"none": true} before the first board), plus "age": seconds since it was made
   GET  /season.json   the bots' season leaderboard
-  GET  /ws            websocket: {"type": "board"|"season", ...} on connect and on every change
+  GET  /exhibition.json  the exhibition game's board ({"none": true} without one): an external
+                      game feed (EXHIBITION_FEED), e.g. bot vs bot games played off AWBW
+  GET  /ws            websocket: {"type": "board"|"season"|"exhibition", ...} on connect and on every change
   GET  /health
 
 Env: PORT (8080), AWBW_REPLAY_BIN (awbw-replay), SEASON (season-1), SEASON_START (14508),
-STORE (a local dir, default ./var; or gs://bucket/prefix), LIBAW_WEB (vendored libaw dir).
+STORE (a local dir, default ./var; or gs://bucket/prefix), LIBAW_WEB (vendored libaw dir),
+EXHIBITION_ONLY=1 (follow that feed only: no Battleground, no AWBW), EXHIBITION_FEED (an external game feed: Server-Sent Events, each event {"type": "board", "board":
+<libaw storyboard of the turn so far>}; the relay follows it and rebroadcasts it as "exhibition").
 Run one instance only: it is the one poller AWBW sees.
 """
 import asyncio, json, os, subprocess, sys, tempfile, time
@@ -27,6 +31,7 @@ BIN = os.environ.get("AWBW_REPLAY_BIN", "awbw-replay")
 # GAME=<AWBW game id>: follow that game instead of Battleground's stream game (running your own
 # copy). Battleground's feed, the market and the season are then left out.
 OWN_GAME = int(os.environ["GAME"]) if os.environ.get("GAME", "").strip().isdigit() else None
+EXHIBITION_FEED = os.environ.get("EXHIBITION_FEED", "").strip() or None
 
 
 def log(*a):
@@ -94,6 +99,8 @@ class Hub:
         self.season = relay.Season(store, os.environ.get("SEASON", "season-1"), int(os.environ.get("SEASON_START", "14508")))
         self.store = store
         self.board = {"none": True}
+        self.exhibition = {"none": True}   # the external feed's game (bot exhibitions), if any
+        self.exhibition_at = 0.0
         self.clients = set()
         self.walker = None
         self.want = asyncio.Event()
@@ -196,6 +203,39 @@ class Hub:
         """Seconds since the board was made, so a viewer who just arrived starts the turn where
         everyone else is (or on its end) instead of from the start."""
         return round(time.time() - self.board_at, 1) if self.board_at else None
+
+    # The exhibition feed (external games, e.g. bot vs bot off AWBW) ---------------------------
+    async def set_exhibition(self, doc):
+        self.exhibition = doc; self.exhibition_at = time.time()
+        await self.send(json.dumps({"type": "exhibition", "board": doc, "age": 0}))
+
+    def exhibition_age(self):
+        return round(time.time() - self.exhibition_at, 1) if self.exhibition_at else None
+
+    async def exhibition_loop(self, http):
+        """Follow EXHIBITION_FEED (Server-Sent Events) and pass each board on. A game id is a market's
+        hook later: a market can attach to the exhibition board's "game"."""
+        delay = 2.0
+        while True:
+            try:
+                async with http.get(EXHIBITION_FEED, timeout=ClientTimeout(total=None, sock_read=90)) as r:
+                    if r.status != 200:
+                        raise RuntimeError(f"HTTP {r.status}")
+                    log("exhibition: following", EXHIBITION_FEED); delay = 2.0
+                    buf = ""
+                    async for chunk in r.content.iter_any():
+                        buf += chunk.decode("utf-8", "replace")
+                        while "\n\n" in buf:
+                            event, buf = buf.split("\n\n", 1)
+                            data = "".join(line[5:].strip() for line in event.split("\n") if line.startswith("data:"))
+                            m = relay.exhibition_event(data)
+                            if m:
+                                await self.set_exhibition(m)
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:
+                log(f"exhibition: down ({type(e).__name__}: {e}); retry in {delay:.0f} s")
+            await asyncio.sleep(delay); delay = min(60.0, delay * 2)
 
     # Battleground's feed -------------------------------------------------------------------
     async def bg_loop(self, http):
@@ -356,6 +396,8 @@ async def ws_handler(req):
     ws = web.WebSocketResponse(heartbeat=30)
     await ws.prepare(req)
     await ws.send_str(json.dumps({"type": "board", "board": hub.board, "age": hub.board_age()}))
+    if EXHIBITION_FEED:
+        await ws.send_str(json.dumps({"type": "exhibition", "board": hub.exhibition, "age": hub.exhibition_age()}))
     await ws.send_str(json.dumps({"type": "season", "season": hub.season.doc()}))
     await ws.send_str(json.dumps({"type": "clock", "clock": hub.clock()}))
     await ws.send_str(json.dumps({"type": "awbw", "awbw": hub.awbw()}))
@@ -408,6 +450,12 @@ async def start_background(app):
             except Exception as e:
                 log("results:", type(e).__name__, e)
             await asyncio.sleep(60)
+    extra = [asyncio.create_task(supervise("exhibition", lambda: hub.exhibition_loop(http)))] if EXHIBITION_FEED else []
+    if os.environ.get("EXHIBITION_ONLY"):
+        # Only the exhibition feed: nothing from Battleground or AWBW (a local run, or a relay of its own).
+        log("exhibition only: not following Battleground or AWBW")
+        app["tasks"] = extra
+        return
     if OWN_GAME:
         async def own_poll():
             # The live feed says when a turn ends; without it, look once a minute.
@@ -418,13 +466,13 @@ async def start_background(app):
         log("following AWBW game", OWN_GAME, "(GAME is set: no Battleground)")
         app["tasks"] = [asyncio.create_task(supervise("awbw", lambda: hub.awbw_loop(http))),
                         asyncio.create_task(supervise("live", lambda: hub.live_loop(http))),
-                        asyncio.create_task(supervise("poll", own_poll))]
+                        asyncio.create_task(supervise("poll", own_poll))] + extra
         return
     app["tasks"] = [asyncio.create_task(supervise("battleground", lambda: hub.bg_loop(http))),
                     asyncio.create_task(supervise("awbw", lambda: hub.awbw_loop(http))),
                     asyncio.create_task(supervise("live", lambda: hub.live_loop(http))),
                     asyncio.create_task(supervise("season", reload_season)),
-                    asyncio.create_task(supervise("results", results_poll))]
+                    asyncio.create_task(supervise("results", results_poll))] + extra
 
 
 async def stop_background(app):
@@ -436,6 +484,11 @@ async def stop_background(app):
 async def board_json(r):
     hub = r.app["hub"]
     return json_resp({**hub.board, "age": hub.board_age(), "clock": hub.clock(), "awbw": hub.awbw()})
+
+
+async def exhibition_json(r):
+    hub = r.app["hub"]
+    return json_resp({**hub.exhibition, "age": hub.exhibition_age()})
 
 
 async def season_json(r):
@@ -487,6 +540,7 @@ def make_app(store=None, background=True):
     app.router.add_get("/ws", ws_handler)
     app.router.add_get("/board.json", board_json)
     app.router.add_get("/season.json", season_json)
+    app.router.add_get("/exhibition.json", exhibition_json)
     app.router.add_get("/health", healthz)
     app.router.add_get("/", index)
     app.router.add_get("/config.js", config_js)

@@ -199,6 +199,7 @@ tr.house td { color: var(--muted); font-style: italic; }
 <header>
   <h1>Battle Lab</h1>
   <a class="sub" href="https://twitch.tv/awbwbattleground" target="_blank" rel="noopener">AWBW Battleground ↗</a>
+  <a class="sub" id="xlink" href="?exhibition" hidden title="A live bot vs bot game, played off AWBW">Bot exhibition</a>
   <span class="live" id="live"><span class="dot" id="dot"></span><span id="livetext">Connecting…</span></span>
   <a class="gh" href="https://github.com/collinjackson/battle-lab" title="Source on GitHub" aria-label="Source on GitHub"><svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span class="ghtext">GitHub</span></a>
   <div class="controls">
@@ -301,6 +302,10 @@ function boardBackground() {
 }
 // Your own copy (the relay run with GAME=<id>): which game, or null on Battleground's.
 let own = window.BATTLE_LAB_GAME ? String(window.BATTLE_LAB_GAME) : null;
+// ?exhibition: the relay's external game feed (bot vs bot games played off AWBW, live) instead of
+// Battleground's stream game. The page runs as for a single followed game (own), without AWBW links.
+const EXHIB = new URLSearchParams(location.search).has('exhibition');
+if (EXHIB) own = 'exhibition';
 // Twitch disables chatting for the channel's owner and mods while its chat is out of sight
 // ("obscured by another element"), and a hidden pane counts. So the chat is only in the page while
 // its pane shows: another pane takes it out, and coming back loads it again (recent lines and all).
@@ -403,6 +408,11 @@ function enterOwn(game) {
   own = String(game);
   $('panes').hidden = true;
   const a = document.querySelector('header .sub');
+  if (EXHIB) {
+    a.href = './'; a.target = ''; a.textContent = '← Battleground game';
+    document.title = 'Battle Lab: bot exhibition';
+    return;
+  }
   a.href = `https://awbw.amarriner.com/game.php?games_id=${encodeURIComponent(own)}`;
   a.textContent = `AWBW game ${own} ↗`;
   document.title = `Battle Lab: game ${own}`;
@@ -429,6 +439,17 @@ function ownCards(gs) {
     };
   });
   const names = Object.values(d.names ?? {}).join(' vs ');
+  if (EXHIB) {
+    // Teams: "A & B vs C & D"; a seat's persona on its card.
+    const byTeam = {};
+    for (const p of gs.players ?? []) (byTeam[p.team] ||= []).push(d.names?.[p.id] ?? `Player ${p.id}`);
+    for (const p of players) p.persona = d.exhibition?.seats?.[p.pid]?.persona ?? '';
+    const teams = Object.values(byTeam).map((t) => t.join(' & ')).join(' vs ');
+    state = { own: true, exhibition: true, stats: { players, currentTurnPid: gs.current ?? d.player, day: gs.day ?? d.day },
+              game: { game_id: d.game, title: `Bot exhibition${d.exhibition?.map ? ` on ${d.exhibition.map}` : ''}: ${teams}`, game_url: null } };
+    render();
+    return;
+  }
   state = { own: true, stats: { players, currentTurnPid: gs.current ?? d.player, day: gs.day ?? d.day },
             game: { game_id: d.game, title: `Game #${d.game}${names ? `: ${names}` : ''}`, game_url: `https://awbw.amarriner.com/game.php?games_id=${d.game}` } };
   render();
@@ -523,7 +544,7 @@ function render() {
   const title = m?.title ?? (g ? g.title ?? `Game #${g.game_id}` : b ? `Game #${b.game}${bname ? `: ${bname}` : ''}` : state ? 'No game on stream' : 'Loading…');
   const url = g?.game_url ?? (b ? `https://awbw.amarriner.com/game.php?games_id=${encodeURIComponent(b.game)}` : null);
   $('mtitle').innerHTML = url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(title)}</a>` : esc(title);
-  $('mmeta').textContent = state?.own ? [s?.day ? `Day ${s.day}` : null, BOARD.doc?.over ? 'game over' : null].filter(Boolean).join(' · ')
+  $('mmeta').textContent = state?.own ? [state.exhibition ? 'Live bot game, played off AWBW' : null, s?.day ? `Day ${s.day}` : null, BOARD.doc?.over ? 'game over' : null].filter(Boolean).join(' · ')
     : m ? [s?.day ? `Day ${s.day}` : null, s?.fog ? 'fog' : null, m.status === 'open' ? 'betting open' : m.status].filter(Boolean).join(' · ')
     : b ? [b.day ? `Day ${b.day}` : null, b.over ? 'game over' : null].filter(Boolean).join(' · ')
     : state?.last_result ? `Last: ${state.last_result.title} → ${state.last_result.winning_outcome?.name ?? 'cancelled'}` : state ? 'Between games.' : '';
@@ -533,7 +554,7 @@ function render() {
     const stats = [`${gold(p.funds)} funds`, `${p.unitCount} units`, `army ${gold(p.armyValue)}`, `${gold(p.income)} income`,
                    p.hqCapture != null && p.hqCapture < 20 ? `HQ ${p.hqCapture}/20` : null].filter(Boolean).join(' · ');
     const turn = p.pid === s?.currentTurnPid ? '<span class="turn" title="To move" aria-label="To move">▶</span>' : '';
-    return `<div class="pl" style="--army:${armyOf(p)}"><div class="top">${turn}<span class="name">${esc(p.username)}</span><span class="co">${esc(COS[p.coId] ?? '')}</span>${clock}</div>` +
+    return `<div class="pl" style="--army:${armyOf(p)}"${p.persona ? ` title="${esc(p.persona)}"` : ''}><div class="top">${turn}<span class="name">${esc(p.username)}</span><span class="co">${esc(COS[p.coId] ?? '')}</span>${clock}</div>` +
            `<div class="power">${meter(p)}</div><div class="stats">${esc(stats)}</div></div>`;
   }).join('');
   tickClocks();
@@ -856,7 +877,7 @@ function showBoard(doc, age = doc?.age ?? null) {
   if (!doc || doc.none || doc.fog) {
     old?.remove();
     $('boardmsg').hidden = false;
-    $('boardmsg').textContent = doc?.fog ? 'Fog of war: the board stays hidden while the game is on. Watch it on the stream (AWBW Battleground, above).' : (own || state?.game?.game_id) ? `Loading game #${own ?? state.game.game_id}…` : 'Loading the board…';   // the relay follows each move live: this only shows while it loads a game
+    $('boardmsg').textContent = doc?.fog ? 'Fog of war: the board stays hidden while the game is on. Watch it on the stream (AWBW Battleground, above).' : EXHIB ? 'Waiting for the next bot game…' : (own || state?.game?.game_id) ? `Loading game #${own ?? state.game.game_id}…` : 'Loading the board…';   // the relay follows each move live: this only shows while it loads a game
     return;
   }
   $('boardmsg').hidden = true;
@@ -1079,13 +1100,19 @@ function relayConnect() {
   const url = RELAY ? RELAY.replace(/^http/, 'ws') + '/ws' : (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws';
   const ws = new WebSocket(url);
   ws.onopen = () => setLink('relay', true);
-  ws.onmessage = (e) => { const d = JSON.parse(e.data); if (d.type === 'board') showBoard(d.board, d.age ?? null); if (d.type === 'season') showSeason(d.season); if (d.type === 'clock') setClock(d.clock); if (d.type === 'awbw') setAwbw(d.awbw); };
+  ws.onmessage = (e) => { const d = JSON.parse(e.data); if (d.type === (EXHIB ? 'exhibition' : 'board')) showBoard(d.board, d.age ?? null); if (d.type === 'exhibition' && !EXHIB) exhibitionLink(d.board); if (d.type === 'season') showSeason(d.season); if (d.type === 'clock') setClock(d.clock); if (d.type === 'awbw') setAwbw(d.awbw); };
   ws.onclose = () => { setLink('relay', false); relayFetch(); relayLater(Date.now() - shown < 5000 ? 0 : 5000); };
 }
 // While the socket is down (a relay restart), plain GETs keep the board and season fresh.
 function relayFetch() {
-  fetch(RELAY + '/board.json', { cache: 'no-store' }).then((r) => r.json()).then((d) => { if ('clock' in d) setClock(d.clock); if ('awbw' in d) setAwbw(d.awbw); showBoard(d); }).catch(() => {});
+  if (EXHIB) fetch(RELAY + '/exhibition.json', { cache: 'no-store' }).then((r) => r.json()).then((d) => showBoard(d)).catch(() => {});
+  else fetch(RELAY + '/board.json', { cache: 'no-store' }).then((r) => r.json()).then((d) => { if ('clock' in d) setClock(d.clock); if ('awbw' in d) setAwbw(d.awbw); showBoard(d); }).catch(() => {});
   fetch(RELAY + '/season.json', { cache: 'no-store' }).then((r) => r.json()).then(showSeason).catch(() => {});
+}
+// On the Battleground page, a link to the exhibition once the relay has one going.
+function exhibitionLink(b) {
+  const a = $('xlink');
+  if (a) a.hidden = !b || !!b.none;
 }
 let relayTimer = 0;
 const relayLater = (ms) => { clearTimeout(relayTimer); relayTimer = setTimeout(relayConnect, ms); };

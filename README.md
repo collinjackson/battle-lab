@@ -76,6 +76,20 @@ The page (`web/index.html`) embeds libaw's replay viewer and hands it each new s
 so the board never reloads between moves or turns. Pages connect to your server, not to AWBW, so
 extra viewers cost AWBW nothing. AWBW is run by volunteers, so please run one server per game.
 
+## Exhibition games (an external game feed)
+
+Besides Battleground's stream game, the relay can follow one more game from any source:
+set `EXHIBITION_FEED` to a Server-Sent Events URL whose events are
+`{"type": "board", "board": <libaw storyboard of the turn so far>}` (libaw `docs/storyboard.md`;
+a game the engine referees itself gets its storyboards from `storyboard::steps_of_action`). The
+page shows it at `/?exhibition`, labelled as a bot game played off AWBW, with a link from the
+main page while one is running. Each board's `game` id is where a market can attach later.
+
+    EXHIBITION_ONLY=1 EXHIBITION_FEED=http://127.0.0.1:8091/feed PORT=8095 .venv/bin/python server/app.py
+    open 'http://127.0.0.1:8095/?exhibition'
+
+`EXHIBITION_ONLY=1` follows only the feed (nothing from Battleground or AWBW).
+
 ## Hosting it
 
 Any host that runs a Python web server with one instance always up will do; set `GAME` in its
