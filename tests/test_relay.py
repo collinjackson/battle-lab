@@ -268,3 +268,16 @@ def test_exhibition_ingest_needs_the_token_and_rebroadcasts(tmp_path, monkeypatc
             assert "log" not in await (await c.get("/exhibition-leaderboard.json")).json()
             await ws.close()
     asyncio.run(run())
+
+
+def test_arena_page_and_the_old_address_redirects(tmp_path):
+    from aiohttp.test_utils import TestClient, TestServer
+
+    async def run():
+        a = appmod.make_app(store=appmod.LocalStore(tmp_path), background=False)
+        async with TestClient(TestServer(a)) as c:
+            r = await c.get("/arena")
+            assert r.status == 200 and "Arena" in await r.text() and "libaw-arena" in await r.text()
+            r = await c.get("/exhibition", allow_redirects=False)
+            assert r.status == 301 and r.headers["Location"] == "/arena"
+    asyncio.run(run())

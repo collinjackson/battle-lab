@@ -9,7 +9,7 @@
                       game feed (EXHIBITION_FEED), e.g. bot vs bot games played off AWBW
   GET  /exhibition-chat.json  that game's team chat so far ({"game", "lines": [...]})
   GET  /exhibition-leaderboard.json  the exhibition bots' leaderboard
-  GET  /exhibition    the exhibition page (web/exhibition.html)
+  GET  /arena         the Arena page (web/exhibition.html): bot games played off AWBW; /exhibition redirects here
   POST /exhibition/ingest  an external game feed pushed to the relay (EXHIBITION_TOKEN): the same
                       events as EXHIBITION_FEED's, one JSON object per line, with
                       "Authorization: Bearer <EXHIBITION_TOKEN>". For a feed source with no public
@@ -582,6 +582,10 @@ def page_file(name, ctype=None):
     return h
 
 
+async def arena_redirect(r):
+    raise web.HTTPMovedPermanently("/arena" + (f"?{r.query_string}" if r.query_string else ""))
+
+
 async def favicon(r):
     return web.FileResponse(WEB / "favicon.svg", headers={"Cache-Control": "public, max-age=86400"})
 
@@ -625,7 +629,8 @@ def make_app(store=None, background=True):
     app.router.add_get("/lab.js", page_file("lab.js"))
     app.router.add_get("/lab.css", page_file("lab.css"))
     app.router.add_get("/exhibition.js", page_file("exhibition.js"))
-    app.router.add_get("/exhibition", page_file("exhibition.html"))
+    app.router.add_get("/arena", page_file("exhibition.html"))
+    app.router.add_get("/exhibition", arena_redirect)   # the page's first address, kept for shared links
     app.router.add_get("/exhibition.html", page_file("exhibition.html"))
     if LIBAW_WEB.exists():
         app.router.add_static("/libaw/", LIBAW_WEB)

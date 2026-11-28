@@ -231,3 +231,5 @@ nav.pages a[aria-current="page"] { background: var(--panel); color: var(--ink); 
   header:has(nav.pages) h1 { font-size: 16px; white-space: nowrap; }
   header:has(nav.pages) .gh { display: none; }   /* no room on a phone */
 }
+#arena-link { color: var(--muted); font-size: 12px; margin: 4px 0 8px; }
+#arena-link a { color: inherit; }

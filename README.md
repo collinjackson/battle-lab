@@ -76,10 +76,12 @@ The page (`web/index.html`, its script in `web/lab.js`) embeds libaw's replay vi
 so the board never reloads between moves or turns. Pages connect to your server, not to AWBW, so
 extra viewers cost AWBW nothing. AWBW is run by volunteers, so please run one server per game.
 
-## Exhibition games (an external game feed)
+## Arena: bot games (an external game feed)
 
 Besides Battleground's stream game, the relay can follow one more game from any source, shown on
-its own page, `/exhibition` (Battleground | Bot exhibition in the header). Set `EXHIBITION_FEED`
+its own page, Arena, at `/arena` (Battleground | Arena in the header; `/exhibition`, its first
+address, redirects there). Bots run on [libaw-arena](https://github.com/collinjackson/libaw-arena),
+the open bot arena. Internally the feed and its files keep the name "exhibition". Set `EXHIBITION_FEED`
 to a Server-Sent Events URL whose events are:
 
 - `{"type": "board", "board": <libaw storyboard of the turn so far>}` (libaw `docs/storyboard.md`;
@@ -94,7 +96,7 @@ The relay passes on only those fields, and serves `/exhibition.json`, `/exhibiti
 and `/exhibition-leaderboard.json`. Each board's `game` id is where a market can attach later.
 
     EXHIBITION_ONLY=1 EXHIBITION_FEED=http://127.0.0.1:8091/feed PORT=8095 .venv/bin/python server/app.py
-    open http://127.0.0.1:8095/exhibition
+    open http://127.0.0.1:8095/arena
 
 `EXHIBITION_ONLY=1` follows only the feed (nothing from Battleground or AWBW).
 
@@ -105,7 +107,7 @@ chat and leaderboard; chat lines already kept are not kept twice. `deploy/relay.
 from the `battle-lab-exhibition-token` secret when it exists.
 
 Both pages share `web/lab.js` (the libaw board, sound, settings, the player cards) and
-`web/lab.css`; `web/exhibition.js` adds the exhibition's seat panel, team chat and leaderboard.
+`web/lab.css`; `web/exhibition.js` adds the Arena page's seat panel, team chat and leaderboard.
 
 ## Hosting it
 
