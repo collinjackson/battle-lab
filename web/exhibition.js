@@ -131,19 +131,20 @@ function lbxDraw() {
   $('xlbh').textContent = d ? `${d.games} game${d.games === 1 ? '' : 's'} played` : 'Leaderboard';
   const row = (cells) => `<tr>${cells.join('')}</tr>`;
   if (LBX.view === 'bots') {
-    head.innerHTML = '<tr><th>#</th><th>Bot</th><th>CO</th><th>Brain</th><th class="num narrow">Games</th><th class="num narrow">Won</th><th class="num">Rating</th></tr>';
-    body.innerHTML = (d?.bots ?? []).map((b, i) => row([`<td>${i + 1}</td>`, `<td class="who">${esc(b.name)}${b.provisional ? ' <small class="new">new</small>' : ''}</td>`,
-      `<td>${esc(b.co)}</td>`, `<td><span class="tag">${esc(b.engine)}</span></td>`, `<td class="num">${b.games}</td>`,
+    head.innerHTML = '<tr><th>#</th><th>Bot</th><th class="brain">Brain</th><th class="num narrow">Games</th><th class="num narrow">Won</th><th class="num">Rating</th></tr>';
+    body.innerHTML = (d?.bots ?? []).map((b, i) => row([`<td>${i + 1}</td>`,
+      `<td class="who"><b>${esc(b.name)}</b>${b.provisional ? ' <small class="new" title="Fewer than 10 games">new</small>' : ''}<small class="co">${esc(b.co)}</small></td>`,
+      `<td class="brain"><span class="tag">${esc(b.engine)}</span></td>`, `<td class="num">${b.games}</td>`,
       `<td class="num" title="${b.wins} won">${pct(b.wins, b.games)}</td>`, `<td class="num">${b.rating.toFixed(1)}</td>`])).join('')
-      || '<tr><td colspan="7" class="empty">No finished games yet.</td></tr>';
+      || '<tr><td colspan="6" class="empty">No finished games yet.</td></tr>';
   } else if (LBX.view === 'cos') {
     head.innerHTML = '<tr><th>CO</th><th class="num narrow">Bots</th><th class="num narrow">Games</th><th class="num narrow">Won</th><th class="num">Avg rating</th></tr>';
     body.innerHTML = (d?.cos ?? []).map((c) => row([`<td>${esc(c.co)}</td>`, `<td class="num">${c.bots}</td>`, `<td class="num">${c.games}</td>`,
       `<td class="num" title="${c.wins} won">${pct(c.wins, c.games)}</td>`, `<td class="num">${c.rating.toFixed(1)}</td>`])).join('')
       || '<tr><td colspan="5" class="empty">No finished games yet.</td></tr>';
   } else {
-    head.innerHTML = '<tr><th>Bot</th><th>Brain</th><th class="num narrow">Games</th><th class="num narrow">Won</th></tr>';
-    body.innerHTML = (d?.engines ?? []).map((e) => row([`<td class="who">${esc(e.name)}</td>`, `<td><span class="tag">${esc(e.engine)}</span></td>`,
+    head.innerHTML = '<tr><th>Bot</th><th class="brain">Brain</th><th class="num narrow">Games</th><th class="num narrow">Won</th></tr>';
+    body.innerHTML = (d?.engines ?? []).map((e) => row([`<td class="who">${esc(e.name)}</td>`, `<td class="brain"><span class="tag">${esc(e.engine)}</span></td>`,
       `<td class="num">${e.games}</td>`, `<td class="num" title="${e.wins} won">${pct(e.wins, e.games)}</td>`])).join('')
       || '<tr><td colspan="4" class="empty">Not enough games yet.</td></tr>';
   }

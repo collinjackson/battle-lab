@@ -222,6 +222,12 @@ nav.pages a[aria-current="page"] { background: var(--panel); color: var(--ink); 
 #xlb { table-layout: fixed; font-size: 13px; }
 #xlb th:first-child { width: 26px; } #xlb .num { width: 52px; } #xlb .narrow { width: 44px; }
 #xlb td.who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#xlb td.who small.co { display: block; color: var(--muted); font-size: 11.5px; }
+#xlb .brain { width: 84px; }
 #xlb small.new { color: var(--muted); font-weight: 600; font-size: 10px; text-transform: uppercase; }
 @media (max-width: 900px) { #xpanes { flex: none; height: max(420px, 70vh); } .seats { max-height: 40vh; } }
-@media (max-width: 520px) { nav.pages a { padding: 3px 7px; font-size: 12px; } .seat .stats { font-size: 11px; } }
+@media (max-width: 520px) {
+  nav.pages a { padding: 3px 7px; font-size: 12px; } .seat .stats { font-size: 11px; }
+  header:has(nav.pages) h1 { font-size: 16px; white-space: nowrap; }
+  header:has(nav.pages) .gh { display: none; }   /* no room on a phone */
+}
