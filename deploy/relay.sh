@@ -31,7 +31,7 @@ TOKEN_SECRET=battle-lab-exhibition-token SECRETS=()
 if gcloud secrets describe $TOKEN_SECRET --project $P >/dev/null 2>&1; then
   gcloud secrets add-iam-policy-binding $TOKEN_SECRET --project $P --member serviceAccount:$SA \
     --role roles/secretmanager.secretAccessor >/dev/null
-  SECRETS=(--set-secrets "EXHIBITION_TOKEN=$TOKEN_SECRET:latest")
+  SECRETS=(--set-secrets "EXHIBITION_TOKEN=${TOKEN_SECRET}:latest")
 fi
 gcloud run deploy $SVC --project $P --region $R --source $CTX --service-account $SA \
   --allow-unauthenticated --min-instances 1 --max-instances 1 --no-cpu-throttling \
