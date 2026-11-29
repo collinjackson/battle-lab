@@ -271,7 +271,11 @@ class Hub:
         self.exhibition_at = 0.0
         self.exhibition_chat = []          # the exhibition game's team chat so far
         self.exhibition_reels = {}         # that game's newest turn reels: turn -> (card, reel)
-        self.exhibition_lb = None          # the exhibition bots' leaderboard
+        self.exhibition_lb = None          # the exhibition bots' leaderboard (kept across restarts)
+        try:
+            self.exhibition_lb = json.loads(store.read("exhibition-leaderboard.json") or "null")
+        except Exception as e:
+            log("exhibition leaderboard: saved one unreadable:", e)
         self.exhibition_turns = {}         # that game's last board of each turn (its recap Short, at the end)
         self.recaps = recaps.Recaps(store)
         self.recaps.on_new = lambda e: self.send(json.dumps({"type": "recap", "recap": e}))
@@ -309,7 +313,7 @@ class Hub:
 
     async def send(self, msg):
         dead = []
-        for ws in self.clients:
+        for ws in list(self.clients):   # a viewer can join or leave while one send awaits
             try:
                 await ws.send_str(msg)
             except Exception:
@@ -417,7 +421,10 @@ class Hub:
             return True
         lb = relay.exhibition_leaderboard(data)
         if lb:
-            self.exhibition_lb = lb
+            if lb != self.exhibition_lb:
+                # The feed sends it only after a game (and on reconnecting), so a restart keeps the last one.
+                self.exhibition_lb = lb
+                await asyncio.get_running_loop().run_in_executor(None, self.store.write, "exhibition-leaderboard.json", json.dumps(lb))
             return True
         got = relay.exhibition_reel(data)
         if got:
@@ -783,7 +790,7 @@ async def exhibition_reel_json(r):
 
 
 async def exhibition_lb_json(r):
-    return json_resp(r.app["hub"].exhibition_lb or {"games": 0, "bots": [], "cos": [], "engines": []})
+    return json_resp(r.app["hub"].exhibition_lb or relay.EMPTY_LEADERBOARD)
 
 
 async def season_json(r):

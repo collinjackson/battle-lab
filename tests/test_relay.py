@@ -161,6 +161,36 @@ def test_board_survives_a_restart(tmp_path):
     asyncio.run(run())
 
 
+def test_exhibition_leaderboard_survives_a_restart(tmp_path):
+    # The feed sends its leaderboard only after a game or on reconnecting, so a relay restart
+    # (a deploy) served the empty one until the next game ended (2026-11-29).
+    lb = {"games": 35, "bots": [{"name": "Towerbot"}], "cos": [{"co": "Javier"}], "brains": [{"engine": "search AI"}]}
+
+    async def run():
+        store = appmod.LocalStore(tmp_path)
+        assert appmod.Hub(store).exhibition_lb is None
+        await appmod.Hub(store).exhibition_data(json.dumps({"type": "leaderboard", "leaderboard": lb}))
+        assert appmod.Hub(store).exhibition_lb == lb
+    asyncio.run(run())
+
+
+def test_send_survives_a_viewer_leaving_mid_send(tmp_path):
+    async def run():
+        hub = appmod.Hub(appmod.LocalStore(tmp_path))
+        got = []
+
+        class Ws:
+            def __init__(self, n): self.n = n
+            async def send_str(self, msg):
+                got.append(self.n)
+                hub.clients.add(Ws(self.n + 10))   # someone joins while this send awaits
+                await asyncio.sleep(0)
+        hub.clients = {Ws(1), Ws(2)}
+        await hub.send("x")
+        assert sorted(got) == [1, 2]
+    asyncio.run(run())
+
+
 def test_clock_counts_from_a_seen_turn_change(tmp_path):
     async def run():
         hub = appmod.Hub(appmod.LocalStore(tmp_path))
@@ -227,8 +257,8 @@ def test_exhibition_chat_keeps_only_page_fields():
 
 
 def test_exhibition_leaderboard_keeps_only_its_tables():
-    lb = {"games": 2, "bots": [{"name": "Repairbot"}], "cos": [], "engines": [], "results": "private"}
-    assert relay.exhibition_leaderboard(json.dumps({"type": "leaderboard", "leaderboard": lb})) == {k: lb[k] for k in ("games", "bots", "cos", "engines")}
+    lb = {"games": 2, "bots": [{"name": "Repairbot"}], "cos": [], "brains": [{"engine": "search AI"}], "results": "private"}
+    assert relay.exhibition_leaderboard(json.dumps({"type": "leaderboard", "leaderboard": lb})) == {k: lb[k] for k in ("games", "bots", "cos", "brains")}
     assert relay.exhibition_leaderboard(json.dumps({"type": "chat", "line": {}})) is None
 
 
@@ -238,7 +268,7 @@ def test_exhibition_ingest_needs_the_token_and_rebroadcasts(tmp_path, monkeypatc
     sb = {"format": "libaw-storyboard", "game": 7, "turn": 1, "steps": [], "start": {}}
     line = {"game": 7, "turn": 1, "step": 0, "team": "A", "pid": 1, "name": "Fixbot", "text": "push east", "secret": "x"}
     events = [{"type": "board", "board": sb}, {"type": "chat", "line": line},
-              {"type": "leaderboard", "leaderboard": {"games": 1, "bots": [], "cos": [], "engines": [], "log": "x"}}]
+              {"type": "leaderboard", "leaderboard": {"games": 1, "bots": [], "cos": [], "brains": [], "log": "x"}}]
     body = "\n".join(json.dumps(e) for e in events)
 
     async def run():

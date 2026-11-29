@@ -300,6 +300,11 @@ def exhibition_reel(data):
     return card, sb
 
 
+# The leaderboard's public tables: bots (a name and a brain), COs and brains, each one ladder.
+LEADERBOARD_KEYS = ("games", "bots", "cos", "brains")
+EMPTY_LEADERBOARD = {"games": 0, "bots": [], "cos": [], "brains": []}
+
+
 def exhibition_leaderboard(data):
     """The bots' leaderboard in one exhibition feed event ({"type": "leaderboard", ...}), or None."""
     try:
@@ -309,4 +314,4 @@ def exhibition_leaderboard(data):
     lb = m.get("leaderboard") if isinstance(m, dict) and m.get("type") == "leaderboard" else None
     if not isinstance(lb, dict):
         return None
-    return {k: lb.get(k) for k in ("games", "bots", "cos", "engines")}
+    return {k: lb.get(k) for k in LEADERBOARD_KEYS}
