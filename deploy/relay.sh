@@ -33,7 +33,13 @@ if gcloud secrets describe $TOKEN_SECRET --project $P >/dev/null 2>&1; then
     --role roles/secretmanager.secretAccessor >/dev/null
   SECRETS=(--set-secrets "EXHIBITION_TOKEN=${TOKEN_SECRET}:latest")
 fi
-gcloud run deploy $SVC --project $P --region $R --source $CTX --service-account $SA \
+# Build with BuildKit + a registry layer cache (cloudbuild.yaml), then deploy the image.
+REPO=$R-docker.pkg.dev/$P/cloud-run-source-deploy
+IMAGE=$REPO/$SVC:$(date +%Y%m%d-%H%M%S)
+cp ${0:A:h}/cloudbuild.yaml $CTX/
+gcloud builds submit $CTX --project $P --region $R --config $CTX/cloudbuild.yaml \
+  --substitutions _IMAGE=$IMAGE,_CACHE=$REPO/$SVC-cache --quiet
+gcloud run deploy $SVC --project $P --region $R --image $IMAGE --service-account $SA \
   --allow-unauthenticated --min-instances 1 --max-instances 1 --no-cpu-throttling \
   --cpu 1 --memory 512Mi --concurrency 250 --timeout 3600 \
   --set-env-vars "STORE=gs://$BUCKET/battle-lab,SEASON=season-1,SEASON_START=14508" "${SECRETS[@]}" --quiet

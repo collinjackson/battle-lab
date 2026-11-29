@@ -1,0 +1,17 @@
+# BuildKit build with a registry layer cache (deploy.sh submits this). Code-only deploys reuse the
+# rust and apt/npm layers without even pulling them; only the COPYs rebuild. (Kaniko was tried
+# first: it unpacks every cached layer to run later steps, ~50 s of extraction.)
+steps:
+  - name: gcr.io/cloud-builders/docker
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        set -e
+        docker buildx create --use --driver docker-container >/dev/null
+        docker buildx build . --push -t ${_IMAGE} \
+          --cache-from type=registry,ref=${_CACHE} \
+          --cache-to type=registry,ref=${_CACHE},mode=max,image-manifest=true,oci-mediatypes=true
+options:
+  machineType: E2_HIGHCPU_8
+timeout: 1800s
