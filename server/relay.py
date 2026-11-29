@@ -119,6 +119,7 @@ class Walker:
         self.last_walk = 0.0
         self.over = None                 # the GameOver record, once the final turn is in
         self.current = None              # (turn index, data) of the turn in progress, as fetched
+        self.turns = {}                  # turn index -> data of every finished turn fetched (for its recap)
 
     def payload(self):
         n, day, pid = self.cursor
@@ -141,6 +142,7 @@ class Walker:
                 if over:                 # the final turn: it ends the game instead of passing it on
                     self.over = over
                     self.finished = (self.cursor[0], data)
+                    self.turns[self.cursor[0]] = data
                     self.current = None
                     return True
                 self.current = (self.cursor[0], data)   # in progress: the live feed adds to it
@@ -149,6 +151,7 @@ class Walker:
                 return found
             self.seen.add(nt)
             self.finished = (self.cursor[0], data)
+            self.turns[self.cursor[0]] = data
             self.cursor = (self.cursor[0] + 1, nt[0], nt[1])
             found = True
         return found

@@ -20,6 +20,10 @@
                       "Authorization: Bearer <EXHIBITION_TOKEN>". For a feed source with no public
                       address (it pushes; the relay never connects to it)
   GET  /ws            websocket: {"type": "board"|"season"|"exhibition", ...} on connect and on every change
+  GET  /recaps.json   finished games' recap Shorts, newest first ({"recaps": [{id, kind battleground|arena,
+                      game, players, map, days, result, link, finished, url, poster, duration, plays}],
+                      "pending": [...]}; ?kind= to filter); server/recaps.py
+  POST /recap-play.json?id=ID  one play of a Short (no cookies; repeats from an address within an hour don't count)
   GET  /health
 
 Env: PORT (8080), AWBW_REPLAY_BIN (awbw-replay), SEASON (season-1), SEASON_START (14508),
@@ -39,6 +43,7 @@ from aiohttp import ClientSession, ClientTimeout, WSMsgType, web
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import relay  # noqa: E402
+import recaps  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / "web"
@@ -157,7 +162,9 @@ class Cast:
         ok = {k: v for k, v in (c.get("lines") or {}).items()
               if not re.search(BARRED, v, re.I) and not re.search(BARRED, (c.get("speakers") or {}).get(k, ""), re.I)}
         co = None if re.search(BARRED, str(c.get("co") or ""), re.I) else c.get("co")
-        return {**{k: v for k, v in c.items() if k != "upto"}, "lines": ok, "co": co,
+        gone = set((c.get("lines") or {}).values()) - set(ok.values())
+        head = None if c.get("headline") in gone or re.search(BARRED, str(c.get("headline") or ""), re.I) else c.get("headline")
+        return {**{k: v for k, v in c.items() if k != "upto"}, "lines": ok, "co": co, "headline": head,
                 "speakers": {k: v for k, v in (c.get("speakers") or {}).items() if k in ok}}
 
     def feed(self, doc):
@@ -265,6 +272,9 @@ class Hub:
         self.exhibition_chat = []          # the exhibition game's team chat so far
         self.exhibition_reels = {}         # that game's newest turn reels: turn -> (card, reel)
         self.exhibition_lb = None          # the exhibition bots' leaderboard
+        self.exhibition_turns = {}         # that game's last board of each turn (its recap Short, at the end)
+        self.recaps = recaps.Recaps(store)
+        self.recaps.on_new = lambda e: self.send(json.dumps({"type": "recap", "recap": e}))
         self.clients = set()
         self.walker = None
         self.want = asyncio.Event()
@@ -389,7 +399,12 @@ class Hub:
         if doc.get("game") != self.exhibition.get("game"):
             self.exhibition_chat = []
             self.exhibition_reels = {}
+            self.exhibition_turns = {}
         self.exhibition = doc; self.exhibition_at = time.time()
+        if isinstance(doc.get("turn"), int) and doc.get("steps") is not None:
+            self.exhibition_turns[doc["turn"]] = doc
+        if doc.get("over") and doc.get("game"):   # the game is over: its recap Short
+            self.recaps.enqueue("arena", doc["game"], [self.exhibition_turns[t] for t in sorted(self.exhibition_turns)])
         await self.send(json.dumps({"type": "exhibition", "board": doc, "age": 0}))
 
     async def exhibition_data(self, data):
@@ -518,6 +533,11 @@ class Hub:
             except Exception as e:
                 log("awbw: walk failed:", e)
 
+    def walker_turns(self, gid):
+        """The AWBW turns the walker fetched of game gid ({index: data}), if it followed that game."""
+        w = self.walker
+        return {str(k): v for k, v in w.turns.items()} if w and str(w.gid) == str(gid) and w.turns else None
+
     async def show_walker(self):
         """The board for where the walker is: the turn in progress if there is one (with whatever
         the live feed has added), else the last finished turn. Sent only when it changed."""
@@ -645,6 +665,7 @@ async def start_background(app):
     app["http"] = ClientSession(timeout=ClientTimeout(total=30))
     hub, http = app["hub"], app["http"]
     hub.cast.http = http
+    hub.recaps.http = http
 
     async def reload_season():
         while True:
@@ -659,6 +680,7 @@ async def start_background(app):
             try:
                 async with http.get(relay.BG_RESULTS, headers={"User-Agent": relay.UA}) as r:
                     doc = await r.json() if r.status == 200 else None
+                hub.recaps.battleground_results(doc, hub.walker_turns)
                 n = hub.season.add_results(doc)
                 if n:
                     log("season: backfilled", n, "market(s) from /v1/results")
@@ -667,6 +689,7 @@ async def start_background(app):
                 log("results:", type(e).__name__, e)
             await asyncio.sleep(60)
     extra = [asyncio.create_task(supervise("exhibition", lambda: hub.exhibition_loop(http)))] if EXHIBITION_FEED else []
+    extra.append(asyncio.create_task(supervise("recaps", hub.recaps.run)))
     if os.environ.get("EXHIBITION_ONLY"):
         # Only the exhibition feed: nothing from Battleground or AWBW (a local run, or a relay of its own).
         log("exhibition only: not following Battleground or AWBW")
@@ -700,6 +723,18 @@ async def stop_background(app):
 async def board_json(r):
     hub = r.app["hub"]
     return json_resp({**hub.shown, "age": hub.board_age(), "clock": hub.clock(), "awbw": hub.awbw()})
+
+
+async def recaps_json(r):
+    kind = r.query.get("kind")
+    return json_resp(r.app["hub"].recaps.doc(kind if kind in ("battleground", "arena") else None))
+
+
+async def recap_play(r):
+    """One play of a Short: counted once an hour per address (kept in memory only), no cookies."""
+    addr = (r.headers.get("X-Forwarded-For") or r.remote or "").split(",")[0].strip()
+    n = r.app["hub"].recaps.play(str(r.query.get("id") or "")[:80], addr)
+    return json_resp({"plays": n})
 
 
 async def commentary_json(r):
@@ -811,6 +846,8 @@ def make_app(store=None, background=True):
     app.router.add_get("/board.json", board_json)
     app.router.add_get("/season.json", season_json)
     app.router.add_get("/commentary.json", commentary_json)
+    app.router.add_get("/recaps.json", recaps_json)
+    app.router.add_post("/recap-play.json", recap_play)
     app.router.add_get("/exhibition.json", exhibition_json)
     app.router.add_get("/exhibition-chat.json", exhibition_chat_json)
     app.router.add_get("/exhibition-leaderboard.json", exhibition_lb_json)
