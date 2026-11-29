@@ -2,7 +2,7 @@
 // board, sound, settings and cards are lab.js's, shared with the Battleground page; this adds the
 // seat panel (compact, by team, following the seat to move), the turn reels (a short commentated
 // highlight of each bot turn, in libaw's reel player) and the bots' leaderboard.
-import { hooks, ARMY, COS, esc, gold, codeOf, RELAY } from './lab.js';
+import { hooks, ARMY, COS, esc, gold, codeOf, barBtn, RELAY } from './lab.js';
 
 const $ = (id) => document.getElementById(id);
 const X = { seats: {}, at: { game: null, turn: 0, done: 0 } };
@@ -37,7 +37,7 @@ hooks.players = (players, stats) => {
       const on = p.pid === stats?.currentTurnPid;
       const army = ARMY[codeOf(p.pid, X.countries?.[p.pid])] ?? 'var(--muted)';
       html.push(`<div class="seat${on ? ' on' : ''}" style="--army:${army}" title="${esc(p.persona || '')}">` +
-        `<span class="sw"></span><small class="no">${p.seat}</small>` +
+        `${barBtn(p.pid, 'sw')}<small class="no">${p.seat}</small>` +
         `<span class="name">${esc(p.username)}</span><span class="tag">${esc(p.engine)}</span><span class="co">${esc(COS[p.coId] ?? '')}</span>` +
         `<span class="stats">${gold(p.funds)} · ${p.unitCount} units · ${gold(p.income)}/day</span></div>`);
     }

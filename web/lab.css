@@ -170,20 +170,26 @@ tr.house td { color: var(--muted); font-style: italic; }
 .unmute { position: absolute; inset: 0; z-index: 6; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; pointer-events: none;
   color: #fff; font: 700 20px system-ui, sans-serif; text-shadow: 0 1px 6px rgba(0,0,0,.7); filter: drop-shadow(0 1px 6px rgba(0,0,0,.6)); opacity: 0; transition: opacity .4s; }
 .unmute.on { opacity: 1; }
-.menu .sw { display: inline-block; width: 11px; height: 11px; border-radius: 50%; flex: none; box-shadow: 0 0 0 1px rgba(127,127,127,.5); }
-@supports (appearance: base-select) {
-  .menu .army select, .menu .army select::picker(select) { appearance: base-select; }
-  .menu .army select > button { display: flex; align-items: center; gap: 6px; }
-  .menu .army selectedcontent { display: flex; align-items: center; gap: 6px; }
-  .menu .army select { display: flex; align-items: center; gap: 6px; padding: 2px 6px !important; white-space: nowrap; background: var(--bg); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 2px 6px; }
-  .menu .army select::picker(select) { background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; max-height: 320px; }
-  .menu .army option { display: flex; align-items: center; gap: 8px; padding: 4px 10px; }
-  .menu .army select, .menu .army selectedcontent, .menu .army option { white-space: nowrap; }
-  .menu .row.army { white-space: nowrap; }
-  .menu .row.army > select { max-width: none; flex: none; }
-  .menu .army option:checked { background: color-mix(in srgb, var(--accent) 22%, transparent); }
-}
-@supports not (appearance: base-select) { .menu .army option .sw { display: none; } }
+/* The colour bar of a player: a button (wider to hit than to see) that opens the army picker. */
+.cbar { appearance: none; border: 0; padding: 0; margin: 0; cursor: pointer; font: inherit; background: transparent; position: relative; }
+.cbar::before { content: ""; position: absolute; inset: 0; background: var(--army, var(--muted)); border-radius: 3px; }
+.cbar[data-ov]::after { content: ""; position: absolute; inset: 0; border-radius: 3px; background: repeating-linear-gradient(45deg, rgba(255,255,255,.55) 0 2px, transparent 2px 5px); }
+.cbar:hover::before { filter: brightness(1.15); }
+.cbar:focus-visible { outline: 2px solid var(--accent, #4c8dff); outline-offset: 2px; }
+.pl { position: relative; border-left: 0; padding-left: 14px; }
+.pl > .cbar { position: absolute; left: 0; top: 0; bottom: 0; width: 6px; }
+.pl > .cbar::after, .pl > .cbar::before { left: 0; right: 0; }
+.cbar { touch-action: manipulation; }
+.pl > .cbar { box-shadow: 0 0 0 5px transparent; }   /* hit area a little wider than the bar */
+.seat > .cbar { box-shadow: 0 0 0 5px transparent; }
+.armypop { position: fixed; z-index: 50; width: 216px; max-width: calc(100vw - 16px); box-sizing: border-box; padding: 10px; display: grid; gap: 8px; background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 6px 24px rgba(0,0,0,.35); }
+.armypop .asis { font: inherit; padding: 8px 10px; min-height: 36px; text-align: left; background: var(--bg); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
+.armypop .asis.on { border-color: var(--accent, #4c8dff); }
+.armypop .grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+.armypop .asw { aspect-ratio: 1; min-height: 34px; border-radius: 50%; border: 0; padding: 0; cursor: pointer; box-shadow: 0 0 0 1px rgba(127,127,127,.5); }
+.armypop .asw.on { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--ink); }
+.armypop button:focus-visible { outline: 2px solid var(--accent, #4c8dff); outline-offset: 2px; }
+.armypop small { color: var(--muted); font-size: 11px; }
 
 /* Pages: Battleground | Bot exhibition. */
 nav.pages { display: inline-flex; gap: 2px; background: var(--chip); border-radius: 8px; padding: 2px; }

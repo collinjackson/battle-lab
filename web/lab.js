@@ -25,8 +25,6 @@ const CONTROLS = `      <button id="speaker" class="icon speaker" aria-pressed="
           <label class="row">Animate <input type="checkbox" id="s-anim"></label>
           <label class="row">Shoals <select id="s-shoals"><option value="custom">Custom</option><option value="classic">Classic</option></select></label>
           <label class="row">HP bars <input type="checkbox" id="s-hp"></label>
-          <label class="row army">Player 1 <select id="s-army1"></select></label>
-          <label class="row army">Player 2 <select id="s-army2"></select></label>
           <label class="row">Follow the action <input type="checkbox" id="s-camera"></label>
           <p class="hint">Drawn by <a href="https://github.com/collinjackson/libaw">libaw</a>'s replay viewer; these are its settings.</p>
           </div>
@@ -118,10 +116,55 @@ const COUNTRY = [null, 'os', 'bm', 'ge', 'yc', 'bh', 'rf', 'gs', 'bd', 'ab', 'js
 export const ARMY = { os: '#e8582c', bm: '#3a73e0', ge: '#38a84a', yc: '#d9b21c', bh: '#7a5aa6', rf: '#c02f32', gs: '#7f8996', bd: '#a5794a',
   ab: '#f09a3a', js: '#5fbf7a', ci: '#3f93c6', pc: '#e06fb2', tg: '#33b9ad', pl: '#8d52d6', ar: '#9cc93a', wn: '#e4e6ee', aa: '#4b9be6',
   ne: '#4a4a5c', sc: '#aab3bd', uw: '#7d5c3c' };
-// Armies chosen in Board settings (as AWBW's army override), by seat in turn order, win over the game's.
-const seatArmy = (pid) => { const i = (BOARD.doc?.start?.players ?? []).findIndex((x) => String(x.id) === String(pid)); return i >= 0 ? look.armies?.[i] || null : null; };
+// Colours picked from a player's colour bar (as AWBW's army override), by player id, win over the
+// game's. They last until the game ends: stored with the game's id, and ignored for any other.
+export const ARMY_NAMES = { os: 'Orange Star', bm: 'Blue Moon', ge: 'Green Earth', yc: 'Yellow Comet', bh: 'Black Hole', rf: 'Red Fire', gs: 'Grey Sky', bd: 'Brown Desert',
+  ab: 'Amber Blossom', js: 'Jade Sun', ci: 'Cobalt Ice', pc: 'Pink Cosmos', tg: 'Teal Galaxy', pl: 'Purple Lightning', ar: 'Acid Rain', wn: 'White Nova',
+  aa: 'Azure Asteroid', ne: 'Noir Eclipse', sc: 'Silver Claw', uw: 'Umber Wilds' };
+let OV = { game: null, o: {} };
+try { const v = JSON.parse(localStorage.getItem('battle-lab-armies') || 'null'); if (v && v.o) OV = v; } catch {}
+const ovNow = () => { const g = BOARD.doc?.game; return g != null && String(OV.game) === String(g) ? OV.o : {}; };
+const seatArmy = (pid) => ovNow()[String(pid)] || null;
+const armiesParam = (doc) => (doc?.start?.players ?? []).map((x) => (String(OV.game) === String(doc.game) ? OV.o[String(x.id)] : '') || '').join(',');
+export const armyOverridden = (pid) => !!seatArmy(pid);
+function setSeatArmy(pid, code) {
+  const g = BOARD.doc?.game;
+  if (g == null) return;
+  if (String(OV.game) !== String(g)) OV = { game: String(g), o: {} };
+  if (code) OV.o[String(pid)] = code; else delete OV.o[String(pid)];
+  try { localStorage.setItem('battle-lab-armies', JSON.stringify(OV)); } catch {}
+  BOARD.key = ''; BOARD.busy = false; BOARD.fresh = true; if (BOARD.doc) showBoard(BOARD.next ?? BOARD.doc, BOARD.next ? 0 : null);
+  try { render(); } catch {}
+  try { hooks.recolour?.(); } catch {}
+}
+// The colour bar of a player's panel: a button that opens the army picker.
+export const barBtn = (pid, cls = 'bar') => `<button type="button" class="${cls} cbar" data-pid="${esc(pid)}"${armyOverridden(pid) ? ' data-ov="1"' : ''} title="Change colour" aria-label="Change colour" aria-haspopup="dialog"></button>`;
+let pop = null, popPid = null;
+function closePop(refocus) {
+  if (!pop) return;
+  const pid = popPid; pop.remove(); pop = null; popPid = null;
+  if (refocus) document.querySelector(`.cbar[data-pid="${CSS.escape(String(pid))}"]`)?.focus();
+}
+function openPop(btn) {
+  const pid = btn.dataset.pid, cur = seatArmy(pid);
+  closePop();
+  popPid = pid;
+  pop = document.createElement('div');
+  pop.className = 'armypop'; pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', 'Change colour');
+  pop.innerHTML = `<button type="button" class="asis${cur ? '' : ' on'}" data-code="">As in the game</button><div class="grid">` +
+    Object.entries(ARMY_NAMES).map(([k, n]) => `<button type="button" class="asw${cur === k ? ' on' : ''}" data-code="${k}" title="${esc(n)}" aria-label="${esc(n)}" style="background:${ARMY[k]}"></button>`).join('') +
+    '</div><small>Lasts until this game ends.</small>';
+  document.body.appendChild(pop);
+  const r = btn.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
+  pop.style.left = Math.max(8, Math.min(r.right + 6, innerWidth - w - 8)) + 'px';
+  pop.style.top = Math.max(8, Math.min(r.top, innerHeight - h - 8)) + 'px';
+  pop.onclick = (e) => { const b = e.target.closest('button[data-code]'); if (!b) return; const pid = popPid; closePop(false); setSeatArmy(pid, b.dataset.code); document.querySelector(`.cbar[data-pid="${CSS.escape(String(pid))}"]`)?.focus(); };
+  (pop.querySelector('.on') ?? pop.querySelector('button')).focus();
+}
+document.addEventListener('click', (e) => { const b = e.target.closest?.('.cbar[data-pid]'); if (b) { e.stopPropagation(); if (pop && popPid === b.dataset.pid) closePop(); else openPop(b); } else if (pop && !pop.contains(e.target)) closePop(); }, true);
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && pop) { e.stopPropagation(); closePop(true); } }, true);
 export const codeOf = (pid, code) => seatArmy(pid) ?? code;
-export const armyOf = (p) => ARMY[codeOf(p?.pid, COUNTRY[p?.countriesId])] ?? 'var(--muted)';
+export const armyOf =(p) => ARMY[codeOf(p?.pid, COUNTRY[p?.countriesId])] ?? 'var(--muted)';
 // A name chip in an army's colour: white text unless the colour is light, with the colour
 // darkened as far as it takes for white to read (WCAG 4.5:1). Black only on light colours.
 const lum = (n) => { const lin = (c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
@@ -326,7 +369,7 @@ function render() {
     const stats = [`${gold(p.funds)} funds`, `${p.unitCount} units`, `army ${gold(p.armyValue)}`, `${gold(p.income)} income`,
                    p.hqCapture != null && p.hqCapture < 20 ? `HQ ${p.hqCapture}/20` : null].filter(Boolean).join(' · ');
     const turn = p.pid === s?.currentTurnPid ? '<span class="turn" title="To move" aria-label="To move">▶</span>' : '';
-    return `<div class="pl" style="--army:${armyOf(p)}"${p.persona ? ` title="${esc(p.persona)}"` : ''}><div class="top">${turn}<span class="name">${esc(p.username)}</span><span class="co">${esc(COS[p.coId] ?? '')}</span>${clock}</div>` +
+    return `<div class="pl" style="--army:${armyOf(p)}"${p.persona ? ` title="${esc(p.persona)}"` : ''}>${barBtn(p.pid)}<div class="top">${turn}<span class="name">${esc(p.username)}</span><span class="co">${esc(COS[p.coId] ?? '')}</span>${clock}</div>` +
            `<div class="power">${meter(p)}</div><div class="stats">${esc(stats)}</div></div>`;
   }).join('');
   tickClocks();
@@ -548,39 +591,17 @@ function cutin(r, at) {
 // The board's settings (libaw's viewer options), remembered in this browser.
 // HP bars are off by default (players preferred AWBW's numbers, 2026-11-26). Settings saved before
 // then (v < 2) always had hp: true, so that one is dropped from them.
-const LOOK_DEFAULT = { art: 'awbw', anim: true, shoals: 'custom', hp: false, camera: false, ghost: true, tip: true, army1: '', army2: '', v: 2 };
+const LOOK_DEFAULT = { art: 'awbw', anim: true, shoals: 'custom', hp: false, camera: false, ghost: true, tip: true, v: 2 };
 let look = { ...LOOK_DEFAULT };
 try {
   const saved = JSON.parse(localStorage.getItem('battle-lab-look') || '{}');
   if (!(saved.v >= 2)) delete saved.hp;
   Object.assign(look, saved, { v: 2 });
 } catch {}
-const ctl = { art: $('s-art'), anim: $('s-anim'), shoals: $('s-shoals'), hp: $('s-hp'), camera: $('s-camera'), ghost: $('s-ghost'), tip: $('s-tip'), army1: $('s-army1'), army2: $('s-army2') };
-Object.defineProperty(look, 'armies', { get() { return [this.army1, this.army2]; }, enumerable: false });
-// The army choices: "As in the game", then AWBW's armies.
-const ARMY_NAMES = { os: 'Orange Star', bm: 'Blue Moon', ge: 'Green Earth', yc: 'Yellow Comet', bh: 'Black Hole', rf: 'Red Fire', gs: 'Grey Sky', bd: 'Brown Desert',
-  ab: 'Amber Blossom', js: 'Jade Sun', ci: 'Cobalt Ice', pc: 'Pink Cosmos', tg: 'Teal Galaxy', pl: 'Purple Lightning', ar: 'Acid Rain', wn: 'White Nova',
-  aa: 'Azure Asteroid', ne: 'Noir Eclipse', sc: 'Silver Claw', uw: 'Umber Wilds' };
-// Each army shows its colour as a dot inside the menu, closed and open, where the browser can draw
-// it (Chrome's customizable select); elsewhere the names alone.
-const armyOpt = (v, code, label) => `<option value="${v}"><i class="sw" style="background:${ARMY[code] ?? 'transparent'}"></i>${esc(label)}</option>`;
-for (const c of [ctl.army1, ctl.army2])
-  // (<selectedcontent> shows the chosen option, dot and all, in the closed menu; browsers without
-  // the customizable select drop it.)
-  c.innerHTML = '<button><selectedcontent></selectedcontent></button>' + armyOpt('', null, 'Player country') + Object.entries(ARMY_NAMES).map(([k, n]) => armyOpt(k, k, n)).join('');
-function armyMenus() {
-  const d = BOARD.doc, seats = d?.start?.players ?? [];
-  [1, 2].forEach((n, i) => {
-    const p = seats[i], own = p ? d.countries?.[p.id] : null;
-    const c = ctl[`army${n}`];
-    c.options[0].innerHTML = `<i class="sw" style="background:${ARMY[own] ?? 'transparent'}"></i>Player country`;
-    if (c.selectedIndex === 0) { const v = c.value; c.value = 'os'; c.value = v; }   // refresh the closed menu's copy
-  });
-}
+const ctl = { art: $('s-art'), anim: $('s-anim'), shoals: $('s-shoals'), hp: $('s-hp'), camera: $('s-camera'), ghost: $('s-ghost'), tip: $('s-tip') };
 function syncMenu() {
   for (const [k, c] of Object.entries(ctl)) c[c.type === 'checkbox' ? 'checked' : 'value'] = look[k];
-  ctl.anim.disabled = ctl.shoals.disabled = ctl.army1.disabled = ctl.army2.disabled = look.art !== 'awbw';
-  try { armyMenus(); } catch {}
+  ctl.anim.disabled = ctl.shoals.disabled = look.art !== 'awbw';
 }
 syncMenu();
 for (const [k, c] of Object.entries(ctl)) c.onchange = () => {
@@ -590,7 +611,7 @@ for (const [k, c] of Object.entries(ctl)) c.onchange = () => {
   BOARD.key = ''; BOARD.busy = false; BOARD.fresh = true; if (BOARD.doc) showBoard(BOARD.next ?? BOARD.doc, BOARD.next ? 0 : null);   // redraw with the new settings
   try { render(); } catch {}   // the player cards' colours
 };
-$('gear').onclick = (e) => { e.stopPropagation(); armyMenus(); const m = $('menu'); m.hidden = !m.hidden; $('gear').setAttribute('aria-expanded', String(!m.hidden)); };
+$('gear').onclick = (e) => { e.stopPropagation(); const m = $('menu'); m.hidden = !m.hidden; $('gear').setAttribute('aria-expanded', String(!m.hidden)); };
 $('menu').onclick = (e) => e.stopPropagation();
 // The settings menu's tabs (Board, Input, Sound; Input's pane is still "moves" for saved choices), remembered per browser.
 function menuPane(name) {
@@ -606,7 +627,7 @@ addEventListener('pointerdown', (e) => { if (e.pointerType !== 'mouse') try { do
 document.addEventListener('click', closeMenu);
 // Clicks on the board land in its iframe, not this page: listen there too.
 window.addEventListener('blur', () => setTimeout(() => { if (document.activeElement?.tagName === 'IFRAME') closeMenu(); }));
-const lookParams = () => `art=${look.art}&face=sides&pad=even&anim=${look.anim ? 1 : 0}&shoals=${look.shoals}&hp=${look.hp ? 'bars' : ''}&camera=${look.camera ? 1 : ''}&ghost=${look.ghost ? 1 : ''}${look.tip ? '' : '&tip=0'}&armies=${look.army1},${look.army2}` +
+const lookParams = (doc = BOARD.doc) => `art=${look.art}&face=sides&pad=even&anim=${look.anim ? 1 : 0}&shoals=${look.shoals}&hp=${look.hp ? 'bars' : ''}&camera=${look.camera ? 1 : ''}&ghost=${look.ghost ? 1 : ''}${look.tip ? '' : '&tip=0'}&armies=${armiesParam(doc)}` +
   `&water=${encodeURIComponent(location.origin + '/awbw-water.json')}`;
 // age: seconds since the relay made the board (null if unknown). A page that has just opened
 // starts the turn that far in, as if it had been watching, or on its end.
@@ -695,7 +716,7 @@ function showBoard(doc, age = doc?.age ?? null) {
   // The viewer gets this very board (not a fresh /board.json, which may already be a newer turn).
   if (BOARD.blob) URL.revokeObjectURL(BOARD.blob);
   BOARD.blob = URL.createObjectURL(new Blob([JSON.stringify(doc)], { type: 'application/json' }));
-  f.src = `/libaw/web/replay.html?capture=1&${lookParams()}&sb=` + encodeURIComponent(BOARD.blob);
+  f.src = `/libaw/web/replay.html?capture=1&${lookParams(doc)}&sb=` + encodeURIComponent(BOARD.blob);
   BOARD.busy = true;
   view.appendChild(f);
   BOARD.loading = Date.now();
