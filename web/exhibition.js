@@ -1,12 +1,11 @@
 // The exhibition page: a bot game played off AWBW, live (the relay's external game feed). The
 // board, sound, settings and cards are lab.js's, shared with the Battleground page; this adds the
-// seat panel (compact, by team, following the seat to move), the bots' team chat (both teams,
-// each line shown when the board reaches the moves it talks about) and the bots' leaderboard.
+// seat panel (compact, by team, following the seat to move), the turn reels (a short commentated
+// highlight of each bot turn, in libaw's reel player) and the bots' leaderboard.
 import { hooks, ARMY, COS, esc, gold, codeOf, RELAY } from './lab.js';
 
 const $ = (id) => document.getElementById(id);
-const X = { seats: {}, game: null, lines: [], at: { game: null, turn: 0, done: 0 }, team: '' };
-try { X.team = localStorage.getItem('battle-lab-xteam') || ''; } catch {}
+const X = { seats: {}, at: { game: null, turn: 0, done: 0 } };
 
 // Seats --------------------------------------------------------------------------------------
 // A fixed-height scroll area that keeps the seat to move in view; scrolling it by hand pauses
@@ -48,43 +47,94 @@ hooks.players = (players, stats) => {
   keepInView();
 };
 
-// Team chat ----------------------------------------------------------------------------------
-const showable = (l) => String(l.game) === String(X.at.game)
-  && (l.turn < X.at.turn || (l.turn === X.at.turn && l.step <= X.at.done));
-function drawChat() {
-  const log = $('xlog');
-  const near = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
-  const lines = X.lines.filter((l) => showable(l) && (!X.team || l.team === X.team));
-  log.innerHTML = lines.slice(-200).map((l) => {
-    const army = ARMY[codeOf(l.pid, l.country)] ?? 'var(--muted)';
-    const tag = X.seats[l.pid]?.engine ?? '';
-    return `<li style="--army:${army}"><span class="who"><i class="sw"></i><b>${esc(l.name)}</b>` +
-      `${tag ? `<span class="tag">${esc(tag)}</span>` : ''}<small>Team ${esc(l.team)} · day ${l.day}</small></span>` +
-      `<span class="said">${esc(l.text)}</span></li>`;
-  }).join('') || '<li class="empty">No team chat yet.</li>';
-  if (near) log.scrollTop = log.scrollHeight;
+// Turn reels ---------------------------------------------------------------------------------
+// After each bot turn, a short highlight of it (the turn-card service picks its moments and
+// captions them), played in libaw's reel player (web/reel.html) in one small board of its own,
+// never the live board. A card shows once the live board has played that turn. The newest
+// card with something in it plays by itself while the player is on screen; a click replays any.
+const R = { cards: [], game: null, on: null, mine: false, ended: true, seen: new Set(), blob: null, want: false };
+const shownReel = (c) => String(c.game) === String(R.game)
+  && (X.at.game == null || String(X.at.game) !== String(c.game) || c.turn < X.at.turn || (c.turn === X.at.turn && X.at.done === Infinity));
+const portraits = new Map();
+function portrait(co) {   // AWBW's (aw2/ for AW2's COs, ds/ for Dual Strike's), linked, never copied
+  if (!co) return Promise.resolve(null);
+  if (portraits.has(co)) return portraits.get(co);
+  const file = String(co).toLowerCase().replace(/[^a-z]/g, '');
+  const p = new Promise((ok) => {
+    const next = (dirs) => { if (!dirs.length) return ok(null); const i = new Image(), src = `https://awbw.amarriner.com/terrain/co-portraits/${dirs[0]}/${file}.png`;
+      i.onload = () => ok(src); i.onerror = () => next(dirs.slice(1)); i.src = src; };
+    next(['aw2', 'ds']);
+  });
+  portraits.set(co, p); return p;
 }
-for (const b of $('xteams').children) {
-  b.setAttribute('aria-pressed', String(b.dataset.t === X.team));
-  b.onclick = () => {
-    X.team = b.dataset.t;
-    for (const c of $('xteams').children) c.setAttribute('aria-pressed', String(c === b));
-    try { localStorage.setItem('battle-lab-xteam', X.team); } catch {}
-    drawChat();
-  };
+function drawReels() {
+  const list = $('xrl');
+  const cards = R.cards.filter(shownReel).sort((a, b) => b.turn - a.turn);
+  const sig = JSON.stringify([R.game, R.on, cards.map((c) => [c.turn, c.headline])]);
+  if (sig === R.sig) return;
+  R.sig = sig;
+  list.innerHTML = cards.map((c) => {
+    const army = ARMY[codeOf(c.pid, c.country)] ?? 'var(--muted)';
+    const quote = c.speaker ? `<q>${esc(c.headline)}</q><small class="by">${esc(c.speaker)}</small>` : esc(c.headline);
+    return `<li style="--army:${army}"><button class="rcard${c.turn === R.on ? ' on' : ''}${c.quiet ? ' quiet' : ''}" data-turn="${c.turn}" aria-label="Play day ${c.day}, ${esc(c.name)}'s turn">` +
+      `<img class="face" alt="" data-co="${esc(c.co ?? '')}" hidden>` +
+      `<span class="who"><b>${esc(c.name)}</b>${c.engine ? `<span class="tag">${esc(c.engine)}</span>` : ''}<small>Day ${c.day}${c.co ? ` · ${esc(c.co)}` : ''}</small></span>` +
+      `<span class="said">${quote}</span></button></li>`;
+  }).join('') || '<li class="empty">The first turn reel comes when a bot finishes its turn.</li>';
+  for (const img of list.querySelectorAll('img.face')) portrait(img.dataset.co).then((src) => { if (src) { img.src = src; img.alt = img.dataset.co; img.hidden = false; } });
+  for (const b of list.querySelectorAll('button.rcard')) b.onclick = () => playReel(Number(b.dataset.turn), true);
+  // The newest card worth watching plays by itself, unless the viewer picked one that's still playing.
+  const next = cards.find((c) => !c.quiet && c.voice !== 'plain');
+  if (next && !R.seen.has(next.turn) && (!R.mine || R.ended)) { R.seen.add(next.turn); playReel(next.turn, false); }
 }
+const reelWin = () => $('xrp').querySelector('iframe')?.contentWindow;
+const reelVisible = () => !$('xreels').hidden && !document.hidden && R.inView !== false;
+function playReel(turn, mine) {
+  R.on = turn; R.mine = mine; R.ended = false;
+  for (const b of $('xrl').querySelectorAll('button.rcard')) b.classList.toggle('on', Number(b.dataset.turn) === turn);
+  R.sig = null;
+  $('xrp').hidden = false;
+  if (!reelVisible() && !mine) { R.want = true; return; }   // loaded when it comes on screen
+  R.want = false;
+  const game = R.game;
+  fetch(`${RELAY}/exhibition-reel.json?turn=${turn}`, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((doc) => {
+    if (!doc || R.on !== turn || R.game !== game) return;
+    if (R.blob) URL.revokeObjectURL(R.blob);
+    R.blob = URL.createObjectURL(new Blob([JSON.stringify(doc)], { type: 'application/json' }));
+    let art = 'awbw';
+    try { art = JSON.parse(localStorage.getItem('battle-lab-look') || '{}').art || 'awbw'; } catch {}
+    const f = $('xrp').querySelector('iframe');
+    f.src = `/libaw/web/reel.html?autoplay=1&fill=1&face=sides&art=${art}&water=/awbw-water.json&sb=` + encodeURIComponent(R.blob);
+  }).catch(() => {});
+}
+addEventListener('message', (e) => {
+  if (e.data?.type === 'libaw:reel' && e.data.state === 'end' && e.source === reelWin()) { R.ended = true; drawReels(); }
+});
+// Light on a phone: the player pauses while it's off screen or the pane or tab is hidden.
+function reelWake() {
+  const w = reelWin()?.__reel;
+  if (!reelVisible()) { w?.pause(); return; }
+  if (R.want && R.on != null) playReel(R.on, R.mine);
+  else if (w && !R.ended && !w.playing) w.play();
+}
+new IntersectionObserver((es) => { R.inView = es[0].isIntersecting; reelWake(); }).observe($('xrp'));
+document.addEventListener('visibilitychange', reelWake);
 function newGame(game) {
-  if (String(game) === String(X.game)) return;
-  X.game = game; X.lines = [];
-  fetchChat();
+  if (String(game) === String(R.game)) return;
+  R.game = game; R.cards = []; R.on = null; R.seen = new Set(); R.ended = true;
+  $('xrp').hidden = true;
+  fetchReels();
 }
-function fetchChat() {
-  fetch(RELAY + '/exhibition-chat.json', { cache: 'no-store' }).then((r) => r.json()).then((d) => {
-    if (String(d.game) !== String(X.game)) return;
-    const have = new Set(X.lines.map((l) => `${l.turn}:${l.step}:${l.pid}:${l.text}`));
-    for (const l of d.lines ?? []) if (!have.has(`${l.turn}:${l.step}:${l.pid}:${l.text}`)) X.lines.push(l);
-    X.lines.sort((a, b) => a.turn - b.turn || a.step - b.step);
-    drawChat();
+function fetchReels() {
+  fetch(RELAY + '/exhibition-reels.json', { cache: 'no-store' }).then((r) => r.json()).then((d) => {
+    if (String(d.game) !== String(R.game)) return;
+    const have = new Set(R.cards.map((c) => c.turn));
+    // Cards from before the page opened don't play by themselves, but for the newest worth watching.
+    const old = (d.cards ?? []).filter((c) => !have.has(c.turn));
+    const best = [...old].reverse().find((c) => !c.quiet && c.voice !== 'plain');
+    for (const c of old) if (c !== best) R.seen.add(c.turn);
+    R.cards.push(...old);
+    drawReels();
   }).catch(() => {});
 }
 addEventListener('lab:relay', (e) => {
@@ -93,17 +143,18 @@ addEventListener('lab:relay', (e) => {
     X.seats = d.board.exhibition?.seats ?? X.seats; X.countries = d.board.countries;
     newGame(d.board.game);
   }
-  if (d.type === 'exhibition_chat' && d.line) {
-    if (String(d.line.game) !== String(X.game)) newGame(d.line.game);
-    X.lines.push(d.line);
-    drawChat();
+  if (d.type === 'exhibition_reel' && d.card) {
+    if (String(d.card.game) !== String(R.game)) newGame(d.card.game);
+    R.cards = R.cards.filter((c) => c.turn !== d.card.turn).concat(d.card);
+    drawReels();
   }
 });
 addEventListener('lab:progress', (e) => {
   const { game, turn, done } = e.detail;
+  const was = X.at;
   X.at = { game, turn, done };
   newGame(game);
-  drawChat();
+  if (was.turn !== turn || was.done !== done) drawReels();
 });
 // The board also arrives by plain GET (lab.js's relayFetch): pick up its seats and game from it.
 fetch(RELAY + '/exhibition.json', { cache: 'no-store' }).then((r) => r.json()).then((b) => {
@@ -114,14 +165,15 @@ fetch(RELAY + '/exhibition.json', { cache: 'no-store' }).then((r) => r.json()).t
 const LBX = { view: 'bots', doc: null };
 try { const v = localStorage.getItem('battle-lab-xlb'); if (['bots', 'cos', 'brains'].includes(v)) LBX.view = v; } catch {}
 function xpane(which) {
-  for (const [t, id] of [['chat', 'xchat'], ['board', 'xboard']]) {
+  for (const [t, id] of [['reels', 'xreels'], ['board', 'xboard']]) {
     $('xt-' + t).setAttribute('aria-selected', String(t === which));
     $(id).hidden = t !== which;
   }
   if (which === 'board') lbxFetch();
+  reelWake();
   try { localStorage.setItem('battle-lab-xpane', which); } catch {}
 }
-$('xt-chat').onclick = () => xpane('chat');
+$('xt-reels').onclick = () => xpane('reels');
 $('xt-board').onclick = () => xpane('board');
 try { if (localStorage.getItem('battle-lab-xpane') === 'board') xpane('board'); } catch {}
 const pct = (w, g) => (g ? `${Math.round((100 * w) / g)}%` : '');

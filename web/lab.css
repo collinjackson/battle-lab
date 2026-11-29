@@ -191,7 +191,7 @@ nav.pages a { color: var(--muted); text-decoration: none; font-size: 13px; font-
 nav.pages a[aria-current="page"] { background: var(--panel); color: var(--ink); box-shadow: 0 1px 2px rgb(0 0 0 / 0.08); }
 
 /* The exhibition page: compact seats by team in a fixed-height scroll area (it follows the seat
-   to move), then the team chat and the leaderboard. */
+   to move), then the turn reels and the leaderboard. */
 .xside #market { flex: none; }
 .seats { display: block; max-height: min(34vh, 300px); overflow-y: auto; overscroll-behavior: contain; scroll-behavior: smooth; margin: 0 -4px; padding: 0 4px; }
 .seats .team { display: flex; justify-content: space-between; align-items: baseline; font-size: 12px; color: var(--muted); padding: 6px 2px 2px; position: sticky; top: 0; background: var(--panel); z-index: 1; }
@@ -208,24 +208,34 @@ nav.pages a[aria-current="page"] { background: var(--panel); color: var(--ink); 
 #xpanes { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0; overflow: hidden; }
 #xpanes .tabs { border-bottom: 1px solid var(--line); }
 #xpanes .tabs button[aria-selected="true"] { color: var(--ink); box-shadow: inset 0 -2px 0 var(--accent); border-radius: 0; }
-#xchat, #xboard { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 10px 12px; }
+#xreels, #xboard { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 10px 12px; }
 #xboard { overflow-y: auto; display: block; }
-#xchat[hidden], #xboard[hidden] { display: none; }
-.xlog { list-style: none; margin: 0; padding: 0; flex: 1; min-height: 120px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
-.xlog li { display: grid; gap: 1px; padding: 4px 0 4px 8px; border-left: 3px solid var(--army, var(--line)); }
-.xlog li.empty { border: 0; color: var(--muted); font-size: 13px; }
-.xlog .who { display: flex; align-items: baseline; gap: 6px; min-width: 0; font-size: 13px; }
-.xlog .who b { color: var(--ink); }
-.xlog .who small { color: var(--muted); margin-left: auto; white-space: nowrap; font-size: 11px; }
-.xlog .sw { display: none; }
-.xlog .said { font-size: 13.5px; line-height: 1.35; }
+#xreels[hidden], #xboard[hidden] { display: none; }
+/* Turn reels: one small player (libaw's reel page in a frame), then a card a turn, newest first. */
+.reelplayer { flex: none; aspect-ratio: 1 / 0.72; width: 100%; max-height: 40vh; margin: 0 auto 8px; border-radius: 8px; overflow: hidden; background: #10141c; }
+.reelplayer[hidden] { display: none; }
+.reelplayer iframe { width: 100%; height: 100%; border: 0; display: block; }
+.xreels { list-style: none; margin: 0; padding: 0; flex: 1; min-height: 120px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+.xreels li.empty { color: var(--muted); font-size: 13px; }
+.rcard { display: grid; grid-template-columns: 34px 1fr; grid-template-areas: "face who" "face said"; column-gap: 8px; width: 100%; text-align: left; font: inherit; color: inherit;
+  background: transparent; border: 0; border-left: 3px solid var(--army, var(--line)); border-radius: 0 6px 6px 0; padding: 4px 6px 4px 8px; cursor: pointer; }
+.rcard:hover { background: color-mix(in srgb, var(--army) 8%, transparent); }
+.rcard.on { background: color-mix(in srgb, var(--army) 16%, transparent); }
+.rcard .face { grid-area: face; width: 34px; height: 34px; object-fit: cover; object-position: top; border-radius: 5px; background: color-mix(in srgb, var(--army) 30%, transparent); }
+.rcard .face[hidden] { display: block; visibility: hidden; }
+.rcard .who { grid-area: who; display: flex; align-items: baseline; gap: 6px; min-width: 0; font-size: 13px; }
+.rcard .who b { color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rcard .who small { color: var(--muted); margin-left: auto; white-space: nowrap; font-size: 11px; }
+.rcard .said { grid-area: said; font-size: 13.5px; line-height: 1.35; }
+.rcard .said q { font-style: italic; } .rcard .said .by { color: var(--muted); font-size: 11px; margin-left: 6px; }
+.rcard.quiet .said { color: var(--muted); }
 #xlb { table-layout: fixed; font-size: 13px; }
 #xlb .rank { width: 26px; } #xlb .num { width: 52px; } #xlb .narrow { width: 44px; }
 #xlb td.who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #xlb td.who small.co { display: block; color: var(--muted); font-size: 11.5px; }
 #xlb .brain { width: 84px; }
 #xlb small.new { color: var(--muted); font-weight: 600; font-size: 10px; text-transform: uppercase; }
-@media (max-width: 900px) { #xpanes { flex: none; height: max(420px, 70vh); } .seats { max-height: 40vh; } }
+@media (max-width: 900px) { #xpanes { flex: none; height: max(480px, 78vh); } .seats { max-height: 40vh; } }
 @media (max-width: 520px) {
   nav.pages a { padding: 3px 7px; font-size: 12px; } .seat .stats { font-size: 11px; }
   header:has(nav.pages) h1 { font-size: 16px; white-space: nowrap; }
