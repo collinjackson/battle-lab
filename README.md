@@ -60,6 +60,9 @@ plays fine without it.
   - Sound: volumes, and the Dual Strike or Advance Wars 2 soundtrack.
   - Theme: light, dark, or your system's.
 - **Hover or tap a tile** to see what's on it. **Press and hold a unit** for its ranges.
+- **Zoom the board**: pinch it on a phone (or pinch a trackpad), then drag to look around; a double
+  tap or the **Fit** button shows the whole board again. Zoomed in, the camera stops following the
+  action until you press **Follow**.
 
 ## How it works
 
