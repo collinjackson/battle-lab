@@ -60,6 +60,10 @@ plays fine without it.
   - Sound: volumes, and the Dual Strike or Advance Wars 2 soundtrack.
   - Theme: light, dark, or your system's.
 - **Commentary** (beside the board): the turn on the board, with each line as its move plays.
+- **Recaps** (beside Commentary, on both pages): a Short of each finished game, under a minute and
+  vertical, newest first, for Battleground, the Arena or both. Each plays in place and links to the
+  game (on AWBW, or the Arena game's replay). The hosted relay asks a recap service for each one when
+  a game ends (`server/recaps.py`, with `SHORTS_URL`); plays are counted without cookies.
 - **Hover or tap a tile** to see what's on it. **Press and hold a unit** for its ranges.
 - **Zoom the board**: pinch it on a phone (or pinch a trackpad), then drag to look around; a double
   tap or the **Fit** button shows the whole board again. Zoomed in, the camera stops following the
