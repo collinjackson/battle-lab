@@ -6,7 +6,10 @@
 // - under it, the turn on the live board: a lower third (day, player, CO), then each line as the
 //   board reaches its moment (the step it was written for), with a brief mark on that tile of the
 //   live board, and the turn's headline to close it.
-//   const cast = commentary({ prefix, sub, lines, armyOfPid, reel: {doc(card) -> Promise<storyboard|null>, worth(card)} })
+//   const cast = commentary({ prefix, sub, lines, armyOfPid, reel: {doc(card) -> Promise<storyboard|null>, worth(card),
+//                             soFar?(card, upto) -> Promise<storyboard|null>: the turn on the board up to the step it has reached} })
+// With nothing finished to show yet (Battleground's turns run for minutes), the reel plays the turn
+// on the board so far, never ahead of it.
 //   cast.card(card)        a turn's card ({game, turn, day, pid, name, co, headline, speaker, final?, steps?})
 //   cast.redraw(turn)      that turn's lines changed (lines(card) gives them now)
 //   cast.newGame(game); cast.progress({game, turn, done})   (lab.js's lab:progress)
@@ -78,6 +81,7 @@ export function commentary({ prefix, sub, lines: linesOf, armyOfPid, max = 40, r
     lt.setAttribute('aria-label', `Now: Day ${card.day}, ${card.name}${sub(card) ? `, ${sub(card)}` : ''}`);
     // Its highlight goes to the reel once the board has played its moments (never ahead of the board).
     if (end || (card.final !== false && lines.length && C.done >= lines.at(-1).at)) offer(card, true);
+    if (P.on == null && !P.busy && C.done > 0) next();
   }
   // A new turn on the board: its lower third replaces the last turn's lines (a quick cross-fade).
   function onTurn(turn) {
@@ -98,7 +102,7 @@ export function commentary({ prefix, sub, lines: linesOf, armyOfPid, max = 40, r
 
   // The highlight reel ------------------------------------------------------------------------
   const LOOP = 3;   // the loop goes round the last few worthwhile turns
-  const P = { docs: new Map(), ring: [], fresh: [], last: null, on: null, replay: false, blob: null, want: false, asked: new Set(), inView: true };
+  const P = { docs: new Map(), ring: [], fresh: [], last: null, on: null, replay: false, kind: '', blob: null, want: false, asked: new Set(), inView: true, busy: false };
   const box = $('reel'), frame = box?.querySelector('iframe');
   const key = (c) => `${c.game}:${c.turn}`;
   // A turn's highlight, made ready: fresh (just played on the board) plays next; older ones join the loop.
@@ -125,17 +129,34 @@ export function commentary({ prefix, sub, lines: linesOf, armyOfPid, max = 40, r
     let k = null, replay = false;
     if (P.fresh.length) { k = P.fresh.at(-1); P.fresh = []; }   // the newest (older fresh ones go round the loop)
     else if (P.ring.length) { const i = P.ring.indexOf(P.on); k = P.ring[(i + 1) % P.ring.length]; replay = true; }
+    else if (soFar()) return;
     else if (P.last) { k = P.last; replay = true; }
     if (!k || !P.docs.has(k)) return;
     if (!P.ring.includes(k) && reel.worth(P.docs.get(k).card)) { P.ring.push(k); P.ring.splice(0, P.ring.length - LOOP); }
     play(k, replay);
   }
-  function play(k, replay) {
+  // The turn on the board so far, as a clip (only up to the step the board has reached).
+  function soFar() {
+    const card = C.cards.get(C.on);
+    if (!reel?.soFar || !card || !(C.done > 0)) return false;
+    const upto = C.done === Infinity ? null : C.done, k = `${key(card)}@${upto}`;
+    P.busy = true;
+    Promise.resolve(reel.soFar(card, upto)).then((doc) => {
+      P.busy = false;
+      if (!doc?.steps?.length) { if (P.last && P.docs.has(P.last)) play(P.last, true); return; }
+      for (const old of [...P.docs.keys()]) if (old.includes('@') && old !== P.on) P.docs.delete(old);
+      P.docs.set(k, { doc, card });
+      play(k, true, 'so far');
+    }).catch(() => { P.busy = false; });
+    return true;
+  }
+  function play(k, replay, kind = replay ? 'replay' : 'highlight') {
     const { doc, card } = P.docs.get(k);
-    P.on = k; P.replay = replay;
+    P.on = k; P.replay = replay; P.kind = kind;
     box.hidden = false;
     box.style.setProperty('--army', armyOfPid(card.pid));
-    $('rlabel').innerHTML = `<b>Day ${esc(card.day)}</b> ${esc(card.name ?? '')} <span>${replay ? 'replay' : 'highlight'}</span>`;
+    // The reel's own tag names its day and player; this says what kind of clip it is.
+    $('rlabel').textContent = kind;
     if (!visible()) { P.want = true; return; }   // loaded when it comes on screen
     P.want = false;
     if (P.blob) URL.revokeObjectURL(P.blob);
@@ -160,7 +181,7 @@ export function commentary({ prefix, sub, lines: linesOf, armyOfPid, max = 40, r
   function wake() {
     const w = frame?.contentWindow?.__reel;
     if (!visible()) { w?.pause(); return; }
-    if (P.want && P.on) play(P.on, P.replay);
+    if (P.want && P.on && P.docs.has(P.on)) play(P.on, P.replay, P.kind);
     else if (w && !w.playing && !box.classList.contains('cut')) w.play();
   }
   return {

@@ -19,10 +19,22 @@ async function reelDoc(card) {
   try { pick = (await shotsOf(doc)).filter((sh) => (sh.to - 1) in captions).map((sh) => sh.from); } catch {}
   return { ...doc, captions, speakers: card.speakers ?? {}, pick };
 }
+// The turn on the board so far: its steps up to where the board is, and the lines said by then.
+async function soFar(card, upto) {
+  const doc = B.docs.get(card.turn) ?? (B.live?.turn === card.turn ? B.live : null);
+  if (!doc?.start || !doc.steps?.length) return null;
+  const steps = upto == null ? doc.steps : doc.steps.slice(0, upto);
+  if (!steps.length) return null;
+  const captions = Object.fromEntries(Object.entries(card.lines ?? {}).filter(([k, v]) => typeof v === 'string' && Number(k) < steps.length));
+  const cut = { ...doc, steps, captions, speakers: card.speakers ?? {} };
+  let pick = [];
+  try { pick = (await shotsOf(cut)).filter((sh) => (sh.to - 1) in captions).map((sh) => sh.from); } catch {}
+  return { ...cut, pick };
+}
 const worth = (c) => Object.keys(c.lines ?? {}).length > 0
   && (B.docs.get(c.turn)?.steps ?? []).some((st) => st.type === 'fire' || st.type === 'power');
 const cast = commentary({ prefix: 'b', sub: (c) => c.co ?? '', lines: (c) => linesFrom(c.lines, c.speakers, B.steps.get(c.turn)), armyOfPid,
-  reel: { doc: reelDoc, worth } });
+  reel: { doc: reelDoc, worth, soFar } });
 const empty = (text) => { $('bempty').textContent = text; };
 function onBoard(b) {
   if (!b || b.none) return;
@@ -32,6 +44,7 @@ function onBoard(b) {
   if (cast.newGame(b.game)) { B.steps.clear(); B.docs.clear(); load(); }
   if (Number.isInteger(b.turn)) {
     B.steps.set(b.turn, b.steps ?? []);
+    B.live = b;
     if (b.start && b.steps?.length) B.docs.set(b.turn, b);
     for (const t of [...B.docs.keys()].sort((x, y) => x - y).slice(0, -8)) B.docs.delete(t);
     // A turn just begun has no card from the relay yet: its lower third from the board meanwhile.
