@@ -17,6 +17,11 @@ function onBoard(b) {
   if (cast.newGame(b.game)) { B.steps.clear(); load(); }
   if (Number.isInteger(b.turn)) {
     B.steps.set(b.turn, b.steps ?? []);
+    // A turn just begun has no card from the relay yet: its lower third from the board meanwhile.
+    if (!cast.has(b.turn) && b.player != null) {
+      const co = b.start?.players?.find((p) => String(p.id) === String(b.player))?.co;
+      cast.card({ game: b.game, turn: b.turn, day: b.day, pid: b.player, name: b.names?.[b.player], co: /^fl\u0061k$/i.test(co ?? '') ? null : co, final: false, lines: {} });
+    }
     for (const t of [...B.steps.keys()].sort((x, y) => x - y).slice(0, -40)) B.steps.delete(t);
     cast.redraw(b.turn);
   }

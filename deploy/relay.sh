@@ -44,6 +44,18 @@ if [[ -n $CARDS_URL ]] && gcloud secrets describe $CARD_SECRET --project $P >/de
   SECRETS+=("TURN_CARD_TOKEN=${CARD_SECRET}:latest")
   ENVS+=("TURN_CARDS=$CARDS_URL/turn-card")
 fi
+# Recap Shorts (server/recaps.py): the recap service's POST /short, its token, and Cloud Run's
+# invoker role for this relay's account (the call carries the relay's Google identity token).
+REEL_SVC=flakintelligence-reel REEL_SECRET=reel-token
+REEL_URL=$(gcloud run services describe $REEL_SVC --project $P --region $R --format 'value(status.url)' 2>/dev/null || true)
+if [[ -n $REEL_URL ]] && gcloud secrets describe $REEL_SECRET --project $P >/dev/null 2>&1; then
+  gcloud secrets add-iam-policy-binding $REEL_SECRET --project $P --member serviceAccount:$SA \
+    --role roles/secretmanager.secretAccessor >/dev/null
+  gcloud run services add-iam-policy-binding $REEL_SVC --project $P --region $R --member serviceAccount:$SA \
+    --role roles/run.invoker >/dev/null
+  SECRETS+=("REEL_TOKEN=${REEL_SECRET}:latest")
+  ENVS+=("SHORTS_URL=$REEL_URL/short" "SHORT_NARRATOR=${SHORT_NARRATOR:-caster}")
+fi
 if (( ${#SECRETS[@]} )); then SECRETS=(--set-secrets "${(j:,:)SECRETS}"); fi
 # Build with BuildKit + a registry layer cache (cloudbuild.yaml), then deploy the image.
 REPO=$R-docker.pkg.dev/$P/cloud-run-source-deploy

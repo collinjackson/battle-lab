@@ -13,7 +13,7 @@ WATER=$HERE/web/awbw-water.json   # AWBW sprite-sheet coordinates: made locally,
 [[ -f $WATER ]] || python3 -I $HERE/tools/awbw_water.py
 OUT=$HERE/deploy/out/battle-lab          # kept between runs: it holds the .vercel link
 mkdir -p $OUT; find $OUT -mindepth 1 -maxdepth 1 ! -name .vercel -exec rm -rf {} +
-cp $HERE/web/index.html $HERE/web/exhibition.html $HERE/web/lab.js $HERE/web/lab.css $HERE/web/exhibition.js $HERE/web/commentary.js $HERE/web/battleground.js \
+cp $HERE/web/index.html $HERE/web/exhibition.html $HERE/web/lab.js $HERE/web/lab.css $HERE/web/exhibition.js $HERE/web/commentary.js $HERE/web/battleground.js $HERE/web/recaps.js \
    $HERE/web/awbw-water.json $HERE/web/sound.js $HERE/web/favicon.svg $OUT/
 cp -R $HERE/vendor/libaw $OUT/libaw
 mkdir -p $OUT/sfx $OUT/music && cp -R $HERE/web/sfx/cc0 $OUT/sfx/cc0 && cp -R $HERE/web/music/cc0 $OUT/music/cc0   # the CC0 effects and music (their READMEs)
@@ -23,7 +23,7 @@ cat > $OUT/vercel.json <<'JSON'
 { "cleanUrls": true,
   "redirects": [{ "source": "/exhibition", "destination": "/arena", "permanent": true }],
   "headers": [
-  { "source": "/(index.html|arena|arena.html|exhibition|exhibition.html|lab.js|lab.css|exhibition.js|commentary.js|battleground.js|config.js)?", "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }] }
+  { "source": "/(index.html|arena|arena.html|exhibition|exhibition.html|lab.js|lab.css|exhibition.js|recaps.js|commentary.js|battleground.js|config.js)?", "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }] }
 ] }
 JSON
 cd $OUT && vercel deploy --prod --yes

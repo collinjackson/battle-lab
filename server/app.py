@@ -866,6 +866,7 @@ def make_app(store=None, background=True):
     app.router.add_get("/exhibition.js", page_file("exhibition.js"))
     app.router.add_get("/commentary.js", page_file("commentary.js"))
     app.router.add_get("/battleground.js", page_file("battleground.js"))
+    app.router.add_get("/recaps.js", page_file("recaps.js"))
     app.router.add_get("/arena", page_file("exhibition.html"))
     app.router.add_get("/exhibition", arena_redirect)   # the page's first address, kept for shared links
     app.router.add_get("/exhibition.html", page_file("exhibition.html"))
