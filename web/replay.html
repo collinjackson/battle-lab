@@ -78,6 +78,15 @@
   #rmsg .sub { display: block; font-size: 13px; font-weight: 400; opacity: .8; margin-top: 6px; }
   #rmsg .spin { display: inline-block; width: 12px; height: 12px; margin-right: 8px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -1px; }
   @keyframes spin { to { transform: rotate(360deg); } }
+  .live-badge { display: inline-flex; align-items: center; gap: 5px; margin-left: 6px; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 700;
+    letter-spacing: .04em; text-transform: uppercase; color: #fff; background: #d62f2f; vertical-align: 1px; }
+  .live-badge[hidden] { display: none; }
+  .live-badge[data-state="live"]::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #fff; animation: pulse 1.6s ease-in-out infinite; }
+  .live-badge[data-state="over"] { background: var(--muted); }
+  .live-badge[data-state="lost"] { background: var(--chip); color: var(--ink); border: 1px solid var(--line); }
+  @keyframes pulse { 50% { opacity: .3; } }
+  #rcard .livenote { font-size: 13px; margin: 8px 0 0; color: var(--muted); }
+  #rcard .livenote[hidden] { display: none; }
   #side > .credit { color: var(--muted); font-size: 12px; }
   @media (max-width: 900px) {
     main.rp { grid-template-columns: minmax(0, 1fr); }
@@ -130,15 +139,16 @@
         <button id="r-load-go" type="submit">Load</button>
       </form>
       <p class="err" id="r-load-err" role="alert" hidden></p>
-      <p class="hint" id="r-load-hint">Any finished game: its number (games_id) or its address on AWBW.</p>
+      <p class="hint" id="r-load-hint">Any game: its number (games_id) or its address on AWBW. Games still being played are followed live (not fog games).</p>
     </section>
     <section class="card" id="rcard" aria-label="The game">
-      <span class="k" id="r-kind"></span>
+      <span class="k" id="r-kind"></span> <span class="live-badge" id="r-live" data-state="live" hidden>Live</span>
       <h2 id="r-title">Replay</h2>
       <p class="res" id="r-result"></p>
       <p class="meta" id="r-meta"></p>
       <ul class="roster" id="r-roster"></ul>
       <p class="links" id="r-links"></p>
+      <p class="livenote" id="r-livenote" role="status" hidden></p>
     </section>
     <section class="card" id="rnow" aria-label="The moment shown" hidden>
       <p class="now" id="r-now"></p>

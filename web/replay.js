@@ -4,7 +4,10 @@
 // The game is the recap's "replay": the recap service's game storyboard (Arena) or the relay's own
 // (Battleground, /replay.json on the relay; server/replays.py). &game=URL plays any game storyboard.
 // ?awbw=GAMES_ID plays any finished AWBW game: the relay fetches it once and keeps its storyboard
-// (/awbw-replay/ID.json; server/awbw_games.py), answering 202 while it fetches.
+// (/awbw-replay/ID.json; server/awbw_games.py), answering 202 while it fetches. A game still being
+// played (or one the mirror doesn't have yet) is followed live instead: the relay's /awbw-live/ID
+// websocket sends the game so far, then its turns as they grow (server/live_games.py), and the
+// board takes them in place (libaw's __game.update). Never a fog game.
 import { matchup, outcome, teamsOf, teamName, isTeamGame } from './recap-text.js';
 
 const RELAY = (window.BATTLE_LAB_RELAY || '').replace(/\/$/, '');
@@ -49,7 +52,6 @@ $('r-awbw').addEventListener('input', () => { $('r-load-err').hidden = true; });
 // Why an AWBW game can't be shown, in words.
 function why(status, body) {
   if (status === 404) return 'That game isn’t available yet: Battle Lab gets replays from the awbw.mooo.com mirror, and it doesn’t have this one. Check the number, or try again later.';
-  if (status === 409) return 'That game isn’t finished yet (or the mirror’s copy is from before it ended). Battle Lab only replays finished games, so nothing hidden or live is shown. Try again later.';
   if (status === 503) return 'Battle Lab is busy fetching other games. Try again in a minute or two.';
   if (status === 400) return 'That isn’t an AWBW game number.';
   return body?.message || 'Battle Lab couldn’t load that game. Try again later.';
@@ -76,6 +78,7 @@ async function awbw(id) {
                replay: URL.createObjectURL(new Blob([text], { type: 'application/json' })) };
     }
     const body = await res.json().catch(() => ({}));
+    if (res.status === 404 || res.status === 409) return live(id);
     if (res.status !== 202) {
       fail(why(res.status, body));
       $('r-load-err').hidden = false; $('r-load-err').textContent = why(res.status, body);
@@ -87,6 +90,62 @@ async function awbw(id) {
         : 'The first time a game is loaded it’s fetched from the awbw.mooo.com mirror, slowly on purpose. After that it’s instant.');
     await sleep(2500);
   }
+}
+
+// A game in progress, live: resolves with the game once the relay has it (null if it can't be
+// followed); later turns go to the board as they come.
+const LIVE = { G: null, doc: null, ended: false, ws: null };
+function live(id) {
+  loading('Checking whether the game is being played…', 'Games in progress are followed live from AWBW: one connection for everyone watching.');
+  const base = (RELAY || location.origin).replace(/^http/, 'ws');
+  return new Promise((done) => {
+    let got = false;
+    const ws = LIVE.ws = new WebSocket(`${base}/awbw-live/${id}`);
+    const stop = (text) => { if (!got) { fail(text); $('r-load-err').hidden = false; $('r-load-err').textContent = text; done(null); } };
+    ws.onmessage = (e) => {
+      let m; try { m = JSON.parse(e.data); } catch { return; }
+      if (m.type === 'status') { if (!got) loading(m.message, 'Games in progress are followed live from AWBW: one connection for everyone watching.'); }
+      else if (m.type === 'finished') { LIVE.ended = true; location.reload(); }
+      else if (m.type === 'error') { LIVE.ended = true; if (got) liveState('lost', m.message); else stop(m.message); }
+      else if (m.type === 'over') { LIVE.ended = true; liveState('over'); }
+      else if (m.type === 'game') {
+        LIVE.doc = m.game;
+        if (got) { liveApply(); return; }
+        got = true;
+        const meta = m.game.meta ?? {};
+        done({ ...meta, kind: 'awbw', live: true, game: Number(id), players: (meta.players ?? []).map((p) => ({ ...p, co: coName(p.co), tag: coName(p.tag) })),
+               replay: URL.createObjectURL(new Blob([JSON.stringify(m.game)], { type: 'application/json' })) });
+      } else if (m.type === 'turns' && LIVE.doc) {
+        LIVE.doc = { ...LIVE.doc, turns: LIVE.doc.turns.slice(0, m.from).concat(m.turns) };
+        LIVE.dirty = true;
+        liveApply();
+      }
+    };
+    ws.onclose = () => {
+      if (!got) stop('Battle Lab couldn’t follow this game live. Try again later.');
+      else if (!LIVE.ended) liveState('lost');
+    };
+  });
+}
+// The board takes the game as it is now; a reader at the newest moment is carried along.
+let applying = Promise.resolve();
+function liveApply() {
+  const G = LIVE.G;
+  if (!G) return;
+  applying = applying.then(async () => {
+    const i = G.info(), atEnd = i.index >= i.total - 1 && !i.playing;
+    await G.update(LIVE.doc);
+    if (atEnd && G.info().index < G.game.total - 1) G.play();
+  }).catch((e) => console.warn('live update', e));
+}
+// The badge and note: Live, the game over, or the connection lost (a snapshot).
+function liveState(state, why) {
+  const b = $('r-live'), n = $('r-livenote');
+  b.hidden = false; n.hidden = state === 'live';
+  b.dataset.state = state;
+  b.textContent = { live: 'Live', over: 'Game over', lost: 'Snapshot' }[state];
+  if (state === 'over') n.textContent = 'The game just ended, so Battle Lab stopped following it. Its full replay will be here once the awbw.mooo.com mirror has it.';
+  if (state === 'lost') { n.replaceChildren(`${why ? `${why} ` : 'The live connection was lost. '}This is a snapshot: `, el('a', { href: location.href, textContent: 'reload for the latest' }), '.'); }
 }
 
 async function recap() {
@@ -126,7 +185,7 @@ function card(r) {
 }
 let size = '';
 function meta(r) {
-  $('r-meta').textContent = [r.kind === 'awbw' ? r.title : '', r.map, size, r.days ? `${r.days} days` : '', fmtDay(r.finished)].filter(Boolean).join(' · ');
+  $('r-meta').textContent = [r.kind === 'awbw' ? r.title : '', r.map, size, r.days ? (r.live ? `Day ${r.days}` : `${r.days} days`) : '', fmtDay(r.finished)].filter(Boolean).join(' · ');
 }
 
 if (q.has('awbw')) {
@@ -147,6 +206,8 @@ function start(r) {
   const p = new URLSearchParams({ capture: '1', art: look.art, face: 'sides', pad: 'even', anim: look.anim ? '1' : '0', shoals: look.shoals,
     hp: look.hp ? 'bars' : '', wheel: 'zoom', water: `${location.origin}/awbw-water.json`, game });
   for (const k of ['turn', 'step', 'view']) if (q.get(k)) p.set(k, q.get(k));
+  if (r.live && !q.get('turn')) { p.set('turn', '99999'); p.set('step', '99999'); }   // a live game opens at its newest moment
+  if (r.live) liveState('live');
   const f = el('iframe', { title: 'The game', src: `/libaw/web/replay.html?${p}` });
   f.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;border:0';
   $('rview').prepend(f);
@@ -180,6 +241,7 @@ function paint(f) {
 function hook(f, w, r) {
   const G = w.__game, RP = w.__replay;
   $('rmsg').hidden = true;
+  if (r.live) { LIVE.G = G; if (LIVE.dirty) liveApply(); }
   $('rbar').hidden = $('rnow').hidden = $('zoom').hidden = false;
   // On a phone the board's frame takes the board's own shape (libaw sets it on its SVG).
   const svg = f.contentDocument.getElementById('board');
@@ -203,7 +265,7 @@ function hook(f, w, r) {
   // The timeline: a segment per turn in its player's colour, as long as its actions; days marked.
   let built = '';
   function timeline() {
-    const key = `${$('r-days').clientWidth}`;
+    const key = `${$('r-days').clientWidth}|${G.game.total}|${G.game.turns.length}`;
     if (built === key) return;
     built = key;
     const turns = G.timeline(), total = turns.reduce((a, t) => a + t.size, 0);
@@ -283,8 +345,9 @@ function hook(f, w, r) {
       const p = i.players.find((x) => x.name === li.dataset.name);
       if (p) li.querySelector('.dot').style.background = p.colour;
     }
+    if (r.live) { r.days = i.day; meta(r); }
     clearTimeout(urlT);
-    urlT = setTimeout(() => {
+    if (!r.live) urlT = setTimeout(() => {
       const u = new URL(location.href);
       u.searchParams.set('turn', i.turn + 1); u.searchParams.set('step', i.k);
       if (G.viewer.pid == null) u.searchParams.delete('view'); else u.searchParams.set('view', G.viewer.id);

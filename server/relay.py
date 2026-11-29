@@ -121,6 +121,21 @@ class Walker:
         self.current = None              # (turn index, data) of the turn in progress, as fetched
         self.turns = {}                  # turn index -> data of every finished turn fetched (for its recap)
 
+    def resume(self, turns):
+        """Start after finished turns already kept ({index: data}, from 0 with none missing), so a
+        walk fetches only what came after them. Returns how many were taken."""
+        n = 0
+        while n in turns:
+            nt = next_turn(turns[n])
+            if not nt:
+                break
+            self.turns[n] = turns[n]
+            self.finished = (n, turns[n])
+            self.seen.add(nt)
+            self.cursor = (n + 1, nt[0], nt[1])
+            n += 1
+        return n
+
     def payload(self):
         n, day, pid = self.cursor
         return {"gameId": self.gid, "turn": n, "turnDay": day, "turnPId": pid, "initial": n == 0}

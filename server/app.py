@@ -25,6 +25,9 @@
                       "pending": [...]}; ?kind= to filter); server/recaps.py
   GET  /replay.json?id=battleground-GAME  a Battleground game's whole-game replay (libaw game
                       storyboard, from the relay's own turns; server/replays.py), for /replay
+  GET  /awbw-replay/GAME.json  any finished AWBW game's replay (server/awbw_games.py)
+  GET  /awbw-live/GAME  websocket: an AWBW game still being played, followed live while someone
+                      watches (server/live_games.py; never a fog game)
   GET  /replay?id=RECAP_ID  the replay page: a recap's game, every turn, scrubbable
   POST /recap-play.json?id=ID  one play of a Short (no cookies; repeats from an address within an hour don't count)
   GET  /health
@@ -49,6 +52,7 @@ import relay  # noqa: E402
 import recaps  # noqa: E402
 import replays  # noqa: E402
 import awbw_games  # noqa: E402
+import live_games  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / "web"
@@ -790,6 +794,48 @@ async def awbw_replay(r):
     return web.json_response(body, status=status, headers={"Cache-Control": "no-store"})
 
 
+class LiveViewer:
+    def __init__(self, ws):
+        self.ws = ws
+
+    async def send(self, msg):
+        await self.ws.send_str(msg)
+
+    async def close(self):
+        await self.ws.close()
+
+
+async def awbw_live(r):
+    """An AWBW game in progress, live (server/live_games.py): one AWBW connection per game for
+    everyone watching it, open while anyone is."""
+    gid = r.match_info.get("gid", "")
+    ws = web.WebSocketResponse(heartbeat=30)
+    await ws.prepare(r)
+    if not awbw_games.GID.fullmatch(gid):
+        await ws.send_str(json.dumps({"type": "error", "code": "bad_id", "message": "That isn’t an AWBW game id."}))
+        await ws.close()
+        return ws
+    gid = str(int(gid))
+    if await asyncio.get_running_loop().run_in_executor(None, r.app["awbw"].stored, gid):
+        await ws.send_str(json.dumps({"type": "finished"}))   # its replay is ready: /awbw-replay/GAME.json
+        await ws.close()
+        return ws
+    live, viewer = r.app["live"], LiveViewer(ws)
+    try:
+        f = live.join(gid, viewer)
+    except live_games.Refused as e:
+        await ws.send_str(json.dumps({"type": "error", "code": e.code, "message": e.message}))
+        await ws.close()
+        return ws
+    try:
+        await f.welcome(viewer)
+        async for _ in ws:
+            pass   # viewers have nothing to say
+    finally:
+        live.leave(f, viewer)
+    return ws
+
+
 async def recap_play(r):
     """One play of a Short: counted once an hour per address (kept in memory only), no cookies."""
     addr = (r.headers.get("X-Forwarded-For") or r.remote or "").split(",")[0].strip()
@@ -855,7 +901,7 @@ async def healthz(r):
     tasks = r.app.get("tasks") or []
     return json_resp({"ok": all(not t.done() for t in tasks), "heard_s": round(time.time() - hub.heard) if hub.heard else None,
                       "board_s": round(time.time() - hub.board_at) if hub.board_at else None, "viewers": len(hub.clients),
-                      "season_markets": len(hub.season.ids)})
+                      "season_markets": len(hub.season.ids), "live": r.app["live"].doc()})
 
 
 async def water_json(r):
@@ -903,6 +949,8 @@ def make_app(store=None, background=True):
     app = web.Application(middlewares=[cors], client_max_size=INGEST_MAX)
     app["hub"] = Hub(store or make_store(os.environ.get("STORE", str(ROOT / "var"))))
     app["awbw"] = awbw_games.AwbwGames(app["hub"].store, BIN)
+    app["live"] = live_games.LiveGames(app["hub"].store, app["hub"].replays, BIN, on_finished=app["awbw"].recheck)
+    app.on_cleanup.append(lambda a: a["live"].close())
     app.router.add_get("/ws", ws_handler)
     app.router.add_get("/board.json", board_json)
     app.router.add_get("/season.json", season_json)
@@ -911,6 +959,7 @@ def make_app(store=None, background=True):
     app.router.add_post("/recap-play.json", recap_play)
     app.router.add_get("/replay.json", replay_json)
     app.router.add_get("/awbw-replay/{gid}.json", awbw_replay)
+    app.router.add_get("/awbw-live/{gid}", awbw_live)
     app.router.add_get("/exhibition.json", exhibition_json)
     app.router.add_get("/exhibition-chat.json", exhibition_chat_json)
     app.router.add_get("/exhibition-leaderboard.json", exhibition_lb_json)

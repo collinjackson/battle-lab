@@ -70,7 +70,7 @@ plays fine without it.
   −, + and Fit, the wheel or a pinch, and drag to look around. A Battleground game's replay is made
   from the relay's own copies of its turns (`server/replays.py`: it keeps each turn as it's played,
   and asks AWBW for nothing more); turns it never saw are skipped, with a note where they were.
-- **Any finished AWBW game** (`/replay?awbw=GAME_ID`, or the **Load AWBW game** box on the Replay
+- **Any AWBW game** (`/replay?awbw=GAME_ID`, or the **Load AWBW game** box on the Replay
   page, which takes a game number or an AWBW link): the relay fetches the game once and keeps its
   replay, so it's instant after that (`server/awbw_games.py`, `GET /awbw-replay/GAME_ID.json`).
   - The replay comes only from [awbw.mooo.com](https://awbw.mooo.com/), a public mirror of AWBW's
@@ -78,7 +78,17 @@ plays fine without it.
     load on AWBW light. A game the mirror doesn't have yet is "not available yet": try again later.
     The players' names come from the record itself; AWBW is asked only for a map's terrain, which
     the zip lacks, once a map.
-  - Only finished games: a game still being played is refused, so nothing hidden or live is shown.
+  - A game still being played (one the mirror doesn't have finished) is **followed live** instead
+    (`server/live_games.py`, the `/awbw-live/GAME_ID` websocket): the page shows a **Live** badge
+    and the timeline's end grows as moves are made. The relay loads the game's history once from
+    AWBW's replay API (a turn a request, a second apart; finished turns are kept, so following it
+    again fetches only what's new), then follows AWBW's live feed, as it does Battleground's game.
+    - One AWBW connection per game, shared by everyone watching it, open only while someone is:
+      it closes 45 s after the last viewer leaves. At most 5 games at once; more is "busy".
+    - Never a fog game: those are refused before anything is shown, and replay once finished.
+    - When the game ends the relay stops following it; its replay then comes from the mirror.
+    - If the connection drops, the page keeps what it has as a snapshot: reload for the latest.
+    - A 429 from AWBW pauses every live game for 15 minutes.
   - Polite on purpose: one request at a time, 3 s apart, at most 60 an hour, a
     User-Agent naming Battle Lab, and failures remembered for a while. When it's busy, the page
     says so; try again in a minute.

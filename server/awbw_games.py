@@ -223,6 +223,15 @@ class AwbwGames:
         self._start()
         return 202, {"status": "queued", "message": self.jobs[gid]["message"], "position": self._position(gid)}
 
+    def recheck(self, gid):
+        """A game followed live just ended: the next request asks the mirror again, instead of
+        waiting out a refusal from while it was being played. Blocking (the ledger)."""
+        gid = str(int(gid))
+        self.refused.pop(gid, None)
+        led = self.ledger(gid)
+        if led.get("code") in (NOT_AVAILABLE, NOT_FINISHED):
+            self._note(gid, retry_after=None, code=None)
+
     def _position(self, gid):
         try:
             return list(self.queue).index(gid) + 1
