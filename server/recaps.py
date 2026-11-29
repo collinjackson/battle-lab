@@ -17,7 +17,7 @@ Env: SHORTS_URL (the recap service's POST /short), REEL_TOKEN (its token, sent a
 the call also carries the relay's Google identity token, which the service's Cloud Run IAM wants),
 SHORT_NARRATOR (a voice, or "off"), RECAP_BACKFILL_H (how far back a fresh relay picks up settled
 games, default 3 hours). Without SHORTS_URL nothing is made, and the index is served as it is."""
-import asyncio, gzip, hashlib, json, os, time
+import asyncio, gzip, hashlib, json, os, re, time
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
@@ -42,6 +42,17 @@ def parse_time(s):
         return datetime.fromisoformat(str(s).replace("Z", "+00:00")).timestamp()
     except Exception:
         return None
+
+
+def tidy(r):
+    """An index entry as the page shows it: a CO named Flak goes unnamed (Battle Lab never names it),
+    and one winner "wins"."""
+    r = {**r, "players": [{**p, "co": None if re.search(r"flak", str(p.get("co") or ""), re.I) else p.get("co")}
+                          for p in r.get("players") or []]}
+    res = str(r.get("result") or "")
+    if res.endswith(" win.") and " and " not in res and "," not in res:
+        r["result"] = res[:-5] + " wins."
+    return r
 
 
 class Recaps:
@@ -75,7 +86,7 @@ class Recaps:
 
     def doc(self, kind=None):
         rows = [r for r in self.index if not kind or r.get("kind") == kind]
-        return {"recaps": [{**r, "plays": self.plays.get(r["id"], 0)} for r in rows],
+        return {"recaps": [{**tidy(r), "plays": self.plays.get(r["id"], 0)} for r in rows],
                 "pending": [{"id": j["id"], "kind": j["kind"], "game": j["game"]} for j in self.queue]}
 
     # Games that ended --------------------------------------------------------------------------

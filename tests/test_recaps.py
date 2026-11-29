@@ -70,6 +70,13 @@ def test_battleground_results_since_the_backfill_window():
     assert [j["game"] for j in r.queue] == [1] and r.payloads["battleground-1"]() == {"0": {}}
 
 
+def test_the_page_never_sees_a_co_named_flak():
+    r = recaps.Recaps(Mem())
+    r.index = [{"id": "battleground-1", "result": "Ann win.", "players": [{"name": "Ann", "co": "Jake"}, {"name": "Bo", "co": "Flak"}]}]
+    e = r.doc()["recaps"][0]
+    assert [p["co"] for p in e["players"]] == ["Jake", None] and e["result"] == "Ann wins."
+
+
 if __name__ == "__main__":
     for k, f in list(globals().items()):
         if k.startswith("test_"):
