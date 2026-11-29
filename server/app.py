@@ -5,6 +5,9 @@
   GET  /board.json    the stream game's last finished turn as a libaw storyboard ({"fog": true}
                       for fog games, {"none": true} before the first board), plus "age": seconds since it was made
   GET  /season.json   the bots' season leaderboard
+  GET  /commentary.json  the stream game's live commentary so far ({"game", "cards": [...]}, newest
+                      last; a card: {turn, day, pid, name, co, country, lines: {step: text},
+                      speakers: {step: CO}, final, headline once final})
   GET  /exhibition.json  the exhibition game's board ({"none": true} without one): an external
                       game feed (EXHIBITION_FEED), e.g. bot vs bot games played off AWBW
   GET  /exhibition-chat.json  that game's team chat so far ({"game", "lines": [...]})
@@ -24,6 +27,9 @@ STORE (a local dir, default ./var; or gs://bucket/prefix), LIBAW_WEB (vendored l
 EXHIBITION_ONLY=1 (follow that feed only: no Battleground, no AWBW), EXHIBITION_FEED (an external game feed: Server-Sent Events, each event {"type": "board", "board":
 <libaw storyboard of the turn so far>}; the relay follows it and rebroadcasts it as "exhibition"),
 EXHIBITION_TOKEN (a secret: turns on POST /exhibition/ingest, the push form of the same feed).
+TURN_CARDS (the turn-card service's POST URL) and TURN_CARD_TOKEN (its bearer token): live
+commentary on the stream game; boards then go out BOARD_DELAY (15) s late, so each line is ready
+before the board reaches its move. Never for a fog game.
 Run one instance only: it is the one poller AWBW sees.
 """
 import asyncio, hmac, json, os, subprocess, sys, tempfile, time
@@ -44,6 +50,14 @@ OWN_GAME = int(os.environ["GAME"]) if os.environ.get("GAME", "").strip().isdigit
 EXHIBITION_FEED = os.environ.get("EXHIBITION_FEED", "").strip() or None
 EXHIBITION_TOKEN = os.environ.get("EXHIBITION_TOKEN", "").strip() or None
 REELS_KEPT = 30                  # turn reels kept for the exhibition game
+TURN_CARDS = os.environ.get("TURN_CARDS", "").strip() or None
+TURN_CARD_TOKEN = os.environ.get("TURN_CARD_TOKEN", "").strip() or None
+CAST_ON = bool(TURN_CARDS and TURN_CARD_TOKEN)
+# Boards go out this late (s) with commentary on: a chunk of a turn is captioned GATHER s after its
+# first move arrives, and the call takes a few seconds more.
+BOARD_DELAY = float(os.environ.get("BOARD_DELAY", "15")) if CAST_ON else 0.0
+GATHER = 4.0
+CAST_KEPT = 30                   # turns of commentary kept for the stream game
 INGEST_MAX = 16 * 1024 * 1024   # one push (a batch of boards; a big map's storyboard is a few hundred KB)
 
 
@@ -112,11 +126,133 @@ def storyboard(turn):
         os.unlink(path)
 
 
+class Cast:
+    """Live commentary on the stream game: each turn captioned in chunks as it's played, by the
+    turn-card service (TURN_CARDS). A chunk goes GATHER s after its first new move, with the turn
+    so far, what was already said and the game's last few headlines; its lines (keyed by step) go
+    to viewers at once, ahead of the board (BOARD_DELAY), and the page shows each as the board
+    reaches it. A turn's end (the next turn's first board, or the game's end) sends a last chunk
+    for its headline. Never a fog game (the relay never has its board). Kept in the store
+    (commentary.json), so a restart neither loses nor repeats a line."""
+
+    def __init__(self, hub, post=None):
+        self.hub, self.http, self.post = hub, None, post or self._post
+        self.game, self.cards, self.work = None, {}, {}
+        try:
+            saved = json.loads(hub.store.read("commentary.json") or "null")
+            if saved and saved.get("cards"):
+                self.game = saved.get("game")
+                self.cards = {int(c["turn"]): c for c in saved["cards"]}
+                for t, c in self.cards.items():
+                    self.work[t] = {"doc": None, "upto": c.get("upto", 0), "task": None, "end": c.get("final", False)}
+        except Exception as e:
+            log("commentary: saved one unreadable:", e)
+
+    def doc(self):
+        return {"game": self.game, "cards": [self._public(self.cards[t]) for t in sorted(self.cards)]}
+
+    @staticmethod
+    def _public(c):
+        return {k: v for k, v in c.items() if k != "upto"}
+
+    def feed(self, doc):
+        """A new board (real time): caption what's new, end the turns before it."""
+        if not CAST_ON or doc.get("none") or doc.get("fog") or (doc.get("start") or {}).get("fog") or not isinstance(doc.get("turn"), int):
+            return
+        if str(doc.get("game")) != str(self.game):
+            self.game, self.cards, self.work = doc.get("game"), {}, {}
+        t = doc["turn"]
+        for u, w in self.work.items():
+            if u < t and not w["end"]:
+                w["end"] = True
+                self._kick(u, 0)
+        w = self.work.setdefault(t, {"doc": None, "upto": 0, "task": None, "end": False})
+        w["doc"] = doc
+        if doc.get("over") and not doc.get("live"):
+            w["end"] = True
+        if len(doc.get("steps") or []) > w["upto"] or (w["end"] and not (self.cards.get(t) or {}).get("final")):
+            self._kick(t, 0 if w["end"] else GATHER)
+        for u in sorted(self.work)[:-CAST_KEPT]:
+            self.work.pop(u, None); self.cards.pop(u, None)
+
+    def _kick(self, t, wait):
+        w = self.work.get(t)
+        if w and w["doc"] is not None and not (w["task"] and not w["task"].done()):
+            w["task"] = asyncio.ensure_future(self._run(t, wait))
+
+    def context(self, t):
+        return [f"Day {c.get('day')}, {c.get('name')}: {c['headline']}" for u, c in sorted(self.cards.items())
+                if u < t and c.get("headline")][-4:]
+
+    async def _run(self, t, wait):
+        game = self.game
+        await asyncio.sleep(wait)
+        while str(game) == str(self.game) and t in self.work:
+            w = self.work[t]
+            doc, end = w["doc"], w["end"]
+            n = len(doc.get("steps") or [])
+            card = self.cards.get(t) or {}
+            if n <= w["upto"] and (card.get("final") or not end):
+                return
+            said = dict(card.get("lines") or {})
+            body = {"mode": "battleground", "storyboard": doc, "start": w["upto"], "said": said, "final": end,
+                    "context": self.context(t)}
+            got = await self.post(body)
+            if str(game) != str(self.game) or t not in self.work:
+                return
+            w["upto"] = n
+            if got is None and not end:
+                continue   # the service failed: those moves go without lines
+            got = got or {}
+            new = {str(k): str(v)[:200] for k, v in (got.get("lines") or {}).items() if str(k).isdigit()}
+            spk = {str(k): str(v)[:40] for k, v in (got.get("speakers") or {}).items() if str(k) in new}
+            g = got.get("card") or {}
+            pid = str(doc.get("player"))
+            me = next((p for p in (doc.get("start") or {}).get("players") or [] if str(p.get("id")) == pid), {})
+            card = {"game": doc.get("game"), "turn": t, "day": doc.get("day"), "pid": doc.get("player"),
+                    "name": (doc.get("names") or {}).get(pid), "co": me.get("co"),
+                    "country": (doc.get("countries") or {}).get(pid),
+                    "lines": {**said, **new}, "speakers": {**(card.get("speakers") or {}), **spk},
+                    "final": end, "steps": n, "upto": n}
+            if end:
+                h = g.get("headline")
+                card["headline"] = str(h)[:200] if isinstance(h, str) and h.strip() else None
+            if card != self.cards.get(t):
+                self.cards[t] = card
+                await self.hub.send(json.dumps({"type": "commentary", "card": self._public(card)}))
+                try:
+                    await asyncio.get_running_loop().run_in_executor(None, self.hub.store.write, "commentary.json",
+                                                                     json.dumps({"game": self.game, "cards": list(self.cards.values())}))
+                except Exception as e:
+                    log("commentary: save failed:", e)
+            if end:
+                return
+
+    async def _post(self, body):
+        import gzip
+        try:
+            data = await asyncio.get_running_loop().run_in_executor(None, lambda: gzip.compress(json.dumps(body).encode()))
+            async with self.http.post(TURN_CARDS, data=data, timeout=ClientTimeout(total=25),
+                                      headers={"Authorization": f"Bearer {TURN_CARD_TOKEN}", "Content-Type": "application/json",
+                                               "Content-Encoding": "gzip"}) as r:
+                doc = await r.json(content_type=None) if r.status == 200 else None
+            if not doc or doc.get("error"):
+                log("commentary:", (doc or {}).get("error") or f"HTTP {r.status}")
+                return None
+            return doc
+        except Exception as e:
+            log(f"commentary: call failed ({type(e).__name__}: {e})")
+            return None
+
+
 class Hub:
     def __init__(self, store):
         self.season = relay.Season(store, os.environ.get("SEASON", "season-1"), int(os.environ.get("SEASON_START", "14508")))
         self.store = store
-        self.board = {"none": True}
+        self.board = {"none": True}   # the newest board, as AWBW has it
+        self.shown, self.shown_at = {"none": True}, 0.0   # what viewers have: BOARD_DELAY s behind
+        self.seq = self.shown_seq = 0
+        self.cast = Cast(self)
         self.exhibition = {"none": True}   # the external feed's game (bot exhibitions), if any
         self.exhibition_at = 0.0
         self.exhibition_chat = []          # the exhibition game's team chat so far
@@ -145,11 +281,13 @@ class Hub:
             saved = json.loads(store.read("board.json") or "null")
             if saved and saved.get("board"):
                 self.board, self.board_at = saved["board"], float(saved.get("at") or 0)
+                self.shown, self.shown_at = self.board, self.board_at
         except Exception as e:
             log("board: saved one unreadable:", e)
         if OWN_GAME:
             if str(self.board.get("game")) != str(OWN_GAME):
                 self.board, self.board_at = {"none": True}, 0.0
+                self.shown, self.shown_at = self.board, 0.0
             self.target = (OWN_GAME, 0, False)
 
     async def send(self, msg):
@@ -184,6 +322,20 @@ class Hub:
             await asyncio.get_running_loop().run_in_executor(None, self.store.write, "board.json", json.dumps({"board": doc, "at": self.board_at}))
         except Exception as e:
             log("board: save failed:", e)
+        self.cast.feed(doc)
+        # Viewers get it BOARD_DELAY s later (the commentary's head start), in order; a new game, a
+        # fog game or a first board at once.
+        self.seq += 1
+        seq, s = self.seq, self.shown
+        if not BOARD_DELAY or doc.get("fog") or doc.get("none") or s.get("none") or s.get("fog") or s.get("game") != doc.get("game"):
+            await self.publish(seq, doc)
+        else:
+            asyncio.get_running_loop().call_later(BOARD_DELAY, lambda: asyncio.ensure_future(self.publish(seq, doc)))
+
+    async def publish(self, seq, doc):
+        if seq <= self.shown_seq:
+            return   # overtaken (a new game went out at once)
+        self.shown_seq, self.shown, self.shown_at = seq, doc, time.time()
         await self.send(json.dumps({"type": "board", "board": doc, "age": 0}))
 
     async def set_turn(self, key, at, left):
@@ -223,7 +375,7 @@ class Hub:
     def board_age(self):
         """Seconds since the board was made, so a viewer who just arrived starts the turn where
         everyone else is (or on its end) instead of from the start."""
-        return round(time.time() - self.board_at, 1) if self.board_at else None
+        return round(time.time() - self.shown_at, 1) if self.shown_at else None
 
     # The exhibition feed (external games, e.g. bot vs bot off AWBW) ---------------------------
     async def set_exhibition(self, doc):
@@ -451,7 +603,7 @@ async def ws_handler(req):
     hub = req.app["hub"]
     ws = web.WebSocketResponse(heartbeat=30)
     await ws.prepare(req)
-    await ws.send_str(json.dumps({"type": "board", "board": hub.board, "age": hub.board_age()}))
+    await ws.send_str(json.dumps({"type": "board", "board": hub.shown, "age": hub.board_age()}))
     if exhibition_on():
         await ws.send_str(json.dumps({"type": "exhibition", "board": hub.exhibition, "age": hub.exhibition_age()}))
     await ws.send_str(json.dumps({"type": "season", "season": hub.season.doc()}))
@@ -485,6 +637,7 @@ async def supervise(name, make):
 async def start_background(app):
     app["http"] = ClientSession(timeout=ClientTimeout(total=30))
     hub, http = app["hub"], app["http"]
+    hub.cast.http = http
 
     async def reload_season():
         while True:
@@ -539,7 +692,11 @@ async def stop_background(app):
 
 async def board_json(r):
     hub = r.app["hub"]
-    return json_resp({**hub.board, "age": hub.board_age(), "clock": hub.clock(), "awbw": hub.awbw()})
+    return json_resp({**hub.shown, "age": hub.board_age(), "clock": hub.clock(), "awbw": hub.awbw()})
+
+
+async def commentary_json(r):
+    return json_resp(r.app["hub"].cast.doc())
 
 
 async def exhibition_json(r):
@@ -646,6 +803,7 @@ def make_app(store=None, background=True):
     app.router.add_get("/ws", ws_handler)
     app.router.add_get("/board.json", board_json)
     app.router.add_get("/season.json", season_json)
+    app.router.add_get("/commentary.json", commentary_json)
     app.router.add_get("/exhibition.json", exhibition_json)
     app.router.add_get("/exhibition-chat.json", exhibition_chat_json)
     app.router.add_get("/exhibition-leaderboard.json", exhibition_lb_json)
@@ -662,6 +820,8 @@ def make_app(store=None, background=True):
     app.router.add_get("/lab.js", page_file("lab.js"))
     app.router.add_get("/lab.css", page_file("lab.css"))
     app.router.add_get("/exhibition.js", page_file("exhibition.js"))
+    app.router.add_get("/commentary.js", page_file("commentary.js"))
+    app.router.add_get("/battleground.js", page_file("battleground.js"))
     app.router.add_get("/arena", page_file("exhibition.html"))
     app.router.add_get("/exhibition", arena_redirect)   # the page's first address, kept for shared links
     app.router.add_get("/exhibition.html", page_file("exhibition.html"))

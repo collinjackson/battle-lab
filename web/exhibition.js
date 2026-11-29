@@ -3,6 +3,7 @@
 // seat panel (compact, by team, following the seat to move), the live commentary (each bot
 // turn's lines, in step with the board) and the bots' leaderboard.
 import { hooks, ARMY, COS, esc, gold, codeOf, barBtn, RELAY } from './lab.js';
+import { commentary, linesFrom } from './commentary.js';
 
 const $ = (id) => document.getElementById(id);
 const X = { seats: {}, at: { game: null, turn: 0, done: 0 } };
@@ -48,112 +49,30 @@ hooks.players = (players, stats) => {
 };
 
 // Commentary ---------------------------------------------------------------------------------
-// A live broadcast: the feed holds each turn back until its commentary is ready and sends the two
-// together, so the lines here go with the turn on the board, not the one before. The turn on the
-// board comes up as a lower third (day, player, brain, CO); each line appears as the board reaches
-// its moment (the step it was written for: the reel doc's captions are keyed by step), with a brief
-// mark on that tile of the live board; the turn's headline closes it. Then the pane fades to black
-// until the next turn fades in. The turn-card service still archives every reel doc (videos).
-const C = { game: null, cards: new Map(), docs: new Map(), on: null, done: 0, said: new Set(), fading: null, offAt: 0 };
-const still = matchMedia('(prefers-reduced-motion: reduce)');
-const cast = $('xcast');
-const linesOf = (doc) => Object.keys(doc?.captions ?? {}).map(Number).filter((k) => k >= 0).sort((a, b) => a - b)
-  .map((k) => ({ at: k, text: doc.captions[k], co: doc.speakers?.[k] ?? null, tile: tileOf(doc.steps?.[k]) }));
-function tileOf(st) {
-  if (!st) return null;
-  const at = st.type === 'fire' ? st.defender?.at : st.type === 'move' ? st.path?.at(-1) : st.at ?? (st.unit ? [st.unit.x, st.unit.y] : null);
-  return Array.isArray(at) && at.length === 2 && at.every(Number.isFinite) ? at : null;
-}
+// A live broadcast (commentary.js): the feed holds each turn back until its commentary is ready and
+// sends the two together, so the lines here go with the turn on the board. A turn's lines are in its
+// reel doc (captions keyed by step), fetched once its card is in.
 const armyOfPid = (pid) => ARMY[codeOf(pid, X.countries?.[pid])] ?? 'var(--muted)';
-function getDoc(turn) {
-  if (C.docs.has(turn)) return;
-  C.docs.set(turn, null);
-  const game = C.game;
+const docs = new Map();
+function linesOf(card) {
+  const turn = card.turn, game = cast.game;
+  if (docs.has(turn)) return docs.get(turn);
+  docs.set(turn, null);
   fetch(`${RELAY}/exhibition-reel.json?turn=${turn}`, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((doc) => {
-    if (String(game) !== String(C.game)) return;
-    if (!doc) { C.docs.delete(turn); return; }
-    C.docs.set(turn, { lines: linesOf(doc) });
-    if (turn === C.on) draw();
-  }).catch(() => C.docs.delete(turn));
+    if (String(game) !== String(cast.game)) return;
+    if (!doc) { docs.delete(turn); return; }
+    docs.set(turn, linesFrom(doc.captions, doc.speakers, doc.steps));
+    cast.redraw(turn);
+  }).catch(() => docs.delete(turn));
+  return null;
 }
-// The live board's frame (lab.js keeps the newest last): a soft ring on a tile for a moment.
-function markTile(at) {
-  if (!at || still.matches) return;
-  const f = [...document.querySelectorAll('#view-board iframe')].filter((x) => !x.classList.contains('leaving')).at(-1);
-  const svg = f?.contentDocument?.querySelector('.screen svg');
-  if (!svg) return;
-  const T = 40, NS = 'http://www.w3.org/2000/svg', r = f.contentDocument.createElementNS(NS, 'rect');
-  for (const [k, v] of Object.entries({ x: at[0] * T + 2, y: at[1] * T + 2, width: T - 4, height: T - 4, rx: 6, fill: 'none', stroke: '#ffd34d', 'stroke-width': 4, 'pointer-events': 'none' })) r.setAttribute(k, v);
-  r.animate?.([{ opacity: 0 }, { opacity: 1, offset: 0.15 }, { opacity: 1, offset: 0.7 }, { opacity: 0 }], { duration: 2200, easing: 'ease-out' });
-  svg.appendChild(r);
-  setTimeout(() => r.remove(), 2300);
-}
-// A CO's line in the acting army's colour (another side's CO: plain), the commentator's plain.
-function lineHtml(l, card, cls = '') {
-  const army = l.co && l.co === card.co ? armyOfPid(card.pid) : null;
-  return `<li class="${cls}${l.co ? ' co' : ''}"${army ? ` style="--army:${army}"` : ''}>${l.co ? `<span class="who">${esc(l.co)}</span>` : ''}${esc(l.text)}</li>`;
-}
-// Everything for the turn now on the board, drawn from scratch (cheap: a few lines).
-function draw() {
-  if (C.swap) return;   // fading out the last turn: the new one is drawn once it's black
-  const card = C.cards.get(C.on), doc = C.docs.get(C.on);
-  $('xempty').hidden = !!card || C.cards.size > 0;
-  if (!card) { cast.hidden = C.cards.size === 0; $('xlt').hidden = true; $('xlines').innerHTML = ''; return; }
-  cast.hidden = false;
-  const lt = $('xlt');
-  lt.hidden = false;
-  lt.style.setProperty('--army', armyOfPid(card.pid));
-  $('xlt-day').textContent = `Day ${card.day}`;
-  $('xlt-who').textContent = card.name ?? '';
-  $('xlt-sub').textContent = [card.engine, card.co].filter(Boolean).join(' · ');
-  const end = C.done === Infinity, lines = doc?.lines ?? [];
-  const html = [], fresh = [];
-  for (const l of lines) {
-    if (!(end || C.done >= l.at)) break;
-    const k = `${C.game}:${C.on}:${l.at}`;
-    if (!C.said.has(k)) { C.said.add(k); fresh.push(l); }
-    html.push(lineHtml(l, card, fresh.includes(l) ? 'new' : ''));
-  }
-  // The headline closes the turn, unless it was one of the lines (then that line is the headline).
-  if (end && card.headline && !lines.some((l) => l.text === card.headline)) html.push(lineHtml({ text: card.headline, co: card.speaker }, card, 'wrap'));
-  const ol = $('xlines');
-  ol.innerHTML = html.join('');
-  ol.scrollTop = ol.scrollHeight;
-  // Only lines reached live get a mark on the board (not a backlog drawn at once on opening).
-  if (fresh.length === 1 && !end) markTile(fresh[0].tile);
-  lt.setAttribute('aria-label', `Now: Day ${card.day}, ${card.name}${card.engine ? `, ${card.engine}` : ''}${card.co ? `, ${card.co}` : ''}`);
-  if (end) offAir();
-}
-// The turn's end: the commentary stays up a moment, then the pane fades to black.
-function offAir() {
-  if (C.offAt) return;
-  C.offAt = Date.now();
-  clearTimeout(C.fading);
-  C.fading = setTimeout(() => cast.classList.add('off'), still.matches ? 4000 : 3000);
-}
-function onTurn(turn) {
-  if (turn === C.on) return;
-  const first = C.on == null;
-  C.on = turn; C.done = 0; C.offAt = 0; C.swap = false;
-  clearTimeout(C.fading);
-  if (C.cards.has(turn)) getDoc(turn);
-  // Fade (or stay) to black, then the new turn fades in with its lower third.
-  if (first || still.matches) { cast.classList.remove('off'); draw(); return; }
-  cast.classList.add('off');
-  C.swap = true;
-  C.fading = setTimeout(() => { C.swap = false; draw(); cast.classList.remove('off'); }, 450);
-}
+const cast = commentary({ prefix: 'x', sub: (c) => [c.engine, c.co].filter(Boolean).join(' · '), lines: linesOf, armyOfPid });
 function newGame(game) {
-  if (String(game) === String(C.game)) return;
-  C.game = game; C.cards = new Map(); C.docs = new Map(); C.on = null; C.said = new Set();
-  draw();
-  fetchReels();
-}
-function fetchReels() {
+  if (!cast.newGame(game)) return;
+  docs.clear();
   fetch(RELAY + '/exhibition-reels.json', { cache: 'no-store' }).then((r) => r.json()).then((d) => {
-    if (String(d.game) !== String(C.game)) return;
-    for (const c of d.cards ?? []) if (!C.cards.has(c.turn)) C.cards.set(c.turn, c);
-    if (C.cards.has(C.on)) { getDoc(C.on); draw(); }
+    if (String(d.game) !== String(cast.game)) return;
+    for (const c of d.cards ?? []) if (!cast.has(c.turn)) cast.card(c);
   }).catch(() => {});
 }
 addEventListener('lab:relay', (e) => {
@@ -163,20 +82,12 @@ addEventListener('lab:relay', (e) => {
     newGame(d.board.game);
   }
   if (d.type === 'exhibition_reel' && d.card) {
-    if (String(d.card.game) !== String(C.game)) newGame(d.card.game);
-    C.cards.set(d.card.turn, d.card);
-    for (const t of [...C.cards.keys()].sort((a, b) => a - b).slice(0, -40)) { C.cards.delete(t); C.docs.delete(t); }
-    if (d.card.turn === C.on) { getDoc(C.on); draw(); }
+    if (String(d.card.game) !== String(cast.game)) newGame(d.card.game);
+    docs.delete(d.card.turn);
+    cast.card(d.card);
   }
 });
-addEventListener('lab:progress', (e) => {
-  const { game, turn, done } = e.detail;
-  newGame(game);
-  if (turn !== C.on) { onTurn(turn); C.done = done; return; }
-  if (done === C.done) return;
-  C.done = done;
-  draw();
-});
+addEventListener('lab:progress', (e) => { newGame(e.detail.game); cast.progress(e.detail); });
 // The board also arrives by plain GET (lab.js's relayFetch): pick up its seats and game from it.
 fetch(RELAY + '/exhibition.json', { cache: 'no-store' }).then((r) => r.json()).then((b) => {
   if (b && !b.none) { X.seats = b.exhibition?.seats ?? {}; X.countries = b.countries; newGame(b.game); }

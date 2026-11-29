@@ -31,8 +31,20 @@ TOKEN_SECRET=battle-lab-exhibition-token SECRETS=()
 if gcloud secrets describe $TOKEN_SECRET --project $P >/dev/null 2>&1; then
   gcloud secrets add-iam-policy-binding $TOKEN_SECRET --project $P --member serviceAccount:$SA \
     --role roles/secretmanager.secretAccessor >/dev/null
-  SECRETS=(--set-secrets "EXHIBITION_TOKEN=${TOKEN_SECRET}:latest")
+  SECRETS=("EXHIBITION_TOKEN=${TOKEN_SECRET}:latest")
 fi
+# Live commentary on the stream game: the turn-card service (its URL, and its bearer token from
+# Secret Manager), when both exist. Boards then go out 15 s late, so each line is ready in time.
+CARDS_SVC=arena-turn-cards CARD_SECRET=arena-card-token
+ENVS=(STORE=gs://$BUCKET/battle-lab SEASON=season-1 SEASON_START=14508)
+CARDS_URL=$(gcloud run services describe $CARDS_SVC --project $P --region $R --format 'value(status.url)' 2>/dev/null || true)
+if [[ -n $CARDS_URL ]] && gcloud secrets describe $CARD_SECRET --project $P >/dev/null 2>&1; then
+  gcloud secrets add-iam-policy-binding $CARD_SECRET --project $P --member serviceAccount:$SA \
+    --role roles/secretmanager.secretAccessor >/dev/null
+  SECRETS+=("TURN_CARD_TOKEN=${CARD_SECRET}:latest")
+  ENVS+=("TURN_CARDS=$CARDS_URL/turn-card")
+fi
+if (( ${#SECRETS[@]} )); then SECRETS=(--set-secrets "${(j:,:)SECRETS}"); fi
 # Build with BuildKit + a registry layer cache (cloudbuild.yaml), then deploy the image.
 REPO=$R-docker.pkg.dev/$P/cloud-run-source-deploy
 IMAGE=$REPO/$SVC:$(date +%Y%m%d-%H%M%S)
@@ -42,6 +54,6 @@ gcloud builds submit $CTX --project $P --region $R --config $CTX/cloudbuild.yaml
 gcloud run deploy $SVC --project $P --region $R --image $IMAGE --service-account $SA \
   --allow-unauthenticated --min-instances 1 --max-instances 1 --no-cpu-throttling \
   --cpu 1 --memory 512Mi --concurrency 250 --timeout 3600 \
-  --set-env-vars "STORE=gs://$BUCKET/battle-lab,SEASON=season-1,SEASON_START=14508" "${SECRETS[@]}" --quiet
+  --set-env-vars "${(j:,:)ENVS}" "${SECRETS[@]}" --quiet
 rm -rf $CTX
 gcloud run services describe $SVC --project $P --region $R --format 'value(status.url)'

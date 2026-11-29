@@ -128,7 +128,8 @@ header .controls .icon:hover, header .controls .icon[aria-expanded="true"], head
 .tug .sub { color: var(--muted); font-size: 12px; margin-top: 4px; }
 /* Panes: chat (Battleground), trades, season. */
 #panes { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0; overflow: hidden; }
-#panes .tabs { border-bottom: 1px solid var(--line); padding-bottom: 0; }
+#panes .tabs { border-bottom: 1px solid var(--line); padding-bottom: 0; gap: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+#panes .tabs button { padding: 6px 9px; white-space: nowrap; flex: none; }
 #panes .tabs button[aria-selected="true"] { color: var(--ink); box-shadow: inset 0 -2px 0 var(--accent); border-radius: 0; }
 .pane { flex: 1; min-height: 0; overflow: auto; padding: 10px 14px; }
 .pane[hidden], #chat[hidden] { display: none; }
@@ -217,7 +218,8 @@ nav.pages a[aria-current="page"] { background: var(--panel); color: var(--ink); 
 #xpanes { flex: 1 0 auto; min-height: 420px; display: flex; flex-direction: column; padding: 0; overflow: hidden; }
 #xpanes .tabs { border-bottom: 1px solid var(--line); }
 #xpanes .tabs button[aria-selected="true"] { color: var(--ink); box-shadow: inset 0 -2px 0 var(--accent); border-radius: 0; }
-#xreels, #xboard { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 10px 12px; }
+#xreels, #xboard, #commentary { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 10px 12px; }
+#commentary[hidden] { display: none; }
 #xboard { overflow-y: auto; display: block; }
 #xreels[hidden], #xboard[hidden] { display: none; }
 /* Commentary: a live broadcast pane, dark in both themes. The turn on the board as a lower third

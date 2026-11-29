@@ -90,7 +90,8 @@ $('s-theme').onchange = () => { try { localStorage.setItem('battle-lab-theme', $
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if ($('s-theme').value === 'auto') { boardBackground(); showChat(); } });
 // The side panes: one at a time, remembered in this browser.
 function pane(which) {
-  for (const t of ['chat', 'trades', 'boards']) {
+  for (const t of ['commentary', 'chat', 'trades', 'boards']) {
+    if (!$('pt-' + t)) continue;
     $('pt-' + t).setAttribute('aria-selected', String(t === which));
     $(t).hidden = t !== which;
   }
@@ -98,7 +99,7 @@ function pane(which) {
   if (which === 'boards') setTimeout(lbFetch);   // after the script has run (the saved pane is restored early)
   try { localStorage.setItem('battle-lab-pane', which); } catch {}
 }
-if ($('pt-chat')) for (const t of ['chat', 'trades', 'boards']) $('pt-' + t).onclick = () => pane(t);
+if ($('pt-chat')) for (const t of ['commentary', 'chat', 'trades', 'boards']) if ($('pt-' + t)) $('pt-' + t).onclick = () => pane(t);
 if ($('pt-chat')) try { let p = localStorage.getItem('battle-lab-pane'); if (p === 'season' || p === 'global') p = 'boards'; if (p && $('pt-' + p)) pane(p); } catch {}
 
 // CO names from libaw's table (coId -> name).
@@ -777,17 +778,19 @@ function showBoard(doc, age = doc?.age ?? null) {
           // A long gap (the tab was hidden) would fire a pile of effects at once: skip those.
           if (sound.enabled && at - Math.max(BOARD.heard, 0) < 1) stepEffects(r, BOARD.heard, at);
           BOARD.heard = at; BOARD.at = [BOARD.key, at];
-          if (own) {   // the cards follow the board: the state after the last step finished
+          {   // the steps finished so far: the cards (own) and the commentary follow the board
             const done = r.segments.reduce((n, g) => (g.t1 <= at ? Math.max(n, g.step + 1) : n), 0);
-            if (done !== BOARD.ownDone) {
-              BOARD.ownDone = done; const gs = r.stateBefore(done); if (gs) ownCards(gs);
-              // Where the board has got to: a page shows what goes with it (the exhibition's commentary).
+            if (`${BOARD.key}:${done}` !== BOARD.prog) {
+              BOARD.prog = `${BOARD.key}:${done}`;
+              if (own) { BOARD.ownDone = done; const gs = r.stateBefore(done); if (gs) ownCards(gs); }
+              // Where the board has got to: a page shows what goes with it (the commentary).
               dispatchEvent(new CustomEvent('lab:progress', { detail: { game: BOARD.doc?.game, turn: BOARD.doc?.turn, done } }));
             }
           }
           if (at >= r.duration) {   // done: hold the end, then play a turn that came in meanwhile
             BOARD.busy = false;
-            if (own) dispatchEvent(new CustomEvent('lab:progress', { detail: { game: BOARD.doc?.game, turn: BOARD.doc?.turn, done: Infinity } }));
+            // The turn's end (a turn still being played live: every step it has so far).
+            dispatchEvent(new CustomEvent('lab:progress', { detail: { game: BOARD.doc?.game, turn: BOARD.doc?.turn, done: own || !BOARD.doc?.live ? Infinity : BOARD.doc?.steps?.length ?? 0 } }));
             if (!BOARD.next) gameOver();
             // A power near the end of the turn would leave its cut-in up over the held board:
             // let it finish showing (or drop it at once if the page opened on the turn's end).

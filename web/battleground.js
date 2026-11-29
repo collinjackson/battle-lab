@@ -1,0 +1,36 @@
+// Battleground's live commentary (commentary.js): the relay captions the stream game's turn as it's
+// played and sends each chunk's lines ahead of the board, so each appears as the board reaches its
+// move. Never in a fog game.
+import { ARMY, codeOf, RELAY } from './lab.js';
+import { commentary, linesFrom } from './commentary.js';
+
+const $ = (id) => document.getElementById(id);
+const B = { countries: {}, steps: new Map() };   // the stream game's armies; each turn's steps (for the tiles)
+const armyOfPid = (pid) => ARMY[codeOf(pid, B.countries?.[pid])] ?? 'var(--muted)';
+const cast = commentary({ prefix: 'b', sub: (c) => c.co ?? '', lines: (c) => linesFrom(c.lines, c.speakers, B.steps.get(c.turn)), armyOfPid });
+const empty = (text) => { $('bempty').textContent = text; };
+function onBoard(b) {
+  if (!b || b.none) return;
+  if (b.fog) { cast.newGame(`fog-${b.game}`); empty('No commentary in fog of war: the board stays hidden while the game is on.'); return; }
+  empty('The commentary starts with the next turn.');
+  B.countries = b.countries ?? B.countries;
+  if (cast.newGame(b.game)) { B.steps.clear(); load(); }
+  if (Number.isInteger(b.turn)) {
+    B.steps.set(b.turn, b.steps ?? []);
+    for (const t of [...B.steps.keys()].sort((x, y) => x - y).slice(0, -40)) B.steps.delete(t);
+    cast.redraw(b.turn);
+  }
+}
+function load() {
+  fetch(RELAY + '/commentary.json', { cache: 'no-store' }).then((r) => r.json()).then((d) => {
+    if (String(d.game) !== String(cast.game)) return;
+    for (const c of d.cards ?? []) cast.card(c);
+  }).catch(() => {});
+}
+addEventListener('lab:relay', (e) => {
+  const d = e.detail;
+  if (d.type === 'board') onBoard(d.board);
+  if (d.type === 'commentary' && d.card) cast.card(d.card);
+});
+addEventListener('lab:progress', (e) => cast.progress(e.detail));
+fetch(RELAY + '/board.json', { cache: 'no-store' }).then((r) => r.json()).then(onBoard).catch(() => {});

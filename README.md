@@ -59,6 +59,7 @@ plays fine without it.
   - Moves: Ghost Input-style arrows and cursor.
   - Sound: volumes, and the Dual Strike or Advance Wars 2 soundtrack.
   - Theme: light, dark, or your system's.
+- **Commentary** (beside the board): the turn on the board, with each line as its move plays.
 - **Hover or tap a tile** to see what's on it. **Press and hold a unit** for its ranges.
 - **Zoom the board**: pinch it on a phone (or pinch a trackpad), then drag to look around; a double
   tap or the **Fit** button shows the whole board again. Zoomed in, the camera stops following the
@@ -74,6 +75,11 @@ plays fine without it.
   per turn.
 - libaw's `awbw-replay --storyboard` turns the turn into a storyboard, which the server pushes to
   every open page over `/ws`.
+
+- With `TURN_CARDS` (a turn-card service's URL) and `TURN_CARD_TOKEN` set, it also asks that
+  service for live commentary as each turn is played, a few moves at a time, and sends the board
+  out 15 s later (`BOARD_DELAY`) so each line is ready when the board reaches its move. Fog-of-war
+  games get none.
 
 The page (`web/index.html`, its script in `web/lab.js`) embeds libaw's replay viewer and hands it each new storyboard in place,
 so the board never reloads between moves or turns. Pages connect to your server, not to AWBW, so
@@ -110,7 +116,7 @@ chat and leaderboard; chat lines already kept are not kept twice. `deploy/relay.
 from the `battle-lab-exhibition-token` secret when it exists.
 
 Both pages share `web/lab.js` (the libaw board, sound, settings, the player cards) and
-`web/lab.css`; `web/exhibition.js` adds the Arena page's seat panel, team chat and leaderboard.
+`web/lab.css`, and the commentary pane (`web/commentary.js`; Battleground's in `web/battleground.js`); `web/exhibition.js` adds the Arena page's seat panel, team chat and leaderboard.
 
 ## Hosting it
 

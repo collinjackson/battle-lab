@@ -319,3 +319,50 @@ def test_exhibition_reels_are_kept_served_and_announced(tmp_path, monkeypatch):
             assert (await c.get("/exhibition-reel.json?turn=5")).status == 404
             await ws.close()
     asyncio.run(run())
+
+
+def test_commentary_chunks_a_live_turn_and_ends_it_with_a_headline(tmp_path, monkeypatch):
+    # The stream game's live commentary: a chunk per burst of moves, lines keyed by step, ahead of
+    # the board (which goes out BOARD_DELAY s late); the next turn's board ends the last one.
+    monkeypatch.setattr(appmod, "CAST_ON", True)
+    monkeypatch.setattr(appmod, "GATHER", 0.01)
+    monkeypatch.setattr(appmod, "BOARD_DELAY", 0.2)
+    sb = lambda t, n, **k: {"format": "libaw-storyboard", "game": 9, "turn": t, "day": 3, "player": 1, "names": {"1": "Ann"},
+                            "start": {"players": [{"id": 1, "co": "Andy"}]}, "steps": [{"type": "move"}] * n, **k}
+    asked = []
+
+    async def post(body):
+        asked.append({k: body[k] for k in ("start", "said", "final", "context")} | {"n": len(body["storyboard"]["steps"])})
+        st = body["start"]
+        return {"card": {"headline": "Ann holds the line." if body["final"] else None}, "lines": {str(st): f"line at {st}"}}
+
+    async def run():
+        hub = appmod.Hub(appmod.LocalStore(tmp_path))
+        hub.cast.post = post
+        sent = []
+        async def send(m): sent.append(json.loads(m))
+        hub.send = send
+        await hub.set_board(sb(4, 0, live=True))          # a new game: out at once
+        assert hub.shown["turn"] == 4
+        await hub.set_board(sb(4, 2, live=True))
+        assert len(hub.shown["steps"]) == 0                # the board waits
+        await asyncio.sleep(0.1)
+        assert asked[0] == {"start": 0, "said": {}, "final": False, "context": [], "n": 2}
+        assert [m["type"] for m in sent] == ["board", "commentary"]   # the line before its board
+        await asyncio.sleep(0.2)
+        assert len(hub.shown["steps"]) == 2
+        await hub.set_board(sb(4, 3, live=True))
+        await asyncio.sleep(0.1)
+        assert asked[1]["start"] == 2 and asked[1]["said"] == {"0": "line at 0"}
+        await hub.set_board(sb(5, 0, live=True))           # the next turn: turn 4 ends
+        await asyncio.sleep(0.1)
+        assert asked[2]["final"] and asked[2]["start"] == 3
+        c = hub.cast.doc()["cards"][0]
+        assert c["final"] and c["headline"] == "Ann holds the line." and c["lines"] == {"0": "line at 0", "2": "line at 2", "3": "line at 3"}
+        assert "upto" not in c
+        # A restart keeps it and asks nothing again.
+        again = appmod.Cast(hub)
+        assert again.doc()["cards"][0]["lines"] == c["lines"]
+        await hub.set_board({"game": 9, "fog": True})     # fog: no commentary
+        assert len(asked) == 3
+    asyncio.run(run())

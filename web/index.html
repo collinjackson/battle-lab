@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Battle Lab</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<meta name="description" content="AWBW Battleground live: the stream game on libaw's board, the market, and the API leaderboard.">
+<meta name="description" content="AWBW Battleground live: the stream game on libaw's board with live commentary, the market, and the API leaderboard.">
 <link rel="stylesheet" href="/lab.css">
 <script>try { const t = localStorage.getItem('battle-lab-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch {}</script>
 </head>
@@ -32,11 +32,19 @@
 
     <section class="card" id="panes">
       <div class="tabs" role="tablist">
-        <button role="tab" id="pt-chat" aria-selected="true">Chat</button>
+        <button role="tab" id="pt-commentary" aria-selected="true">Commentary</button>
+        <button role="tab" id="pt-chat" aria-selected="false">Chat</button>
         <button role="tab" id="pt-trades" aria-selected="false">Market</button>
         <button role="tab" id="pt-boards" aria-selected="false">Leaderboards</button>
       </div>
-      <div class="pane" id="chat" aria-label="Twitch chat"></div>
+      <div class="pane" id="commentary">
+        <div class="cast" id="bcast" hidden aria-live="polite">
+          <div class="lt" id="blt" hidden><span class="day" id="blt-day"></span><b id="blt-who"></b><small id="blt-sub"></small></div>
+          <ol class="lines" id="blines"></ol>
+        </div>
+        <p class="credit xempty" id="bempty">The commentary starts with the next turn.</p>
+      </div>
+      <div class="pane" id="chat" aria-label="Twitch chat" hidden></div>
       <div class="pane" id="trades" hidden>
         <div class="tug" id="tug"></div>
         <table id="trade-table"><thead><tr><th>Who</th><th>On</th><th class="num" title="What the trade put in; a sale (−) is what it took back out">Bet</th><th class="num" title="A sale's profit over what the seller paid for those shares">Profit</th><th class="num">Odds</th></tr></thead><tbody></tbody></table>
@@ -58,6 +66,7 @@
 </main>
 <script src="/config.js"></script>
 <script type="module" src="/lab.js"></script>
+<script type="module" src="/battleground.js"></script>
 
 </body>
 </html>
