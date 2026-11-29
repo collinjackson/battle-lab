@@ -174,7 +174,13 @@ export function commentary({ prefix, sub, lines: linesOf, armyOfPid, max = 40, r
     frame.src = `/libaw/web/reel.html?${still.matches ? '' : 'autoplay=1&'}loop=1&fill=1&face=sides&art=${art}&water=/awbw-water.json&sb=` + encodeURIComponent(P.blob);
   }
   if (frame) {
-    frame.addEventListener('load', () => { box.classList.remove('cut'); setTimeout(wake, 300); });
+    frame.addEventListener('load', () => {
+      box.classList.remove('cut'); setTimeout(wake, 300);
+      // The reel's box takes its board's shape (libaw sets it on the SVG), so no black band above it.
+      const svg = frame.contentDocument?.getElementById('board');
+      const shape = () => { const ar = svg?.style.aspectRatio; if (ar) box.style.setProperty('--reel-ar', ar); };
+      if (svg) { shape(); new MutationObserver(shape).observe(svg, { attributes: true, attributeFilter: ['style'] }); }
+    });
     addEventListener('message', (e) => {
       if (e.data?.type !== 'libaw:reel' || e.data.state !== 'end' || e.source !== frame.contentWindow) return;
       // A brief cut to black (under a second), then the next clip. Reduced motion: a still frame, held longer.

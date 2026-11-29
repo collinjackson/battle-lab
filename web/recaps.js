@@ -23,7 +23,7 @@ css.textContent = `
 document.head.append(css);
 
 const tab = document.createElement('button');
-tab.setAttribute('role', 'tab'); tab.id = 'rt-recaps'; tab.setAttribute('aria-selected', 'false'); tab.textContent = 'Recaps';
+tab.setAttribute('role', 'tab'); tab.id = 'rt-recaps'; tab.setAttribute('aria-selected', 'false'); tab.textContent = 'Recaps'; tab.title = 'Recaps'; tab.setAttribute('aria-label', 'Recaps');
 const pane = document.createElement('div');
 pane.className = 'pane'; pane.id = 'recaps'; pane.hidden = true;
 pane.innerHTML = `<div class="seg" role="group" aria-label="Which games">
