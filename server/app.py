@@ -8,6 +8,8 @@
   GET  /exhibition.json  the exhibition game's board ({"none": true} without one): an external
                       game feed (EXHIBITION_FEED), e.g. bot vs bot games played off AWBW
   GET  /exhibition-chat.json  that game's team chat so far ({"game", "lines": [...]})
+  GET  /exhibition-reels.json  that game's turn reels' cards so far ({"game", "cards": [...]}, newest last)
+  GET  /exhibition-reel.json?turn=N  one turn's reel: its storyboard with the picked moments and captions
   GET  /exhibition-leaderboard.json  the exhibition bots' leaderboard
   GET  /arena         the Arena page (web/exhibition.html): bot games played off AWBW; /exhibition redirects here
   POST /exhibition/ingest  an external game feed pushed to the relay (EXHIBITION_TOKEN): the same
@@ -41,6 +43,7 @@ BIN = os.environ.get("AWBW_REPLAY_BIN", "awbw-replay")
 OWN_GAME = int(os.environ["GAME"]) if os.environ.get("GAME", "").strip().isdigit() else None
 EXHIBITION_FEED = os.environ.get("EXHIBITION_FEED", "").strip() or None
 EXHIBITION_TOKEN = os.environ.get("EXHIBITION_TOKEN", "").strip() or None
+REELS_KEPT = 30                  # turn reels kept for the exhibition game
 INGEST_MAX = 16 * 1024 * 1024   # one push (a batch of boards; a big map's storyboard is a few hundred KB)
 
 
@@ -117,6 +120,7 @@ class Hub:
         self.exhibition = {"none": True}   # the external feed's game (bot exhibitions), if any
         self.exhibition_at = 0.0
         self.exhibition_chat = []          # the exhibition game's team chat so far
+        self.exhibition_reels = {}         # that game's newest turn reels: turn -> (card, reel)
         self.exhibition_lb = None          # the exhibition bots' leaderboard
         self.clients = set()
         self.walker = None
@@ -225,6 +229,7 @@ class Hub:
     async def set_exhibition(self, doc):
         if doc.get("game") != self.exhibition.get("game"):
             self.exhibition_chat = []
+            self.exhibition_reels = {}
         self.exhibition = doc; self.exhibition_at = time.time()
         await self.send(json.dumps({"type": "exhibition", "board": doc, "age": 0}))
 
@@ -239,6 +244,18 @@ class Hub:
         lb = relay.exhibition_leaderboard(data)
         if lb:
             self.exhibition_lb = lb
+            return True
+        got = relay.exhibition_reel(data)
+        if got:
+            card, sb = got
+            if str(card.get("game")) != str(self.exhibition.get("game")):
+                return False
+            fresh = self.exhibition_reels.get(card["turn"], (None,))[0] != card
+            self.exhibition_reels[card["turn"]] = (card, sb)
+            for t in sorted(self.exhibition_reels)[:-REELS_KEPT]:
+                del self.exhibition_reels[t]
+            if fresh:
+                await self.send(json.dumps({"type": "exhibition_reel", "card": card}))
             return True
         line = relay.exhibition_chat(data)
         if line and str(line.get("game")) == str(self.exhibition.get("game")):
@@ -552,6 +569,20 @@ async def exhibition_chat_json(r):
     return json_resp({"game": hub.exhibition.get("game"), "lines": hub.exhibition_chat})
 
 
+async def exhibition_reels_json(r):
+    hub = r.app["hub"]
+    return json_resp({"game": hub.exhibition.get("game"), "cards": [hub.exhibition_reels[t][0] for t in sorted(hub.exhibition_reels)]})
+
+
+async def exhibition_reel_json(r):
+    hub = r.app["hub"]
+    try:
+        card, sb = hub.exhibition_reels[int(r.query.get("turn", ""))]
+    except (ValueError, KeyError):
+        raise web.HTTPNotFound()
+    return json_resp({**sb, "card": card})
+
+
 async def exhibition_lb_json(r):
     return json_resp(r.app["hub"].exhibition_lb or {"games": 0, "bots": [], "cos": [], "engines": []})
 
@@ -618,6 +649,8 @@ def make_app(store=None, background=True):
     app.router.add_get("/exhibition.json", exhibition_json)
     app.router.add_get("/exhibition-chat.json", exhibition_chat_json)
     app.router.add_get("/exhibition-leaderboard.json", exhibition_lb_json)
+    app.router.add_get("/exhibition-reels.json", exhibition_reels_json)
+    app.router.add_get("/exhibition-reel.json", exhibition_reel_json)
     app.router.add_post("/exhibition/ingest", exhibition_ingest)
     app.router.add_get("/health", healthz)
     app.router.add_get("/", index)

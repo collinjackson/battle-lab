@@ -281,3 +281,41 @@ def test_arena_page_and_the_old_address_redirects(tmp_path):
             r = await c.get("/exhibition", allow_redirects=False)
             assert r.status == 301 and r.headers["Location"] == "/arena"
     asyncio.run(run())
+
+
+def test_exhibition_reel_keeps_only_page_fields():
+    sb = {"format": "libaw-storyboard", "game": 7, "turn": 3, "steps": [], "start": {}, "pick": [2, "x"], "captions": {"4": "x" * 500}}
+    card = {"game": 7, "turn": 3, "headline": "Fixbot takes a City.", "name": "Fixbot", "secret": 1}
+    got = relay.exhibition_reel(json.dumps({"type": "reel", "card": card, "reel": sb}))
+    assert got[0] == {"game": 7, "turn": 3, "headline": "Fixbot takes a City.", "name": "Fixbot"}
+    assert got[1]["pick"] == [2] and len(got[1]["captions"]["4"]) == 200 and got[1]["speakers"] == {}
+    assert relay.exhibition_reel(json.dumps({"type": "reel", "card": card, "reel": {"steps": []}})) is None
+    assert relay.exhibition_reel(json.dumps({"type": "chat", "line": {}})) is None
+
+
+def test_exhibition_reels_are_kept_served_and_announced(tmp_path, monkeypatch):
+    from aiohttp.test_utils import TestClient, TestServer
+    sb = {"format": "libaw-storyboard", "game": 7, "turn": 1, "steps": [], "start": {}}
+    reel = lambda g, t: {"type": "reel", "card": {"game": g, "turn": t, "headline": f"turn {t}"}, "reel": {**sb, "turn": t, "pick": [0]}}
+    events = [{"type": "board", "board": sb}, reel(7, 1), reel(6, 9), reel(7, 2), reel(7, 2)]
+    body = "\n".join(json.dumps(e) for e in events)
+
+    async def run():
+        monkeypatch.setattr(appmod, "EXHIBITION_TOKEN", "s3cret")
+        a = appmod.make_app(store=appmod.LocalStore(tmp_path), background=False)
+        async with TestClient(TestServer(a)) as c:
+            ws = await c.ws_connect("/ws")
+            for _ in range(5):
+                await ws.receive()
+            r = await c.post("/exhibition/ingest", data=body, headers={"Authorization": "Bearer s3cret"})
+            assert (await r.json())["used"] == 4   # the old game's reel is dropped
+            kinds = [json.loads((await ws.receive()).data) for _ in range(3)]
+            assert [k["type"] for k in kinds] == ["exhibition", "exhibition_reel", "exhibition_reel"]   # turn 2 once
+            assert "reel" not in kinds[1]
+            cards = await (await c.get("/exhibition-reels.json")).json()
+            assert cards["game"] == 7 and [x["turn"] for x in cards["cards"]] == [1, 2]
+            doc = await (await c.get("/exhibition-reel.json?turn=2")).json()
+            assert doc["turn"] == 2 and doc["pick"] == [0] and doc["card"]["headline"] == "turn 2"
+            assert (await c.get("/exhibition-reel.json?turn=5")).status == 404
+            await ws.close()
+    asyncio.run(run())

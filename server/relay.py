@@ -271,6 +271,32 @@ def exhibition_chat(data):
     return line
 
 
+REEL_CARD_KEYS = ("game", "turn", "day", "pid", "name", "engine", "co", "country", "team", "headline", "speaker", "quiet",
+                  "score", "moments", "voice")
+
+
+def exhibition_reel(data):
+    """A turn reel in one exhibition feed event ({"type": "reel", "card": {...}, "reel": <storyboard
+    with pick, captions, speakers>}): (card, reel) with only the fields pages use, or None."""
+    try:
+        m = json.loads(data) if data else None
+    except ValueError:
+        return None
+    if not isinstance(m, dict) or m.get("type") != "reel" or not isinstance(m.get("card"), dict) or not isinstance(m.get("reel"), dict):
+        return None
+    card = {k: m["card"].get(k) for k in REEL_CARD_KEYS if k in m["card"]}
+    sb = m["reel"]
+    if not isinstance(card.get("turn"), int) or not isinstance(card.get("headline"), str):
+        return None
+    if sb.get("format") != "libaw-storyboard" or not isinstance(sb.get("steps"), list) or "start" not in sb:
+        return None
+    card["headline"] = card["headline"][:200]
+    text = lambda d: {str(k): str(v)[:200] for k, v in d.items()} if isinstance(d, dict) else {}
+    sb = {**sb, "captions": text(sb.get("captions")), "speakers": text(sb.get("speakers")),
+          "pick": [int(x) for x in sb.get("pick") or [] if isinstance(x, int)][:8]}
+    return card, sb
+
+
 def exhibition_leaderboard(data):
     """The bots' leaderboard in one exhibition feed event ({"type": "leaderboard", ...}), or None."""
     try:
