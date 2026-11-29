@@ -1,8 +1,12 @@
-// The live commentary pane, shared by Battleground and the Arena. The turn on the board comes up as
-// a lower third (day, player, CO); each line appears as the board reaches its moment (the step it
-// was written for), with a brief mark on that tile of the live board; the turn's headline closes
-// it, then the pane fades to black until the next turn fades in.
-//   const cast = commentary({ prefix, sub, lines, armyOfPid })
+// The live commentary pane, shared by Battleground and the Arena. Two parts, always moving:
+// - a highlight reel (libaw's reel.html in a small board of its own, labelled with its day and
+//   player): the newest worthwhile turn's picked moments with their captions, from when the live
+//   board has played them; with nothing newer it loops the last few worthwhile ones (or the last
+//   turn of all), a brief cut between clips, so the pane is never black or empty;
+// - under it, the turn on the live board: a lower third (day, player, CO), then each line as the
+//   board reaches its moment (the step it was written for), with a brief mark on that tile of the
+//   live board, and the turn's headline to close it.
+//   const cast = commentary({ prefix, sub, lines, armyOfPid, reel: {doc(card) -> Promise<storyboard|null>, worth(card)} })
 //   cast.card(card)        a turn's card ({game, turn, day, pid, name, co, headline, speaker, final?, steps?})
 //   cast.redraw(turn)      that turn's lines changed (lines(card) gives them now)
 //   cast.newGame(game); cast.progress({game, turn, done})   (lab.js's lab:progress)
@@ -19,9 +23,9 @@ export const tileOf = (st) => {
 export const linesFrom = (captions, speakers, steps) => Object.keys(captions ?? {}).map(Number).filter((k) => k >= 0).sort((a, b) => a - b)
   .map((k) => ({ at: k, text: captions[k], co: speakers?.[k] ?? null, tile: tileOf(steps?.[k]) }));
 
-export function commentary({ prefix, sub, lines: linesOf, armyOfPid, max = 40 }) {
+export function commentary({ prefix, sub, lines: linesOf, armyOfPid, max = 40, reel = null }) {
   const $ = (id) => document.getElementById(prefix + id);
-  const C = { game: null, cards: new Map(), on: null, done: 0, said: new Set(), fading: null, offAt: 0, swap: false };
+  const C = { game: null, cards: new Map(), on: null, done: 0, said: new Set(), fading: null, swap: false };
   const still = matchMedia('(prefers-reduced-motion: reduce)');
   const cast = $('cast');
   // The live board's frame (lab.js keeps the newest last): a soft ring on a tile for a moment.
@@ -43,11 +47,12 @@ export function commentary({ prefix, sub, lines: linesOf, armyOfPid, max = 40 })
   }
   // Everything for the turn now on the board, drawn from scratch (cheap: a few lines).
   function draw() {
-    if (C.swap) return;   // fading out the last turn: the new one is drawn once it's black
+    if (C.swap) return;   // swapping turns: the new one is drawn once the old has faded
     const card = C.cards.get(C.on);
-    $('empty').hidden = !!card || C.cards.size > 0;
-    if (!card) { cast.hidden = C.cards.size === 0; $('lt').hidden = true; $('lines').innerHTML = ''; return; }
-    cast.hidden = false;
+    const any = !!card || C.cards.size > 0 || P.on != null;
+    $('empty').hidden = any;
+    cast.hidden = !any;
+    if (!card) { $('lt').hidden = true; $('lines').innerHTML = ''; return; }
     const lt = $('lt');
     lt.hidden = false;
     lt.style.setProperty('--army', armyOfPid(card.pid));
@@ -71,25 +76,92 @@ export function commentary({ prefix, sub, lines: linesOf, armyOfPid, max = 40 })
     // Only lines reached live get a mark on the board (not a backlog drawn at once on opening).
     if (fresh.length === 1 && C.done !== Infinity) markTile(fresh[0].tile);
     lt.setAttribute('aria-label', `Now: Day ${card.day}, ${card.name}${sub(card) ? `, ${sub(card)}` : ''}`);
-    if (end) offAir();
+    // Its highlight goes to the reel once the board has played its moments (never ahead of the board).
+    if (end || (card.final !== false && lines.length && C.done >= lines.at(-1).at)) offer(card, true);
   }
-  // The turn's end: the commentary stays up a moment, then the pane fades to black.
-  function offAir() {
-    if (C.offAt) return;
-    C.offAt = Date.now();
-    clearTimeout(C.fading);
-    C.fading = setTimeout(() => cast.classList.add('off'), still.matches ? 4000 : 3000);
-  }
+  // A new turn on the board: its lower third replaces the last turn's lines (a quick cross-fade).
   function onTurn(turn) {
     if (turn === C.on) return;
     const first = C.on == null;
-    C.on = turn; C.done = 0; C.offAt = 0; C.swap = false;
+    const prev = C.on;
+    C.on = turn; C.done = 0; C.swap = false;
     clearTimeout(C.fading);
-    // Fade (or stay) to black, then the new turn fades in with its lower third.
-    if (first || still.matches) { cast.classList.remove('off'); draw(); return; }
-    cast.classList.add('off');
+    // Turns already played (a page just opened, or one missed): their highlights for the loop.
+    const older = [...C.cards.values()].filter((c) => c.turn < turn && c.turn !== prev).sort((a, b) => a.turn - b.turn);
+    for (const c of older.slice(-LOOP)) offer(c, false);
+    if (prev != null && C.cards.has(prev)) offer(C.cards.get(prev), true);
+    if (first || still.matches) { draw(); return; }
+    $('text').classList.add('swap');
     C.swap = true;
-    C.fading = setTimeout(() => { C.swap = false; draw(); cast.classList.remove('off'); }, 450);
+    C.fading = setTimeout(() => { C.swap = false; draw(); $('text').classList.remove('swap'); }, 250);
+  }
+
+  // The highlight reel ------------------------------------------------------------------------
+  const LOOP = 3;   // the loop goes round the last few worthwhile turns
+  const P = { docs: new Map(), ring: [], fresh: [], last: null, on: null, replay: false, blob: null, want: false, asked: new Set(), inView: true };
+  const box = $('reel'), frame = box?.querySelector('iframe');
+  const key = (c) => `${c.game}:${c.turn}`;
+  // A turn's highlight, made ready: fresh (just played on the board) plays next; older ones join the loop.
+  function offer(card, fresh) {
+    if (!reel || !box) return;
+    const k = key(card);
+    if (P.asked.has(k)) return;
+    P.asked.add(k);
+    Promise.resolve(reel.doc(card)).then((doc) => {
+      if (!doc) { P.asked.delete(k); return; }
+      P.docs.set(k, { doc, card });
+      for (const old of [...P.docs.keys()].slice(0, -12)) if (old !== P.on && !P.ring.includes(old)) P.docs.delete(old);
+      P.last = k;
+      if (reel.worth(card)) {
+        if (fresh) P.fresh.push(k);
+        else if (!P.ring.includes(k)) { P.ring.push(k); P.ring.sort((a, b) => P.docs.get(a).card.turn - P.docs.get(b).card.turn); P.ring.splice(0, P.ring.length - LOOP); }
+      }
+      // Idle, or going round the loop: a fresh one plays now; anything beats nothing.
+      if (P.on == null || (P.replay && P.fresh.length)) next();
+      draw();
+    }).catch(() => P.asked.delete(k));
+  }
+  function next() {
+    let k = null, replay = false;
+    if (P.fresh.length) { k = P.fresh.at(-1); P.fresh = []; }   // the newest (older fresh ones go round the loop)
+    else if (P.ring.length) { const i = P.ring.indexOf(P.on); k = P.ring[(i + 1) % P.ring.length]; replay = true; }
+    else if (P.last) { k = P.last; replay = true; }
+    if (!k || !P.docs.has(k)) return;
+    if (!P.ring.includes(k) && reel.worth(P.docs.get(k).card)) { P.ring.push(k); P.ring.splice(0, P.ring.length - LOOP); }
+    play(k, replay);
+  }
+  function play(k, replay) {
+    const { doc, card } = P.docs.get(k);
+    P.on = k; P.replay = replay;
+    box.hidden = false;
+    box.style.setProperty('--army', armyOfPid(card.pid));
+    $('rlabel').innerHTML = `<b>Day ${esc(card.day)}</b> ${esc(card.name ?? '')} <span>${replay ? 'replay' : 'highlight'}</span>`;
+    if (!visible()) { P.want = true; return; }   // loaded when it comes on screen
+    P.want = false;
+    if (P.blob) URL.revokeObjectURL(P.blob);
+    P.blob = URL.createObjectURL(new Blob([JSON.stringify(doc)], { type: 'application/json' }));
+    let art = 'awbw';
+    try { art = JSON.parse(localStorage.getItem('battle-lab-look') || '{}').art || 'awbw'; } catch {}
+    box.classList.add('cut');
+    frame.src = `/libaw/web/reel.html?${still.matches ? '' : 'autoplay=1&'}loop=1&fill=1&face=sides&art=${art}&water=/awbw-water.json&sb=` + encodeURIComponent(P.blob);
+  }
+  if (frame) {
+    frame.addEventListener('load', () => box.classList.remove('cut'));
+    addEventListener('message', (e) => {
+      if (e.data?.type !== 'libaw:reel' || e.data.state !== 'end' || e.source !== frame.contentWindow) return;
+      // A brief cut to black (under a second), then the next clip. Reduced motion: a still frame, held longer.
+      setTimeout(() => { box.classList.add('cut'); setTimeout(next, 350); }, still.matches ? 8000 : 900);
+    });
+    // Light on a phone: the reel pauses while it's off screen or the tab or pane is hidden.
+    new IntersectionObserver((es) => { P.inView = es[0].isIntersecting; wake(); }).observe(box);
+    document.addEventListener('visibilitychange', wake);
+  }
+  function visible() { return !document.hidden && P.inView && !!box?.offsetParent; }
+  function wake() {
+    const w = frame?.contentWindow?.__reel;
+    if (!visible()) { w?.pause(); return; }
+    if (P.want && P.on) play(P.on, P.replay);
+    else if (w && !w.playing && !box.classList.contains('cut')) w.play();
   }
   return {
     get game() { return C.game; },
@@ -98,6 +170,8 @@ export function commentary({ prefix, sub, lines: linesOf, armyOfPid, max = 40 })
     newGame(game) {
       if (String(game) === String(C.game)) return false;
       C.game = game; C.cards = new Map(); C.on = null; C.said = new Set();
+      // The reel keeps showing what it has (labelled with its day and player) until the new game's first.
+      P.fresh = []; P.ring = []; P.asked = new Set();
       draw();
       return true;
     },
@@ -106,7 +180,9 @@ export function commentary({ prefix, sub, lines: linesOf, armyOfPid, max = 40 })
       C.cards.set(card.turn, card);
       for (const t of [...C.cards.keys()].sort((a, b) => a - b).slice(0, -max)) C.cards.delete(t);
       if (card.turn === C.on) draw();
+      else if (C.on != null && card.turn < C.on) offer(card, false);
     },
+    wake,
     redraw(turn) { if (turn === C.on) draw(); },
     progress({ game, turn, done }) {
       if (String(game) !== String(C.game)) return;

@@ -34,9 +34,12 @@
         <button role="tab" id="xt-board" aria-selected="false">Leaderboard</button>
       </div>
       <div class="pane" id="xreels">
-        <div class="cast" id="xcast" hidden aria-live="polite">
-          <div class="lt" id="xlt" hidden><span class="day" id="xlt-day"></span><b id="xlt-who"></b><small id="xlt-sub"></small></div>
-          <ol class="lines" id="xlines"></ol>
+        <div class="cast" id="xcast" hidden>
+          <div class="reelbox cut" id="xreel" hidden><iframe title="Highlight reel" loading="lazy"></iframe><span class="rlabel" id="xrlabel"></span></div>
+          <div class="text" id="xtext" aria-live="polite">
+            <div class="lt" id="xlt" hidden><span class="day" id="xlt-day"></span><b id="xlt-who"></b><small id="xlt-sub"></small></div>
+            <ol class="lines" id="xlines"></ol>
+          </div>
         </div>
         <p class="credit xempty" id="xempty">The commentary starts with the next bot turn.</p>
       </div>

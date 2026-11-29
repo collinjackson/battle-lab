@@ -225,19 +225,27 @@ nav.pages a[aria-current="page"] { background: var(--panel); color: var(--ink); 
 /* Commentary: a live broadcast pane, dark in both themes. The turn on the board as a lower third
    (army bar, day, player, brain and CO), its lines under it as the board reaches them, older ones
    scrolling up; between turns it fades to black. */
-.cast { --cast-bg: #0b0d12; --cast-ink: #f3f4f6; --cast-muted: #a3abb8; flex: 1 0 300px; max-height: 80vh; display: flex; flex-direction: column;
+.cast { --cast-bg: #0b0d12; --cast-ink: #f3f4f6; --cast-muted: #a3abb8; flex: 1 0 340px; max-height: 86vh; display: flex; flex-direction: column;
   min-height: 0; margin: 0 0 8px; border-radius: 8px; overflow: hidden; background: var(--cast-bg); color: var(--cast-ink); }
 .cast[hidden] { display: none; }
-.cast > * { transition: opacity .45s ease; }
-.cast.off > * { opacity: 0; transition-duration: .9s; }
-.cast .lt { margin: 12px 12px 4px; padding: 6px 10px; border-left: 5px solid var(--army, #f2b53a); background: rgba(255, 255, 255, .07);
+/* The highlight reel: a small board of its own on top, labelled with its turn (never mistaken for live). */
+.cast .reelbox { position: relative; flex: 1 1 220px; min-height: 200px; background: #000; }
+.cast .reelbox[hidden] { display: none; }
+.cast .reelbox iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; transition: opacity .3s ease; }
+.cast .reelbox.cut iframe { opacity: 0; }
+.cast .rlabel { position: absolute; right: 8px; top: 8px; font-size: 11.5px; padding: 2px 8px; border-radius: 3px; background: rgba(0, 0, 0, .72);
+  border-right: 3px solid var(--army, #f2b53a); pointer-events: none; }
+.cast .rlabel span { color: var(--cast-muted); text-transform: uppercase; font-size: 10px; font-weight: 700; letter-spacing: .05em; margin-left: 4px; }
+.cast .text { flex: 0 1 auto; max-height: 45%; min-height: 0; display: flex; flex-direction: column; transition: opacity .25s ease; }
+.cast .text.swap { opacity: 0; }
+.cast .reelbox[hidden] + .text { flex: 1; max-height: none; }
+.cast .lt { margin: 8px 12px 4px; padding: 6px 10px; border-left: 5px solid var(--army, #f2b53a); background: rgba(255, 255, 255, .07);
   border-radius: 3px; display: grid; grid-template-columns: auto 1fr; column-gap: 8px; align-items: baseline; animation: lt-in .5s ease both; }
 .cast .lt[hidden] { display: none; }
 .cast .lt .day { font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--army, #f2b53a); }
 .cast .lt b { font-size: 16px; font-weight: 750; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cast .lt small { grid-column: 1 / -1; color: var(--cast-muted); font-size: 12px; }
-.cast .lines { list-style: none; margin: 0; padding: 4px 12px 12px; flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
-.cast .lines::before { content: ""; margin-top: auto; }
+.cast .lines { list-style: none; margin: 0; padding: 2px 12px 10px; flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
 .cast .lines li { font-size: 14.5px; line-height: 1.35; padding: 6px 9px; border-radius: 4px; background: rgba(255, 255, 255, .05);
   border-left: 3px solid var(--army, rgba(255, 255, 255, .25)); overflow-wrap: anywhere; }
 .cast .lines li.new { animation: line-in .4s ease both; }
@@ -245,7 +253,7 @@ nav.pages a[aria-current="page"] { background: var(--panel); color: var(--ink); 
 .cast .lines .who { display: block; font-size: 10.5px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: var(--army, var(--cast-muted)); }
 @keyframes lt-in { from { opacity: 0; transform: translateX(-12px); } }
 @keyframes line-in { from { opacity: 0; transform: translateY(6px); } }
-@media (prefers-reduced-motion: reduce) { .cast > *, .cast.off > * { transition: none; } .cast .lt, .cast .lines li.new { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .cast .text, .cast .reelbox iframe { transition: none; } .cast .lt, .cast .lines li.new { animation: none; } }
 .xempty[hidden] { display: none; }
 #xlb { table-layout: fixed; font-size: 13px; }
 #xlb .rank { width: 26px; } #xlb .num { width: 52px; } #xlb .narrow { width: 44px; }

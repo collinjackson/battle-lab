@@ -66,7 +66,19 @@ function linesOf(card) {
   }).catch(() => docs.delete(turn));
   return null;
 }
-const cast = commentary({ prefix: 'x', sub: (c) => [c.engine, c.co].filter(Boolean).join(' · '), lines: linesOf, armyOfPid });
+// The reel: a turn's reel doc as the turn-card service made it (picked moments, captions), kept once fetched.
+const reelDocs = new Map();
+const reelDoc = (card) => {
+  const k = `${card.game}:${card.turn}`;
+  if (!reelDocs.has(k)) {
+    reelDocs.set(k, fetch(`${RELAY}/exhibition-reel.json?turn=${card.turn}`, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null))
+      .then((d) => (d && String(d.game) === String(card.game) ? d : null)).catch(() => null));
+    for (const old of [...reelDocs.keys()].slice(0, -16)) reelDocs.delete(old);
+  }
+  return reelDocs.get(k).then((d) => { if (!d) reelDocs.delete(k); return d; });
+};
+const cast = commentary({ prefix: 'x', sub: (c) => [c.engine, c.co].filter(Boolean).join(' · '), lines: linesOf, armyOfPid,
+  reel: { doc: reelDoc, worth: (c) => !c.quiet && c.voice !== 'plain' } });
 function newGame(game) {
   if (!cast.newGame(game)) return;
   docs.clear();
@@ -102,6 +114,7 @@ function xpane(which) {
     $(id).hidden = t !== which;
   }
   if (which === 'board') lbxFetch();
+  cast.wake();
   try { localStorage.setItem('battle-lab-xpane', which); } catch {}
 }
 $('xt-commentary').onclick = () => xpane('commentary');
