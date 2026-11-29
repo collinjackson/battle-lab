@@ -220,7 +220,7 @@ nav.pages a[aria-current="page"] { background: var(--panel); color: var(--ink); 
 .xlog .sw { display: none; }
 .xlog .said { font-size: 13.5px; line-height: 1.35; }
 #xlb { table-layout: fixed; font-size: 13px; }
-#xlb th:first-child { width: 26px; } #xlb .num { width: 52px; } #xlb .narrow { width: 44px; }
+#xlb .rank { width: 26px; } #xlb .num { width: 52px; } #xlb .narrow { width: 44px; }
 #xlb td.who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #xlb td.who small.co { display: block; color: var(--muted); font-size: 11.5px; }
 #xlb .brain { width: 84px; }

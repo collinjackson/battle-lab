@@ -112,7 +112,7 @@ fetch(RELAY + '/exhibition.json', { cache: 'no-store' }).then((r) => r.json()).t
 
 // Leaderboard --------------------------------------------------------------------------------
 const LBX = { view: 'bots', doc: null };
-try { const v = localStorage.getItem('battle-lab-xlb'); if (['bots', 'cos', 'engines'].includes(v)) LBX.view = v; } catch {}
+try { const v = localStorage.getItem('battle-lab-xlb'); if (['bots', 'cos', 'brains'].includes(v)) LBX.view = v; } catch {}
 function xpane(which) {
   for (const [t, id] of [['chat', 'xchat'], ['board', 'xboard']]) {
     $('xt-' + t).setAttribute('aria-selected', String(t === which));
@@ -130,23 +130,25 @@ function lbxDraw() {
   const d = LBX.doc, head = $('xlb').tHead, body = $('xlb').tBodies[0];
   $('xlbh').textContent = d ? `${d.games} game${d.games === 1 ? '' : 's'} played` : 'Leaderboard';
   const row = (cells) => `<tr>${cells.join('')}</tr>`;
+  // Every view is one ladder, ranked by rating (mu - 3 sigma); fewer than 10 games is "new" and
+  // listed after the rest (tools/exhibition_board.py). Bots are a name and a brain together.
+  const fresh = (x) => (x.provisional ? ' <small class="new" title="Fewer than 10 games">new</small>' : '');
+  const tail = (x) => [`<td class="num">${x.games}</td>`, `<td class="num" title="${x.wins} won">${pct(x.wins, x.games)}</td>`,
+    `<td class="num">${x.rating.toFixed(1)}</td>`];
+  const nums = '<th class="num narrow">Games</th><th class="num narrow">Won</th><th class="num">Rating</th>';
+  const none = (cols) => `<tr><td colspan="${cols}" class="empty">No finished games yet.</td></tr>`;
   if (LBX.view === 'bots') {
-    head.innerHTML = '<tr><th>#</th><th>Bot</th><th class="brain">Brain</th><th class="num narrow">Games</th><th class="num narrow">Won</th><th class="num">Rating</th></tr>';
-    body.innerHTML = (d?.bots ?? []).map((b, i) => row([`<td>${i + 1}</td>`,
-      `<td class="who"><b>${esc(b.name)}</b>${b.provisional ? ' <small class="new" title="Fewer than 10 games">new</small>' : ''}<small class="co">${esc(b.co)}</small></td>`,
-      `<td class="brain"><span class="tag">${esc(b.engine)}</span></td>`, `<td class="num">${b.games}</td>`,
-      `<td class="num" title="${b.wins} won">${pct(b.wins, b.games)}</td>`, `<td class="num">${b.rating.toFixed(1)}</td>`])).join('')
-      || '<tr><td colspan="6" class="empty">No finished games yet.</td></tr>';
+    head.innerHTML = `<tr><th class="rank">#</th><th>Bot</th><th class="brain">Brain</th>${nums}</tr>`;
+    body.innerHTML = (d?.bots ?? []).map((b, i) => row([`<td class="rank">${i + 1}</td>`,
+      `<td class="who"><b>${esc(b.name)}</b>${fresh(b)}<small class="co">${esc(b.co ?? '')}</small></td>`,
+      `<td class="brain"><span class="tag">${esc(b.engine)}</span></td>`, ...tail(b)])).join('') || none(6);
   } else if (LBX.view === 'cos') {
-    head.innerHTML = '<tr><th>CO</th><th class="num narrow">Bots</th><th class="num narrow">Games</th><th class="num narrow">Won</th><th class="num">Avg rating</th></tr>';
-    body.innerHTML = (d?.cos ?? []).map((c) => row([`<td>${esc(c.co)}</td>`, `<td class="num">${c.bots}</td>`, `<td class="num">${c.games}</td>`,
-      `<td class="num" title="${c.wins} won">${pct(c.wins, c.games)}</td>`, `<td class="num">${c.rating.toFixed(1)}</td>`])).join('')
-      || '<tr><td colspan="5" class="empty">No finished games yet.</td></tr>';
+    head.innerHTML = `<tr><th class="rank">#</th><th>CO</th>${nums}</tr>`;
+    body.innerHTML = (d?.cos ?? []).map((c, i) => row([`<td class="rank">${i + 1}</td>`, `<td class="who">${esc(c.co)}${fresh(c)}</td>`, ...tail(c)])).join('') || none(5);
   } else {
-    head.innerHTML = '<tr><th>Bot</th><th class="brain">Brain</th><th class="num narrow">Games</th><th class="num narrow">Won</th></tr>';
-    body.innerHTML = (d?.engines ?? []).map((e) => row([`<td class="who">${esc(e.name)}</td>`, `<td class="brain"><span class="tag">${esc(e.engine)}</span></td>`,
-      `<td class="num">${e.games}</td>`, `<td class="num" title="${e.wins} won">${pct(e.wins, e.games)}</td>`])).join('')
-      || '<tr><td colspan="4" class="empty">Not enough games yet.</td></tr>';
+    head.innerHTML = `<tr><th class="rank">#</th><th>Brain</th>${nums}</tr>`;
+    body.innerHTML = (d?.brains ?? []).map((e, i) => row([`<td class="rank">${i + 1}</td>`,
+      `<td class="who"><span class="tag">${esc(e.engine)}</span>${fresh(e)}</td>`, ...tail(e)])).join('') || none(5);
   }
 }
 for (const b of $('xlb-views').children) b.onclick = () => { LBX.view = b.dataset.v; try { localStorage.setItem('battle-lab-xlb', LBX.view); } catch {} lbxDraw(); };
