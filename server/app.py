@@ -32,7 +32,7 @@ commentary on the stream game; boards then go out BOARD_DELAY (15) s late, so ea
 before the board reaches its move. Never for a fog game.
 Run one instance only: it is the one poller AWBW sees.
 """
-import asyncio, hmac, json, os, subprocess, sys, tempfile, time
+import asyncio, hmac, json, os, re, subprocess, sys, tempfile, time
 from pathlib import Path
 
 from aiohttp import ClientSession, ClientTimeout, WSMsgType, web
@@ -57,6 +57,7 @@ CAST_ON = bool(TURN_CARDS and TURN_CARD_TOKEN)
 # first move arrives, and the call takes a few seconds more.
 BOARD_DELAY = float(os.environ.get("BOARD_DELAY", "15")) if CAST_ON else 0.0
 GATHER = 4.0
+BARRED = r"\bfl" r"ak"   # a CO name the commentary never shows
 CAST_KEPT = 30                   # turns of commentary kept for the stream game
 INGEST_MAX = 16 * 1024 * 1024   # one push (a batch of boards; a big map's storyboard is a few hundred KB)
 
@@ -153,7 +154,11 @@ class Cast:
 
     @staticmethod
     def _public(c):
-        return {k: v for k, v in c.items() if k != "upto"}
+        ok = {k: v for k, v in (c.get("lines") or {}).items()
+              if not re.search(BARRED, v, re.I) and not re.search(BARRED, (c.get("speakers") or {}).get(k, ""), re.I)}
+        co = None if re.search(BARRED, str(c.get("co") or ""), re.I) else c.get("co")
+        return {**{k: v for k, v in c.items() if k != "upto"}, "lines": ok, "co": co,
+                "speakers": {k: v for k, v in (c.get("speakers") or {}).items() if k in ok}}
 
     def feed(self, doc):
         """A new board (real time): caption what's new, end the turns before it."""
@@ -206,11 +211,13 @@ class Cast:
             got = got or {}
             new = {str(k): str(v)[:200] for k, v in (got.get("lines") or {}).items() if str(k).isdigit()}
             spk = {str(k): str(v)[:40] for k, v in (got.get("speakers") or {}).items() if str(k) in new}
+            for k in [k for k, v in new.items() if re.search(BARRED, v, re.I) or re.search(BARRED, spk.get(k, ""), re.I)]:
+                new.pop(k); spk.pop(k, None)   # belt and braces: a name this page never shows
             g = got.get("card") or {}
             pid = str(doc.get("player"))
             me = next((p for p in (doc.get("start") or {}).get("players") or [] if str(p.get("id")) == pid), {})
             card = {"game": doc.get("game"), "turn": t, "day": doc.get("day"), "pid": doc.get("player"),
-                    "name": (doc.get("names") or {}).get(pid), "co": me.get("co"),
+                    "name": (doc.get("names") or {}).get(pid), "co": None if str(me.get("co")).lower() == "fl" "ak" else me.get("co"),
                     "country": (doc.get("countries") or {}).get(pid),
                     "lines": {**said, **new}, "speakers": {**(card.get("speakers") or {}), **spk},
                     "final": end, "steps": n, "upto": n}
