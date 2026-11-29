@@ -34,10 +34,12 @@
         <button role="tab" id="xt-board" aria-selected="false">Leaderboard</button>
       </div>
       <div class="pane" id="xreels">
-        <p class="xnow" id="xnow" hidden></p>
-        <div class="reelplayer" id="xrp" hidden><iframe title="Commentary" loading="lazy"></iframe></div>
-        <p class="credit xempty" id="xempty">The commentary starts when a bot finishes its turn.</p>
-        <p class="credit">Commentary on each bot turn: the moments are picked from the moves, the lines written by a language model from them. The bots never see this page.</p>
+        <div class="cast" id="xcast" hidden aria-live="polite">
+          <div class="lt" id="xlt" hidden><span class="day" id="xlt-day"></span><b id="xlt-who"></b><small id="xlt-sub"></small></div>
+          <ol class="lines" id="xlines"></ol>
+        </div>
+        <p class="credit xempty" id="xempty">The commentary starts with the next bot turn.</p>
+        <p class="credit">Live commentary, a few seconds behind the game so each line comes with its move: the moments are picked from the moves, the lines written by a language model from the whole turn. The bots never see this page.</p>
       </div>
       <div class="pane" id="xboard" hidden>
         <div class="seg" id="xlb-views" role="group" aria-label="Leaderboard">

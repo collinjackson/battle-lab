@@ -220,15 +220,31 @@ nav.pages a[aria-current="page"] { background: var(--panel); color: var(--ink); 
 #xreels, #xboard { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 10px 12px; }
 #xboard { overflow-y: auto; display: block; }
 #xreels[hidden], #xboard[hidden] { display: none; }
-/* Commentary: one player (libaw's reel page in a frame) that never shrinks below 300px, with a one-line
-   "now showing" label. The seats above shrink and scroll instead. */
-.reelplayer { flex: 1 0 300px; width: 100%; max-height: 80vh; margin: 0 auto 8px; border-radius: 8px; overflow: hidden; background: #10141c; }
-.reelplayer[hidden] { display: none; }
-.reelplayer iframe { width: 100%; height: 100%; border: 0; display: block; }
-.xnow { margin: 0 0 6px; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.xnow b { color: var(--ink); font-weight: 650; }
-.xnow button { font: inherit; margin-left: 8px; border: 1px solid var(--line); background: transparent; color: var(--ink); border-radius: 6px; padding: 0 8px; cursor: pointer; }
-.xnow[hidden], .xempty[hidden] { display: none; }
+/* Commentary: a live broadcast pane, dark in both themes. The turn on the board as a lower third
+   (army bar, day, player, brain and CO), its lines under it as the board reaches them, older ones
+   scrolling up; between turns it fades to black. */
+.cast { --cast-bg: #0b0d12; --cast-ink: #f3f4f6; --cast-muted: #a3abb8; flex: 1 0 300px; max-height: 80vh; display: flex; flex-direction: column;
+  min-height: 0; margin: 0 0 8px; border-radius: 8px; overflow: hidden; background: var(--cast-bg); color: var(--cast-ink); }
+.cast[hidden] { display: none; }
+.cast > * { transition: opacity .45s ease; }
+.cast.off > * { opacity: 0; transition-duration: .9s; }
+.cast .lt { margin: 12px 12px 4px; padding: 6px 10px; border-left: 5px solid var(--army, #f2b53a); background: rgba(255, 255, 255, .07);
+  border-radius: 3px; display: grid; grid-template-columns: auto 1fr; column-gap: 8px; align-items: baseline; animation: lt-in .5s ease both; }
+.cast .lt[hidden] { display: none; }
+.cast .lt .day { font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--army, #f2b53a); }
+.cast .lt b { font-size: 16px; font-weight: 750; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cast .lt small { grid-column: 1 / -1; color: var(--cast-muted); font-size: 12px; }
+.cast .lines { list-style: none; margin: 0; padding: 4px 12px 12px; flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+.cast .lines::before { content: ""; margin-top: auto; }
+.cast .lines li { font-size: 14.5px; line-height: 1.35; padding: 6px 9px; border-radius: 4px; background: rgba(255, 255, 255, .05);
+  border-left: 3px solid var(--army, rgba(255, 255, 255, .25)); overflow-wrap: anywhere; }
+.cast .lines li.new { animation: line-in .4s ease both; }
+.cast .lines li.wrap { font-weight: 650; background: rgba(255, 255, 255, .09); }
+.cast .lines .who { display: block; font-size: 10.5px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: var(--army, var(--cast-muted)); }
+@keyframes lt-in { from { opacity: 0; transform: translateX(-12px); } }
+@keyframes line-in { from { opacity: 0; transform: translateY(6px); } }
+@media (prefers-reduced-motion: reduce) { .cast > *, .cast.off > * { transition: none; } .cast .lt, .cast .lines li.new { animation: none; } }
+.xempty[hidden] { display: none; }
 #xlb { table-layout: fixed; font-size: 13px; }
 #xlb .rank { width: 26px; } #xlb .num { width: 52px; } #xlb .narrow { width: 44px; }
 #xlb td.who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
