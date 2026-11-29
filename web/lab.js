@@ -249,7 +249,7 @@ function ownCards(gs) {
     for (const p of gs.players ?? []) sizes[p.team] = (sizes[p.team] ?? 0) + 1;
     players.forEach((p) => {
       const x = d.exhibition?.seats?.[p.pid] ?? {};
-      Object.assign(p, { team: team[p.pid], engine: x.engine ?? '', persona: x.engine_name ? `${x.engine_name}: ${x.persona ?? ''}` : '' });
+      Object.assign(p, { team: team[p.pid], engine: x.engine ?? '' });
     });
     [...players].sort((a, b) => (a.order ?? 0) - (b.order ?? 0)).forEach((p, i) => { p.seat = i + 1; });
     state = { own: true, exhibition: true, stats: { players, currentTurnPid: gs.current ?? d.player, day: gs.day ?? d.day, weather: gs.weather },
@@ -369,7 +369,7 @@ function render() {
     const stats = [`${gold(p.funds)} funds`, `${p.unitCount} units`, `army ${gold(p.armyValue)}`, `${gold(p.income)} income`,
                    p.hqCapture != null && p.hqCapture < 20 ? `HQ ${p.hqCapture}/20` : null].filter(Boolean).join(' · ');
     const turn = p.pid === s?.currentTurnPid ? '<span class="turn" title="To move" aria-label="To move">▶</span>' : '';
-    return `<div class="pl" style="--army:${armyOf(p)}"${p.persona ? ` title="${esc(p.persona)}"` : ''}>${barBtn(p.pid)}<div class="top">${turn}<span class="name">${esc(p.username)}</span><span class="co">${esc(COS[p.coId] ?? '')}</span>${clock}</div>` +
+    return `<div class="pl" style="--army:${armyOf(p)}">${barBtn(p.pid)}<div class="top">${turn}<span class="name">${esc(p.username)}</span><span class="co">${esc(COS[p.coId] ?? '')}</span>${clock}</div>` +
            `<div class="power">${meter(p)}</div><div class="stats">${esc(stats)}</div></div>`;
   }).join('');
   tickClocks();

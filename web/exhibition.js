@@ -36,7 +36,7 @@ hooks.players = (players, stats) => {
     for (const p of ps) {
       const on = p.pid === stats?.currentTurnPid;
       const army = ARMY[codeOf(p.pid, X.countries?.[p.pid])] ?? 'var(--muted)';
-      html.push(`<div class="seat${on ? ' on' : ''}" style="--army:${army}" title="${esc(p.persona || '')}">` +
+      html.push(`<div class="seat${on ? ' on' : ''}" style="--army:${army}">` +
         `${barBtn(p.pid, 'sw')}<small class="no">${p.seat}</small>` +
         `<span class="name">${esc(p.username)}</span><span class="tag">${esc(p.engine)}</span><span class="co">${esc(COS[p.coId] ?? '')}</span>` +
         `<span class="stats">${gold(p.funds)} · ${p.unitCount} units · ${gold(p.income)}/day</span></div>`);
