@@ -1,0 +1,181 @@
+import asyncio, gzip, io, json, sys, zipfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "server"))
+import awbw_games  # noqa: E402
+from awbw_games import AwbwGames, Pacer, Refused  # noqa: E402
+import app as appmod  # noqa: E402
+
+
+class Clock:
+    def __init__(self):
+        self.t = 1000.0
+        self.slept = []
+
+    def __call__(self):
+        return self.t
+
+    async def sleep(self, s):
+        self.slept.append(round(s, 3))
+        self.t += s
+
+
+def test_pacer_spaces_requests_per_host_and_caps_the_hour():
+    c = Clock()
+    p = Pacer(gap=3.0, per_hour=3, clock=c, sleep=c.sleep)
+    async def go():
+        async def req():
+            c.t += 0.5   # the request itself takes half a second
+            return "ok"
+        for host in ("a", "a", "b", "a"):
+            await p.run(host, req)
+    asyncio.run(go())
+    # a; a again 3 s after the first ended; b at once; the fourth waits for the hour to free a slot.
+    assert c.slept[0] == 3.0
+    assert len(c.slept) == 2 and c.slept[1] > 3000
+    assert p.room() == 0
+
+
+class FakeStore(appmod.LocalStore):
+    pass
+
+
+def php_s(s):
+    b = s.encode()
+    return f's:{len(b)}:"{s}";'
+
+
+def php_arr(items):
+    return f"a:{len(items)}:{{" + "".join(k + v for k, v in items) + "}"
+
+
+def snapshot(day, turn_pid, units=""):
+    players = php_arr([("i:0;", 'O:10:"awbwPlayer":6:{' + php_s("id") + "i:11;" + php_s("users_id") + "i:1;"
+                        + php_s("countries_id") + "i:1;" + php_s("co_id") + "i:1;" + php_s("order") + "i:1;"
+                        + php_s("funds") + "i:0;}"),
+                       ("i:1;", 'O:10:"awbwPlayer":6:{' + php_s("id") + "i:22;" + php_s("users_id") + "i:2;"
+                        + php_s("countries_id") + "i:2;" + php_s("co_id") + "i:2;" + php_s("order") + "i:2;"
+                        + php_s("funds") + "i:0;}")])
+    return ('O:8:"awbwGame":8:{' + php_s("id") + "i:5;" + php_s("name") + php_s("Test") + php_s("maps_id") + "i:9;"
+            + php_s("turn") + f"i:{turn_pid};" + php_s("day") + f"i:{day};" + php_s("fog") + php_s("N")
+            + php_s("players") + players + php_s("buildings") + "a:0:{}}")
+
+
+def action_line(pid, day, actions):
+    arr = php_arr([(f"i:{i};", php_s(json.dumps(a))) for i, a in enumerate(actions)])
+    return f"p:{pid};d:{day};a:" + php_arr([("i:0;", f"i:{pid};"), ("i:1;", f"i:{day};"), ("i:2;", arr)])
+
+
+def replay_zip(finished):
+    end = {"action": "End", "updatedInfo": {"event": "NextTurn", "nextPId": 22, "nextFunds": {"global": 0}, "day": 1}}
+    last = ({"action": "Resign", "Resign": {"action": "Resign", "playerId": 22, "message": "b resigned"},
+             "GameOver": {"day": 1, "gameEndDate": "2026-11-01", "winners": [11], "losers": [22], "message": "over"}}
+            if finished else {"action": "Build", "newUnit": {"global": {"units_id": 1}}})
+    g = "\n".join([snapshot(1, 11), snapshot(1, 22)]) + "\n"
+    a = "\n".join([action_line(11, 1, [end]), action_line(22, 1, [last])]) + "\n"
+    b = io.BytesIO()
+    with zipfile.ZipFile(b, "w") as z:
+        z.writestr("5", gzip.compress(g.encode()))
+        z.writestr("a5", gzip.compress(a.encode()))
+    return b.getvalue()
+
+
+def test_zip_reader_and_actions():
+    import awbw_zip
+    _, states, turns = awbw_zip.read_zip(replay_zip(True))
+    assert len(states) == 2 and len(turns) == 2 and awbw_zip.finished(turns)
+    _, _, t2 = awbw_zip.read_zip(replay_zip(False))
+    assert not awbw_zip.finished(t2)
+    w = awbw_zip.Viewer(4100011)
+    # A composite action becomes its Move and then the act; views pick the viewer's copy.
+    a = {"action": "Load", "Move": {"action": "Move", "unit": {"global": {"units_id": 3}}, "paths": {"global": [{"x": 1, "y": 1}]}, "discovered": []},
+         "Load": {"action": "Load", "loaded": {"4100011": 3, "4100022": ""}, "transport": {"4100011": 4, "4100022": ""}}}
+    out = awbw_zip.api_actions(a, w)
+    assert out == [{"action": "Move", "unit": {"units_id": 3}, "path": [{"x": 1, "y": 1}], "discovered": None},
+                   {"action": "Load", "loadedId": 3, "transportId": 4}]
+
+
+def make(tmp_path, responses):
+    """An AwbwGames whose outbound requests come from `responses` (url or 'api' -> list)."""
+    c = Clock()
+    g = AwbwGames(FakeStore(tmp_path), bin_="true", pacer=Pacer(gap=3.0, per_hour=60, clock=c, sleep=c.sleep))
+    asked = []
+    async def get(gid, url, host, what):
+        asked.append(url)
+        return responses[url]
+    async def post(gid, payload, what):
+        asked.append(("api", payload["turn"]))
+        return responses["api"].pop(0)
+    g._get, g._post_awbw = get, post
+    def build(gid, recs, meta):   # libaw's part, faked: the storyboard is just the meta
+        data = gzip.compress(json.dumps({"format": "libaw-game", "meta": meta, "n": len(recs)}).encode())
+        g.store.write_bytes(f"replays/awbw-{gid}.json.gz", data)
+        return data
+    g._build = build
+    return g, asked
+
+
+async def until_done(g, gid, tries=500):
+    for _ in range(tries):
+        st, body = await g.lookup(gid)
+        if st != 202:
+            return st, body
+        await asyncio.sleep(0.01)
+    raise AssertionError("still fetching")
+
+
+MAP = {"Name": "Tiny", "Terrain Map": [[1, 1], [1, 1]]}
+
+
+def test_a_finished_game_from_the_mirror_is_fetched_once(tmp_path):
+    t0 = {"gameState": {"players": {"11": {"players_id": 11, "users_username": "alice"}, "22": {"players_id": 22, "users_username": "bob"}}}}
+    g, asked = make(tmp_path, {awbw_games.MIRROR.format(gid=5): (200, replay_zip(True), "application/zip"),
+                               awbw_games.AWBW_MAP.format(mid=9): (200, json.dumps(MAP).encode(), "application/json"),
+                               "api": [t0]})
+    async def go():
+        st, body = await until_done(g, "5")
+        assert st == 200
+        doc = json.loads(gzip.decompress(body))
+        assert doc["meta"]["result"] == "alice wins." and doc["meta"]["map"] == "Tiny"
+        assert [p["name"] for p in doc["meta"]["players"]] == ["alice", "bob"]
+        g.ready.clear()
+        assert (await g.lookup("5"))[0] == 200          # from the store
+    asyncio.run(go())
+    assert asked == [awbw_games.MIRROR.format(gid=5), awbw_games.AWBW_MAP.format(mid=9), ("api", 0)]
+    assert (tmp_path / "awbw/raw/5.zip").exists()
+
+
+def test_a_game_in_progress_is_refused(tmp_path):
+    turn = {"gameState": {"players": {}}, "actions": [{"action": "Build"}]}   # no NextTurn, no GameOver
+    g, asked = make(tmp_path, {awbw_games.MIRROR.format(gid=5): (200, replay_zip(False), "application/zip"), "api": [turn]})
+    async def go():
+        st, body = await until_done(g, "5")
+        assert st == 409 and body["error"] == "not_finished"
+        # Remembered: asking again fetches nothing.
+        g.refused.clear()
+        assert (await g.lookup("5"))[0] == 409
+    asyncio.run(go())
+    assert asked == [awbw_games.MIRROR.format(gid=5), ("api", 0)]
+    assert not (tmp_path / "replays/awbw-5.json.gz").exists()
+
+
+def test_an_unknown_game_is_not_found(tmp_path):
+    g, asked = make(tmp_path, {awbw_games.MIRROR.format(gid=7): (404, b"", "text/html"), "api": [{"err": True}]})
+    async def go():
+        st, body = await until_done(g, "7")
+        assert st == 404 and body["error"] == "not_found"
+        assert (await g.lookup("7"))[0] == 404            # the negative cache: no second fetch
+    asyncio.run(go())
+    assert len(asked) == 2
+
+
+def test_bad_ids_and_a_full_queue(tmp_path):
+    g, _ = make(tmp_path, {})
+    async def go():
+        assert (await g.lookup("12a"))[0] == 400
+        g.queue.extend(str(i) for i in range(awbw_games.MAX_QUEUE))
+        for i in range(awbw_games.MAX_QUEUE):
+            g.jobs[str(i)] = {"status": "queued", "message": ""}
+        st, body = await g.lookup("999")
+        assert st == 503 and body["error"] == "busy"
+    asyncio.run(go())

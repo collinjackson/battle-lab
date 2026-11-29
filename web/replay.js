@@ -3,6 +3,8 @@
 // Lab's timeline and buttons through the viewer's window.__game, and its zoom through __replay.
 // The game is the recap's "replay": the recap service's game storyboard (Arena) or the relay's own
 // (Battleground, /replay.json on the relay; server/replays.py). &game=URL plays any game storyboard.
+// ?awbw=GAMES_ID plays any finished AWBW game: the relay fetches it once and keeps its storyboard
+// (/awbw-replay/ID.json; server/awbw_games.py), answering 202 while it fetches.
 import { matchup, outcome, teamsOf, teamName, isTeamGame } from './recap-text.js';
 
 const RELAY = (window.BATTLE_LAB_RELAY || '').replace(/\/$/, '');
@@ -11,7 +13,10 @@ const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter((k) => k != null && k !== '')); return e; };
 const BARRED = new RegExp('\\bfl' + 'ak', 'i');   // a CO Battle Lab never names
 const coName = (c) => (c && !BARRED.test(String(c)) ? c : null);
-const fmtDay = (iso) => { try { return iso ? new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : ''; } catch { return ''; } };
+const fmtDay = (iso) => { try {
+  if (/^\d{4}-\d\d-\d\d$/.test(iso ?? '')) return new Date(`${iso}T12:00:00Z`).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+  return iso ? new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : ''; } catch { return ''; } };
+const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const dot = (c) => { const e = el('span', { className: 'dot' }); e.style.background = c; return e; };
 const gold = (n) => Math.round(n).toLocaleString();
 
@@ -21,6 +26,68 @@ try { const s = JSON.parse(localStorage.getItem('battle-lab-look') || '{}'); for
 const boardBg = () => getComputedStyle(document.documentElement).getPropertyValue('--board').trim() || '#0b0d11';
 
 function fail(text) { $('rmsg').hidden = false; $('rmsg').textContent = text; }
+function loading(text, sub) {
+  $('rmsg').hidden = false;
+  $('rmsg').replaceChildren(el('span', { className: 'spin', ariaHidden: 'true' }), text, sub ? el('span', { className: 'sub', textContent: sub }) : null);
+}
+
+// An AWBW game from what was typed: its id, or a link with one (game.php?games_id=, a replay zip).
+export function awbwId(text) {
+  const t = String(text ?? '').trim();
+  if (/^\d{1,9}$/.test(t)) return String(Number(t));
+  const m = t.match(/games_id=(\d{1,9})/) ?? t.match(/\/replay\/(\d{1,9})\.zip\b/) ?? t.match(/(?:^|\/)(\d{1,9})\.zip\b/) ?? t.match(/[?&](?:awbw|game|id)=(\d{1,9})\b/);
+  return m ? String(Number(m[1])) : null;
+}
+$('r-load-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const id = awbwId($('r-awbw').value);
+  if (!id) { $('r-load-err').hidden = false; $('r-load-err').textContent = 'Type a game number, or paste the game’s AWBW link.'; return; }
+  location.assign(`${location.pathname}?awbw=${id}`);
+});
+$('r-awbw').addEventListener('input', () => { $('r-load-err').hidden = true; });
+
+// Why an AWBW game can't be shown, in words.
+function why(status, body) {
+  if (status === 404) return 'AWBW has no game with that number. Check it and try again.';
+  if (status === 409) return 'That game isn’t finished yet. Battle Lab only replays finished games, so nothing hidden or live is shown.';
+  if (status === 503) return 'Battle Lab is busy fetching other games. Try again in a minute or two.';
+  if (status === 400) return 'That isn’t an AWBW game number.';
+  return body?.message || 'Battle Lab couldn’t load that game. Try again later.';
+}
+
+async function awbw(id) {
+  $('r-awbw').value = id;
+  $('r-kind').textContent = 'AWBW';
+  $('r-title').textContent = `AWBW game ${id}`;
+  document.title = `AWBW game ${id} · Battle Lab Replay`;
+  $('r-links').replaceChildren(el('a', { href: `https://awbw.amarriner.com/game.php?games_id=${id}`, target: '_blank', rel: 'noopener', textContent: 'Game on AWBW ↗' }));
+  loading(`Loading AWBW game ${id}…`);
+  const t0 = Date.now();
+  for (;;) {
+    let res;
+    try { res = await fetch(`${RELAY}/awbw-replay/${id}.json`, { cache: 'no-store' }); }
+    catch { fail('Couldn’t reach Battle Lab’s server. Check your connection and try again.'); return null; }
+    if (res.status === 200) {
+      const text = await res.text();
+      let doc;
+      try { doc = JSON.parse(text); } catch { fail('Battle Lab sent a broken replay. Try again later.'); return null; }
+      const m = doc.meta ?? {};
+      return { ...m, kind: 'awbw', game: Number(id), players: (m.players ?? []).map((p) => ({ ...p, co: coName(p.co), tag: coName(p.tag) })),
+               replay: URL.createObjectURL(new Blob([text], { type: 'application/json' })) };
+    }
+    const body = await res.json().catch(() => ({}));
+    if (res.status !== 202) {
+      fail(why(res.status, body));
+      $('r-load-err').hidden = false; $('r-load-err').textContent = why(res.status, body);
+      return null;
+    }
+    if (Date.now() - t0 > 20 * 60e3) { fail('This is taking too long. Try again later.'); return null; }
+    loading(body.message || 'Fetching the game…',
+      body.position > 1 ? `${body.position - 1} game${body.position === 2 ? '' : 's'} ahead of it. Battle Lab asks slowly, to be kind to AWBW.`
+        : 'The first time a game is loaded it’s fetched from a mirror of AWBW, slowly on purpose. After that it’s instant.');
+    await sleep(2500);
+  }
+}
 
 async function recap() {
   const id = q.get('id');
@@ -31,9 +98,9 @@ async function recap() {
 
 // The game's card: what, who, how it ended, when; links to its Short and its AWBW page.
 function card(r) {
-  const arena = r.kind === 'arena';
-  $(arena ? 'nav-arena' : 'nav-bg').setAttribute('aria-current', 'page');
-  $('r-kind').textContent = arena ? '🤖 Arena' : 'Battleground';
+  const arena = r.kind === 'arena', aw = r.kind === 'awbw';
+  if (!aw) $(arena ? 'nav-arena' : 'nav-bg').setAttribute('aria-current', 'page');
+  $('r-kind').textContent = aw ? `AWBW${r.fog ? ' · fog of war' : ''}` : arena ? '🤖 Arena' : 'Battleground';
   const title = r.players?.length ? matchup(r) : arena ? 'Arena game' : `AWBW game ${r.game}`;
   $('r-title').textContent = title;
   document.title = `${title} · Battle Lab Replay`;
@@ -47,7 +114,7 @@ function card(r) {
       teamGame ? el('span', { className: 't', textContent: teamName(p.team, t) }) : null,
       el('span', { className: 'dot' }),
       el('span', { textContent: p.name }),
-      coName(p.co) ? el('span', { className: 'meta co', textContent: coName(p.co) }) : null,
+      coName(p.co) ? el('span', { className: 'meta co', textContent: [coName(p.co), coName(p.tag)].filter(Boolean).join(' / ') }) : null,
       p.brain ? el('span', { className: 'meta co', textContent: `· ${p.brain}` }) : null);
     li.dataset.name = p.name;
     return li;
@@ -59,13 +126,20 @@ function card(r) {
 }
 let size = '';
 function meta(r) {
-  $('r-meta').textContent = [r.map, size, r.days ? `${r.days} days` : '', fmtDay(r.finished)].filter(Boolean).join(' · ');
+  $('r-meta').textContent = [r.kind === 'awbw' ? r.title : '', r.map, size, r.days ? `${r.days} days` : '', fmtDay(r.finished)].filter(Boolean).join(' · ');
 }
 
-const R = await recap().catch(() => null);
-if (!R) fail(q.get('id') ? 'That game isn’t in the recaps list (it may be too old).' : 'Open a game from Recaps (Replay ↗).');
-else if (!R.replay) { card(R); fail('This game has no replay: the relay didn’t keep its turns.'); }
-else start(R);
+if (q.has('awbw')) {
+  const id = awbwId(q.get('awbw'));
+  const R = id ? await awbw(id) : null;
+  if (!id) fail('That isn’t an AWBW game number.');
+  else if (R) start(R);
+} else {
+  const R = await recap().catch(() => null);
+  if (!R) fail(q.get('id') ? 'That game isn’t in the recaps list (it may be too old).' : 'Open a game from Recaps (Replay ↗), or load any finished AWBW game by its number.');
+  else if (!R.replay) { card(R); fail('This game has no replay: the relay didn’t keep its turns.'); }
+  else start(R);
+}
 
 function start(r) {
   card(r);

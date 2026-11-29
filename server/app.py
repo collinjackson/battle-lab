@@ -48,6 +48,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import relay  # noqa: E402
 import recaps  # noqa: E402
 import replays  # noqa: E402
+import awbw_games  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / "web"
@@ -779,6 +780,16 @@ async def replay_json(r):
                         headers={"Content-Encoding": "gzip", "Cache-Control": "public, max-age=600"})
 
 
+async def awbw_replay(r):
+    """Any finished AWBW game's replay, by id (server/awbw_games.py): the game storyboard, or
+    202 while it's fetched, or why it can't be shown."""
+    status, body = await r.app["awbw"].lookup(r.match_info.get("gid", ""))
+    if status == 200:
+        return web.Response(body=body, content_type="application/json",
+                            headers={"Content-Encoding": "gzip", "Cache-Control": "public, max-age=86400"})
+    return web.json_response(body, status=status, headers={"Cache-Control": "no-store"})
+
+
 async def recap_play(r):
     """One play of a Short: counted once an hour per address (kept in memory only), no cookies."""
     addr = (r.headers.get("X-Forwarded-For") or r.remote or "").split(",")[0].strip()
@@ -891,6 +902,7 @@ async def index(r):
 def make_app(store=None, background=True):
     app = web.Application(middlewares=[cors], client_max_size=INGEST_MAX)
     app["hub"] = Hub(store or make_store(os.environ.get("STORE", str(ROOT / "var"))))
+    app["awbw"] = awbw_games.AwbwGames(app["hub"].store, BIN)
     app.router.add_get("/ws", ws_handler)
     app.router.add_get("/board.json", board_json)
     app.router.add_get("/season.json", season_json)
@@ -898,6 +910,7 @@ def make_app(store=None, background=True):
     app.router.add_get("/recaps.json", recaps_json)
     app.router.add_post("/recap-play.json", recap_play)
     app.router.add_get("/replay.json", replay_json)
+    app.router.add_get("/awbw-replay/{gid}.json", awbw_replay)
     app.router.add_get("/exhibition.json", exhibition_json)
     app.router.add_get("/exhibition-chat.json", exhibition_chat_json)
     app.router.add_get("/exhibition-leaderboard.json", exhibition_lb_json)

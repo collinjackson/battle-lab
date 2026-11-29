@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Copy libaw's replay viewer (web/replay.html and what it imports) and its data tables into
-# vendor/libaw, served at /libaw/. Rerun after a libaw change.   LIBAW=~/repos/libaw by default.
+# Copy libaw's replay viewer (web/replay.html and what it imports), its data tables and its replay-zip
+# reader (tools/awbw_zip.py) into vendor/libaw, served at /libaw/. Rerun after a libaw change.   LIBAW=~/repos/libaw by default.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 LIBAW="${LIBAW:-$([[ -d "$HERE/../libaw" ]] && echo "$HERE/../libaw" || echo "$HOME/repos/libaw")}"
@@ -17,6 +17,8 @@ else
   echo "note: no $LIBAW/web/pkg (wasm-pack build crates/wasm --release --target web --out-dir ../../web/pkg); ranges are off" >&2
 fi
 cp "$LIBAW"/data/{units,terrain,cos}.json "$OUT/data/"
+# AWBW replay zips as replay-API turn records (server/awbw_games.py imports it; standard library only)
+mkdir -p "$OUT/tools"; cp "$LIBAW"/tools/awbw_zip.py "$OUT/tools/"
 for f in $(grep -ho "from '\./[a-z]*\.js'" "$OUT"/web/js/*.js | sed "s/from '\.\///; s/'//" | sort -u); do
   test -f "$OUT/web/js/$f" || { echo "missing js/$f" >&2; exit 1; }
 done

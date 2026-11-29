@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Battle Lab Replay</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<meta name="description" content="A finished game on Battle Lab: every turn on libaw's board, scrub to any moment.">
+<meta name="description" content="A finished game on Battle Lab: every turn on libaw's board, scrub to any moment. Load any finished AWBW game by its id.">
 <link rel="stylesheet" href="/lab.css">
 <script>try { const t = localStorage.getItem('battle-lab-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch {}</script>
 <style>
@@ -65,6 +65,18 @@
   .chip .i { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
   .keys { color: var(--muted); font-size: 12px; margin: 8px 0 0; }
   #side { overflow-y: auto; }
+  #rload form { display: flex; gap: 6px; margin: 6px 0 0; }
+  #rload input { flex: 1; min-width: 0; font: inherit; font-size: 14px; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; height: 32px; padding: 0 9px; }
+  #rload input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  #rload button { font: inherit; font-size: 13px; font-weight: 600; height: 32px; padding: 0 12px; border-radius: 8px; cursor: pointer; color: var(--accent-ink); background: var(--accent); border: 1px solid var(--accent); }
+  #rload button[disabled] { opacity: .6; cursor: default; }
+  #rload label { font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+  #rload .hint { font-size: 12px; color: var(--muted); margin: 6px 0 0; }
+  #rload .err { font-size: 13px; color: var(--down); font-weight: 600; margin: 6px 0 0; }
+  #rload .err[hidden], #rload .hint[hidden] { display: none; }
+  #rmsg .sub { display: block; font-size: 13px; font-weight: 400; opacity: .8; margin-top: 6px; }
+  #rmsg .spin { display: inline-block; width: 12px; height: 12px; margin-right: 8px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -1px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
   #side > .credit { color: var(--muted); font-size: 12px; }
   @media (max-width: 900px) {
     main.rp { grid-template-columns: minmax(0, 1fr); }
@@ -110,6 +122,15 @@
     </div>
   </section>
   <div id="side">
+    <section class="card" id="rload" aria-label="Load an AWBW game">
+      <label for="r-awbw">Load AWBW game</label>
+      <form id="r-load-form">
+        <input id="r-awbw" name="awbw" inputmode="url" autocomplete="off" spellcheck="false" placeholder="Game id or AWBW link" aria-describedby="r-load-hint">
+        <button id="r-load-go" type="submit">Load</button>
+      </form>
+      <p class="err" id="r-load-err" role="alert" hidden></p>
+      <p class="hint" id="r-load-hint">Any finished game: its number (games_id) or its address on AWBW.</p>
+    </section>
     <section class="card" id="rcard" aria-label="The game">
       <span class="k" id="r-kind"></span>
       <h2 id="r-title">Replay</h2>

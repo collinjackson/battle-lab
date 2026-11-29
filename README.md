@@ -70,6 +70,18 @@ plays fine without it.
   −, + and Fit, the wheel or a pinch, and drag to look around. A Battleground game's replay is made
   from the relay's own copies of its turns (`server/replays.py`: it keeps each turn as it's played,
   and asks AWBW for nothing more); turns it never saw are skipped, with a note where they were.
+- **Any finished AWBW game** (`/replay?awbw=GAME_ID`, or the **Load AWBW game** box on the Replay
+  page, which takes a game number or an AWBW link): the relay fetches the game once and keeps its
+  replay, so it's instant after that (`server/awbw_games.py`, `GET /awbw-replay/GAME_ID.json`).
+  - The replay comes from [awbw.mooo.com](https://awbw.mooo.com/), a public mirror of AWBW's replay
+    downloads, read with libaw's `tools/awbw_zip.py`. AWBW is asked only for the map (once a map)
+    and the players' names (one request). A game the mirror lacks, or has only partly, comes from
+    AWBW's replay API, turn by turn.
+  - Only finished games: a game still being played is refused, so nothing hidden or live is shown.
+  - Polite on purpose: one request at a time, 3 s apart per site, at most 60 an hour, a
+    User-Agent naming Battle Lab, and failures remembered for a while. When it's busy, the page
+    says so; try again in a minute.
+  - What it downloads stays in the relay's private store, and only the replay is served.
 - **Hover or tap a tile** to see what's on it. **Press and hold a unit** for its ranges.
 - **Zoom the board**: pinch it on a phone (or pinch a trackpad), then drag to look around; a double
   tap or the **Fit** button shows the whole board again. Zoomed in, the camera stops following the
