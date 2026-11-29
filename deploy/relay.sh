@@ -54,7 +54,7 @@ if [[ -n $REEL_URL ]] && gcloud secrets describe $REEL_SECRET --project $P >/dev
   gcloud run services add-iam-policy-binding $REEL_SVC --project $P --region $R --member serviceAccount:$SA \
     --role roles/run.invoker >/dev/null
   SECRETS+=("REEL_TOKEN=${REEL_SECRET}:latest")
-  ENVS+=("SHORTS_URL=$REEL_URL/short" "SHORT_NARRATOR=${SHORT_NARRATOR:-caster}")
+  ENVS+=("SHORTS_URL=$REEL_URL/short" "SHORT_NARRATOR=${SHORT_NARRATOR:-booth}")
 fi
 if (( ${#SECRETS[@]} )); then SECRETS=(--set-secrets "${(j:,:)SECRETS}"); fi
 # Build with BuildKit + a registry layer cache (cloudbuild.yaml), then deploy the image.
