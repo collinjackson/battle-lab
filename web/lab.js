@@ -1,6 +1,6 @@
 // Battle Lab's pages share this script: the libaw board, sound, settings, theme and the player
 // cards. index.html is the Battleground game (Twitch chat, market, leaderboards); exhibition.html
-// is a bot game played off AWBW (team chat, js in exhibition.js). <body data-page> says which.
+// is a bot game played off AWBW (seats and commentary, js in exhibition.js). <body data-page> says which.
 import { Sound, themeURL, stepSounds } from './sound.js';
 export const RELAY = (window.BATTLE_LAB_RELAY || '').replace(/\/$/, '');   // the relay (Cloud Run); '' = this server
 const $ = (id) => document.getElementById(id);
@@ -781,7 +781,7 @@ function showBoard(doc, age = doc?.age ?? null) {
             const done = r.segments.reduce((n, g) => (g.t1 <= at ? Math.max(n, g.step + 1) : n), 0);
             if (done !== BOARD.ownDone) {
               BOARD.ownDone = done; const gs = r.stateBefore(done); if (gs) ownCards(gs);
-              // Where the board has got to: a page shows what goes with it (the exhibition's chat).
+              // Where the board has got to: a page shows what goes with it (the exhibition's commentary).
               dispatchEvent(new CustomEvent('lab:progress', { detail: { game: BOARD.doc?.game, turn: BOARD.doc?.turn, done } }));
             }
           }
