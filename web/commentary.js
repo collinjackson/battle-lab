@@ -123,8 +123,8 @@ export function commentary({ prefix, lines: linesOf, armyOfPid, max = 40, reel =
     P.on = k; P.replay = replay; P.kind = kind;
     box.hidden = false; cast.hidden = false; $('empty').hidden = true;
     box.style.setProperty('--army', armyOfPid(card.pid));
-    // The reel's own tag names its day and player; this says what kind of clip it is.
-    $('rlabel').textContent = kind;
+    // The reel's own tag names its day and player; this marks it as a replay, as TV does.
+    $('rlabel').textContent = 'Replay';
     if (!shown()) { P.want = true; return; }   // loaded when its pane or the tab is shown (off screen is fine: it pauses)
     P.want = false;
     if (P.blob) URL.revokeObjectURL(P.blob);
