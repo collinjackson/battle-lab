@@ -1,0 +1,212 @@
+"""Recap Shorts: when a game ends, the relay asks the recap service for its Short (a vertical video,
+under a minute) and keeps a small index the page lists, newest first, with each video's play count.
+
+- Battleground: every stream game Battleground settles (its /v1/results, read once a minute), with
+  the relay's own copies of the game's AWBW turns when it followed it (so AWBW is asked only for
+  what's missing, once). A game that isn't over on AWBW yet is tried again later.
+- Arena: every bot game the exhibition feed ends, with the boards the relay saw (fog games too:
+  the game is over).
+
+One Short at a time, in order. The index (recaps.json), the plays (recap-plays.json) and the
+queue (recaps-queue.json) live in the relay's store, so a restart neither loses nor repeats one.
+Plays are counted per video with no cookies and nothing about the viewer kept: a page counts a
+play the first time its video starts, and the relay drops repeats from one address within an hour
+(held in memory only, never stored or logged).
+
+Env: SHORTS_URL (the recap service's POST /short), REEL_TOKEN (its token, sent as X-Reel-Token;
+the call also carries the relay's Google identity token, which the service's Cloud Run IAM wants),
+SHORT_NARRATOR (a voice, or "off"), RECAP_BACKFILL_H (how far back a fresh relay picks up settled
+games, default 3 hours). Without SHORTS_URL nothing is made, and the index is served as it is."""
+import asyncio, gzip, hashlib, json, os, time
+from datetime import datetime, timezone
+from urllib.parse import urlsplit
+
+from aiohttp import ClientTimeout
+
+SHORTS_URL = os.environ.get("SHORTS_URL", "").strip() or None
+REEL_TOKEN = os.environ.get("REEL_TOKEN", "").strip() or None
+NARRATOR = os.environ.get("SHORT_NARRATOR", "").strip() or None
+BACKFILL_H = float(os.environ.get("RECAP_BACKFILL_H", "3"))
+KEPT = 300            # entries in the index
+WAIT = 90.0           # seconds after a game ends before its Short is asked for (the last turn lands)
+TRIES = {"not over": (900, 12), "busy": (300, 12), "daily limit": (6 * 3600, 3)}   # error: (retry after s, tries)
+METADATA = "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/identity"
+
+
+def log(*a):
+    print("recaps:", *a, flush=True)
+
+
+def parse_time(s):
+    try:
+        return datetime.fromisoformat(str(s).replace("Z", "+00:00")).timestamp()
+    except Exception:
+        return None
+
+
+class Recaps:
+    def __init__(self, store, clock=time.time, post=None):
+        self.store, self.clock = store, clock
+        self.http = None
+        self.post = post or self._post
+        self.index = self._load("recaps.json", [])
+        self.plays = self._load("recap-plays.json", {})
+        self.queue = self._load("recaps-queue.json", [])
+        self.payloads = {}           # job id -> callable giving its turns/boards (memory only)
+        self.seen_ip = {}            # (hash of address + video, hour) -> True, memory only
+        self.wake = asyncio.Event()
+        self.token = (None, 0.0)
+        self.dirty_plays = False
+        self.started = clock()
+
+    def _load(self, name, empty):
+        try:
+            v = json.loads(self.store.read(name) or "null")
+            return v if isinstance(v, type(empty)) else empty
+        except Exception as e:
+            log(f"{name} unreadable:", e)
+            return empty
+
+    def _save(self, name, value):
+        try:
+            self.store.write(name, json.dumps(value))
+        except Exception as e:
+            log(f"{name} not saved:", e)
+
+    def doc(self, kind=None):
+        rows = [r for r in self.index if not kind or r.get("kind") == kind]
+        return {"recaps": [{**r, "plays": self.plays.get(r["id"], 0)} for r in rows],
+                "pending": [{"id": j["id"], "kind": j["kind"], "game": j["game"]} for j in self.queue]}
+
+    # Games that ended --------------------------------------------------------------------------
+    def enqueue(self, kind, game, payload=None, at=None):
+        """Asks for game's Short (once: not if it's in the index or the queue already)."""
+        jid = f"{kind}-{game}"
+        if any(r["id"] == jid for r in self.index) or any(j["id"] == jid for j in self.queue):
+            return False
+        self.queue.append({"id": jid, "kind": kind, "game": int(game), "tries": 0, "due": (at or self.clock()) + WAIT})
+        if payload is not None:
+            self.payloads[jid] = payload
+        self._save("recaps-queue.json", self.queue)
+        log("queued", jid)
+        self.wake.set()
+        return True
+
+    def battleground_results(self, doc, turns_for=None):
+        """Battleground's /v1/results: each game it settled (since BACKFILL_H before this relay started)."""
+        games = (doc or {}).get("games") if isinstance(doc, dict) else None
+        n = 0
+        for g in games or []:
+            if not isinstance(g, dict) or g.get("status") != "resolved" or not str(g.get("game_id") or "").isdigit():
+                continue
+            t = parse_time(g.get("resolved_at"))
+            if t is None or t < self.started - BACKFILL_H * 3600:
+                continue
+            gid = int(g["game_id"])
+            n += self.enqueue("battleground", gid, (lambda gid=gid: turns_for(gid)) if turns_for else None)
+        return n
+
+    # Plays --------------------------------------------------------------------------------------
+    def play(self, vid, addr):
+        if not any(r["id"] == vid for r in self.index):
+            return None
+        hour = int(self.clock() // 3600)
+        key = (hashlib.sha256(f"{addr}|{vid}".encode()).hexdigest()[:16], hour)
+        self.seen_ip = {k: v for k, v in self.seen_ip.items() if k[1] >= hour - 1}
+        if key not in self.seen_ip:
+            self.seen_ip[key] = True
+            self.plays[vid] = self.plays.get(vid, 0) + 1
+            self.dirty_plays = True
+        return self.plays[vid]
+
+    # The worker ---------------------------------------------------------------------------------
+    async def run(self):
+        loop = asyncio.get_running_loop()
+        last_save = 0.0
+        while True:
+            if self.dirty_plays and self.clock() - last_save > 30:
+                self.dirty_plays, last_save = False, self.clock()
+                await loop.run_in_executor(None, self._save, "recap-plays.json", self.plays)
+            due = [j for j in self.queue if j["due"] <= self.clock()]
+            if not due or not SHORTS_URL:
+                self.wake.clear()
+                try:
+                    await asyncio.wait_for(self.wake.wait(), timeout=15)
+                except asyncio.TimeoutError:
+                    pass
+                continue
+            job = min(due, key=lambda j: j["due"])
+            await self.one(job)
+
+    async def one(self, job):
+        body = {"kind": job["kind"], "gameId": job["game"]}
+        if NARRATOR:
+            body["narrator"] = NARRATOR
+        p = self.payloads.get(job["id"])
+        try:
+            extra = p() if callable(p) else p
+        except Exception:
+            extra = None
+        if extra:
+            body["turns" if job["kind"] == "battleground" else "boards"] = extra
+        t0 = self.clock()
+        try:
+            res = await self.post(body)
+        except Exception as e:
+            res = {"error": f"{type(e).__name__}"}
+            log(job["id"], "failed:", type(e).__name__, e)
+        err = (res or {}).get("error")
+        if res and res.get("url"):
+            entry = {k: res.get(k) for k in ("id", "kind", "game", "players", "map", "days", "result", "reason", "link",
+                                               "finished", "url", "poster", "duration", "narrator", "replay")}
+            entry["id"] = job["id"]
+            self.index = [r for r in self.index if r["id"] != job["id"]] + [entry]
+            self.index.sort(key=lambda r: r.get("finished") or "", reverse=True)
+            del self.index[KEPT:]
+            self._drop(job)
+            await asyncio.get_running_loop().run_in_executor(None, self._save, "recaps.json", self.index)
+            log(job["id"], f"made in {self.clock() - t0:.0f} s:", res.get("url"), "usd", (res.get("usd") or {}).get("total"))
+            if self.on_new:
+                await self.on_new(entry)
+            return
+        after, most = TRIES.get(err, (600, 4))
+        job["tries"] += 1
+        if job["tries"] >= most:
+            log(job["id"], "given up:", err)
+            self._drop(job)
+        else:
+            job["due"] = self.clock() + after
+            log(job["id"], f"{err}: again in {after // 60:.0f} min (try {job['tries']} of {most})")
+        self._save("recaps-queue.json", self.queue)
+
+    on_new = None   # async fn(entry): tell the pages
+
+    def _drop(self, job):
+        self.queue = [j for j in self.queue if j["id"] != job["id"]]
+        self.payloads.pop(job["id"], None)
+        self._save("recaps-queue.json", self.queue)
+
+    async def _identity(self):
+        tok, until = self.token
+        if tok and self.clock() < until:
+            return tok
+        u = urlsplit(SHORTS_URL)
+        try:
+            async with self.http.get(METADATA, params={"audience": f"{u.scheme}://{u.netloc}"},
+                                     headers={"Metadata-Flavor": "Google"}, timeout=ClientTimeout(total=5)) as r:
+                tok = (await r.text()).strip() if r.status == 200 else None
+        except Exception:
+            tok = None   # off Google Cloud (a local run): the service's own token only
+        self.token = (tok, self.clock() + 1800)
+        return tok
+
+    async def _post(self, body):
+        data = await asyncio.get_running_loop().run_in_executor(None, lambda: gzip.compress(json.dumps(body).encode()))
+        h = {"Content-Type": "application/json", "Content-Encoding": "gzip", "X-Reel-Token": REEL_TOKEN or ""}
+        tok = await self._identity()
+        if tok:
+            h["Authorization"] = f"Bearer {tok}"
+        async with self.http.post(SHORTS_URL, data=data, headers=h, timeout=ClientTimeout(total=1000)) as r:
+            if r.status != 200:
+                return {"error": f"http {r.status}"}
+            return await r.json(content_type=None)
