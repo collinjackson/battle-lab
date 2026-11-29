@@ -77,7 +77,7 @@ const reelDoc = (card) => {
   }
   return reelDocs.get(k).then((d) => { if (!d) reelDocs.delete(k); return d; });
 };
-const cast = commentary({ prefix: 'x', sub: (c) => [c.engine, c.co].filter(Boolean).join(' · '), lines: linesOf, armyOfPid,
+const cast = commentary({ prefix: 'x', lines: linesOf, armyOfPid,
   reel: { doc: reelDoc, worth: (c) => !c.quiet && c.voice !== 'plain' } });
 function newGame(game) {
   if (!cast.newGame(game)) return;

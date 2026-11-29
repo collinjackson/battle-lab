@@ -1,12 +1,10 @@
-// The live commentary pane, shared by Battleground and the Arena. Two parts, always moving:
-// - a highlight reel (libaw's reel.html in a small board of its own, labelled with its day and
-//   player): the newest worthwhile turn's picked moments with their captions, from when the live
-//   board has played them; with nothing newer it loops the last few worthwhile ones (or the last
-//   turn of all), a brief cut between clips, so the pane is never black or empty;
-// - under it, the turn on the live board: a lower third (day, player, CO), then each line as the
-//   board reaches its moment (the step it was written for), with a brief mark on that tile of the
-//   live board, and the turn's headline to close it.
-//   const cast = commentary({ prefix, sub, lines, armyOfPid, reel: {doc(card) -> Promise<storyboard|null>, worth(card),
+// The live commentary pane, shared by Battleground and the Arena: a highlight reel (libaw's
+// reel.html in a board of its own; its captions and its tag, the day and player, say the rest),
+// always moving: the newest worthwhile turn's picked moments with their captions, from when the
+// live board has played them; with nothing newer it loops the last few worthwhile ones (or the last
+// turn of all), a brief cut between clips, so the pane is never black or empty. As the live board
+// reaches each line's moment (the step it was written for), that tile gets a brief mark.
+//   const cast = commentary({ prefix, lines, armyOfPid, reel: {doc(card) -> Promise<storyboard|null>, worth(card),
 //                             soFar?(card, upto) -> Promise<storyboard|null>: the turn on the board up to the step it has reached} })
 // With nothing finished to show yet (Battleground's turns run for minutes), the reel plays the turn
 // on the board so far, never ahead of it.
@@ -15,8 +13,6 @@
 //   cast.newGame(game); cast.progress({game, turn, done})   (lab.js's lab:progress)
 // lines(card) -> [{at: step, text, co, tile}] or null while they load. A card with final: false is
 // a turn still being played: its end waits for final.
-import { esc } from './lab.js';
-
 export const tileOf = (st) => {
   if (!st) return null;
   const at = st.type === 'fire' ? st.defender?.at : st.type === 'move' ? st.path?.at(-1) : st.at ?? (st.unit ? [st.unit.x, st.unit.y] : null);
@@ -26,9 +22,9 @@ export const tileOf = (st) => {
 export const linesFrom = (captions, speakers, steps) => Object.keys(captions ?? {}).map(Number).filter((k) => k >= 0).sort((a, b) => a - b)
   .map((k) => ({ at: k, text: captions[k], co: speakers?.[k] ?? null, tile: tileOf(steps?.[k]) }));
 
-export function commentary({ prefix, sub, lines: linesOf, armyOfPid, max = 40, reel = null }) {
+export function commentary({ prefix, lines: linesOf, armyOfPid, max = 40, reel = null }) {
   const $ = (id) => document.getElementById(prefix + id);
-  const C = { game: null, cards: new Map(), on: null, done: 0, said: new Set(), fading: null, swap: false };
+  const C = { game: null, cards: new Map(), on: null, done: 0, said: new Set() };
   const still = matchMedia('(prefers-reduced-motion: reduce)');
   const cast = $('cast');
   // The live board's frame (lab.js keeps the newest last): a soft ring on a tile for a moment.
@@ -43,68 +39,33 @@ export function commentary({ prefix, sub, lines: linesOf, armyOfPid, max = 40, r
     svg.appendChild(r);
     setTimeout(() => r.remove(), 2300);
   }
-  // A CO's line in the acting army's colour (another side's CO: plain), the commentator's plain.
-  function lineHtml(l, card, cls = '') {
-    const army = l.co && l.co === card.co ? armyOfPid(card.pid) : null;
-    return `<li class="${cls}${l.co ? ' co' : ''}"${army ? ` style="--army:${army}"` : ''}>${l.co ? `<span class="who">${esc(l.co)}</span>` : ''}${esc(l.text)}</li>`;
-  }
-  // Only whole lines under the title: the oldest that no longer fit go (newest kept), never one cut in half.
-  function fit(ol) {
-    const lis = [...ol.children];
-    for (let i = 0; i < lis.length - 1 && ol.scrollHeight > ol.clientHeight + 1; i++) lis[i].hidden = true;
-    ol.scrollTop = ol.scrollHeight;
-  }
-  addEventListener('resize', () => { const ol = $('lines'); if (ol) { for (const li of ol.children) li.hidden = false; fit(ol); } });
-  // Everything for the turn now on the board, drawn from scratch (cheap: a few lines).
+  // The turn now on the board: a mark on the live board as it reaches each line's moment, and its
+  // highlight to the reel once the board has played them (never ahead of the board).
   function draw() {
-    if (C.swap) return;   // swapping turns: the new one is drawn once the old has faded
     const card = C.cards.get(C.on);
-    const any = !!card || C.cards.size > 0 || P.on != null;
-    $('empty').hidden = any;
-    cast.hidden = !any;
-    if (!card) { $('lt').hidden = true; $('lines').innerHTML = ''; return; }
-    const lt = $('lt');
-    lt.hidden = false;
-    lt.style.setProperty('--army', armyOfPid(card.pid));
-    $('lt-day').textContent = `Day ${card.day}`;
-    $('lt-who').textContent = card.name ?? '';
-    $('lt-sub').textContent = sub(card);
+    if (!card) return;
     // The turn's end: the board done with it (Arena), or a live turn's final card with the board at its last step.
     const end = card.final !== false && (C.done === Infinity || (card.steps != null && C.done >= card.steps)), lines = linesOf(card) ?? [];
-    const html = [], fresh = [];
+    const fresh = [];
     for (const l of lines) {
       if (!(end || C.done >= l.at)) break;
       const k = `${C.game}:${C.on}:${l.at}`;
       if (!C.said.has(k)) { C.said.add(k); fresh.push(l); }
-      html.push(lineHtml(l, card, fresh.includes(l) ? 'new' : ''));
     }
-    // The headline closes the turn, unless it was one of the lines (then that line is the headline).
-    if (end && card.headline && !lines.some((l) => l.text === card.headline)) html.push(lineHtml({ text: card.headline, co: card.speaker }, card, 'wrap'));
-    const ol = $('lines');
-    ol.innerHTML = html.join('');
-    fit(ol);
-    // Only lines reached live get a mark on the board (not a backlog drawn at once on opening).
+    // Only lines reached live get a mark on the board (not a backlog on opening).
     if (fresh.length === 1 && C.done !== Infinity) markTile(fresh[0].tile);
-    lt.setAttribute('aria-label', `Now: Day ${card.day}, ${card.name}${sub(card) ? `, ${sub(card)}` : ''}`);
-    // Its highlight goes to the reel once the board has played its moments (never ahead of the board).
     if (end || (card.final !== false && lines.length && C.done >= lines.at(-1).at)) offer(card, true);
     if (P.on == null && !P.busy && C.done > 0) next();
   }
-  // A new turn on the board: its lower third replaces the last turn's lines (a quick cross-fade).
+  // A new turn on the board.
   function onTurn(turn) {
     if (turn === C.on) return;
-    const first = C.on == null;
     const prev = C.on;
-    C.on = turn; C.done = 0; C.swap = false;
-    clearTimeout(C.fading);
+    C.on = turn; C.done = 0;
     // Turns already played (a page just opened, or one missed): their highlights for the loop.
     const older = [...C.cards.values()].filter((c) => c.turn < turn && c.turn !== prev).sort((a, b) => a.turn - b.turn);
     for (const c of older.slice(-LOOP)) offer(c, false);
     if (prev != null && C.cards.has(prev)) offer(C.cards.get(prev), true);
-    if (first || still.matches) { draw(); return; }
-    $('text').classList.add('swap');
-    C.swap = true;
-    C.fading = setTimeout(() => { C.swap = false; draw(); $('text').classList.remove('swap'); }, 250);
   }
 
   // The highlight reel ------------------------------------------------------------------------
@@ -160,7 +121,7 @@ export function commentary({ prefix, sub, lines: linesOf, armyOfPid, max = 40, r
   function play(k, replay, kind = replay ? 'replay' : 'highlight') {
     const { doc, card } = P.docs.get(k);
     P.on = k; P.replay = replay; P.kind = kind;
-    box.hidden = false;
+    box.hidden = false; cast.hidden = false; $('empty').hidden = true;
     box.style.setProperty('--army', armyOfPid(card.pid));
     // The reel's own tag names its day and player; this says what kind of clip it is.
     $('rlabel').textContent = kind;
@@ -222,7 +183,7 @@ export function commentary({ prefix, sub, lines: linesOf, armyOfPid, max = 40, r
     redraw(turn) { if (turn === C.on) draw(); },
     progress({ game, turn, done }) {
       if (String(game) !== String(C.game)) return;
-      if (turn !== C.on) { onTurn(turn); C.done = done; if (!C.swap) draw(); return; }
+      if (turn !== C.on) { onTurn(turn); C.done = done; draw(); return; }
       if (done === C.done) return;
       C.done = done;
       draw();

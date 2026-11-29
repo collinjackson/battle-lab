@@ -228,15 +228,14 @@ nav.pages a[aria-current="page"] { background: var(--panel); color: var(--ink); 
 #commentary[hidden] { display: none; }
 #xboard { overflow-y: auto; display: block; }
 #xreels[hidden], #xboard[hidden] { display: none; }
-/* Commentary: a live broadcast pane, dark in both themes. The turn on the board as a lower third
-   (army bar, day, player, brain and CO), its lines under it as the board reaches them, older ones
-   scrolling up; between turns it fades to black. */
-.cast { --cast-bg: #0b0d12; --cast-ink: #f3f4f6; --cast-muted: #a3abb8; flex: 1 1 340px; max-height: 86vh; display: flex; flex-direction: column;
-  min-height: 0; margin: 0 0 8px; border-radius: 8px; overflow: hidden; background: var(--cast-bg); color: var(--cast-ink); }
+/* Commentary: a live broadcast pane, dark in both themes: the highlight reel, its board's own shape
+   (--reel-ar, from commentary.js), its captions and its tag saying the rest. The tabs' card is as
+   tall as the reel (no empty box under it); a tall board shrinks it, with bands at the sides. */
+#panes:has(> #commentary:not([hidden])), #xpanes:has(> #xreels:not([hidden])) { flex: 0 1 auto; min-height: 0; }
+#commentary, #xreels { flex: 0 1 auto; overflow: hidden; }
+.cast { --cast-bg: #0b0d12; --cast-ink: #f3f4f6; --cast-muted: #a3abb8; flex: 0 1 auto; display: flex; flex-direction: column;
+  min-height: 0; border-radius: 8px; overflow: hidden; background: var(--cast-bg); color: var(--cast-ink); }
 .cast[hidden] { display: none; }
-/* The highlight reel: a small board of its own on top, labelled with its turn (never mistaken for live). */
-/* Its board's own shape (--reel-ar, from commentary.js), shrinking (with bands at the sides) only
-   when the pane is short; the lines take the rest. */
 .cast .reelbox { position: relative; flex: 0 1 auto; aspect-ratio: var(--reel-ar, 4 / 3); min-height: 150px; background: #000; }
 .cast .reelbox[hidden] { display: none; }
 .cast .reelbox iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; transition: opacity .3s ease; }
@@ -244,25 +243,7 @@ nav.pages a[aria-current="page"] { background: var(--panel); color: var(--ink); 
 .cast .rlabel { position: absolute; right: 8px; top: 8px; font-size: 11.5px; padding: 2px 8px; border-radius: 3px; background: rgba(0, 0, 0, .72);
   border-right: 3px solid var(--army, #f2b53a); pointer-events: none; }
 .cast .rlabel span { color: var(--cast-muted); text-transform: uppercase; font-size: 10px; font-weight: 700; letter-spacing: .05em; margin-left: 4px; }
-.cast .text { flex: 1 1 0; min-height: 110px; display: flex; flex-direction: column; transition: opacity .25s ease; }
-.cast .text.swap { opacity: 0; }
-.cast .reelbox[hidden] + .text { flex: 1; max-height: none; }
-.cast .lt { flex: none; position: relative; z-index: 1; margin: 8px 12px 4px; padding: 6px 10px; border-left: 5px solid var(--army, #f2b53a); background: rgba(255, 255, 255, .07);
-  border-radius: 3px; display: grid; grid-template-columns: auto 1fr; column-gap: 8px; align-items: baseline; animation: lt-in .5s ease both; }
-.cast .lt[hidden] { display: none; }
-.cast .lt .day { font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--army, #f2b53a); }
-.cast .lt b { font-size: 16px; font-weight: 750; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cast .lt small { grid-column: 1 / -1; color: var(--cast-muted); font-size: 12px; }
-.cast .lines { list-style: none; margin: 0; padding: 8px 12px 10px; flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
-.cast .lines li { font-size: 14.5px; line-height: 1.35; padding: 6px 9px; border-radius: 4px; background: rgba(255, 255, 255, .05);
-  border-left: 3px solid var(--army, rgba(255, 255, 255, .25)); overflow-wrap: anywhere; }
-.cast .lines li[hidden] { display: none; }
-.cast .lines li.new { animation: line-in .4s ease both; }
-.cast .lines li.wrap { font-weight: 650; background: rgba(255, 255, 255, .09); }
-.cast .lines .who { display: block; font-size: 10.5px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: var(--army, var(--cast-muted)); }
-@keyframes lt-in { from { opacity: 0; transform: translateX(-12px); } }
-@keyframes line-in { from { opacity: 0; transform: translateY(6px); } }
-@media (prefers-reduced-motion: reduce) { .cast .text, .cast .reelbox iframe { transition: none; } .cast .lt, .cast .lines li.new { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .cast .reelbox iframe { transition: none; } }
 .xempty[hidden] { display: none; }
 #xlb { table-layout: fixed; font-size: 13px; }
 #xlb .rank { width: 26px; } #xlb .num { width: 52px; } #xlb .narrow { width: 44px; }
@@ -288,15 +269,12 @@ nav.pages a[aria-current="page"] { background: var(--panel); color: var(--ink); 
   -webkit-mask: var(--ico) center / contain no-repeat; mask: var(--ico) center / contain no-repeat; }
 #panes .tabs [role=tab][aria-selected="false"], #xpanes .tabs [role=tab][aria-selected="false"] { font-size: 0; gap: 0; }
 #panes .tabs [role=tab]:hover, #xpanes .tabs [role=tab]:hover { color: var(--ink); }
-#pt-commentary, #xt-commentary { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z'/%3E%3Cpath d='M19 10v2a7 7 0 0 1-14 0v-2'/%3E%3Cpath d='M12 19v3'/%3E%3C/svg%3E"); }
+#pt-commentary, #xt-commentary { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='2' y='7' width='20' height='15' rx='2'/%3E%3Cpath d='M17 2l-5 5-5-5'/%3E%3C/svg%3E"); }
 #pt-chat { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z'/%3E%3C/svg%3E"); }
 #pt-trades { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M22 7l-8.5 8.5-5-5L2 17'/%3E%3Cpath d='M16 7h6v6'/%3E%3C/svg%3E"); }
 #pt-boards, #xt-board { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9H4.5a2.5 2.5 0 0 1 0-5H6'/%3E%3Cpath d='M18 9h1.5a2.5 2.5 0 0 0 0-5H18'/%3E%3Cpath d='M4 22h16'/%3E%3Cpath d='M10 14.7V17c0 .6-.5 1-1 1.2C7.9 18.8 7 20.2 7 22'/%3E%3Cpath d='M14 14.7V17c0 .6.5 1 1 1.2 1.1.6 2 2 2 3.8'/%3E%3Cpath d='M18 2H6v7a6 6 0 0 0 12 0V2Z'/%3E%3C/svg%3E"); }
 #rt-recaps { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='3' width='18' height='18' rx='2'/%3E%3Cpath d='M10 8l6 4-6 4z'/%3E%3C/svg%3E"); }
-/* Phones (the page scrolls anyway): the Commentary pane is as tall as what it shows, the reel, the
-   turn's title and its lines, up to a cap on the lines (the oldest that don't fit drop out). */
+/* Phones (the page scrolls anyway): the Commentary pane is as tall as its reel. */
 @media (max-width: 900px) {
   #panes:has(> #commentary:not([hidden])), #xpanes:has(> #xreels:not([hidden])) { height: auto; }
-  .cast, .cast .text, .cast .reelbox[hidden] + .text { flex: none; max-height: none; min-height: 0; }
-  .cast .lines { flex: none; max-height: 45vh; }
 }

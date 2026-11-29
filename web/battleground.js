@@ -33,7 +33,7 @@ async function soFar(card, upto) {
 }
 const worth = (c) => Object.keys(c.lines ?? {}).length > 0
   && (B.docs.get(c.turn)?.steps ?? []).some((st) => st.type === 'fire' || st.type === 'power');
-const cast = commentary({ prefix: 'b', sub: (c) => c.co ?? '', lines: (c) => linesFrom(c.lines, c.speakers, B.steps.get(c.turn)), armyOfPid,
+const cast = commentary({ prefix: 'b', lines: (c) => linesFrom(c.lines, c.speakers, B.steps.get(c.turn)), armyOfPid,
   reel: { doc: reelDoc, worth, soFar } });
 const empty = (text) => { $('bempty').textContent = text; };
 function onBoard(b) {
