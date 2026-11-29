@@ -614,7 +614,9 @@ function showBoard(doc, age = doc?.age ?? null) {
   const got = Date.now();
   if (doc?.own && doc.game && !own) enterOwn(doc.game);
   const onStream = state?.game?.game_id;   // a board from an earlier game waits for the new one's
-  if (doc && !doc.none && !doc.over && onStream && String(doc.game) !== String(onStream)) doc = null;   // (a game's final turn stays until the next game's first)
+  // (Battleground only: the Arena has no stream game, its newest game is the one to show. Its
+  // "game" here is only the board last shown, so this check left a new game "Waiting…" for good.)
+  if (!EXHIB && doc && !doc.none && !doc.over && onStream && String(doc.game) !== String(onStream)) doc = null;   // (a game's final turn stays until the next game's first)
   // Never back: a board from an earlier game, or an earlier turn of this one, than the one shown
   // (or waiting to be) is stale (a late reply, a restart catching up) and would replay old moves.
   const ahead = BOARD.next ?? BOARD.doc;
@@ -810,6 +812,9 @@ function revive(why) {
   const d = BOARD.next ?? BOARD.doc;
   BOARD.next = null; BOARD.nextAt = null; BOARD.busy = false;
   BOARD.key = ''; BOARD.fresh = true; BOARD.jump = 1e9;
+  // Arena: the relay's game as it is now, outright (a game may have ended and another begun
+  // while the tab was away), from the start of its current turn.
+  if (EXHIB) { BOARD.jump = null; return arenaFetch(true); }
   if (d) showBoard(d, 0);
   relayFetch(); relayLater(0); bgLater(0);
   if (sound.enabled) { sound.ctx?.resume?.(); if (sound.track?.paused) sound.track.play().catch(() => {}); }
@@ -909,6 +914,23 @@ relayFetch();   // the board straight away, without waiting for the socket to op
 addEventListener('pageshow', (e) => { if (e.persisted) { shown = Date.now(); relayFetch(); relayLater(0); bgLater(0); } });
 // Safeguards. The relay's board is checked once a minute, in case its socket died silently.
 setInterval(relayFetch, 60000);
+// The Arena's own: the relay's game is the one to show. fresh: replace the board outright with
+// it; otherwise (every 30 s) only when the page is waiting, or is on an older game, though the
+// relay has a live one.
+function arenaFetch(fresh = false) {
+  fetch(RELAY + '/exhibition.json', { cache: 'no-store' }).then((r) => r.json()).then((d) => {
+    if (!d || d.none) return;
+    const shownGame = BOARD.doc && !BOARD.doc.none ? Number(BOARD.doc.game) : 0;
+    const stuck = BOARD.key === 'none' || BOARD.key === '' || Number(d.game) > shownGame && !(BOARD.next && Number(BOARD.next.game) === Number(d.game));
+    if (!fresh && !stuck) return;
+    if (!fresh) console.info('battle-lab: the Arena was stuck; showing the relay\'s game', d.game);
+    BOARD.timers.forEach(clearTimeout); BOARD.timers = [];
+    BOARD.next = null; BOARD.nextAt = null; BOARD.busy = false; BOARD.key = ''; BOARD.fresh = true;
+    showBoard(d, 0);
+    relayLater(0);
+  }).catch(() => {});
+}
+if (EXHIB) setInterval(() => { if (!document.hidden) arenaFetch(); }, 30000);
 // If the page still can't show the stream game's board after all that, reload it, at most once
 // every 10 minutes (so a real outage doesn't turn into a reload loop).
 function reloadPage(why) {
