@@ -62,8 +62,14 @@ plays fine without it.
 - **Commentary** (beside the board): the turn on the board, with each line as its move plays.
 - **Recaps** (beside Commentary, on both pages): a Short of each finished game, under a minute and
   vertical, newest first, for Battleground, the Arena or both. Each plays in place and links to the
-  game (on AWBW, or the Arena game's replay). The hosted relay asks a recap service for each one when
+  game's **Replay** (and a Battleground game to AWBW too). The hosted relay asks a recap service for each one when
   a game ends (`server/recaps.py`, with `SHORTS_URL`); plays are counted without cookies.
+- **Replay** (`/replay?id=...`, from a recap): the whole finished game on the board, every turn.
+  Drag the timeline to any action of any turn, step with ← and → (Shift for a turn), play it at up
+  to 8×, and view it as any player. The board fits the screen whatever the map's size; zoom with
+  −, + and Fit, the wheel or a pinch, and drag to look around. A Battleground game's replay is made
+  from the relay's own copies of its turns (`server/replays.py`: it keeps each turn as it's played,
+  and asks AWBW for nothing more); turns it never saw are skipped, with a note where they were.
 - **Hover or tap a tile** to see what's on it. **Press and hold a unit** for its ranges.
 - **Zoom the board**: pinch it on a phone (or pinch a trackpad), then drag to look around; a double
   tap or the **Fit** button shows the whole board again. Zoomed in, the camera stops following the

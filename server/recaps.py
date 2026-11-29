@@ -6,6 +6,9 @@ under a minute) and keeps a small index the page lists, newest first, with each 
   what's missing, once). A game that isn't over on AWBW yet is tried again later.
 - Arena: every bot game the exhibition feed ends, with the boards the relay saw (fog games too:
   the game is over).
+- Replays: an Arena recap's "replay" is the recap service's game storyboard (a URL); a Battleground
+  recap's is the relay's own (server/replays.py, "/replay.json?id=..." on the relay), made with its
+  Short, and for listed recaps without one when the relay starts, where it kept the game's turns.
 
 One Short at a time, in order. The index (recaps.json), the plays (recap-plays.json) and the
 queue (recaps-queue.json) live in the relay's store, so a restart neither loses nor repeats one.
@@ -153,9 +156,34 @@ class Recaps:
         return self.plays[vid]
 
     # The worker ---------------------------------------------------------------------------------
+    make_replay = None   # fn(game) -> replay id or None (blocking): a Battleground game's replay
+
+    async def replay_of(self, entry):
+        """Gives a Battleground entry its replay ("replay": the relay's path) when the relay can make one."""
+        if entry.get("kind") != "battleground" or entry.get("replay") or not self.make_replay:
+            return False
+        try:
+            rid = await asyncio.get_running_loop().run_in_executor(None, self.make_replay, entry["game"])
+        except Exception as e:
+            log(entry["id"], "no replay:", type(e).__name__, e)
+            return False
+        if rid:
+            entry["replay"] = f"/replay.json?id={rid}"
+        return bool(rid)
+
+    async def backfill_replays(self):
+        """Listed Battleground recaps without a replay get one, where the relay kept their turns."""
+        n = 0
+        for r in list(self.index):
+            n += await self.replay_of(r)
+        if n:
+            log("replays backfilled:", n)
+            await asyncio.get_running_loop().run_in_executor(None, self._save, "recaps.json", self.index)
+
     async def run(self):
         loop = asyncio.get_running_loop()
         last_save = 0.0
+        await self.backfill_replays()
         while True:
             if self.dirty_plays and self.clock() - last_save > 30:
                 self.dirty_plays, last_save = False, self.clock()
@@ -177,7 +205,7 @@ class Recaps:
             body["narrator"] = NARRATOR
         p = self.payloads.get(job["id"])
         try:
-            extra = p() if callable(p) else p
+            extra = (await asyncio.get_running_loop().run_in_executor(None, p)) if callable(p) else p
         except Exception:
             extra = None
         if extra:
@@ -195,6 +223,9 @@ class Recaps:
             entry["id"] = job["id"]
             if job["kind"] == "arena" and entry.get("players") and isinstance(extra, list):
                 entry["players"] = with_brains(entry["players"], brains(extra))
+            if job["kind"] == "battleground":
+                entry["replay"] = None
+                await self.replay_of(entry)
             self.index = [r for r in self.index if r["id"] != job["id"]] + [entry]
             self.index.sort(key=lambda r: r.get("finished") or "", reverse=True)
             del self.index[KEPT:]

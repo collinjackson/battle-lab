@@ -2,6 +2,7 @@
 // relay when a game ends; server/recaps.py), newest first, filtered to Battleground, Arena or all.
 // Each plays inline and links to the game (AWBW for Battleground). A play is counted once, the
 // first time a video starts on this page view: no cookies, nothing stored about the viewer.
+import { matchup, roster, outcome, replayHref } from './recap-text.js';
 const RELAY = window.BATTLE_LAB_RELAY ?? '';
 const $ = (id) => document.getElementById(id);
 const page = document.body.dataset.page === 'exhibition' ? 'arena' : 'battleground';
@@ -28,8 +29,8 @@ const pane = document.createElement('div');
 pane.className = 'pane'; pane.id = 'recaps'; pane.hidden = true;
 pane.innerHTML = `<div class="seg" role="group" aria-label="Which games">
   <button data-k="" aria-pressed="false">All</button><button data-k="battleground" aria-pressed="false">Battleground</button><button data-k="arena" aria-pressed="false">🤖 Arena</button></div>
-  <p class="credit" style="margin:0 0 6px">A Short of each finished game, under a minute, made when it ends.</p>
-  <div class="rc-list" id="rc-list"></div><p class="rc-empty" id="rc-empty" hidden></p>`;
+  <div class="rc-list" id="rc-list"></div><p class="rc-empty" id="rc-empty" hidden></p>
+  <p class="credit" style="margin:12px 0 0">Feedback? <a href="mailto:battle-lab@googlegroups.com">battle-lab@googlegroups.com</a></p>`;
 if (tabs) { tabs.append(tab); panes.append(pane); }
 
 let kind = page, doc = null, open = false;
@@ -52,42 +53,6 @@ tab.onclick = () => {
 };
 
 const fmtDay = (iso) => { try { return new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); } catch { return ''; } };
-const side = (ps, team) => ps.filter((p) => (p.team ?? '') === team).map((p) => `${p.name}${p.co ? ` (${p.co})` : ''}`).join(' & ');
-const teamsOf = (ps) => [...new Set(ps.map((p) => p.team ?? ''))];
-// "4 greedy, 2 search": a team's brains, most common first; null if any player has none recorded.
-function brainsOf(ps) {
-  if (!ps.length || ps.some((p) => !p.brain)) return null;
-  const n = new Map();
-  for (const p of ps) n.set(p.brain, (n.get(p.brain) ?? 0) + 1);
-  return [...n].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([b, c]) => `${c} ${b}`).join(', ');
-}
-const teamName = (t, i) => `Team ${t || String.fromCharCode(65 + i)}`;
-const isTeamGame = (r) => (r.players ?? []).length > 2 && teamsOf(r.players).length > 1;
-// A team game's short title: each team by its brains. 1v1s and anything else keep the players' names.
-function matchup(r) {
-  const ps = r.players ?? [], teams = teamsOf(ps);
-  if (isTeamGame(r)) {
-    const parts = teams.map((t, i) => { const mine = ps.filter((p) => (p.team ?? '') === t), b = brainsOf(mine); return b ? `${teamName(t, i)} (${b})` : null; });
-    return parts.every(Boolean) ? parts.join(' vs ') : `${teams.map(teamName).join(' vs ')} \u00b7 ${teams.map((t) => ps.filter((p) => (p.team ?? '') === t).length).join('v')}`;
-  }
-  return teams.length > 1 && teams.length <= 4 ? teams.map((t) => side(ps, t)).join(' vs ') : ps.map((p) => p.name).join(', ');
-}
-// The full player list, for a tooltip: "Team A: Roadbot (Koal) & ...".
-function roster(r) {
-  const ps = r.players ?? [], teams = teamsOf(ps);
-  return teams.length > 1 ? teams.map((t, i) => `${teamName(t, i)}: ${side(ps, t)}`).join('\n') : ps.map((p) => `${p.name}${p.co ? ` (${p.co})` : ''}`).join(', ');
-}
-// "Team B wins · day limit, most properties" from "Towerbot, ... win. (Day limit (15): most properties)".
-function outcome(r) {
-  const raw = r.result ?? '';
-  if (!raw || !isTeamGame(r)) return raw + (raw && r.reason ? ` (${r.reason})` : '');
-  const ps = r.players, teams = teamsOf(ps);
-  const names = raw.replace(/\s*\(.*$/s, '').replace(/\s+(wins?|won)\.?$/i, '').split(/,\s*|\s+and\s+/).map((x) => x.trim()).filter(Boolean);
-  const hit = new Set(ps.filter((p) => names.includes(p.name)).map((p) => p.team ?? ''));
-  const who = hit.size === 1 ? `${teamName([...hit][0], teams.indexOf([...hit][0]))} wins` : /draw/i.test(raw) ? 'Draw' : raw.replace(/\s*\(.*$/s, '');
-  const why = (r.reason || (raw.match(/\((.*)\)\s*$/s) ?? [])[1] || '').replace(/^day limit \(\d+\):?\s*/i, 'day limit, ').replace(/^day limit, $/i, 'day limit').toLowerCase();
-  return why ? `${who} \u00b7 ${why}` : who;
-}
 function el(tag, props = {}, ...kids) { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(Boolean)); return e; }
 
 function render() {
@@ -104,9 +69,11 @@ function render() {
       played.add(r.id);
       fetch(`${RELAY}/recap-play.json?id=${encodeURIComponent(r.id)}`, { method: 'POST', keepalive: true, credentials: 'omit' }).catch(() => {});
     });
-    const link = r.kind === 'battleground'
-      ? el('a', { href: r.link ?? `https://awbw.amarriner.com/game.php?games_id=${r.game}`, target: '_blank', rel: 'noopener', textContent: 'Game on AWBW ↗' })
-      : r.replay ? el('a', { href: `/libaw/web/replay.html?art=awbw&game=${encodeURIComponent(r.replay)}`, target: '_blank', rel: 'noopener', textContent: 'Replay ↗' }) : null;
+    // The whole game on Battle Lab's replay page, where there is one; a Battleground game also on AWBW.
+    const replay = r.replay ? el('a', { href: replayHref(r), target: '_blank', rel: 'noopener', textContent: 'Replay ↗', title: 'Every turn of the game: scrub to any moment' }) : null;
+    const awbw = r.kind === 'battleground'
+      ? el('a', { href: r.link ?? `https://awbw.amarriner.com/game.php?games_id=${r.game}`, target: '_blank', rel: 'noopener', textContent: 'Game on AWBW ↗' }) : null;
+    const link = replay && awbw ? el('span', {}, replay, ' · ', awbw) : replay ?? awbw;
     const meta = [r.map, r.days ? `day ${r.days}` : '', fmtDay(r.finished)].filter(Boolean).join(' · ');
     list.append(el('article', { className: 'rc' }, v,
       el('span', { className: 'k', textContent: r.kind === 'arena' ? '🤖 Arena' : 'Battleground' }),

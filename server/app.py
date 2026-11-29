@@ -23,6 +23,9 @@
   GET  /recaps.json   finished games' recap Shorts, newest first ({"recaps": [{id, kind battleground|arena,
                       game, players, map, days, result, link, finished, url, poster, duration, plays}],
                       "pending": [...]}; ?kind= to filter); server/recaps.py
+  GET  /replay.json?id=battleground-GAME  a Battleground game's whole-game replay (libaw game
+                      storyboard, from the relay's own turns; server/replays.py), for /replay
+  GET  /replay?id=RECAP_ID  the replay page: a recap's game, every turn, scrubbable
   POST /recap-play.json?id=ID  one play of a Short (no cookies; repeats from an address within an hour don't count)
   GET  /health
 
@@ -44,6 +47,7 @@ from aiohttp import ClientSession, ClientTimeout, WSMsgType, web
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import relay  # noqa: E402
 import recaps  # noqa: E402
+import replays  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / "web"
@@ -88,6 +92,14 @@ class LocalStore:
         p = self.d / name; p.parent.mkdir(parents=True, exist_ok=True)
         tmp = p.with_name(p.name + ".tmp"); tmp.write_text(text); tmp.replace(p)
 
+    def read_bytes(self, name):
+        p = self.d / name
+        return p.read_bytes() if p.exists() else None
+
+    def write_bytes(self, name, data):
+        p = self.d / name; p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = p.with_name(p.name + ".tmp"); tmp.write_bytes(data); tmp.replace(p)
+
     def list(self, prefix):
         base = self.d / prefix
         return sorted(f"{prefix}{f.name}" for f in base.glob("*.json")) if base.is_dir() else []
@@ -108,6 +120,14 @@ class GcsStore:
 
     def write(self, name, text):
         self._blob(name).upload_from_string(text, content_type="application/json")
+
+    def read_bytes(self, name):
+        bl = self._blob(name)
+        return bl.download_as_bytes() if bl.exists() else None
+
+    def write_bytes(self, name, data):
+        # Opaque bytes (no Content-Encoding), so a download gets them as stored.
+        self._blob(name).upload_from_string(data, content_type="application/octet-stream")
 
     def list(self, prefix):
         full = f"{self.prefix}/{prefix}" if self.prefix else prefix
@@ -278,6 +298,8 @@ class Hub:
             log("exhibition leaderboard: saved one unreadable:", e)
         self.exhibition_turns = {}         # that game's last board of each turn (its recap Short, at the end)
         self.recaps = recaps.Recaps(store)
+        self.replays = replays.Replays(store, BIN)
+        self.recaps.make_replay = self.make_replay
         self.recaps.on_new = lambda e: self.send(json.dumps({"type": "recap", "recap": e}))
         self.clients = set()
         self.walker = None
@@ -532,6 +554,8 @@ class Hub:
                 await asyncio.sleep(gap)
             try:
                 await self.walker.walk(fetch, asyncio.sleep)
+                # Its finished turns, kept for the game's replay (a restart or the stream moving on loses none).
+                await asyncio.get_running_loop().run_in_executor(None, self.replays.keep, self.walker.gid, dict(self.walker.turns))
                 if self.walker.current:
                     c = relay.turn_clock(self.walker.current[1])
                     if c:
@@ -544,6 +568,15 @@ class Hub:
         """The AWBW turns the walker fetched of game gid ({index: data}), if it followed that game."""
         w = self.walker
         return {str(k): v for k, v in w.turns.items()} if w and str(w.gid) == str(gid) and w.turns else None
+
+    def game_turns(self, gid):
+        """Every turn of game gid the relay has ({index: data}): those it kept, and the walker's. Blocking."""
+        got = self.replays.turns(gid, self.walker_turns(gid))
+        return {str(k): v for k, v in got.items()} or None
+
+    def make_replay(self, gid):
+        """Game gid's whole-game replay from the relay's own turns (server/replays.py): its id or None. Blocking."""
+        return self.replays.make(gid, self.walker_turns(gid))
 
     async def show_walker(self):
         """The board for where the walker is: the turn in progress if there is one (with whatever
@@ -687,7 +720,7 @@ async def start_background(app):
             try:
                 async with http.get(relay.BG_RESULTS, headers={"User-Agent": relay.UA}) as r:
                     doc = await r.json() if r.status == 200 else None
-                hub.recaps.battleground_results(doc, hub.walker_turns)
+                hub.recaps.battleground_results(doc, hub.game_turns)
                 n = hub.season.add_results(doc)
                 if n:
                     log("season: backfilled", n, "market(s) from /v1/results")
@@ -735,6 +768,15 @@ async def board_json(r):
 async def recaps_json(r):
     kind = r.query.get("kind")
     return json_resp(r.app["hub"].recaps.doc(kind if kind in ("battleground", "arena") else None))
+
+
+async def replay_json(r):
+    """A Battleground game's whole-game replay (libaw game storyboard), gzipped as stored."""
+    data = await asyncio.get_running_loop().run_in_executor(None, r.app["hub"].replays.read, str(r.query.get("id") or "")[:40])
+    if not data:
+        raise web.HTTPNotFound()
+    return web.Response(body=data, content_type="application/json",
+                        headers={"Content-Encoding": "gzip", "Cache-Control": "public, max-age=600"})
 
 
 async def recap_play(r):
@@ -855,6 +897,7 @@ def make_app(store=None, background=True):
     app.router.add_get("/commentary.json", commentary_json)
     app.router.add_get("/recaps.json", recaps_json)
     app.router.add_post("/recap-play.json", recap_play)
+    app.router.add_get("/replay.json", replay_json)
     app.router.add_get("/exhibition.json", exhibition_json)
     app.router.add_get("/exhibition-chat.json", exhibition_chat_json)
     app.router.add_get("/exhibition-leaderboard.json", exhibition_lb_json)
@@ -874,6 +917,11 @@ def make_app(store=None, background=True):
     app.router.add_get("/commentary.js", page_file("commentary.js"))
     app.router.add_get("/battleground.js", page_file("battleground.js"))
     app.router.add_get("/recaps.js", page_file("recaps.js"))
+    app.router.add_get("/replay.js", page_file("replay.js"))
+    app.router.add_get("/recap-text.js", page_file("recap-text.js"))
+    app.router.add_get("/tab-memory.js", page_file("tab-memory.js"))
+    app.router.add_get("/replay", page_file("replay.html"))
+    app.router.add_get("/replay.html", page_file("replay.html"))
     app.router.add_get("/arena", page_file("exhibition.html"))
     app.router.add_get("/exhibition", arena_redirect)   # the page's first address, kept for shared links
     app.router.add_get("/exhibition.html", page_file("exhibition.html"))

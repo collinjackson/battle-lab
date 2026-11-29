@@ -1,0 +1,241 @@
+// The replay page (web/replay.html?id=RECAP_ID): a finished game's every turn on libaw's board
+// (its replay viewer in game mode, in an iframe, with its own controls hidden), driven from Battle
+// Lab's timeline and buttons through the viewer's window.__game, and its zoom through __replay.
+// The game is the recap's "replay": the recap service's game storyboard (Arena) or the relay's own
+// (Battleground, /replay.json on the relay; server/replays.py). &game=URL plays any game storyboard.
+import { matchup, outcome, teamsOf, teamName, isTeamGame } from './recap-text.js';
+
+const RELAY = (window.BATTLE_LAB_RELAY || '').replace(/\/$/, '');
+const q = new URLSearchParams(location.search);
+const $ = (id) => document.getElementById(id);
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter((k) => k != null && k !== '')); return e; };
+const BARRED = new RegExp('\\bfl' + 'ak', 'i');   // a CO Battle Lab never names
+const coName = (c) => (c && !BARRED.test(String(c)) ? c : null);
+const fmtDay = (iso) => { try { return iso ? new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : ''; } catch { return ''; } };
+const dot = (c) => { const e = el('span', { className: 'dot' }); e.style.background = c; return e; };
+const gold = (n) => Math.round(n).toLocaleString();
+
+// The board's look, as the live pages have it (their Settings, kept in this browser).
+const look = { art: 'awbw', anim: true, shoals: 'custom', hp: false };
+try { const s = JSON.parse(localStorage.getItem('battle-lab-look') || '{}'); for (const k of Object.keys(look)) if (k in s && !(k === 'hp' && !(s.v >= 2))) look[k] = s[k]; } catch {}
+const boardBg = () => getComputedStyle(document.documentElement).getPropertyValue('--board').trim() || '#0b0d11';
+
+function fail(text) { $('rmsg').hidden = false; $('rmsg').textContent = text; }
+
+async function recap() {
+  const id = q.get('id');
+  if (!id) return q.get('game') ? { id: null, kind: q.get('kind') || 'arena', replay: q.get('game'), players: [] } : null;
+  const doc = await fetch(`${RELAY}/recaps.json`, { cache: 'no-store' }).then((r) => r.json());
+  return (doc.recaps ?? []).find((r) => r.id === id) ?? null;
+}
+
+// The game's card: what, who, how it ended, when; links to its Short and its AWBW page.
+function card(r) {
+  const arena = r.kind === 'arena';
+  $(arena ? 'nav-arena' : 'nav-bg').setAttribute('aria-current', 'page');
+  $('r-kind').textContent = arena ? '🤖 Arena' : 'Battleground';
+  const title = r.players?.length ? matchup(r) : arena ? 'Arena game' : `AWBW game ${r.game}`;
+  $('r-title').textContent = title;
+  document.title = `${title} · Battle Lab Replay`;
+  $('r-result').textContent = r.result ? outcome(r) : '';
+  $('r-result').title = r.result ? r.result + (r.reason ? ` (${r.reason})` : '') : '';
+  meta(r);
+  const ps = r.players ?? [], teams = teamsOf(ps), teamGame = isTeamGame(r);
+  $('r-roster').replaceChildren(...ps.map((p) => {
+    const t = teams.indexOf(p.team ?? '');
+    const li = el('li', {},
+      teamGame ? el('span', { className: 't', textContent: teamName(p.team, t) }) : null,
+      el('span', { className: 'dot' }),
+      el('span', { textContent: p.name }),
+      coName(p.co) ? el('span', { className: 'meta co', textContent: coName(p.co) }) : null,
+      p.brain ? el('span', { className: 'meta co', textContent: `· ${p.brain}` }) : null);
+    li.dataset.name = p.name;
+    return li;
+  }));
+  const links = [];
+  if (r.url) links.push(el('a', { href: r.url, target: '_blank', rel: 'noopener', textContent: 'Recap Short ↗' }));
+  if (!arena && r.game) links.push(el('a', { href: r.link ?? `https://awbw.amarriner.com/game.php?games_id=${r.game}`, target: '_blank', rel: 'noopener', textContent: 'Game on AWBW ↗' }));
+  $('r-links').replaceChildren(...links.flatMap((a, i) => (i ? [' · ', a] : [a])));
+}
+let size = '';
+function meta(r) {
+  $('r-meta').textContent = [r.map, size, r.days ? `${r.days} days` : '', fmtDay(r.finished)].filter(Boolean).join(' · ');
+}
+
+const R = await recap().catch(() => null);
+if (!R) fail(q.get('id') ? 'That game isn’t in the recaps list (it may be too old).' : 'Open a game from Recaps (Replay ↗).');
+else if (!R.replay) { card(R); fail('This game has no replay: the relay didn’t keep its turns.'); }
+else start(R);
+
+function start(r) {
+  card(r);
+  const game = new URL(r.replay.startsWith('/') ? RELAY + r.replay : r.replay, location.href).href;
+  const p = new URLSearchParams({ capture: '1', art: look.art, face: 'sides', pad: 'even', anim: look.anim ? '1' : '0', shoals: look.shoals,
+    hp: look.hp ? 'bars' : '', wheel: 'zoom', water: `${location.origin}/awbw-water.json`, game });
+  for (const k of ['turn', 'step', 'view']) if (q.get(k)) p.set(k, q.get(k));
+  const f = el('iframe', { title: 'The game', src: `/libaw/web/replay.html?${p}` });
+  f.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;border:0';
+  $('rview').prepend(f);
+  f.addEventListener('load', () => {
+    const d = f.contentDocument;
+    if (!d) return;
+    const css = d.createElement('style');
+    css.id = 'bl';
+    d.head.appendChild(css);
+    paint(f);
+    // Taps on the board close the page's menus; keys pressed there still drive the page.
+    d.addEventListener('keydown', (e) => keys(e, f.contentWindow));
+  });
+  const t0 = Date.now();
+  const wait = setInterval(() => {
+    const w = f.contentWindow;
+    if (w?.__game?.info && w.__replay?.ready) { clearInterval(wait); hook(f, w, r); }
+    else if (Date.now() - t0 > 30000) { clearInterval(wait); fail(f.contentDocument?.getElementById('meta')?.textContent || 'The game didn’t load.'); }
+  }, 100);
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => paint(f));
+}
+
+// The viewer's own header, controls and Fit go (this page has its own); the board fills the frame
+// (the SVG keeps its shape, so any map fits) on the page's board colour.
+function paint(f) {
+  const css = f.contentDocument?.getElementById('bl');
+  if (css) css.textContent = `.screen svg{width:100vw;height:100vh}html,body,.screen{margin:0;overflow:hidden;background:${boardBg()}}`
+    + '#gamebar,#gamectl,#timeline,#days,.fit,.meta{display:none!important}.fx-power-bar,.fx-power{display:none}';
+}
+
+function hook(f, w, r) {
+  const G = w.__game, RP = w.__replay;
+  $('rmsg').hidden = true;
+  $('rbar').hidden = $('rnow').hidden = $('zoom').hidden = false;
+  // On a phone the board's frame takes the board's own shape (libaw sets it on its SVG).
+  const svg = f.contentDocument.getElementById('board');
+  const shape = () => { const ar = svg?.style.aspectRatio; if (ar) $('stage').style.setProperty('--board-ar', ar); };
+  shape();
+  if (svg) new MutationObserver(shape).observe(svg, { attributes: true, attributeFilter: ['style'] });
+  const s0 = G.game.turns[0]?.start;
+  if (s0) { size = `${s0.width}×${s0.height}`; meta(r); }
+
+  // Whose view. A fog game shows only what a player saw: no "All".
+  let views = G.viewers;
+  if (G.info().fog) views = views.filter((v) => v.pid != null);
+  $('r-view').replaceChildren(...views.map((v) => el('option', { value: v.id, textContent: v.label })));
+  $('r-view').value = views.some((v) => v.id === G.viewer.id) ? G.viewer.id : views[0]?.id;
+  if ($('r-view').value !== G.viewer.id) G.setView($('r-view').value);
+  $('r-view').onchange = () => G.setView($('r-view').value);
+  $('r-view').hidden = views.length < 2;
+  $('r-speed').value = String(G.speed);
+  $('r-speed').onchange = () => { const s = f.contentDocument.getElementById('g-speed'); s.value = $('r-speed').value; s.dispatchEvent(new Event('change')); };
+
+  // The timeline: a segment per turn in its player's colour, as long as its actions; days marked.
+  let built = '';
+  function timeline() {
+    const key = `${$('r-days').clientWidth}`;
+    if (built === key) return;
+    built = key;
+    const turns = G.timeline(), total = turns.reduce((a, t) => a + t.size, 0);
+    let at = 0, day = null, lastF = -1, n = 0;
+    const gap = 26 / Math.max(200, $('r-days').clientWidth || 600);
+    const segs = [], labels = [];
+    turns.forEach((t, i) => {
+      const d = el('div', { title: `Day ${t.day}: ${t.name}${t.gap ? ` (${t.gap} turn${t.gap === 1 ? '' : 's'} missing before it)` : ''}` });
+      d.style.flex = `${t.size} 1 0`; d.style.background = t.colour;
+      if (t.gap) d.classList.add('gap');
+      if (t.day !== day) {
+        if (i) d.classList.add('day');
+        day = t.day;
+        const fr = at / total;
+        if (!((i && fr - lastF < (n === 1 ? gap * 2.2 : gap)) || (i && fr > 1 - gap / 2))) {
+          lastF = fr; n++;
+          const e = el('span', { textContent: i ? t.day : `Day ${t.day}` });
+          e.style.left = `${Math.max(1.5, fr * 100)}%`;
+          if (!i) e.style.transform = 'none';
+          labels.push(e);
+        }
+      }
+      at += t.size;
+      segs.push(d);
+    });
+    $('r-turns').replaceChildren(...segs);
+    $('r-days').replaceChildren(...labels);
+    $('r-scrub').max = String(G.game.total - 1);
+  }
+  addEventListener('resize', () => { clearTimeout(timeline.t); timeline.t = setTimeout(timeline, 150); });
+
+  // Scrubbing: one move a frame, to wherever the thumb is by then (fast on long games).
+  let want = null;
+  $('r-scrub').addEventListener('input', () => {
+    if (want == null) requestAnimationFrame(() => { const v = want; want = null; G.go(G.game.at(v)); });
+    want = Number($('r-scrub').value);
+  });
+  const go = (fn) => () => { fn(); setTimeout(ui, 0); };
+  $('r-start').onclick = go(() => G.go(G.game.first()));
+  $('r-end').onclick = go(() => G.go(G.game.last()));
+  $('r-prevturn').onclick = go(() => G.go(G.game.prevTurn(G.at)));
+  $('r-nextturn').onclick = go(() => G.go(G.game.nextTurn(G.at)));
+  $('r-prev').onclick = go(() => G.prev());
+  $('r-next').onclick = go(() => G.next());
+  $('r-play').onclick = go(() => G.play());
+  addEventListener('keydown', (e) => keys(e, w));
+
+  // Zoom: −, + and Fit here; the wheel, a pinch and a drag on the board itself.
+  $('z-in').onclick = () => RP.zoomBy(1.5);
+  $('z-out').onclick = () => RP.zoomBy(1 / 1.5);
+  $('z-fit').onclick = () => RP.fit();
+  const zoomUi = () => { const z = RP.zoom > 1; $('z-out').disabled = $('z-fit').disabled = !z; };
+  w.addEventListener('libaw-zoom', zoomUi);
+  zoomUi();
+
+  // The moment shown: who is to move, the turn and action, each player's funds.
+  let raf = 0, urlT = 0;
+  function ui() {
+    raf = 0;
+    timeline();
+    const i = G.info();
+    [...$('r-turns').children].forEach((d, k) => d.classList.toggle('on', k === i.turn));
+    if (want == null) $('r-scrub').value = String(i.index);
+    $('r-play').textContent = i.playing ? 'Pause' : 'Play';
+    const teamGame = i.players.some((p) => p.team && i.players.filter((x) => x.team === p.team).length > 1);
+    $('r-now').replaceChildren(el('span', { textContent: `Day ${i.day}` }), dot(i.colour),
+      el('span', { textContent: `${i.name}${teamGame && i.team ? ` (Team ${i.team})` : ''}` }));
+    $('r-where').textContent = [`Turn ${i.turn + 1} of ${i.turns}`, `action ${i.k} of ${i.actions}`, i.weather].filter(Boolean).join(' · ');
+    $('r-gap').hidden = !i.gap;
+    $('r-gap').textContent = i.gap ? `${i.gap} turn${i.gap === 1 ? '' : 's'} before this one ${i.gap === 1 ? 'is' : 'are'} missing from the relay’s record (it was restarting): the board picks up here.` : '';
+    $('r-chips').replaceChildren(...i.players.map((p) => el('div', { className: `chip${p.now ? ' now' : ''}${p.out ? ' out' : ''}` },
+      dot(p.colour),
+      el('span', { className: 'nm', textContent: p.name }, coName(p.co) ? el('small', { textContent: coName(p.co) }) : null),
+      el('span', { className: 'f', textContent: p.funds == null ? '? G' : `${gold(p.funds)} G` }),
+      el('span', { className: 'i', textContent: p.income == null ? '' : `+${(p.income / 1000).toLocaleString()}k` }))));
+    for (const li of $('r-roster').children) {
+      const p = i.players.find((x) => x.name === li.dataset.name);
+      if (p) li.querySelector('.dot').style.background = p.colour;
+    }
+    clearTimeout(urlT);
+    urlT = setTimeout(() => {
+      const u = new URL(location.href);
+      u.searchParams.set('turn', i.turn + 1); u.searchParams.set('step', i.k);
+      if (G.viewer.pid == null) u.searchParams.delete('view'); else u.searchParams.set('view', G.viewer.id);
+      history.replaceState(null, '', u);
+    }, 300);
+  }
+  w.addEventListener('libaw-game', () => { if (!raf) raf = requestAnimationFrame(ui); });
+  ui();
+}
+
+// The viewer's keys, on this page too: ← → an action, Shift for a turn, Home/End, Space, + − 0 zoom.
+function keys(e, w) {
+  const G = w?.__game, RP = w?.__replay;
+  if (!G || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
+  const t = e.target, tag = t?.tagName;
+  if (tag === 'SELECT' || tag === 'TEXTAREA' || (tag === 'INPUT' && t.type !== 'range')) return;
+  const k = e.key;
+  if (k === 'ArrowRight') e.shiftKey ? G.go(G.game.nextTurn(G.at)) : G.next();
+  else if (k === 'ArrowLeft') e.shiftKey ? G.go(G.game.prevTurn(G.at)) : G.prev();
+  else if (k === 'Home') G.go(G.game.first());
+  else if (k === 'End') G.go(G.game.last());
+  else if (k === ' ' && tag !== 'BUTTON') G.play();
+  else if (k === '+' || k === '=') RP.zoomBy(1.5);
+  else if (k === '-' || k === '_') RP.zoomBy(1 / 1.5);
+  else if (k === '0') RP.fit();
+  else return;
+  e.preventDefault();
+}

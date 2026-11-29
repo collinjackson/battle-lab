@@ -1,8 +1,9 @@
-import asyncio, sys
+import asyncio, gzip, json, stat, sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "server"))
 import recaps  # noqa: E402
+import replays  # noqa: E402
 
 
 class Mem:
@@ -77,12 +78,6 @@ def test_the_page_never_sees_a_co_named_flak():
     assert [p["co"] for p in e["players"]] == ["Jake", None] and e["result"] == "Ann wins."
 
 
-if __name__ == "__main__":
-    for k, f in list(globals().items()):
-        if k.startswith("test_"):
-            f(); print("ok", k)
-
-
 def test_arena_players_get_their_brain_from_the_boards_seats():
     boards = [{"exhibition": {"seats": {"1": {"username": "Roadbot", "engine": "greedy"}, "2": {"username": "Towerbot", "bot": "search"}}}}]
     found = recaps.brains(boards)
@@ -90,3 +85,70 @@ def test_arena_players_get_their_brain_from_the_boards_seats():
     ps = recaps.with_brains([{"name": "Roadbot", "team": "A"}, {"name": "Other"}], found)
     assert ps == [{"name": "Roadbot", "team": "A", "brain": "greedy"}, {"name": "Other"}]
     assert recaps.brains(None) == {} and recaps.brains([{"exhibition": None}]) == {}
+
+
+
+
+class BytesMem(Mem):
+    def read_bytes(self, name):
+        return self.d.get(name)
+
+    def write_bytes(self, name, data):
+        self.d[name] = data
+
+    def list(self, prefix):
+        return sorted(k for k in self.d if k.startswith(prefix))
+
+
+def fake_bin(tmp_path, fog=False):
+    """Stands in for awbw-replay --game-storyboard: one storyboard per turn file, its day from the record."""
+    p = tmp_path / "awbw-replay"
+    p.write_text(f"""#!{sys.executable}
+import json, os, sys
+d = sys.argv[2]
+turns = [{{"format": "libaw-storyboard", "day": json.load(open(os.path.join(d, f)))["day"], "start": {{"fog": {fog!r}}}, "steps": []}}
+         for f in sorted(os.listdir(d)) if f.startswith("turn-")]
+print(json.dumps({{"format": "libaw-game", "turns": turns}}))
+""")
+    p.chmod(p.stat().st_mode | stat.S_IEXEC)
+    return str(p)
+
+
+def test_a_replay_is_made_from_kept_and_walker_turns_and_notes_a_gap(tmp_path):
+    store = BytesMem()
+    rp = replays.Replays(store, fake_bin(tmp_path))
+    assert rp.keep(9, {0: {"day": 1}, 1: {"day": 1}}) == 2
+    assert rp.keep(9, {"0": {"day": 1}, "1": {"day": 1}}) == 0          # kept once
+    rid = rp.make(9, {"4": {"day": 3}})                                   # turns 2 and 3 never seen
+    doc = json.loads(gzip.decompress(store.d["replays/battleground-9.json.gz"]))
+    assert rid == "battleground-9" and doc["game"] == 9 and doc["missing"] == 2
+    assert [(t["index"], t.get("gap")) for t in doc["turns"]] == [(0, None), (1, None), (4, 2)]
+    assert replays.Replays(store, "x").read("battleground-9") == store.d["replays/battleground-9.json.gz"]
+    assert rp.read("../etc") is None
+
+
+def test_fog_games_and_single_turns_get_no_replay(tmp_path):
+    store = BytesMem()
+    assert replays.Replays(store, fake_bin(tmp_path)).make(3, {"0": {"day": 1}}) is None
+    assert replays.Replays(store, fake_bin(tmp_path, fog=True)).make(3, {"0": {"day": 1}, "1": {"day": 1}}) is None
+
+
+def test_battleground_recaps_get_their_replay_and_old_ones_are_backfilled():
+    async def go():
+        async def post(body):
+            return {"url": "https://x/v.mp4", "kind": body["kind"], "game": body["gameId"], "finished": "2026-11-29T10:00:00Z"}
+        r = recaps.Recaps(Mem(), clock=lambda: 1e9, post=post)
+        r.index = [{"id": "battleground-1", "kind": "battleground", "game": 1}, {"id": "battleground-2", "kind": "battleground", "game": 2}]
+        r.make_replay = lambda g: f"battleground-{g}" if g != 2 else None
+        await r.backfill_replays()
+        assert [x.get("replay") for x in r.index] == ["/replay.json?id=battleground-1", None]
+        r.enqueue("battleground", 5, at=0)
+        await r.one(r.queue[0])
+        assert next(x for x in r.doc()["recaps"] if x["game"] == 5)["replay"] == "/replay.json?id=battleground-5"
+    asyncio.run(go())
+
+
+if __name__ == "__main__":
+    for k, f in list(globals().items()):
+        if k.startswith("test_"):
+            f(); print("ok", k)
