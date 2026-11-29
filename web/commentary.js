@@ -164,7 +164,7 @@ export function commentary({ prefix, sub, lines: linesOf, armyOfPid, max = 40, r
     box.style.setProperty('--army', armyOfPid(card.pid));
     // The reel's own tag names its day and player; this says what kind of clip it is.
     $('rlabel').textContent = kind;
-    if (!visible()) { P.want = true; return; }   // loaded when it comes on screen
+    if (!shown()) { P.want = true; return; }   // loaded when its pane or the tab is shown (off screen is fine: it pauses)
     P.want = false;
     if (P.blob) URL.revokeObjectURL(P.blob);
     P.blob = URL.createObjectURL(new Blob([JSON.stringify(doc)], { type: 'application/json' }));
@@ -174,7 +174,7 @@ export function commentary({ prefix, sub, lines: linesOf, armyOfPid, max = 40, r
     frame.src = `/libaw/web/reel.html?${still.matches ? '' : 'autoplay=1&'}loop=1&fill=1&face=sides&art=${art}&water=/awbw-water.json&sb=` + encodeURIComponent(P.blob);
   }
   if (frame) {
-    frame.addEventListener('load', () => box.classList.remove('cut'));
+    frame.addEventListener('load', () => { box.classList.remove('cut'); setTimeout(wake, 300); });
     addEventListener('message', (e) => {
       if (e.data?.type !== 'libaw:reel' || e.data.state !== 'end' || e.source !== frame.contentWindow) return;
       // A brief cut to black (under a second), then the next clip. Reduced motion: a still frame, held longer.
@@ -184,11 +184,13 @@ export function commentary({ prefix, sub, lines: linesOf, armyOfPid, max = 40, r
     new IntersectionObserver((es) => { P.inView = es[0].isIntersecting; wake(); }).observe(box);
     document.addEventListener('visibilitychange', wake);
   }
-  function visible() { return !document.hidden && P.inView && !!box?.offsetParent; }
+  // Loaded whenever its pane is shown (a phone opens with the pane below the board); played only on screen.
+  function shown() { return !document.hidden && !!box?.offsetParent; }
+  function visible() { return shown() && P.inView; }
   function wake() {
     const w = frame?.contentWindow?.__reel;
+    if (P.want && P.on && P.docs.has(P.on) && shown()) return play(P.on, P.replay, P.kind);
     if (!visible()) { w?.pause(); return; }
-    if (P.want && P.on && P.docs.has(P.on)) play(P.on, P.replay, P.kind);
     else if (w && !w.playing && !box.classList.contains('cut')) w.play();
   }
   return {
