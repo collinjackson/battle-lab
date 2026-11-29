@@ -48,6 +48,13 @@ export function commentary({ prefix, sub, lines: linesOf, armyOfPid, max = 40, r
     const army = l.co && l.co === card.co ? armyOfPid(card.pid) : null;
     return `<li class="${cls}${l.co ? ' co' : ''}"${army ? ` style="--army:${army}"` : ''}>${l.co ? `<span class="who">${esc(l.co)}</span>` : ''}${esc(l.text)}</li>`;
   }
+  // Only whole lines under the title: the oldest that no longer fit go (newest kept), never one cut in half.
+  function fit(ol) {
+    const lis = [...ol.children];
+    for (let i = 0; i < lis.length - 1 && ol.scrollHeight > ol.clientHeight + 1; i++) lis[i].hidden = true;
+    ol.scrollTop = ol.scrollHeight;
+  }
+  addEventListener('resize', () => { const ol = $('lines'); if (ol) { for (const li of ol.children) li.hidden = false; fit(ol); } });
   // Everything for the turn now on the board, drawn from scratch (cheap: a few lines).
   function draw() {
     if (C.swap) return;   // swapping turns: the new one is drawn once the old has faded
@@ -75,7 +82,7 @@ export function commentary({ prefix, sub, lines: linesOf, armyOfPid, max = 40, r
     if (end && card.headline && !lines.some((l) => l.text === card.headline)) html.push(lineHtml({ text: card.headline, co: card.speaker }, card, 'wrap'));
     const ol = $('lines');
     ol.innerHTML = html.join('');
-    ol.scrollTop = ol.scrollHeight;
+    fit(ol);
     // Only lines reached live get a mark on the board (not a backlog drawn at once on opening).
     if (fresh.length === 1 && C.done !== Infinity) markTile(fresh[0].tile);
     lt.setAttribute('aria-label', `Now: Day ${card.day}, ${card.name}${sub(card) ? `, ${sub(card)}` : ''}`);

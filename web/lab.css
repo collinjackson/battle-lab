@@ -245,10 +245,10 @@ nav.pages a[aria-current="page"] { background: var(--panel); color: var(--ink); 
 .cast .lt .day { font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--army, #f2b53a); }
 .cast .lt b { font-size: 16px; font-weight: 750; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cast .lt small { grid-column: 1 / -1; color: var(--cast-muted); font-size: 12px; }
-.cast .lines { list-style: none; margin: 0; padding: 8px 12px 10px; flex: 1 1 auto; scroll-padding-top: 8px;
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 14px); mask-image: linear-gradient(to bottom, transparent 0, #000 14px); min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+.cast .lines { list-style: none; margin: 0; padding: 8px 12px 10px; flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
 .cast .lines li { font-size: 14.5px; line-height: 1.35; padding: 6px 9px; border-radius: 4px; background: rgba(255, 255, 255, .05);
   border-left: 3px solid var(--army, rgba(255, 255, 255, .25)); overflow-wrap: anywhere; }
+.cast .lines li[hidden] { display: none; }
 .cast .lines li.new { animation: line-in .4s ease both; }
 .cast .lines li.wrap { font-weight: 650; background: rgba(255, 255, 255, .09); }
 .cast .lines .who { display: block; font-size: 10.5px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: var(--army, var(--cast-muted)); }
