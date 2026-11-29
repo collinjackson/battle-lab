@@ -293,3 +293,10 @@ nav.pages a[aria-current="page"] { background: var(--panel); color: var(--ink); 
 #pt-trades { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M22 7l-8.5 8.5-5-5L2 17'/%3E%3Cpath d='M16 7h6v6'/%3E%3C/svg%3E"); }
 #pt-boards, #xt-board { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9H4.5a2.5 2.5 0 0 1 0-5H6'/%3E%3Cpath d='M18 9h1.5a2.5 2.5 0 0 0 0-5H18'/%3E%3Cpath d='M4 22h16'/%3E%3Cpath d='M10 14.7V17c0 .6-.5 1-1 1.2C7.9 18.8 7 20.2 7 22'/%3E%3Cpath d='M14 14.7V17c0 .6.5 1 1 1.2 1.1.6 2 2 2 3.8'/%3E%3Cpath d='M18 2H6v7a6 6 0 0 0 12 0V2Z'/%3E%3C/svg%3E"); }
 #rt-recaps { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='3' width='18' height='18' rx='2'/%3E%3Cpath d='M10 8l6 4-6 4z'/%3E%3C/svg%3E"); }
+/* Phones (the page scrolls anyway): the Commentary pane is as tall as what it shows, the reel, the
+   turn's title and its lines, up to a cap on the lines (the oldest that don't fit drop out). */
+@media (max-width: 900px) {
+  #panes:has(> #commentary:not([hidden])), #xpanes:has(> #xreels:not([hidden])) { height: auto; }
+  .cast, .cast .text, .cast .reelbox[hidden] + .text { flex: none; max-height: none; min-height: 0; }
+  .cast .lines { flex: none; max-height: 45vh; }
+}
