@@ -28,7 +28,7 @@ const boardBg = () => getComputedStyle(document.documentElement).getPropertyValu
 function fail(text) { $('rmsg').hidden = false; $('rmsg').textContent = text; }
 function loading(text, sub) {
   $('rmsg').hidden = false;
-  $('rmsg').replaceChildren(el('span', { className: 'spin', ariaHidden: 'true' }), text, sub ? el('span', { className: 'sub', textContent: sub }) : null);
+  $('rmsg').replaceChildren(...[el('span', { className: 'spin', ariaHidden: 'true' }), text, sub ? el('span', { className: 'sub', textContent: sub }) : null].filter(Boolean));
 }
 
 // An AWBW game from what was typed: its id, or a link with one (game.php?games_id=, a replay zip).
