@@ -59,6 +59,15 @@ const signed = (n) => `<span class="${n > 0 ? 'up' : n < 0 ? 'down' : ''}">${n >
 // Theme: Auto (the system's), Light or Dark, per browser. It colours the page around the board,
 // the board's margins (white or near black) and Twitch's chat.
 const isDark = () => document.documentElement.dataset.theme === 'dark' || (document.documentElement.dataset.theme !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
+// The board's own shape (libaw sets it on its SVG: the map plus its headroom), so on a phone the
+// stage is sized to it instead of a fixed box with blank bands above and below a wide map.
+function boardShape(f) {
+  const svg = f.contentDocument?.getElementById('board');
+  if (!svg) return;
+  const set = () => { if (f.classList.contains('leaving')) return; const ar = svg.style.aspectRatio; if (ar) $('stage').style.setProperty('--board-ar', ar); };
+  set();
+  new MutationObserver(set).observe(svg, { attributes: true, attributeFilter: ['style'] });
+}
 function boardBackground() {
   const doc = document.querySelector('#view-board iframe:not(.leaving)')?.contentDocument;
   if (doc?.body) for (const e of [doc.documentElement, doc.body, doc.querySelector('.screen')]) if (e) e.style.background = getComputedStyle(document.documentElement).getPropertyValue('--board');
@@ -725,6 +734,7 @@ function showBoard(doc, age = doc?.age ?? null) {
     const css = f.contentDocument?.createElement('style');
     if (css) { css.textContent = '.screen svg{width:100vw;height:100vh}html,body,.screen{margin:0;overflow:hidden}.fx-power-bar,.fx-power{display:none}'; f.contentDocument.head.appendChild(css); }
     boardBackground();
+    boardShape(f);
     f.contentDocument?.addEventListener('pointerdown', closeMenu);
     f.contentDocument?.addEventListener('pointerdown', wakeSound, { once: true });
     // The turn plays once, with its sounds, then the board holds its end until the next turn
