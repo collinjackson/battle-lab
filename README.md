@@ -73,12 +73,13 @@ plays fine without it.
 - **Any finished AWBW game** (`/replay?awbw=GAME_ID`, or the **Load AWBW game** box on the Replay
   page, which takes a game number or an AWBW link): the relay fetches the game once and keeps its
   replay, so it's instant after that (`server/awbw_games.py`, `GET /awbw-replay/GAME_ID.json`).
-  - The replay comes from [awbw.mooo.com](https://awbw.mooo.com/), a public mirror of AWBW's replay
-    downloads, read with libaw's `tools/awbw_zip.py`. AWBW is asked only for the map (once a map)
-    and the players' names (one request). A game the mirror lacks, or has only partly, comes from
-    AWBW's replay API, turn by turn.
+  - The replay comes only from [awbw.mooo.com](https://awbw.mooo.com/), a public mirror of AWBW's
+    replay downloads, read with libaw's `tools/awbw_zip.py`; never from AWBW, to keep Battle Lab's
+    load on AWBW light. A game the mirror doesn't have yet is "not available yet": try again later.
+    The players' names come from the record itself; AWBW is asked only for a map's terrain, which
+    the zip lacks, once a map.
   - Only finished games: a game still being played is refused, so nothing hidden or live is shown.
-  - Polite on purpose: one request at a time, 3 s apart per site, at most 60 an hour, a
+  - Polite on purpose: one request at a time, 3 s apart, at most 60 an hour, a
     User-Agent naming Battle Lab, and failures remembered for a while. When it's busy, the page
     says so; try again in a minute.
   - What it downloads stays in the relay's private store, and only the replay is served.

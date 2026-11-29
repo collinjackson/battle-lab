@@ -3,24 +3,25 @@
 The answer is libaw's game storyboard (what the replay page plays), made once and kept:
 
 - From the store if it was made before (replays/awbw-ID.json.gz).
-- Else the game's replay zip, fetched once from awbw.mooo.com (a public mirror of AWBW's replay
-  downloads), turned into replay-API turn records (vendor/libaw/tools/awbw_zip.py, from libaw's
-  tools/) and then the storyboard (`awbw-replay --game-storyboard`). The map's terrain (AWBW's
-  map_info, once per map) and the players' names (the replay API's first turn, one request) come
-  from AWBW.
-- If the mirror doesn't have the game, or its copy stops before the end, the turns come from
-  AWBW's replay API instead, turn by turn, as awbw_replay_export.py fetches them.
+- Else the game's replay zip, fetched from awbw.mooo.com (a public mirror of AWBW's replay
+  downloads; Battle Lab gets replays only from there, never from AWBW, to keep its load on AWBW
+  light), turned into replay-API turn records (vendor/libaw/tools/awbw_zip.py, from libaw's
+  tools/) and then the storyboard (`awbw-replay --game-storyboard`). The players' names come from
+  the record's own messages. The map's terrain, which the zip lacks, is AWBW's map_info, fetched
+  once a map and kept (the endpoint's only request to AWBW).
+- A game the mirror doesn't have yet is refused ("not available yet") for NOT_AVAILABLE_FOR s;
+  one whose mirror copy has no end (in progress, or copied before it ended) for NOT_FINISHED_FOR s.
 
 Only finished games: a record without a GameOver (a game in progress) is refused, so the page
 can never show fog or a live game's position. Raw downloads stay in the relay's private store
-(awbw/raw/), never served; libaw-data's tools/sync_awbw_raw.sh copies them into the private
-corpus. A ledger (awbw/fetched/ID.json) makes each source fetched at most once per game.
+(awbw/raw/), never served; libaw-data's sync_awbw_raw.sh copies them into the private corpus.
+A ledger (awbw/fetched/ID.json) records each fetch: a finished game's zip is fetched once, ever.
 
 Politeness: one outbound request at a time, at least GAP s between requests to the same host,
 at most PER_HOUR requests an hour in all, a User-Agent naming Battle Lab, and failures remembered
-for a while (a game in progress for NOT_FINISHED_FOR s).
+for a while.
 """
-import asyncio, gzip, io, json, os, re, subprocess, sys, tempfile, time, zipfile
+import asyncio, gzip, json, os, re, subprocess, sys, tempfile, time
 from collections import deque
 from pathlib import Path
 
@@ -32,17 +33,15 @@ for _p in (Path(os.environ.get("LIBAW_WEB", ROOT / "vendor/libaw")) / "tools", R
 import awbw_zip   # noqa: E402
 
 UA = "battle-lab/0.1 (Battle Lab replay viewer; https://github.com/collinjackson/battle-lab)"
+MIRROR_HOST = "awbw.mooo.com"
 MIRROR = "https://awbw.mooo.com/replay/{gid}.zip"
 AWBW_MAP = "https://awbw.amarriner.com/api/map/map_info.php?maps_id={mid}"
-AWBW_REPLAY = "https://awbw.amarriner.com/api/game/load_replay.php"
-AWBW_HEADERS = {"Content-Type": "application/json;charset=UTF-8", "User-Agent": UA,
-                "Origin": "https://awbw.amarriner.com", "Referer": "https://awbw.amarriner.com"}
 GAP = 3.0                  # s between requests to one host
 PER_HOUR = 60              # requests an hour, every host together
 MAX_QUEUE = 6              # games waiting to be fetched; more and the endpoint says busy
-MAX_TURNS = 400            # one game's API walk at most
-NOT_FOUND_FOR = 1800       # s an unknown game is refused before it's tried again
-NOT_FINISHED_FOR = 6 * 3600
+NOT_AVAILABLE_FOR = 1800   # s a game the mirror lacks is refused before the mirror is asked again
+NOT_FINISHED_FOR = 6 * 3600   # ... and one whose mirror copy has no end yet
+NOT_AVAILABLE, NOT_FINISHED = "not_available", "not_finished"
 FAILED_FOR = 600
 GID = re.compile(r"\d{1,9}")
 
@@ -52,7 +51,7 @@ def log(*a):
 
 
 class Refused(Exception):
-    """The game can't be shown: code is not_found, not_finished or failed."""
+    """The game can't be shown: code is not_available, not_finished or failed."""
     def __init__(self, code, message):
         super().__init__(message)
         self.code, self.message = code, message
@@ -95,15 +94,6 @@ class Pacer:
                 return await fn()
             finally:
                 self.last[host] = self.clock()
-
-
-def _turns_zip(turns):
-    """The replay API's turn records as one zip of turn-NNN.json (the raw copy we keep)."""
-    b = io.BytesIO()
-    with zipfile.ZipFile(b, "w", zipfile.ZIP_DEFLATED) as z:
-        for name, rec in turns:
-            z.writestr(name, json.dumps(rec))
-    return b.getvalue()
 
 
 def _game_over_of(recs):
@@ -218,11 +208,12 @@ class AwbwGames:
             return 202, {"status": self.jobs[gid]["status"], "message": self.jobs[gid]["message"],
                          "position": self._position(gid)}
         led = await loop.run_in_executor(None, self.ledger, gid)
-        until = led.get("not_finished_until") or 0
-        if until > time.time():
-            self.refused[gid] = (until, "not_finished", NOT_FINISHED_MSG)
-            return self._refusal("not_finished", NOT_FINISHED_MSG)
-        has_raw = led.get("mirror") == "finished" or led.get("api") == "finished"
+        until = led.get("retry_after") or 0
+        if until > time.time() and led.get("code") in (NOT_AVAILABLE, NOT_FINISHED):
+            msg = NOT_FINISHED_MSG if led["code"] == NOT_FINISHED else NOT_AVAILABLE_MSG
+            self.refused[gid] = (until, led["code"], msg)
+            return self._refusal(led["code"], msg)
+        has_raw = led.get("mirror") == "finished"
         if not has_raw and (len(self.queue) >= MAX_QUEUE or self.pacer.room() <= 0):
             wait = max(30, int(self.pacer.wait_for_room()))
             return 503, {"error": "busy", "message": "Battle Lab is fetching other games right now. Try again shortly.",
@@ -240,7 +231,7 @@ class AwbwGames:
 
     @staticmethod
     def _refusal(code, message):
-        status = {"not_found": 404, "not_finished": 409, "bad_id": 400}.get(code, 502)
+        status = {NOT_AVAILABLE: 404, NOT_FINISHED: 409, "bad_id": 400}.get(code, 502)
         return status, {"error": code, "message": message}
 
     def _start(self):
@@ -253,7 +244,7 @@ class AwbwGames:
             try:
                 await self._make(gid)
             except Refused as e:
-                ttl = {"not_found": NOT_FOUND_FOR, "not_finished": NOT_FINISHED_FOR}.get(e.code, FAILED_FOR)
+                ttl = {NOT_AVAILABLE: NOT_AVAILABLE_FOR, NOT_FINISHED: NOT_FINISHED_FOR}.get(e.code, FAILED_FOR)
                 self.refused[gid] = (time.time() + ttl, e.code, e.message)
                 log(gid, "refused:", e.code, e.message)
             except Exception as e:
@@ -284,124 +275,65 @@ class AwbwGames:
                 return r.status, await r.read(), r.headers.get("Content-Type", "")
         return await self.pacer.run(host, go, note)
 
-    async def _post_awbw(self, gid, payload, what):
-        http = await self._session()
-        def note(w):
-            self._status(gid, "waiting", f"Waiting {int(w) + 1} s to be polite to AWBW…")
-        async def go():
-            self._status(gid, "fetching", f"Fetching {what} from AWBW…")
-            async with http.post(AWBW_REPLAY, json=payload, headers=AWBW_HEADERS) as r:
-                if r.status in (429, 502, 503, 504):
-                    raise Refused("failed", "AWBW is busy. Try again later.")
-                r.raise_for_status()
-                return await r.json(content_type=None)
-        return await self.pacer.run("awbw.amarriner.com", go, note)
-
     async def _make(self, gid):
         loop = asyncio.get_running_loop()
         run = lambda f, *a: loop.run_in_executor(None, f, *a)
         led = await run(self.ledger, gid)
-        # 1. The mirror's zip, fetched once ever.
-        raw = None
-        if led.get("mirror") is None:
-            st, body, ctype = await self._get(gid, MIRROR.format(gid=gid), "awbw.mooo.com", "the replay from awbw.mooo.com")
+        raw = await run(self.store.read_bytes, f"awbw/raw/{gid}.zip") if led.get("mirror") == "finished" else None
+        if not raw:
+            # The mirror's zip. A finished one is the last fetch of this game, ever; a missing or
+            # unfinished one is tried again only after a while (lookup reads retry_after).
+            st, body, _ = await self._get(gid, MIRROR.format(gid=gid), MIRROR_HOST, "the replay from awbw.mooo.com")
+            state = "missing"
             if st == 200 and body[:2] == b"PK":
-                await run(self.store.write_bytes, f"awbw/raw/{gid}.zip", body)
-                raw = body
                 try:
                     _, _, turns = awbw_zip.read_zip(body)
                     state = "finished" if awbw_zip.finished(turns) else "unfinished"
                 except Exception as e:
                     log(gid, "mirror zip unreadable:", e)
                     state = "unreadable"
-            else:
-                state = "missing" if st in (404, 410) or st == 200 else f"http-{st}"
-            led = await run(lambda: self._note(gid, mirror=state, mirror_at=int(time.time())))
+                await run(self.store.write_bytes, f"awbw/raw/{gid}.zip", body)
+            elif st not in (404, 410, 200):
+                state = f"http-{st}"
             log(gid, "mirror:", state)
-        elif led.get("mirror") == "finished":
-            raw = await run(self.store.read_bytes, f"awbw/raw/{gid}.zip")
-        if led.get("mirror") == "finished" and raw:
-            recs, meta = await self._from_zip(gid, raw, led)
-        else:
-            recs, meta = await self._from_api(gid, led)
+            if state == "finished":
+                await run(lambda: self._note(gid, mirror=state, mirror_at=int(time.time()), retry_after=None, code=None))
+                raw = body
+            else:
+                code, ttl, msg = ((NOT_FINISHED, NOT_FINISHED_FOR, NOT_FINISHED_MSG) if state == "unfinished"
+                                  else (NOT_AVAILABLE, NOT_AVAILABLE_FOR, NOT_AVAILABLE_MSG))
+                await run(lambda: self._note(gid, mirror=state, mirror_at=int(time.time()),
+                                             retry_after=int(time.time() + ttl), code=code))
+                raise Refused(code, msg)
+        recs, meta = await self._from_zip(gid, raw)
         self._status(gid, "building", "Making the replay…")
         data = await run(self._build, gid, recs, meta)
         self._keep(gid, data)
 
-    async def _turn0(self, gid):
-        """The replay API's first turn: the players' names. Kept, so it's asked once."""
-        loop = asyncio.get_running_loop()
-        t = await loop.run_in_executor(None, self._read_json, f"awbw/raw/{gid}-turn0.json")
-        if t:
-            return t
-        t = await self._post_awbw(gid, {"gameId": int(gid), "turn": 0, "turnDay": 1, "turnPId": None, "initial": True}, "the players’ names")
-        if isinstance(t, dict) and t.get("gameState"):
-            await loop.run_in_executor(None, self.store.write, f"awbw/raw/{gid}-turn0.json", json.dumps(t))
-        return t
-
     async def _map(self, gid, mid):
+        """The map's terrain (AWBW's map_info), fetched once a map and kept: the zip has none.
+        This is the endpoint's only request to AWBW, and maps are shared by many games."""
         loop = asyncio.get_running_loop()
         m = await loop.run_in_executor(None, self._read_json, f"awbw/maps/{mid}.json")
         if m:
             return m
-        st, body, _ = await self._get(gid, AWBW_MAP.format(mid=mid), "awbw.amarriner.com", "the map from AWBW")
-        if st != 200:
-            raise Refused("failed", f"AWBW didn’t send the game’s map ({st}). Try again later.")
-        m = json.loads(body)
+        st, body, _ = await self._get(gid, AWBW_MAP.format(mid=mid), "awbw.amarriner.com", "the map")
+        m = json.loads(body) if st == 200 else {}
         if not m.get("Terrain Map"):
-            raise Refused("failed", "AWBW didn’t send the game’s map. Try again later.")
+            raise Refused("failed", "Battle Lab couldn’t get this game’s map. Try again later.")
         await loop.run_in_executor(None, self.store.write, f"awbw/maps/{mid}.json", json.dumps(m))
         return m
 
-    async def _from_zip(self, gid, raw, led):
+    async def _from_zip(self, gid, raw):
         _, states, turns = awbw_zip.read_zip(raw)
         first = states[0]
         mp = await self._map(gid, first.get("maps_id"))
-        names = {}
-        try:
-            t0 = await self._turn0(gid)
-            for p in awbw_zip.lst(((t0 or {}).get("gameState") or {}).get("players")):
-                names[int(p["players_id"])] = p.get("users_username")
-        except Refused:
-            raise
-        except Exception as e:
-            log(gid, "names unavailable:", e)
-        grid = awbw_zip.terrain_grid(mp)
-        recs = [r for _, r in awbw_zip.records(raw, grid, names)]
+        # The players' names, from the record's own messages ("X has resigned!", "X is the
+        # winner!"): nothing is asked of AWBW for them.
+        names = awbw_zip.names_in(states, turns)
+        recs = [r for _, r in awbw_zip.records(raw, awbw_zip.terrain_grid(mp), names)]
         meta = meta_of(gid, recs, mp.get("Name"), first.get("maps_id"), first.get("name"))
         return recs, meta
-
-    async def _from_api(self, gid, led):
-        loop = asyncio.get_running_loop()
-        if led.get("api") == "finished":
-            raw = await loop.run_in_executor(None, self.store.read_bytes, f"awbw/raw/{gid}-api.zip")
-            if raw:
-                z = zipfile.ZipFile(io.BytesIO(raw))
-                recs = [json.loads(z.read(n)) for n in sorted(z.namelist())]
-                return recs, meta_of(gid, recs)
-        import relay
-        w = relay.Walker(int(gid))
-        n = [0]
-        async def fetch(payload):
-            n[0] += 1
-            d = await self._post_awbw(gid, payload, f"turn {n[0]}")
-            if not isinstance(d, dict) or not d.get("gameState"):
-                if n[0] == 1:
-                    raise Refused("not_found", "AWBW has no replay of that game. Check the id.")
-                raise Refused("failed", "AWBW stopped sending the game’s turns. Try again later.")
-            return d
-        async def nosleep(_):
-            return None
-        await w.walk(fetch, nosleep, MAX_TURNS)
-        if not w.over:
-            until = int(time.time() + NOT_FINISHED_FOR)
-            await loop.run_in_executor(None, lambda: self._note(gid, api="unfinished", api_at=int(time.time()), not_finished_until=until))
-            raise Refused("not_finished", NOT_FINISHED_MSG)
-        recs = [w.turns[i] for i in sorted(w.turns)]
-        files = [(f"turn-{i:03d}.json", rec) for i, rec in enumerate(recs)]
-        await loop.run_in_executor(None, self.store.write_bytes, f"awbw/raw/{gid}-api.zip", _turns_zip(files))
-        await loop.run_in_executor(None, lambda: self._note(gid, api="finished", api_at=int(time.time())))
-        return recs, meta_of(gid, recs)
 
     def _build(self, gid, recs, meta):
         """The game storyboard, gzipped and stored. Blocking."""
@@ -421,5 +353,7 @@ class AwbwGames:
         return data
 
 
-NOT_FINISHED_MSG = ("This game isn’t finished yet. Battle Lab only replays finished games, "
-                    "so nothing hidden or live is shown.")
+NOT_FINISHED_MSG = ("This game isn’t finished yet, or the replay mirror’s copy is from before it ended. Battle "
+                    "Lab only replays finished games, so nothing hidden or live is shown. Try again later.")
+NOT_AVAILABLE_MSG = ("This game isn’t on the replay mirror (awbw.mooo.com) yet. Battle Lab gets replays only "
+                     "from there, to keep its load on AWBW light. Try again later.")

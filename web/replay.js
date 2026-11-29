@@ -48,8 +48,8 @@ $('r-awbw').addEventListener('input', () => { $('r-load-err').hidden = true; });
 
 // Why an AWBW game can't be shown, in words.
 function why(status, body) {
-  if (status === 404) return 'AWBW has no game with that number. Check it and try again.';
-  if (status === 409) return 'That game isn’t finished yet. Battle Lab only replays finished games, so nothing hidden or live is shown.';
+  if (status === 404) return 'That game isn’t available yet: Battle Lab gets replays from the awbw.mooo.com mirror, and it doesn’t have this one. Check the number, or try again later.';
+  if (status === 409) return 'That game isn’t finished yet (or the mirror’s copy is from before it ended). Battle Lab only replays finished games, so nothing hidden or live is shown. Try again later.';
   if (status === 503) return 'Battle Lab is busy fetching other games. Try again in a minute or two.';
   if (status === 400) return 'That isn’t an AWBW game number.';
   return body?.message || 'Battle Lab couldn’t load that game. Try again later.';
@@ -84,7 +84,7 @@ async function awbw(id) {
     if (Date.now() - t0 > 20 * 60e3) { fail('This is taking too long. Try again later.'); return null; }
     loading(body.message || 'Fetching the game…',
       body.position > 1 ? `${body.position - 1} game${body.position === 2 ? '' : 's'} ahead of it. Battle Lab asks slowly, to be kind to AWBW.`
-        : 'The first time a game is loaded it’s fetched from a mirror of AWBW, slowly on purpose. After that it’s instant.');
+        : 'The first time a game is loaded it’s fetched from the awbw.mooo.com mirror, slowly on purpose. After that it’s instant.');
     await sleep(2500);
   }
 }

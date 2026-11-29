@@ -68,8 +68,8 @@ def action_line(pid, day, actions):
 
 def replay_zip(finished):
     end = {"action": "End", "updatedInfo": {"event": "NextTurn", "nextPId": 22, "nextFunds": {"global": 0}, "day": 1}}
-    last = ({"action": "Resign", "Resign": {"action": "Resign", "playerId": 22, "message": "b resigned"},
-             "GameOver": {"day": 1, "gameEndDate": "2026-11-01", "winners": [11], "losers": [22], "message": "over"}}
+    last = ({"action": "Resign", "Resign": {"action": "Resign", "playerId": 22, "message": "bob has resigned!"},
+             "GameOver": {"day": 1, "gameEndDate": "2026-11-01", "winners": [11], "losers": [22], "message": "The game is over! alice is the winner!"}}
             if finished else {"action": "Build", "newUnit": {"global": {"units_id": 1}}})
     g = "\n".join([snapshot(1, 11), snapshot(1, 22)]) + "\n"
     a = "\n".join([action_line(11, 1, [end]), action_line(22, 1, [last])]) + "\n"
@@ -103,10 +103,7 @@ def make(tmp_path, responses):
     async def get(gid, url, host, what):
         asked.append(url)
         return responses[url]
-    async def post(gid, payload, what):
-        asked.append(("api", payload["turn"]))
-        return responses["api"].pop(0)
-    g._get, g._post_awbw = get, post
+    g._get = get
     def build(gid, recs, meta):   # libaw's part, faked: the storyboard is just the meta
         data = gzip.compress(json.dumps({"format": "libaw-game", "meta": meta, "n": len(recs)}).encode())
         g.store.write_bytes(f"replays/awbw-{gid}.json.gz", data)
@@ -128,45 +125,51 @@ MAP = {"Name": "Tiny", "Terrain Map": [[1, 1], [1, 1]]}
 
 
 def test_a_finished_game_from_the_mirror_is_fetched_once(tmp_path):
-    t0 = {"gameState": {"players": {"11": {"players_id": 11, "users_username": "alice"}, "22": {"players_id": 22, "users_username": "bob"}}}}
     g, asked = make(tmp_path, {awbw_games.MIRROR.format(gid=5): (200, replay_zip(True), "application/zip"),
-                               awbw_games.AWBW_MAP.format(mid=9): (200, json.dumps(MAP).encode(), "application/json"),
-                               "api": [t0]})
+                               awbw_games.AWBW_MAP.format(mid=9): (200, json.dumps(MAP).encode(), "application/json")})
     async def go():
         st, body = await until_done(g, "5")
         assert st == 200
         doc = json.loads(gzip.decompress(body))
         assert doc["meta"]["result"] == "alice wins." and doc["meta"]["map"] == "Tiny"
+        # Names from the record's own messages: AWBW isn't asked for them.
         assert [p["name"] for p in doc["meta"]["players"]] == ["alice", "bob"]
         g.ready.clear()
         assert (await g.lookup("5"))[0] == 200          # from the store
     asyncio.run(go())
-    assert asked == [awbw_games.MIRROR.format(gid=5), awbw_games.AWBW_MAP.format(mid=9), ("api", 0)]
+    # The mirror once, and AWBW only for the map (once a map); never for the game.
+    assert asked == [awbw_games.MIRROR.format(gid=5), awbw_games.AWBW_MAP.format(mid=9)]
     assert (tmp_path / "awbw/raw/5.zip").exists()
 
 
-def test_a_game_in_progress_is_refused(tmp_path):
-    turn = {"gameState": {"players": {}}, "actions": [{"action": "Build"}]}   # no NextTurn, no GameOver
-    g, asked = make(tmp_path, {awbw_games.MIRROR.format(gid=5): (200, replay_zip(False), "application/zip"), "api": [turn]})
+def test_a_game_the_mirror_has_unfinished_is_refused_and_awbw_is_not_asked(tmp_path):
+    g, asked = make(tmp_path, {awbw_games.MIRROR.format(gid=5): (200, replay_zip(False), "application/zip")})
     async def go():
         st, body = await until_done(g, "5")
         assert st == 409 and body["error"] == "not_finished"
-        # Remembered: asking again fetches nothing.
+        # Remembered across restarts (the ledger): asking again fetches nothing.
         g.refused.clear()
         assert (await g.lookup("5"))[0] == 409
     asyncio.run(go())
-    assert asked == [awbw_games.MIRROR.format(gid=5), ("api", 0)]
+    assert asked == [awbw_games.MIRROR.format(gid=5)]
     assert not (tmp_path / "replays/awbw-5.json.gz").exists()
 
 
-def test_an_unknown_game_is_not_found(tmp_path):
-    g, asked = make(tmp_path, {awbw_games.MIRROR.format(gid=7): (404, b"", "text/html"), "api": [{"err": True}]})
+def test_a_game_not_on_the_mirror_is_not_available_yet(tmp_path):
+    g, asked = make(tmp_path, {awbw_games.MIRROR.format(gid=7): (404, b"", "text/html")})
     async def go():
         st, body = await until_done(g, "7")
-        assert st == 404 and body["error"] == "not_found"
+        assert st == 404 and body["error"] == "not_available" and "mirror" in body["message"]
+        g.refused.clear()
         assert (await g.lookup("7"))[0] == 404            # the negative cache: no second fetch
+        # After it lapses the mirror is asked again (it may have the game by then).
+        led = json.loads((tmp_path / "awbw/fetched/7.json").read_text())
+        led["retry_after"] = 0
+        (tmp_path / "awbw/fetched/7.json").write_text(json.dumps(led))
+        g.refused.clear()
+        assert (await until_done(g, "7"))[0] == 404
     asyncio.run(go())
-    assert len(asked) == 2
+    assert asked == [awbw_games.MIRROR.format(gid=7)] * 2
 
 
 def test_bad_ids_and_a_full_queue(tmp_path):
