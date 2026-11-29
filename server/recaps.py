@@ -55,6 +55,28 @@ def tidy(r):
     return r
 
 
+def brains(boards):
+    """{name: brain} from the exhibition boards' seats (exhibition.seats, a map or list keyed by pid:
+    username plus the seat's engine, or bot), the last board that names them winning."""
+    out = {}
+    for b in boards or []:
+        seats = ((b or {}).get("exhibition") or {}).get("seats") if isinstance(b, dict) else None
+        for s in (seats.values() if isinstance(seats, dict) else seats or []):
+            if not isinstance(s, dict):
+                continue
+            brain = s.get("engine") or s.get("bot")
+            name = s.get("username") or s.get("name")
+            if brain and name and isinstance(brain, str):
+                out[str(name)] = brain
+    return out
+
+
+def with_brains(players, found):
+    """players, each given its "brain" when found has the player's name."""
+    return [{**p, "brain": found[p["name"]]} if p.get("name") in found and not p.get("brain") else p
+            for p in players or []]
+
+
 class Recaps:
     def __init__(self, store, clock=time.time, post=None):
         self.store, self.clock = store, clock
@@ -171,6 +193,8 @@ class Recaps:
             entry = {k: res.get(k) for k in ("id", "kind", "game", "players", "map", "days", "result", "reason", "link",
                                                "finished", "url", "poster", "duration", "narrator", "replay")}
             entry["id"] = job["id"]
+            if job["kind"] == "arena" and entry.get("players") and isinstance(extra, list):
+                entry["players"] = with_brains(entry["players"], brains(extra))
             self.index = [r for r in self.index if r["id"] != job["id"]] + [entry]
             self.index.sort(key=lambda r: r.get("finished") or "", reverse=True)
             del self.index[KEPT:]

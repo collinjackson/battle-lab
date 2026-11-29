@@ -81,3 +81,12 @@ if __name__ == "__main__":
     for k, f in list(globals().items()):
         if k.startswith("test_"):
             f(); print("ok", k)
+
+
+def test_arena_players_get_their_brain_from_the_boards_seats():
+    boards = [{"exhibition": {"seats": {"1": {"username": "Roadbot", "engine": "greedy"}, "2": {"username": "Towerbot", "bot": "search"}}}}]
+    found = recaps.brains(boards)
+    assert found == {"Roadbot": "greedy", "Towerbot": "search"}
+    ps = recaps.with_brains([{"name": "Roadbot", "team": "A"}, {"name": "Other"}], found)
+    assert ps == [{"name": "Roadbot", "team": "A", "brain": "greedy"}, {"name": "Other"}]
+    assert recaps.brains(None) == {} and recaps.brains([{"exhibition": None}]) == {}
