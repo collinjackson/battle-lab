@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Build web/awbw-water.json: where AWBW's joined sea and custom shoal tiles sit on its terrain
-sprite sheet (terrain/terrain_spritesheet.png), per weather, read from AWBW's terrain/tilesets.js
-as text (never run). libaw's viewer draws those tiles as clipped regions of the sheet, loaded
-straight from AWBW. Two requests to AWBW; rerun only if AWBW changes its sheet. The deploy
+"""Build web/awbw-water.json: where every AWBW tile sits on its terrain sprite sheet
+(terrain/terrain_spritesheet.png), per weather (clear, rain, snow), read from AWBW's
+terrain/tilesets.js as text (never run): the joined seas and custom shoals, and every tile's rain
+and snow version. libaw's viewer draws those as clipped regions of the sheet, loaded straight
+from AWBW. Two requests to AWBW; rerun only if AWBW changes its sheet. The deploy
 scripts run it when the file is missing. The file is AWBW's data, so it is never committed.
 
   python3 -I tools/awbw_water.py
@@ -30,8 +31,7 @@ def main():
     for weather in ("clear", "rain", "snow"):
         a = s.index(f"{weather}:{{"); b = s.index("}},", a)
         out["tiles"][weather] = {n: [int(x), int(y), int(w), int(h)] for n, x, y, w, h in
-                                 re.findall(r"([a-z0-9]+):\{x:(\d+),y:(\d+),w:(\d+),h:(\d+)\}", s[a:b])
-                                 if re.fullmatch(r"(sea|shoal)\d+", n)}
+                                 re.findall(r"([a-z0-9]+):\{x:(\d+),y:(\d+),w:(\d+),h:(\d+)\}", s[a:b])}
     f = Path(__file__).resolve().parent.parent / "web/awbw-water.json"
     f.write_text(json.dumps(out, separators=(",", ":")))
     print(f, width, height, {w: len(t) for w, t in out["tiles"].items()})

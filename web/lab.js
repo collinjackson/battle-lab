@@ -8,6 +8,7 @@ const $ = (id) => document.getElementById(id);
 export const hooks = { players: null };
 export const PAGE = document.body.dataset.page || 'battleground';
 const EXHIB = PAGE === 'exhibition';
+const ARENA_SPEED = 1.5;   // the Arena's playback speed (bot games: the runner paces its feed to it)
 // The parts both pages draw the same: sound and settings in the header, the board's frame.
 const CONTROLS = `      <button id="speaker" class="icon speaker" aria-pressed="false" aria-label="Sound" title="Sound off"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5z" fill="currentColor"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg></button>
       <span class="gear"><button id="gear" class="icon" aria-haspopup="true" aria-expanded="false" aria-label="Settings" title="Settings"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
@@ -208,14 +209,21 @@ function ownCards(gs) {
       Object.assign(p, { team: team[p.pid], engine: x.engine ?? '', persona: x.engine_name ? `${x.engine_name}: ${x.persona ?? ''}` : '' });
     });
     [...players].sort((a, b) => (a.order ?? 0) - (b.order ?? 0)).forEach((p, i) => { p.seat = i + 1; });
-    state = { own: true, exhibition: true, stats: { players, currentTurnPid: gs.current ?? d.player, day: gs.day ?? d.day },
+    state = { own: true, exhibition: true, stats: { players, currentTurnPid: gs.current ?? d.player, day: gs.day ?? d.day, weather: gs.weather },
               game: { game_id: d.game, title: `${d.exhibition?.map ?? 'Bot game'}: ${Object.values(sizes).join(' vs ')}`, game_url: null } };
     render();
     return;
   }
-  state = { own: true, stats: { players, currentTurnPid: gs.current ?? d.player, day: gs.day ?? d.day },
+  state = { own: true, stats: { players, currentTurnPid: gs.current ?? d.player, day: gs.day ?? d.day, weather: gs.weather },
             game: { game_id: d.game, title: `Game #${d.game}${names ? `: ${names}` : ''}`, game_url: `https://awbw.amarriner.com/game.php?games_id=${d.game}` } };
   render();
+}
+// The weather, when it isn't clear: the game's own at the turn's start, or a power's since
+// ("Snow (Olaf)"). The board shows it too, in its corner.
+function weatherLabel(s) {
+  const w = BOARD.weather ?? (s?.weather && s.weather !== 'C' ? { code: s.weather } : null);
+  const name = { R: 'Rain', S: 'Snow' }[w?.code];
+  return name ? `${name}${w.co ? ` (${w.co})` : ''}` : null;
 }
 // The status by the dot, from three links: the relay (the board, and through it AWBW), AWBW itself
 // (as the relay sees it) and Battleground's feed (the market, the stream's game; not in your own
@@ -307,7 +315,7 @@ function render() {
   const title = m?.title ?? (g ? g.title ?? `Game #${g.game_id}` : b ? `Game #${b.game}${bname ? `: ${bname}` : ''}` : state ? 'No game on stream' : 'Loading…');
   const url = g?.game_url ?? (b ? `https://awbw.amarriner.com/game.php?games_id=${encodeURIComponent(b.game)}` : null);
   $('mtitle').innerHTML = url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(title)}</a>` : esc(title);
-  $('mmeta').textContent = state?.own ? [state.exhibition ? 'Live bot game, played off AWBW' : null, s?.day ? `Day ${s.day}` : null, BOARD.doc?.over ? 'game over' : null].filter(Boolean).join(' · ')
+  $('mmeta').textContent = state?.own ? [state.exhibition ? 'Live bot game, played off AWBW' : null, s?.day ? `Day ${s.day}` : null, weatherLabel(s), BOARD.doc?.over ? 'game over' : null].filter(Boolean).join(' · ')
     : m ? [s?.day ? `Day ${s.day}` : null, s?.fog ? 'fog' : null, m.status === 'open' ? 'betting open' : m.status].filter(Boolean).join(' · ')
     : b ? [b.day ? `Day ${b.day}` : null, b.over ? 'game over' : null].filter(Boolean).join(' · ')
     : state?.last_result ? `Last: ${state.last_result.title} → ${state.last_result.winning_outcome?.name ?? 'cancelled'}` : state ? 'Between games.' : '';
@@ -485,7 +493,13 @@ function stepEffects(r, from, to) {
     const st = r.steps[seg.step];
     if (!st || seg.phase !== st.type) continue;
     if (!once(`fx ${BOARD.key} ${seg.step}`)) continue;
-    if (st.type === 'power') { BOARD.power = st.super ? 'scop' : 'cop'; boardTheme(); continue; }
+    if (st.type === 'power') {
+      BOARD.power = st.super ? 'scop' : 'cop'; boardTheme();
+      // Olaf's snow, Drake's rain: the weather until that player's next turn.
+      const w = st.weather ?? (st.co === 'Olaf' ? 'S' : st.co === 'Drake' && st.super ? 'R' : null);
+      if (w) { BOARD.weather = { code: w, co: st.co }; render(); }
+      continue;
+    }
     const kind = st.type === 'move' ? r.stateBefore(seg.step)?.units?.[st.unit_id]?.kind : null;
     for (const fx of stepSounds(st, { kind, seconds: seg.t1 - seg.t0 }))
       BOARD.timers.push(setTimeout(() => sound.play(fx.name, fx.stop), fx.at * 1000));
@@ -617,7 +631,11 @@ function showBoard(doc, age = doc?.age ?? null) {
   }
   // A new turn of the same game waits for the one playing to finish: cutting it off mid-move
   // (when turns come in quickly) made two units' moves look like one. Only the newest waits.
-  if (BOARD.busy && doc && !doc.none && !doc.fog && (String(doc.game) === String(BOARD.doc?.game) || BOARD.doc?.over)) {
+  // Arena: more than a turn behind (a late joiner, a tab left in the background) skips to the
+  // newest turn's start rather than rushing through the ones in between.
+  if (EXHIB && BOARD.busy && BOARD.next && doc && !doc.none && `${doc.game}-${doc.turn}` !== `${BOARD.next.game}-${BOARD.next.turn}`) {
+    BOARD.next = null; BOARD.nextAt = null; BOARD.busy = false;
+  } else if (BOARD.busy && doc && !doc.none && !doc.fog && (String(doc.game) === String(BOARD.doc?.game) || BOARD.doc?.over)) {
     BOARD.next = doc; BOARD.nextAt ??= got;
     return;
   }
@@ -645,7 +663,7 @@ function showBoard(doc, age = doc?.age ?? null) {
     return;
   }
   $('boardmsg').hidden = true;
-  BOARD.power = null;
+  BOARD.power = null; BOARD.weather = null;
   boardTheme();
   // A viewer already up takes the new board in place (libaw's __replay.update: no reload), any
   // turn or game; its last frame fades out over the new one's first, so acted units ease back
@@ -695,6 +713,7 @@ function showBoard(doc, age = doc?.age ?? null) {
       if (!from) {
         sound.stopAll(); BOARD.timers.forEach(clearTimeout); BOARD.timers = [];
         if (BOARD.power) { BOARD.power = null; boardTheme(); }
+        if (BOARD.weather) { BOARD.weather = null; render(); }
         $('cutin').classList.remove('on'); $('cutin').dataset.step = '';
       }
       // pos advances with the clock, 3x as fast while a newer turn waits, so the board catches
@@ -723,9 +742,11 @@ function showBoard(doc, age = doc?.age ?? null) {
           if (f.style.opacity === '0') requestAnimationFrame(reveal);   // after this first frame is drawn
           // Catching up with a newer turn: drop the ghost's cursor and menus (libaw's ghostPace),
           // as Ghost Input does when it falls behind; back to full when caught up.
-          const pace = BOARD.next ? 0 : 1;
+          const pace = BOARD.next && !EXHIB ? 0 : 1;
           if (r.ghostPace && pace !== (BOARD.pace ?? 1)) { BOARD.pace = pace; pos = r.ghostPace(pace, pos); }
-          if (last) pos += ((now - last) / 1000) * (BOARD.next ? 3 : 1);
+          // Arena: one steady, slightly brisk speed (the runner releases moves at this pace:
+          // awbw-bot exhibit anim_speed), never a rush to catch up.
+          if (last) pos += ((now - last) / 1000) * (EXHIB ? ARENA_SPEED : BOARD.next ? 3 : 1);
           last = now;
           const at = Math.min(pos, r.duration);
           r.renderAt(at);
