@@ -3,7 +3,7 @@
 The page's own soundtracks (Settings → Sound → Music: "CC0: March" and "CC0: Retro"). One theme
 plays during the game, and the tense one plays during either CO power (see `themeURL` in
 `web/sound.js`). Each file is a mono 32 kHz MP3 at 64 kbps of a track released under CC0 1.0
-(https://creativecommons.org/publicdomain/zero/1.0/) on OpenGameArt. Each licence was checked on
+(https://creativecommons.org/publicdomain/zero/1.0/) on OpenGameArt. Each license was checked on
 the track's page on 2026-11-27.
 
 | File | Plays | Track | Author | Source |

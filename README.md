@@ -164,7 +164,7 @@ connected.
 Tests: `.venv/bin/python -m pytest -q tests`. After changing libaw, rerun `tools/vendor_libaw.sh`,
 or restart `tools/dev.sh`, which does it for you.
 
-## Licence
+## License
 
 Battle Lab's code is licensed under either of [Apache-2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT),
 at your option, like libaw. That covers this repo's code only:
