@@ -156,6 +156,7 @@ async function recap() {
 }
 
 // The game's card: what, who, how it ended, when; links to its Short and its AWBW page.
+let RESULT = null;
 function card(r) {
   const arena = r.kind === 'arena', aw = r.kind === 'awbw';
   if (!aw) $(arena ? 'nav-arena' : 'nav-bg').setAttribute('aria-current', 'page');
@@ -163,8 +164,9 @@ function card(r) {
   const title = r.players?.length ? matchup(r) : arena ? 'Arena game' : `AWBW game ${r.game}`;
   $('r-title').textContent = title;
   document.title = `${title} · Battle Lab Replay`;
-  $('r-result').textContent = r.result ? outcome(r) : '';
-  $('r-result').title = r.result ? r.result + (r.reason ? ` (${r.reason})` : '') : '';
+  // The result is shown only once the board reaches the game's end (no spoiler for a caster).
+  RESULT = r.result ? { text: outcome(r), title: r.result + (r.reason ? ` (${r.reason})` : '') } : null;
+  $('r-result').textContent = ''; $('r-result').hidden = true;
   meta(r);
   const ps = r.players ?? [], teams = teamsOf(ps), teamGame = isTeamGame(r);
   $('r-roster').replaceChildren(...ps.map((p) => {
@@ -334,6 +336,10 @@ function hook(f, w, r) {
     $('r-now').replaceChildren(el('span', { textContent: `Day ${i.day}` }), dot(i.colour),
       el('span', { textContent: `${i.name}${teamGame && i.team ? ` (Team ${i.team})` : ''}` }));
     $('r-where').textContent = [`Turn ${i.turn + 1} of ${i.turns}`, `action ${i.k} of ${i.actions}`, i.weather].filter(Boolean).join(' · ');
+    const end = !!RESULT && i.turn === i.turns - 1 && i.k >= i.actions;
+    $('r-result').hidden = !end;
+    $('r-result').textContent = end ? RESULT.text : '';
+    $('r-result').title = end ? RESULT.title : '';
     $('r-gap').hidden = !i.gap;
     $('r-gap').textContent = i.gap ? `${i.gap} turn${i.gap === 1 ? '' : 's'} before this one ${i.gap === 1 ? 'is' : 'are'} missing from the relay’s record (it was restarting): the board picks up here.` : '';
     $('r-chips').replaceChildren(...i.players.map((p) => el('div', { className: `chip${p.now ? ' now' : ''}${p.out ? ' out' : ''}` },
