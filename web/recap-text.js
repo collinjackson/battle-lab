@@ -15,11 +15,28 @@ export function brainsOf(ps) {
   return [...n].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([b, c]) => `${c} ${b}`).join(', ');
 }
 export const teamName = (t, i) => `Team ${t || String.fromCharCode(65 + i)}`;
+// A bot team named for its brain: "Search AI", "Greedy AI", or "Greedy AI + Search AI" for a mixed
+// team (most common first). Each team's name must differ from the others', else every team falls
+// back to its letter. null when any player has no brain (human games).
+const brainLabel = (b) => { const s = String(b).trim(); const c = s.charAt(0).toUpperCase() + s.slice(1); return /\bAI$/i.test(c) ? c : `${c} AI`; };
+export function brainTeamNames(ps, teams, key = 'brain') {
+  const names = teams.map((t) => {
+    const mine = ps.filter((p) => (p.team ?? '') === t);
+    if (!mine.length || mine.some((p) => !p[key])) return null;
+    const n = new Map();
+    for (const p of mine) n.set(p[key], (n.get(p[key]) ?? 0) + 1);
+    return [...n].sort((x, y) => y[1] - x[1] || (x[0] < y[0] ? -1 : 1)).map(([k]) => brainLabel(k)).join(' + ');
+  });
+  return names.every(Boolean) && new Set(names).size === names.length ? names : null;
+}
+const nameOf = (ps, teams) => { const n = brainTeamNames(ps, teams); return (t, i) => (n ? n[i] : teamName(t, i)); };
 export const isTeamGame = (r) => playing(r).length > 2 && teamsOf(playing(r)).length > 1;
 // A team game's short title: each team by its brains. 1v1s and anything else keep the players' names.
 export function matchup(r) {
   const ps = playing(r), teams = teamsOf(ps);
   if (isTeamGame(r)) {
+    const named = brainTeamNames(ps, teams);
+    if (named) return named.join(' vs ');
     const parts = teams.map((t, i) => { const mine = ps.filter((p) => (p.team ?? '') === t), b = brainsOf(mine); return b ? `${teamName(t, i)} (${b})` : null; });
     return parts.every(Boolean) ? parts.join(' vs ') : `${teams.map(teamName).join(' vs ')} \u00b7 ${teams.map((t) => ps.filter((p) => (p.team ?? '') === t).length).join('v')}`;
   }
@@ -28,7 +45,8 @@ export function matchup(r) {
 // The full player list, for a tooltip: "Team A: Roadbot (Koal) & ...".
 export function roster(r) {
   const ps = playing(r), teams = teamsOf(ps);
-  return teams.length > 1 ? teams.map((t, i) => `${teamName(t, i)}: ${side(ps, t)}`).join('\n') : ps.map((p) => `${p.name}${p.co ? ` (${p.co})` : ''}`).join(', ');
+  const nm = nameOf(ps, teams);
+  return teams.length > 1 ? teams.map((t, i) => `${nm(t, i)}: ${side(ps, t)}`).join('\n') : ps.map((p) => `${p.name}${p.co ? ` (${p.co})` : ''}`).join(', ');
 }
 // "Team B wins · day limit, most properties" from "Towerbot, ... win. (Day limit (15): most properties)".
 export function outcome(r) {
@@ -37,7 +55,8 @@ export function outcome(r) {
   const ps = playing(r), teams = teamsOf(ps);
   const names = raw.replace(/\s*\(.*$/s, '').replace(/\s+(wins?|won)\.?$/i, '').split(/,\s*|\s+and\s+/).map((x) => x.trim()).filter(Boolean);
   const hit = new Set(ps.filter((p) => names.includes(p.name)).map((p) => p.team ?? ''));
-  const who = hit.size === 1 ? `${teamName([...hit][0], teams.indexOf([...hit][0]))} wins` : /draw/i.test(raw) ? 'Draw' : raw.replace(/\s*\(.*$/s, '');
+  const nm = nameOf(ps, teams);
+  const who = hit.size === 1 ? `${nm([...hit][0], teams.indexOf([...hit][0]))} wins` : /draw/i.test(raw) ? 'Draw' : raw.replace(/\s*\(.*$/s, '');
   const why = (r.reason || (raw.match(/\((.*)\)\s*$/s) ?? [])[1] || '').replace(/^day limit \(\d+\):?\s*/i, 'day limit, ').replace(/^day limit, $/i, 'day limit').toLowerCase();
   return why ? `${who} \u00b7 ${why}` : who;
 }

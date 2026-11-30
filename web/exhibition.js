@@ -4,6 +4,7 @@
 // turn's lines, in step with the board) and the bots' leaderboard.
 import { hooks, ARMY, COS, esc, gold, codeOf, barBtn, RELAY } from './lab.js';
 import { commentary, linesFrom } from './commentary.js';
+import { brainTeamNames } from './recap-text.js';
 
 const $ = (id) => document.getElementById(id);
 const X = { seats: {}, at: { game: null, turn: 0, done: 0 } };
@@ -31,9 +32,12 @@ hooks.players = (players, stats) => {
     byTeam.get(p.team).push(p);
   }
   const html = [];
+  const named = brainTeamNames(players, [...byTeam.keys()], 'engine');
+  let ti = 0;
   for (const [team, ps] of byTeam) {
+    const label = named ? named[ti] : `Team ${team}`; ti++;
     const units = ps.reduce((n, p) => n + p.unitCount, 0), income = ps.reduce((n, p) => n + p.income, 0);
-    html.push(`<div class="team"><b>Team ${esc(team)}</b><span>${units} units · ${gold(income)} income</span></div>`);
+    html.push(`<div class="team"><b>${esc(label)}</b><span>${units} units · ${gold(income)} income</span></div>`);
     for (const p of ps) {
       const on = p.pid === stats?.currentTurnPid;
       const army = ARMY[codeOf(p.pid, X.countries?.[p.pid])] ?? 'var(--muted)';

@@ -10,7 +10,7 @@
 // board takes them in place (libaw's __game.update). Never a fog game while it's played. A game
 // that just ended and isn't on the mirror yet comes from the relay's own copy (the turns it kept
 // following it, or loaded once from AWBW: the socket says "finished" and the page asks again).
-import { matchup, roster, outcome, teamsOf, teamName, isTeamGame, replayHref } from './recap-text.js';
+import { matchup, roster, outcome, teamsOf, teamName, brainTeamNames, isTeamGame, replayHref } from './recap-text.js';
 import { mountControls, initTheme, setTheme, initSound, initLook, initMenu } from './controls.js';
 import { themeURL, stepSounds } from './sound.js';
 
@@ -222,10 +222,11 @@ function card(r) {
   $('r-result').textContent = ''; $('r-result').hidden = true;
   meta(r);
   const ps = r.players ?? [], teams = teamsOf(ps), teamGame = isTeamGame(r);
+  const named = brainTeamNames(ps, teams);
   $('r-roster').replaceChildren(...ps.map((p) => {
     const t = teams.indexOf(p.team ?? '');
     const li = el('li', {},
-      teamGame ? el('span', { className: 't', textContent: teamName(p.team, t) }) : null,
+      teamGame ? el('span', { className: 't', textContent: named ? named[t] : teamName(p.team, t) }) : null,
       el('span', { className: 'dot' }),
       el('span', { textContent: p.name }),
       coName(p.co) ? el('span', { className: 'meta co', textContent: [coName(p.co), coName(p.tag)].filter(Boolean).join(' / ') }) : null,
