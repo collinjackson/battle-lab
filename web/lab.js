@@ -671,8 +671,10 @@ function showBoard(doc, age = doc?.age ?? null) {
     BOARD.play = play;
     const first = !BOARD.played; BOARD.played = true;
     const jump = BOARD.jump; BOARD.jump = null;
-    // A turn being played live opens on its latest state; a finished one as if watched live.
-    play(BOARD.at?.[0] === key ? BOARD.at[1] : jump != null ? jump + (Date.now() - got) / 1000 : first && doc.live ? 1e9 : first && age ? age + (Date.now() - got) / 1000 : 0);
+    // A turn being played live opens on its latest state (the Arena: from the turn's start, so the
+    // board moves at once, a little behind, rather than holding still until the next turn comes in);
+    // a finished one as if watched live.
+    play(BOARD.at?.[0] === key ? BOARD.at[1] : jump != null ? jump + (Date.now() - got) / 1000 : first && doc.live ? (EXHIB ? 0 : 1e9) : first && age ? age + (Date.now() - got) / 1000 : 0);
   };
 }
 // The end of a game: a band over the board naming the winner, until the next game's first turn.
