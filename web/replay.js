@@ -39,10 +39,12 @@ function slide(node, show) {
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (show) node.hidden = false;
   if (calm) { node.hidden = !show; return; }
-  const h = node.scrollHeight, open = [{ height: '0px', opacity: 0, transform: 'translateY(-8px)' }, { height: `${h}px`, opacity: 1, transform: 'none' }];
-  node.style.overflow = 'hidden';
+  // Measured as laid out (border box; the section is flow-root, so its children's margins can't
+  // collapse through it), so the slide ends on its real height with no jump.
+  const h = node.getBoundingClientRect().height, open = [{ height: '0px', opacity: 0, transform: 'translateY(-8px)' }, { height: `${h}px`, opacity: 1, transform: 'none' }];
+  node.style.overflow = 'hidden'; node.style.boxSizing = 'border-box';
   const a = node.animate(show ? open : open.slice().reverse(), { duration: show ? 450 : 300, easing: 'cubic-bezier(.2,.7,.2,1)' });
-  a.onfinish = () => { node.style.overflow = ''; if (!show) node.hidden = true; };
+  a.onfinish = () => { node.style.overflow = ''; node.style.boxSizing = ''; if (!show) node.hidden = true; };
 }
 
 function fail(text) { $('rmsg').hidden = false; $('rmsg').textContent = text; }
