@@ -10,7 +10,7 @@
 // board takes them in place (libaw's __game.update). Never a fog game while it's played. A game
 // that just ended and isn't on the mirror yet comes from the relay's own copy (the turns it kept
 // following it, or loaded once from AWBW: the socket says "finished" and the page asks again).
-import { matchup, roster, outcome, teamsOf, teamName, brainTeamNames, isTeamGame, replayHref } from './recap-text.js';
+import { matchup, roster, outcome, teamsOf, teamName, brainTeamNames, brainTag, isTeamGame, replayHref } from './recap-text.js';
 import { mountControls, initTheme, setTheme, initSound, initLook, initMenu } from './controls.js';
 import { themeURL, stepSounds } from './sound.js';
 
@@ -230,7 +230,7 @@ function card(r) {
       el('span', { className: 'dot' }),
       el('span', { textContent: p.name }),
       coName(p.co) ? el('span', { className: 'meta co', textContent: [coName(p.co), coName(p.tag)].filter(Boolean).join(' / ') }) : null,
-      p.brain ? el('span', { className: 'meta co', textContent: `· ${p.brain}` }) : null);
+      p.brain ? (() => { const s = el('span', { className: 'meta co' }); s.innerHTML = `· ${brainTag(p.brain, 'brain')}`; return s; })() : null);
     li.dataset.name = p.name;
     return li;
   }));

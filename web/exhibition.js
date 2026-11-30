@@ -4,7 +4,7 @@
 // turn's lines, in step with the board) and the bots' leaderboard.
 import { hooks, ARMY, COS, esc, gold, codeOf, barBtn, RELAY } from './lab.js';
 import { commentary, linesFrom } from './commentary.js';
-import { brainTeamNames } from './recap-text.js';
+import { brainTeamNames, brainTag } from './recap-text.js';
 
 const $ = (id) => document.getElementById(id);
 const X = { seats: {}, at: { game: null, turn: 0, done: 0 } };
@@ -43,7 +43,7 @@ hooks.players = (players, stats) => {
       const army = ARMY[codeOf(p.pid, X.countries?.[p.pid])] ?? 'var(--muted)';
       html.push(`<div class="seat${on ? ' on' : ''}" style="--army:${army}">` +
         `${barBtn(p.pid, 'sw')}<small class="no">${p.seat}</small>` +
-        `<span class="name">${esc(p.username)}</span><span class="tag">${esc(p.engine)}</span><span class="co">${esc(COS[p.coId] ?? '')}</span>` +
+        `<span class="name">${esc(p.username)}</span>${brainTag(p.engine)}<span class="co">${esc(COS[p.coId] ?? '')}</span>` +
         `<span class="stats">${gold(p.funds)} · ${p.unitCount} units · ${gold(p.income)}/day</span></div>`);
     }
   }
@@ -141,14 +141,14 @@ function lbxDraw() {
     head.innerHTML = `<tr><th class="rank">#</th><th>Bot</th><th class="brain">Brain</th>${nums}</tr>`;
     body.innerHTML = (d?.bots ?? []).map((b, i) => row([`<td class="rank">${i + 1}</td>`,
       `<td class="who"><b>${esc(b.name)}</b>${fresh(b)}<small class="co">${esc(b.co ?? '')}</small></td>`,
-      `<td class="brain"><span class="tag">${esc(b.engine)}</span></td>`, ...tail(b)])).join('') || none(6);
+      `<td class="brain">${brainTag(b.engine)}</td>`, ...tail(b)])).join('') || none(6);
   } else if (LBX.view === 'cos') {
     head.innerHTML = `<tr><th class="rank">#</th><th>CO</th>${nums}</tr>`;
     body.innerHTML = (d?.cos ?? []).map((c, i) => row([`<td class="rank">${i + 1}</td>`, `<td class="who">${esc(c.co)}${fresh(c)}</td>`, ...tail(c)])).join('') || none(5);
   } else {
     head.innerHTML = `<tr><th class="rank">#</th><th>Brain</th>${nums}</tr>`;
     body.innerHTML = (d?.brains ?? []).map((e, i) => row([`<td class="rank">${i + 1}</td>`,
-      `<td class="who"><span class="tag">${esc(e.engine)}</span>${fresh(e)}</td>`, ...tail(e)])).join('') || none(5);
+      `<td class="who">${brainTag(e.engine)}${fresh(e)}</td>`, ...tail(e)])).join('') || none(5);
   }
 }
 for (const b of $('xlb-views').children) b.onclick = () => { LBX.view = b.dataset.v; try { localStorage.setItem('battle-lab-xlb', LBX.view); } catch {} lbxDraw(); };

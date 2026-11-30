@@ -18,7 +18,17 @@ export const teamName = (t, i) => `Team ${t || String.fromCharCode(65 + i)}`;
 // A bot team named for its brain: "Search AI", "Greedy AI", or "Greedy AI + Search AI" for a mixed
 // team (most common first). Each team's name must differ from the others', else every team falls
 // back to its letter. null when any player has no brain (human games).
-const brainLabel = (b) => { const s = String(b).trim(); const c = s.charAt(0).toUpperCase() + s.slice(1); return /\bAI$/i.test(c) ? c : `${c} AI`; };
+// Open bots' authors, credited wherever their brain is named: the label links to the bot's repo.
+export const BRAIN_CREDITS = { 'greedy AI': { by: 'hevol-awbw', url: 'https://github.com/hevol-awbw/awbw-sim-greedy' } };
+const credit = (b) => BRAIN_CREDITS[String(b).trim()] ?? BRAIN_CREDITS[String(b).trim().toLowerCase()];
+const escH = (x) => String(x).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// A brain's tag as HTML: "Greedy AI" linked to its repo, titled "Greedy AI by hevol-awbw".
+export function brainTag(b, cls = 'tag') {
+  const label = brainLabel(b), c = credit(b);
+  return c ? `<a class="${cls}" href="${escH(c.url)}" target="_blank" rel="noopener" title="${escH(`${label} by ${c.by}`)}">${escH(label)}</a>`
+    : `<span class="${cls}">${escH(label)}</span>`;
+}
+export const brainLabel = (b) => { const s = String(b).trim(); const c = s.charAt(0).toUpperCase() + s.slice(1); return /\bAI$/i.test(c) ? c : `${c} AI`; };
 export function brainTeamNames(ps, teams, key = 'brain') {
   const names = teams.map((t) => {
     const mine = ps.filter((p) => (p.team ?? '') === t);
