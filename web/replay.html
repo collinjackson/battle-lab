@@ -169,14 +169,13 @@
 <main class="rp">
   <section id="landing" aria-label="Load a game" hidden>
     <h2>Watch any AWBW game</h2>
-    <p class="lede">Every turn on Battle Lab’s board: scrub to any moment.</p>
+    <p class="lede">Scrub to any moment in finished and non-fog live games.</p>
     <form class="paste" id="l-form">
-      <input id="l-awbw" name="awbw" inputmode="url" enterkeyhint="go" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste an AWBW game link or number" aria-label="AWBW game link or number" aria-describedby="l-hint">
+      <input id="l-awbw" name="awbw" inputmode="url" enterkeyhint="go" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste an AWBW game link or number" aria-label="AWBW game link or number">
       <button type="submit">Load</button>
     </form>
     <p class="err" id="l-err" role="alert" hidden></p>
-    <p class="hint" id="l-hint">Finished and live games both work. Paste a game number, or a link from AWBW (game page or replay) or awbw.mooo.com. Live fog games can’t be followed.</p>
-    <div id="l-live" hidden>
+        <div id="l-live" hidden>
       <div class="lhead"><h3>Live now <small>being played right now, on AWBW and in the Arena</small></h3></div>
       <div class="lcards" id="l-cards"></div>
       <button class="more" id="l-live-more" type="button" hidden>Show more</button>
