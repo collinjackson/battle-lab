@@ -49,8 +49,9 @@ hooks.players = (players, stats) => {
     const kinds = named ? [...new Set(ps.map((p) => p.engine))].filter((k) => brainInfo(k)) : [];
     const key = `t:${team}`, open = infoOpen.has(key);
     const btn = kinds.length ? ` <button class="binfo" data-k="${esc(key)}" aria-expanded="${open}" aria-label="About ${esc(label)}" title="About ${esc(label)}">?</button>` : '';
-    html.push(`<div class="team"><b>${esc(label)}${btn}</b><span>${units} units · ${gold(income)} income</span></div>`);
-    if (open && kinds.length) html.push(`<div class="binfo-text">${kinds.map((k) => (kinds.length > 1 ? `<b>${esc(brainLabel(k))}</b>: ` : '') + brainInfo(k)).join('<br>')}</div>`);
+    // The explanation sits inside the (sticky) team header, so it stays in view while the seats scroll.
+    const info = open && kinds.length ? `<div class="binfo-text">${kinds.map((k) => (kinds.length > 1 ? `<b>${esc(brainLabel(k))}</b>: ` : '') + brainInfo(k)).join('<br>')}</div>` : '';
+    html.push(`<div class="team"><b>${esc(label)}${btn}</b><span>${units} units · ${gold(income)} income</span>${info}</div>`);
     for (const p of ps) {
       const on = p.pid === stats?.currentTurnPid;
       const army = ARMY[codeOf(p.pid, X.countries?.[p.pid])] ?? 'var(--muted)';
