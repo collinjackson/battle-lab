@@ -184,6 +184,9 @@ export function initMenu() {
   for (const b of document.querySelectorAll('.mtabs button')) b.onclick = () => menuPane(b.dataset.pane);
   try { const m = localStorage.getItem('battle-lab-menu'); if (m && document.querySelector(`.mtabs [data-pane="${m}"]`)) menuPane(m); } catch {}
   const closeMenu = () => { $('menu').hidden = true; $('gear').setAttribute('aria-expanded', 'false'); };
+  // While Settings is open, the side panel under it dims and blurs (lab.css, html.menu-open).
+  new MutationObserver(() => document.documentElement.classList.toggle('menu-open', !$('menu').hidden))
+    .observe($('menu'), { attributes: true, attributeFilter: ['hidden'] });
   // A tap on the page outside the board closes the board's tile tip (libaw's viewer, in the iframe).
   addEventListener('pointerdown', (e) => { if (e.pointerType !== 'mouse') try { document.querySelector('.view iframe:last-of-type')?.contentWindow?.__replay?.hideTip?.(); } catch {} }, { capture: true });
   document.addEventListener('click', closeMenu);

@@ -77,6 +77,13 @@ header .controls .icon:hover, header .controls .icon[aria-expanded="true"], head
 .menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 5; background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
         padding: 12px 14px; width: min(260px, calc(100vw - 32px)); box-sizing: border-box; max-height: calc(100vh - 80px); overflow-y: auto; box-shadow: 0 8px 24px rgba(0,0,0,.25); display: grid; gap: 10px; font-size: 14px; }
 .menu[hidden] { display: none; }
+/* Settings open: the side panel it overlaps steps back (dimmed, blurred on wide screens), and the
+   menu gets a stronger shadow so its edge reads against the panel. */
+#side { transition: filter .2s ease, opacity .2s ease; }
+html.menu-open #side { opacity: .55; filter: blur(2px); pointer-events: none; }
+html.menu-open .menu { box-shadow: 0 12px 36px rgba(0,0,0,.35), 0 0 0 1px var(--line); }
+@media (max-width: 760px) { html.menu-open #side { filter: none; } }
+@media (prefers-reduced-motion: reduce) { #side { transition: none; } }
 .menu .row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 10px; min-width: 0; }
 .menu select { font: inherit; background: var(--bg); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 2px 4px; }
 .menu .hint { color: var(--muted); font-size: 12px; margin: 0; }
