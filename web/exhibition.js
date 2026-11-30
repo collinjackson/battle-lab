@@ -155,14 +155,14 @@ function lbxDraw() {
     head.innerHTML = `<tr><th class="rank">#</th><th>Bot</th><th class="brain">Brain</th>${nums}</tr>`;
     body.innerHTML = (d?.bots ?? []).map((b, i) => row([`<td class="rank">${i + 1}</td>`,
       `<td class="who"><b>${esc(b.name)}</b>${fresh(b)}<small class="co">${esc(b.co ?? '')}</small></td>`,
-      `<td class="brain">${brainTag(b.engine)}</td>`, ...tail(b)])).join('') || none(6);
+      `<td class="brain">${brainTag(b.engine, '')}</td>`, ...tail(b)])).join('') || none(6);
   } else if (LBX.view === 'cos') {
     head.innerHTML = `<tr><th class="rank">#</th><th>CO</th>${nums}</tr>`;
     body.innerHTML = (d?.cos ?? []).map((c, i) => row([`<td class="rank">${i + 1}</td>`, `<td class="who">${esc(c.co)}${fresh(c)}</td>`, ...tail(c)])).join('') || none(5);
   } else {
     head.innerHTML = `<tr><th class="rank">#</th><th>Brain</th>${nums}</tr>`;
     body.innerHTML = (d?.brains ?? []).map((e, i) => row([`<td class="rank">${i + 1}</td>`,
-      `<td class="who">${brainTag(e.engine)}${fresh(e)}</td>`, ...tail(e)])).join('') || none(5);
+      `<td class="who">${brainTag(e.engine, '')}${fresh(e)}</td>`, ...tail(e)])).join('') || none(5);
   }
 }
 for (const b of $('xlb-views').children) b.onclick = () => { LBX.view = b.dataset.v; try { localStorage.setItem('battle-lab-xlb', LBX.view); } catch {} lbxDraw(); };

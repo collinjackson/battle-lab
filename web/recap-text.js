@@ -32,8 +32,9 @@ export const brainInfo = (b) => BRAIN_INFO[String(b).trim()] ?? BRAIN_INFO[Strin
 // A brain's tag as HTML: "Greedy AI" linked to its repo, titled "Greedy AI by hevol-awbw".
 export function brainTag(b, cls = 'tag') {
   const label = brainLabel(b), c = credit(b);
-  return c ? `<a class="${cls}" href="${escH(c.url)}" target="_blank" rel="noopener" title="${escH(`${label} by ${c.by}`)}">${escH(label)}</a>`
-    : `<span class="${cls}">${escH(label)}</span>`;
+  const k = cls ? ` class="${cls}"` : '';
+  return c ? `<a${k} href="${escH(c.url)}" target="_blank" rel="noopener" title="${escH(`${label} by ${c.by}`)}">${escH(label)}</a>`
+    : (cls ? `<span class="${cls}">${escH(label)}</span>` : escH(label));
 }
 export const brainLabel = (b) => { const s = String(b).trim(); const c = s.charAt(0).toUpperCase() + s.slice(1); return /\bAI$/i.test(c) ? c : `${c} AI`; };
 export function brainTeamNames(ps, teams, key = 'brain') {
