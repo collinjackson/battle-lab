@@ -68,4 +68,11 @@ gcloud run deploy $SVC --project $P --region $R --image $IMAGE --service-account
   --cpu 1 --memory 512Mi --concurrency 250 --timeout 3600 \
   --set-env-vars "${(j:,:)ENVS}" "${SECRETS[@]}" --quiet
 rm -rf $CTX
+# Old revisions keep their minimum instance after traffic moves on, and with CPU always on they
+# keep following AWBW games: one relay polling AWBW two or three times over. Delete every
+# revision but the one serving traffic.
+LIVE=$(gcloud run services describe $SVC --project $P --region $R --format 'value(status.traffic[0].revisionName)')
+for rev in $(gcloud run revisions list --service $SVC --project $P --region $R --format 'value(metadata.name)'); do
+  [[ $rev == $LIVE ]] || gcloud run revisions delete $rev --project $P --region $R --quiet
+done
 gcloud run services describe $SVC --project $P --region $R --format 'value(status.url)'
