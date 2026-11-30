@@ -124,7 +124,21 @@ fetch(RELAY + '/exhibition.json', { cache: 'no-store' }).then((r) => r.json()).t
 }).catch(() => {});
 
 // Leaderboard --------------------------------------------------------------------------------
-const LBX = { view: 'bots', doc: null };
+const LBX = { view: 'bots', doc: null, sort: 'rating', dir: 1 };
+// Sortable columns: a click sorts by it (numbers high first, names A to Z), a second click flips it.
+// 'rank' is the ladder's own order (rating, new entries after).
+const SORTS = { name: (x) => String(x.name ?? x.co ?? x.engine ?? '').toLowerCase(), brain: (x) => String(x.engine ?? '').toLowerCase(),
+  games: (x) => x.games, won: (x) => (x.games ? x.wins / x.games : -1), rating: (x) => x.rating };
+function sorted(list) {
+  const rows = (list ?? []).map((x, i) => ({ ...x, rank: i + 1 }));
+  if (LBX.sort === 'rank') return LBX.dir > 0 ? rows : rows.reverse();
+  const f = SORTS[LBX.sort], num = LBX.sort !== 'name' && LBX.sort !== 'brain';
+  return rows.sort((a, b) => { const x = f(a), y = f(b); const c = x < y ? -1 : x > y ? 1 : 0; return (num ? -c : c) * LBX.dir || a.rank - b.rank; });
+}
+const th = (key, label, cls = '') => {
+  const on = LBX.sort === key, arrow = on ? (LBX.dir > 0 ? ' ▾' : ' ▴') : '';
+  return `<th class="${cls} sortable"${on ? ` aria-sort="${(LBX.dir > 0) === (key === 'name' || key === 'brain' || key === 'rank') ? 'ascending' : 'descending'}"` : ''}><button type="button" data-sort="${key}">${label}${arrow}</button></th>`;
+};
 try { const v = localStorage.getItem('battle-lab-xlb'); if (['bots', 'cos', 'brains'].includes(v)) LBX.view = v; } catch {}
 function xpane(which) {
   for (const [t, id] of [['commentary', 'xreels'], ['board', 'xboard']]) {
@@ -149,22 +163,27 @@ function lbxDraw() {
   const fresh = (x) => (x.provisional ? ' <small class="new" title="Fewer than 10 games">new</small>' : '');
   const tail = (x) => [`<td class="num">${x.games}</td>`, `<td class="num" title="${x.wins} won">${pct(x.wins, x.games)}</td>`,
     `<td class="num">${x.rating.toFixed(1)}</td>`];
-  const nums = '<th class="num narrow">Games</th><th class="num narrow">Won</th><th class="num">Rating</th>';
+  const nums = th('games', 'Games', 'num narrow') + th('won', 'Won', 'num narrow') + th('rating', 'Rating', 'num');
   const none = (cols) => `<tr><td colspan="${cols}" class="empty">No finished games yet.</td></tr>`;
   if (LBX.view === 'bots') {
-    head.innerHTML = `<tr><th class="rank">#</th><th>Bot</th><th class="brain">Brain</th>${nums}</tr>`;
-    body.innerHTML = (d?.bots ?? []).map((b, i) => row([`<td class="rank">${i + 1}</td>`,
+    head.innerHTML = `<tr>${th('rank', '#', 'rank')}${th('name', 'Bot')}${th('brain', 'Brain', 'brain')}${nums}</tr>`;
+    body.innerHTML = sorted(d?.bots).map((b) => row([`<td class="rank">${b.rank}</td>`,
       `<td class="who"><b>${esc(b.name)}</b>${fresh(b)}<small class="co">${esc(b.co ?? '')}</small></td>`,
       `<td class="brain">${brainTag(b.engine, '')}</td>`, ...tail(b)])).join('') || none(6);
   } else if (LBX.view === 'cos') {
-    head.innerHTML = `<tr><th class="rank">#</th><th>CO</th>${nums}</tr>`;
-    body.innerHTML = (d?.cos ?? []).map((c, i) => row([`<td class="rank">${i + 1}</td>`, `<td class="who">${esc(c.co)}${fresh(c)}</td>`, ...tail(c)])).join('') || none(5);
+    head.innerHTML = `<tr>${th('rank', '#', 'rank')}${th('name', 'CO')}${nums}</tr>`;
+    body.innerHTML = sorted(d?.cos).map((c) => row([`<td class="rank">${c.rank}</td>`, `<td class="who">${esc(c.co)}${fresh(c)}</td>`, ...tail(c)])).join('') || none(5);
   } else {
-    head.innerHTML = `<tr><th class="rank">#</th><th>Brain</th>${nums}</tr>`;
-    body.innerHTML = (d?.brains ?? []).map((e, i) => row([`<td class="rank">${i + 1}</td>`,
+    head.innerHTML = `<tr>${th('rank', '#', 'rank')}${th('brain', 'Brain')}${nums}</tr>`;
+    body.innerHTML = sorted(d?.brains).map((e) => row([`<td class="rank">${e.rank}</td>`,
       `<td class="who">${brainTag(e.engine, '')}${fresh(e)}</td>`, ...tail(e)])).join('') || none(5);
   }
 }
+$('xlb').tHead.addEventListener('click', (e) => {
+  const k = e.target.closest('button[data-sort]')?.dataset.sort; if (!k) return;
+  if (LBX.sort === k) LBX.dir = -LBX.dir; else { LBX.sort = k; LBX.dir = 1; }
+  lbxDraw();
+});
 for (const b of $('xlb-views').children) b.onclick = () => { LBX.view = b.dataset.v; try { localStorage.setItem('battle-lab-xlb', LBX.view); } catch {} lbxDraw(); };
 function lbxFetch() {
   fetch(RELAY + '/exhibition-leaderboard.json', { cache: 'no-store' }).then((r) => r.json()).then((d) => { LBX.doc = d; lbxDraw(); }).catch(() => lbxDraw());
