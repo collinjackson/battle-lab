@@ -436,7 +436,7 @@ function fxTick() {
     from = seg ? seg.t0 - 1e-6 : t;
   }
   FX.key = key;
-  const speed = G.speed || 1;
+  const speed = G.rate || G.speed || 1;   // the rate it plays at now: a queue of fast clicks plays faster
   for (const seg of RP.segments) {
     if (seg.t0 <= from || seg.t0 > t) continue;
     const st = RP.steps[seg.step];
@@ -539,7 +539,7 @@ function hook(f, w, r) {
   $('r-start').onclick = go(() => G.go(G.game.first()));
   $('r-end').onclick = go(() => G.go(G.game.last()));
   $('r-prevturn').onclick = go(() => G.go(G.game.prevTurn(G.at)));
-  $('r-nextturn').onclick = go(() => G.go(G.game.nextTurn(G.at)));
+  $('r-nextturn').onclick = go(() => nextTurn(G));
   $('r-prev').onclick = go(() => G.prev());
   $('r-next').onclick = go(() => G.next());
   $('r-play').onclick = go(() => G.play());
@@ -594,6 +594,9 @@ function hook(f, w, r) {
   FX.index = null; heardMove(G);
 }
 
+// The next turn: the rest of this one played quickly (libaw's G.nextTurn), or a cut on an older viewer.
+const nextTurn = (G) => (G.nextTurn ? G.nextTurn() : G.go(G.game.nextTurn(G.at)));
+
 // The viewer's keys, on this page too: ← → an action, Shift for a turn, Home/End, Space, + − 0 zoom.
 function keys(e, w) {
   const G = w?.__game, RP = w?.__replay;
@@ -601,7 +604,7 @@ function keys(e, w) {
   const t = e.target, tag = t?.tagName;
   if (tag === 'SELECT' || tag === 'TEXTAREA' || (tag === 'INPUT' && t.type !== 'range')) return;
   const k = e.key;
-  if (k === 'ArrowRight') e.shiftKey ? G.go(G.game.nextTurn(G.at)) : G.next();
+  if (k === 'ArrowRight') e.shiftKey ? nextTurn(G) : G.next();
   else if (k === 'ArrowLeft') e.shiftKey ? G.go(G.game.prevTurn(G.at)) : G.prev();
   else if (k === 'Home') G.go(G.game.first());
   else if (k === 'End') G.go(G.game.last());

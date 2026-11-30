@@ -99,6 +99,7 @@ export class Sound {
     this.track = null; this.trackURL = null;
     this.ctx = null; this.gain = null; this.buffers = new Map(); this.live = new Set();
     this.pool = []; this.useElements = false;
+    this.recent = new Map();   // effect name -> when it last started (play: no pile-ups)
     this.stats = { played: 0, failed: 0 };   // for checking from the console / tests
     this.resume = null;   // {url, t}: where a theme was when the page went away (a reload)
     this.onBlocked = () => {};   // (blocked: boolean) the browser is holding sound back until a click
@@ -186,12 +187,18 @@ export class Sound {
     if (!this.enabled || !this.vol.sfx) return;
     const url = sfxURL(name, this.effects);
     if (!url) return;
+    // Fast playback (stacked steps, a turn played quickly) can start one effect on top of itself:
+    // the same effect again within 120 ms is dropped, and a new movement loop cuts its last one.
+    const now = performance.now(), last = this.recent.get(name);
+    if (last != null && now - last < 120) return;
+    this.recent.set(name, now);
+    if (stop) for (const n of this.live) if (n._name === name && n.loop) { try { n.stop(); } catch {} }
     if (this.useElements || !this.ctx) return this.playElement(url, stop);
     if (this.ctx.state === 'suspended') this.ctx.resume?.();
     this.buffer(url).then((buf) => {
       if (!this.enabled) return;
       const n = this.ctx.createBufferSource();
-      n.buffer = buf; n.loop = !!stop; n.connect(this.gain);
+      n.buffer = buf; n.loop = !!stop; n._name = name; n.connect(this.gain);
       n.onended = () => { n.disconnect(); this.live.delete(n); };
       this.live.add(n);
       n.start();
