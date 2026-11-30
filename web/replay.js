@@ -272,8 +272,8 @@ function landing() {
     const arena = g.kind === 'arena', bg = g.kind === 'battleground';
     const r = { players: g.players ?? [], kind: g.kind };
     const names = r.players.map((p) => p.name);
-    const pairs = arena ? (names.length > 6 ? `${names.slice(0, 6).join(', ')} +${names.length - 6} more` : names.join(', '))
-      : r.players.length <= 4 ? r.players.filter((p) => p.co).map((p) => `${p.name}: ${p.co}`).join(' · ') : '';
+    // The matchup names each player's CO; an Arena team game names its bots here instead.
+    const pairs = !arena ? '' : names.length > 6 ? `${names.slice(0, 6).join(', ')} +${names.length - 6} more` : names.join(', ');
     const label = bg ? 'Battleground · on stream' : arena ? '🤖 Arena · bots' : [g.type, g.league].filter(Boolean).join(' · ');
     return el('a', { className: `lcard${bg ? ' bg' : ''}`, href: g.href, title: roster(r) },
       el('span', { className: 'k', textContent: label }),
