@@ -132,7 +132,7 @@ export function commentary({ prefix, lines: linesOf, armyOfPid, max = 40, reel =
     let art = 'awbw';
     try { art = JSON.parse(localStorage.getItem('battle-lab-look') || '{}').art || 'awbw'; } catch {}
     box.classList.add('cut');
-    frame.src = `/libaw/web/reel.html?${still.matches ? '' : 'autoplay=1&'}loop=1&fill=1&face=sides&art=${art}&water=/awbw-water.json&sb=` + encodeURIComponent(P.blob);
+    frame.src = `/libaw/web/reel.html?${still.matches ? '' : 'autoplay=1&'}loop=1&fill=1&face=sides&theme=${document.documentElement.dataset.theme || 'auto'}&art=${art}&water=/awbw-water.json&sb=` + encodeURIComponent(P.blob);
   }
   if (frame) {
     frame.addEventListener('load', () => {

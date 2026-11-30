@@ -10,7 +10,7 @@
 // board takes them in place (libaw's __game.update). Never a fog game while it's played. A game
 // that just ended and isn't on the mirror yet comes from the relay's own copy (the turns it kept
 // following it, or loaded once from AWBW: the socket says "finished" and the page asks again).
-import { matchup, outcome, teamsOf, teamName, isTeamGame } from './recap-text.js';
+import { matchup, roster, outcome, teamsOf, teamName, isTeamGame, replayHref } from './recap-text.js';
 
 const RELAY = (window.BATTLE_LAB_RELAY || '').replace(/\/$/, '');
 const q = new URLSearchParams(location.search);
@@ -210,6 +210,8 @@ if (q.has('awbw')) {
   const R = id ? await awbw(id) : null;
   if (!id) fail('That isn’t an AWBW game number.');
   else if (R) start(R);
+} else if (!q.get('id') && !q.get('game')) {
+  landing();
 } else {
   const R = await recap().catch(() => null);
   if (!R) fail(q.get('id') ? 'That game isn’t in the recaps list (it may be too old).' : 'Open a game from Recaps (Replay ↗), or load any finished AWBW game by its number.');
@@ -217,11 +219,61 @@ if (q.has('awbw')) {
   else start(R);
 }
 
+// No game asked for (the Custom page on its own): no board, a big box to paste a game into and
+// every recap below it, newest first. No results shown: the list stays spoiler-free.
+function landing() {
+  $('stage').closest('main').classList.add('empty');
+  $('landing').hidden = false;
+  document.title = 'Custom · Battle Lab Replay';
+  const input = $('l-awbw'), err = $('l-err');
+  const go = (text, quiet) => {
+    const id = awbwId(text);
+    if (id) { location.assign(`${location.pathname}?awbw=${id}`); return true; }
+    if (!quiet) { err.hidden = false; err.textContent = 'That isn’t an AWBW game. Paste its number, or its link from AWBW or awbw.mooo.com.'; }
+    return false;
+  };
+  $('l-form').addEventListener('submit', (e) => { e.preventDefault(); go(input.value); });
+  input.addEventListener('paste', (e) => { const t = e.clipboardData?.getData('text'); if (t && go(t, true)) e.preventDefault(); });
+  input.addEventListener('input', () => { err.hidden = true; });
+  if (matchMedia('(hover: hover) and (pointer: fine)').matches) input.focus();   // desktop only: no keyboard popping up on a phone
+
+  const PAGE = 20;
+  let all = [], kind = '', shown = PAGE;
+  const segs = [...$('landing').querySelectorAll('.seg button')];
+  for (const b of segs) b.onclick = () => { kind = b.dataset.k; shown = PAGE; for (const x of segs) x.setAttribute('aria-pressed', String(x === b)); render(); };
+  $('l-more').onclick = () => { shown += PAGE; render(); };
+  function row(r) {
+    const arena = r.kind === 'arena', title = matchup(r) || (arena ? 'Arena game' : `AWBW game ${r.game}`);
+    const href = r.replay ? replayHref(r) : null;
+    const links = [];
+    if (href) links.push(el('a', { className: 'play', href, textContent: 'Replay', title: 'Every turn of the game: scrub to any moment' }));
+    if (r.url) links.push(el('a', { href: r.url, target: '_blank', rel: 'noopener', textContent: 'Short ↗', title: 'The recap Short' }));
+    return el('li', {},
+      el('span', { className: 'k', textContent: arena ? '🤖 Arena' : 'Battleground' }),
+      el('div', { className: 'who' },
+        el('b', { title: roster(r) }, href ? el('a', { className: 'm', href, textContent: title }) : title),
+        el('small', { textContent: [r.map, r.days ? `${r.days} day${r.days === 1 ? '' : 's'}` : '', fmtDay(r.finished)].filter(Boolean).join(' · ') })),
+      el('div', { className: 'go' }, ...links));
+  }
+  function render(msg) {
+    const rows = all.filter((r) => !kind || r.kind === kind);
+    $('l-list').replaceChildren(...rows.slice(0, shown).map(row));
+    $('l-list').hidden = !rows.length;
+    $('l-empty').hidden = !!rows.length;
+    $('l-empty').textContent = msg || 'No recaps yet: the first comes when the next game ends.';
+    $('l-more').hidden = rows.length <= shown;
+    $('l-more').textContent = `Load more (${rows.length - shown} left)`;
+  }
+  fetch(`${RELAY}/recaps.json`, { cache: 'no-store' }).then((r) => r.json())
+    .then((doc) => { all = (doc.recaps ?? []).slice().sort((a, b) => String(b.finished ?? '').localeCompare(String(a.finished ?? ''))); render(); })
+    .catch(() => render('Couldn’t reach Battle Lab’s server for the recaps. Try again later.'));
+}
+
 function start(r) {
   card(r);
   const game = new URL(r.replay.startsWith('/') ? RELAY + r.replay : r.replay, location.href).href;
   const p = new URLSearchParams({ capture: '1', art: look.art, face: 'sides', pad: 'even', anim: look.anim ? '1' : '0', shoals: look.shoals,
-    hp: look.hp ? 'bars' : '', wheel: 'zoom', water: `${location.origin}/awbw-water.json`, game });
+    hp: look.hp ? 'bars' : '', wheel: 'zoom', water: `${location.origin}/awbw-water.json`, theme: document.documentElement.dataset.theme || 'auto', game });
   for (const k of ['turn', 'step', 'view']) if (q.get(k)) p.set(k, q.get(k));
   if (r.live && !q.get('turn')) { p.set('turn', '99999'); p.set('step', '99999'); }   // a live game opens at its newest moment
   if (r.live) liveState('live');
@@ -245,6 +297,14 @@ function start(r) {
     else if (Date.now() - t0 > 30000) { clearInterval(wait); fail(f.contentDocument?.getElementById('meta')?.textContent || 'The game didn’t load.'); }
   }, 100);
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => paint(f));
+  // The theme changed on another Battle Lab page (their Settings): this page and libaw's viewer follow.
+  addEventListener('storage', (e) => {
+    if (e.key !== 'battle-lab-theme') return;
+    const t = e.newValue === 'light' || e.newValue === 'dark' ? e.newValue : 'auto';
+    if (t === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t;
+    paint(f);
+    f.contentWindow?.postMessage({ type: 'libaw-theme', theme: t }, location.origin);
+  });
 }
 
 // The viewer's own header, controls and Fit go (this page has its own); the board fills the frame

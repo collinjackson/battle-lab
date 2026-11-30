@@ -91,6 +91,8 @@ function setTheme(t, first = false) {
   $('s-theme').value = t;
   boardBackground();
   if (first || isDark() !== was) showChat();
+  // libaw's viewers (the board, the reel) take the same theme for their menus, tips and captions.
+  for (const f of document.querySelectorAll('iframe')) if (f.src.includes('/libaw/')) f.contentWindow?.postMessage({ type: 'libaw-theme', theme: t }, location.origin);
 }
 let theme = 'auto';
 try { theme = localStorage.getItem('battle-lab-theme') || 'auto'; } catch {}
@@ -726,7 +728,7 @@ function showBoard(doc, age = doc?.age ?? null) {
   // The viewer gets this very board (not a fresh /board.json, which may already be a newer turn).
   if (BOARD.blob) URL.revokeObjectURL(BOARD.blob);
   BOARD.blob = URL.createObjectURL(new Blob([JSON.stringify(doc)], { type: 'application/json' }));
-  f.src = `/libaw/web/replay.html?capture=1&${lookParams(doc)}&sb=` + encodeURIComponent(BOARD.blob);
+  f.src = `/libaw/web/replay.html?capture=1&theme=${document.documentElement.dataset.theme || 'auto'}&${lookParams(doc)}&sb=` + encodeURIComponent(BOARD.blob);
   BOARD.busy = true;
   view.appendChild(f);
   BOARD.loading = Date.now();
