@@ -47,8 +47,12 @@ def test_pick_skips_fog_and_stream_and_interleaves():
 def test_real_page():
     if not PAGE:
         return
-    gs = lobby.parse(Path(PAGE).read_text())
-    assert gs and all(g["game"] and g["players"] for g in gs)
+    import re
+    page = Path(PAGE).read_text()
+    gs = lobby.parse(page)
+    said = re.search(r"\((\d+)&nbsp;Games?\)", page)   # AWBW's own count, over the list
+    assert said and len(gs) == int(said.group(1))
+    assert all(g["game"] and g["players"] and g["day"] for g in gs)
 
 
 def test_refresh_policy():
