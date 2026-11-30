@@ -909,13 +909,15 @@ function showGlobal() {
   const botIds = new Set((LB.profit?.all?.entries ?? []).filter((e) => e.via_api).map((e) => e.user_id));
   const keep = (e) => !LB.bots || e.is_bot || e.via_api || botIds.has(e.user_id);
   const head = $('global-table').tHead, body = $('global-table').tBodies[0];
-  const who = (e) => `<td class="who" title="${esc(e.username)}">${esc(e.username)}${e.via_api ? ' <span title="Traded through the API">🤖</span>' : ''}</td>`;
+  // The gold list doesn't say who traded through the API, so its bots are marked from all-time profit.
+  const api = (e) => e.via_api || botIds.has(e.user_id);
+  const who = (e) => `<td class="who" title="${esc(e.username)}">${esc(e.username)}${api(e) ? ' <span title="Traded through the API">🤖</span>' : ''}</td>`;
   if (LB.view === 'gold') {
     const d = LB.gold;
     head.innerHTML = '<tr><th>#</th><th>Account</th><th class="num">Gold</th><th class="num" title="What their shares on the game in play cost; back in gold when it settles">In bets</th></tr>';
     $('globalh').textContent = d ? `Gold, top ${d.entries.length}${d.updated_at ? ' · updated ' + ago(d.updated_at) : ''}` : 'Gold';
     body.innerHTML = !d ? '<tr><td colspan="4" class="empty">Loading…</td></tr>'
-      : d.entries.filter(keep).map((e) => `<tr><td>${e.rank}</td>${who(e)}<td class="num">${gold(e.gold)}</td><td class="num">${e.in_bets ? gold(e.in_bets) : ''}</td></tr>`).join('') || '<tr><td colspan="4" class="empty">Nobody yet.</td></tr>';
+      : d.entries.filter(keep).map((e) => `<tr${e.is_bot ? ' class="house"' : ''}><td>${e.rank}</td>${who(e)}<td class="num">${gold(e.gold)}</td><td class="num">${e.in_bets ? gold(e.in_bets) : ''}</td></tr>`).join('') || '<tr><td colspan="4" class="empty">Nobody yet.</td></tr>';
     return;
   }
   const t = LB.profit?.[LB.view], label = { day: 'Last 24 hours', week: 'Last 7 days', all: 'All time' }[LB.view];
