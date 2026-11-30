@@ -260,7 +260,8 @@ function hook(f, w, r) {
   $('r-view').value = views.some((v) => v.id === G.viewer.id) ? G.viewer.id : views[0]?.id;
   if ($('r-view').value !== G.viewer.id) G.setView($('r-view').value);
   $('r-view').onchange = () => G.setView($('r-view').value);
-  $('r-view').hidden = views.length < 2;
+  // A live game is only ever the spectator's view (AWBW sends nothing more), so no choice to offer.
+  $('r-view').closest('label').hidden = views.length < 2 || !!r.live;
   $('r-speed').value = String(G.speed);
   $('r-speed').onchange = () => { const s = f.contentDocument.getElementById('g-speed'); s.value = $('r-speed').value; s.dispatchEvent(new Event('change')); };
 
