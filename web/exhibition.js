@@ -4,7 +4,7 @@
 // turn's lines, in step with the board) and the bots' leaderboard.
 import { hooks, ARMY, COS, esc, gold, codeOf, barBtn, RELAY } from './lab.js';
 import { commentary, linesFrom } from './commentary.js';
-import { brainTeamNames, brainTag } from './recap-text.js';
+import { brainTeamNames, brainTag, brainInfo, brainLabel } from './recap-text.js';
 
 const $ = (id) => document.getElementById(id);
 const X = { seats: {}, at: { game: null, turn: 0, done: 0 } };
@@ -25,7 +25,15 @@ function keepInView() {
     panel.scrollTo({ top: Math.max(0, want), behavior: 'smooth' });
   follow.moved = false;
 }
+const infoOpen = new Set();
+let lastPlayers = null;
+panel.addEventListener('click', (e) => {
+  const b = e.target.closest('.binfo'); if (!b) return;
+  const k = b.dataset.k; if (infoOpen.has(k)) infoOpen.delete(k); else infoOpen.add(k);
+  if (lastPlayers) hooks.players(...lastPlayers);
+});
 hooks.players = (players, stats) => {
+  lastPlayers = [players, stats];
   const byTeam = new Map();
   for (const p of [...players].sort((a, b) => (a.order ?? 0) - (b.order ?? 0))) {
     if (!byTeam.has(p.team)) byTeam.set(p.team, []);
@@ -37,7 +45,12 @@ hooks.players = (players, stats) => {
   for (const [team, ps] of byTeam) {
     const label = named ? named[ti] : `Team ${team}`; ti++;
     const units = ps.reduce((n, p) => n + p.unitCount, 0), income = ps.reduce((n, p) => n + p.income, 0);
-    html.push(`<div class="team"><b>${esc(label)}</b><span>${units} units · ${gold(income)} income</span></div>`);
+    // Named for its brain: a small ⓘ opens what that brain is (kept open across updates).
+    const kinds = named ? [...new Set(ps.map((p) => p.engine))].filter((k) => brainInfo(k)) : [];
+    const key = `t:${team}`, open = infoOpen.has(key);
+    const btn = kinds.length ? ` <button class="binfo" data-k="${esc(key)}" aria-expanded="${open}" aria-label="About ${esc(label)}" title="About ${esc(label)}">?</button>` : '';
+    html.push(`<div class="team"><b>${esc(label)}${btn}</b><span>${units} units · ${gold(income)} income</span></div>`);
+    if (open && kinds.length) html.push(`<div class="binfo-text">${kinds.map((k) => (kinds.length > 1 ? `<b>${esc(brainLabel(k))}</b>: ` : '') + brainInfo(k)).join('<br>')}</div>`);
     for (const p of ps) {
       const on = p.pid === stats?.currentTurnPid;
       const army = ARMY[codeOf(p.pid, X.countries?.[p.pid])] ?? 'var(--muted)';

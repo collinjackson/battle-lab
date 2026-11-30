@@ -22,6 +22,13 @@ export const teamName = (t, i) => `Team ${t || String.fromCharCode(65 + i)}`;
 export const BRAIN_CREDITS = { 'greedy AI': { by: 'hevol-awbw', url: 'https://github.com/hevol-awbw/awbw-sim-greedy' } };
 const credit = (b) => BRAIN_CREDITS[String(b).trim()] ?? BRAIN_CREDITS[String(b).trim().toLowerCase()];
 const escH = (x) => String(x).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// What each brain is, for the Arena's ⓘ next to a team named for it. HTML; keys as the feed names them.
+export const BRAIN_INFO = {
+  'greedy AI': 'Scores every legal action by the position right after it and plays the best one. Open source: <a href="https://github.com/hevol-awbw/awbw-sim-greedy" target="_blank" rel="noopener">Greedy AI</a> by hevol-awbw.',
+  'search AI': 'Plans each whole turn ahead with a search over move sequences on the libaw engine, then plays it. Closed source.',
+  'hosted': 'A bot reached over an HTTP API, run on its owner\'s server. Closed source.',
+};
+export const brainInfo = (b) => BRAIN_INFO[String(b).trim()] ?? BRAIN_INFO[String(b).trim().toLowerCase()] ?? null;
 // A brain's tag as HTML: "Greedy AI" linked to its repo, titled "Greedy AI by hevol-awbw".
 export function brainTag(b, cls = 'tag') {
   const label = brainLabel(b), c = credit(b);
