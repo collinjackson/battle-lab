@@ -38,7 +38,7 @@ from pathlib import Path
 import awbw_games
 import relay
 
-MAX_GAMES = 5
+MAX_GAMES = 10
 LINGER = 45.0          # s a game stays followed after its last viewer leaves
 API_GAP = 1.0          # s between replay-API requests, every followed game together
 TURN_GAP = 3.0         # s between a turn's end on the live feed and fetching the next turn
