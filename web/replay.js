@@ -11,6 +11,8 @@
 // that just ended and isn't on the mirror yet comes from the relay's own copy (the turns it kept
 // following it, or loaded once from AWBW: the socket says "finished" and the page asks again).
 import { matchup, roster, outcome, teamsOf, teamName, isTeamGame, replayHref } from './recap-text.js';
+import { mountControls, initTheme, setTheme, initSound, initLook, initMenu } from './controls.js';
+import { themeURL, stepSounds } from './sound.js';
 
 const RELAY = (window.BATTLE_LAB_RELAY || '').replace(/\/$/, '');
 const q = new URLSearchParams(location.search);
@@ -26,10 +28,30 @@ const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const dot = (c) => { const e = el('span', { className: 'dot' }); e.style.background = c; return e; };
 const gold = (n) => Math.round(n).toLocaleString();
 
-// The board's look, as the live pages have it (their Settings, kept in this browser).
-const look = { art: 'awbw', anim: true, shoals: 'custom', hp: false };
-try { const s = JSON.parse(localStorage.getItem('battle-lab-look') || '{}'); for (const k of Object.keys(look)) if (k in s && !(k === 'hp' && !(s.v >= 2))) look[k] = s[k]; } catch {}
 const boardBg = () => getComputedStyle(document.documentElement).getPropertyValue('--board').trim() || '#0b0d11';
+
+// The header's speaker and Settings, as on Battleground and the Arena (controls.js: the same
+// settings, kept in this browser under the same keys). A change applies to the board at once, at
+// the moment it shows.
+let FRAME = null;   // the board (libaw's viewer, in game mode)
+let SRC = null;     // {r, game}: what start() loaded
+let onResize = () => {}, onLookRedraw = () => {}, themeT = 0;
+const FX = { key: null, t: null, timers: [], index: null };   // the effects playing (fxTick)
+const gw = () => FRAME?.contentWindow;
+mountControls();
+initTheme(() => { if (FRAME) paint(FRAME); });
+const { sound, wakeSound, hearBoard } = initSound({ boardTheme: (force) => replayTheme(force) });
+const LIVE_LOOK = ['art', 'anim', 'shoals', 'hp', 'camera'];   // the viewer's own controls take these in place; ghost and tip load it again
+const look = initLook((k) => {
+  const w = gw(), d = FRAME?.contentDocument;
+  if (!w?.__game) return;
+  if (LIVE_LOOK.includes(k)) {
+    for (const id of LIVE_LOOK) { const c = d.getElementById(id); if (c) c[c.type === 'checkbox' ? 'checked' : 'value'] = look[id]; }
+    d.getElementById(k)?.dispatchEvent(new Event('change'));   // libaw's setup(): the same place, drawn again
+    onLookRedraw();
+  } else reloadBoard();
+});
+const closeMenu = initMenu();
 
 
 // Shows or hides a section by sliding it open or shut (height and fade), so content below moves
@@ -318,16 +340,51 @@ function landing() {
     .catch(() => render('Couldn’t reach Battle Lab’s server for the recaps. Try again later.'));
 }
 
+// The viewer's address: the game, the board's settings, and where to open (at: {turn, k, view, speed}).
+function boardSrc(at) {
+  const { r, game } = SRC;
+  const p = new URLSearchParams({ capture: '1', art: look.art, face: 'sides', pad: 'even', anim: look.anim ? '1' : '0', shoals: look.shoals,
+    hp: look.hp ? 'bars' : '', camera: look.camera ? '1' : '', ghost: look.ghost ? '1' : '', wheel: 'zoom', water: `${location.origin}/awbw-water.json`,
+    theme: document.documentElement.dataset.theme || 'auto', game });
+  if (!look.tip) p.set('tip', '0');
+  if (at) {
+    p.set('turn', String(at.turn + 1)); p.set('step', String(at.k));
+    if (at.view) p.set('view', at.view);
+    if (at.speed && at.speed !== 1) p.set('speed', String(at.speed));
+  } else {
+    for (const k of ['turn', 'step', 'view']) if (q.get(k)) p.set(k, q.get(k));
+    if (r.live && !q.get('turn')) { p.set('turn', '99999'); p.set('step', '99999'); }   // a live game opens at its newest moment
+  }
+  return `/libaw/web/replay.html?${p}`;
+}
+// Waits for the viewer to be ready, then drives it (again after a reload).
+function whenReady(f, r) {
+  const t0 = Date.now();
+  const wait = setInterval(() => {
+    const w = f.contentWindow;
+    if (w?.__game?.info && w.__replay?.ready) { clearInterval(wait); hook(f, w, r); }
+    else if (Date.now() - t0 > 30000) { clearInterval(wait); fail(f.contentDocument?.getElementById('meta')?.textContent || 'The game didn’t load.'); }
+  }, 100);
+}
+// A setting the viewer only reads as it loads (Ghost Input, Terrain info): load it again at the
+// same moment (turn, action, view, speed).
+function reloadBoard() {
+  const G = gw()?.__game;
+  if (!G || !SRC) return;
+  const at = { ...G.at, view: G.viewer?.pid == null ? null : G.viewer.id, speed: G.speed };
+  if (SRC.r.live) LIVE.dirty = true;   // the turns that came in since it opened go back on
+  stopFx();
+  FRAME.src = boardSrc(at);
+  whenReady(FRAME, SRC.r);
+}
+
 function start(r) {
   card(r);
-  const game = new URL(r.replay.startsWith('/') ? RELAY + r.replay : r.replay, location.href).href;
-  const p = new URLSearchParams({ capture: '1', art: look.art, face: 'sides', pad: 'even', anim: look.anim ? '1' : '0', shoals: look.shoals,
-    hp: look.hp ? 'bars' : '', wheel: 'zoom', water: `${location.origin}/awbw-water.json`, theme: document.documentElement.dataset.theme || 'auto', game });
-  for (const k of ['turn', 'step', 'view']) if (q.get(k)) p.set(k, q.get(k));
-  if (r.live && !q.get('turn')) { p.set('turn', '99999'); p.set('step', '99999'); }   // a live game opens at its newest moment
+  SRC = { r, game: new URL(r.replay.startsWith('/') ? RELAY + r.replay : r.replay, location.href).href };
   if (r.live) liveState('live');
-  const f = el('iframe', { title: 'The game', src: `/libaw/web/replay.html?${p}` });
+  const f = FRAME = el('iframe', { title: 'The game', src: boardSrc(null) });
   f.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;border:0';
+  hearBoard(f);
   $('rview').prepend(f);
   f.addEventListener('load', () => {
     const d = f.contentDocument;
@@ -338,22 +395,67 @@ function start(r) {
     paint(f);
     // Taps on the board close the page's menus; keys pressed there still drive the page.
     d.addEventListener('keydown', (e) => keys(e, f.contentWindow));
+    d.addEventListener('pointerdown', closeMenu);
+    d.addEventListener('pointerdown', wakeSound, { once: true });
   });
-  const t0 = Date.now();
-  const wait = setInterval(() => {
-    const w = f.contentWindow;
-    if (w?.__game?.info && w.__replay?.ready) { clearInterval(wait); hook(f, w, r); }
-    else if (Date.now() - t0 > 30000) { clearInterval(wait); fail(f.contentDocument?.getElementById('meta')?.textContent || 'The game didn’t load.'); }
-  }, 100);
+  whenReady(f, r);
+  addEventListener('keydown', (e) => keys(e, f.contentWindow));
+  addEventListener('resize', () => onResize());
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => paint(f));
   // The theme changed on another Battle Lab page (their Settings): this page and libaw's viewer follow.
   addEventListener('storage', (e) => {
     if (e.key !== 'battle-lab-theme') return;
-    const t = e.newValue === 'light' || e.newValue === 'dark' ? e.newValue : 'auto';
-    if (t === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t;
-    paint(f);
-    f.contentWindow?.postMessage({ type: 'libaw-theme', theme: t }, location.origin);
+    setTheme(e.newValue === 'light' || e.newValue === 'dark' ? e.newValue : 'auto');
   });
+  requestAnimationFrame(fxTick);
+}
+
+// Sound, as on the live board: the CO's theme (their power theme once a power is on) for the turn
+// shown, and each action's effects as it plays (Play or a single step; never while scrubbing).
+function replayTheme(force = false) {
+  const G = gw()?.__game;
+  if (!G?.info) return;
+  const i = G.info(), p = i.players.find((x) => x.now);
+  if (!p?.co) return;
+  const pw = G.game.stateAt({ turn: i.turn, k: i.k })?.players?.find((x) => String(x.id) === String(i.player))?.power;
+  sound.playTheme(themeURL(p.co, pw === 'S' ? 'scop' : pw === 'Y' ? 'cop' : null, sound.game), force);
+}
+function stopFx() { FX.timers.forEach(clearTimeout); FX.timers = []; FX.t = null; sound.stopAll(); }
+// Each frame while an action plays (G.mid: where on the turn's timeline): the steps whose main
+// segment starts between the last frame and this one sound, timed to the playback speed.
+function fxTick() {
+  requestAnimationFrame(fxTick);
+  const G = gw()?.__game, RP = gw()?.__replay;
+  const t = G?.mid?.t;
+  if (!sound.enabled || !RP?.ready || t == null) { FX.t = null; return; }
+  const key = `${G.at.turn}`;
+  let from = FX.t;
+  if (from == null || FX.key !== key || t < from || t - from > 1) {   // an action starts: from the segment it's in
+    const seg = RP.segments.find((g) => g.t0 <= t && t < g.t1);
+    from = seg ? seg.t0 - 1e-6 : t;
+  }
+  FX.key = key;
+  const speed = G.speed || 1;
+  for (const seg of RP.segments) {
+    if (seg.t0 <= from || seg.t0 > t) continue;
+    const st = RP.steps[seg.step];
+    if (!st || seg.phase !== st.type) continue;
+    if (st.type === 'power') { sound.playTheme(themeURL(st.co, st.super ? 'scop' : 'cop', sound.game)); continue; }
+    const kind = st.type === 'move' ? RP.stateBefore(seg.step)?.units?.[st.unit_id]?.kind : null;
+    for (const fx of stepSounds(st, { kind, seconds: (seg.t1 - seg.t0) / speed }))
+      FX.timers.push(setTimeout(() => sound.play(fx.name, fx.stop), (fx.at * 1000) / speed));
+  }
+  if (FX.timers.length > 64) FX.timers = FX.timers.slice(-32);
+  FX.t = t;
+}
+// The board moved: a jump (scrubbed, back, to a turn) cuts the sounds still going; the theme
+// follows whose turn it is (after a moment, so a fast scrub doesn't start every theme on the way).
+function heardMove(G) {
+  const i = G.info();
+  if (FX.index != null && !G.playing && !G.mid && i.index !== FX.index + 1 && i.index !== FX.index) stopFx();
+  FX.index = i.index;
+  clearTimeout(themeT);
+  themeT = setTimeout(() => replayTheme(), G.playing ? 0 : 250);
 }
 
 // The viewer's own header, controls and Fit go (this page has its own); the board fills the frame
@@ -422,14 +524,16 @@ function hook(f, w, r) {
     $('r-days').replaceChildren(...labels);
     $('r-scrub').max = String(G.game.total - 1);
   }
-  addEventListener('resize', () => { clearTimeout(timeline.t); timeline.t = setTimeout(timeline, 150); });
+  onResize = () => { clearTimeout(timeline.t); timeline.t = setTimeout(timeline, 150); };
+  // New board settings (the art colours the timeline): drawn again.
+  onLookRedraw = () => { built = ''; setTimeout(ui, 0); };
 
   // Scrubbing: one move a frame, to wherever the thumb is by then (fast on long games).
   let want = null;
-  $('r-scrub').addEventListener('input', () => {
+  $('r-scrub').oninput = () => {
     if (want == null) requestAnimationFrame(() => { const v = want; want = null; G.go(G.game.at(v)); });
     want = Number($('r-scrub').value);
-  });
+  };
   const go = (fn) => () => { fn(); setTimeout(ui, 0); };
   $('r-start').onclick = go(() => G.go(G.game.first()));
   $('r-end').onclick = go(() => G.go(G.game.last()));
@@ -438,7 +542,6 @@ function hook(f, w, r) {
   $('r-prev').onclick = go(() => G.prev());
   $('r-next').onclick = go(() => G.next());
   $('r-play').onclick = go(() => G.play());
-  addEventListener('keydown', (e) => keys(e, w));
 
   // Zoom: −, + and Fit here; the wheel, a pinch and a drag on the board itself.
   $('z-in').onclick = () => RP.zoomBy(1.5);
@@ -485,8 +588,9 @@ function hook(f, w, r) {
       history.replaceState(null, '', u);
     }, 300);
   }
-  w.addEventListener('libaw-game', () => { if (!raf) raf = requestAnimationFrame(ui); });
+  w.addEventListener('libaw-game', () => { if (!raf) raf = requestAnimationFrame(ui); heardMove(G); });
   ui();
+  FX.index = null; heardMove(G);
 }
 
 // The viewer's keys, on this page too: ← → an action, Shift for a turn, Home/End, Space, + − 0 zoom.

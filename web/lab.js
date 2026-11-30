@@ -1,7 +1,8 @@
 // Battle Lab's pages share this script: the libaw board, sound, settings, theme and the player
 // cards. index.html is the Battleground game (Twitch chat, market, leaderboards); exhibition.html
 // is a bot game played off AWBW (seats and commentary, js in exhibition.js). <body data-page> says which.
-import { Sound, themeURL, stepSounds } from './sound.js';
+import { themeURL, stepSounds } from './sound.js';
+import { mountControls, initTheme, initSound, initLook, initMenu, isDark } from './controls.js';
 export const RELAY = (window.BATTLE_LAB_RELAY || '').replace(/\/$/, '');   // the relay (Cloud Run); '' = this server
 const $ = (id) => document.getElementById(id);
 // What a page adds: hooks.players(players, stats) draws the seat panel itself.
@@ -10,42 +11,8 @@ export const PAGE = document.body.dataset.page || 'battleground';
 const EXHIB = PAGE === 'exhibition';
 const ARENA_SPEED = 1.5;   // the Arena's playback speed (bot games: the runner paces its feed to it)
 // The parts both pages draw the same: sound and settings in the header, the board's frame.
-const CONTROLS = `      <button id="speaker" class="icon speaker" aria-pressed="false" aria-label="Sound" title="Sound off"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5z" fill="currentColor"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg></button>
-      <span class="gear"><button id="gear" class="icon" aria-haspopup="true" aria-expanded="false" aria-label="Settings" title="Settings"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
-        <div class="menu" id="menu" hidden>
-          <div class="mtabs" role="tablist">
-            <button role="tab" data-pane="look" aria-selected="true">Board</button>
-            <button role="tab" data-pane="moves" aria-selected="false">Input</button>
-            <button role="tab" data-pane="sound" aria-selected="false">Sound</button>
-          </div>
-          <div class="pane" data-pane="look">
-          <label class="row">Theme <select id="s-theme"><option value="auto">Auto</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
-          <hr style="border:0;border-top:1px solid var(--line);margin:2px 0">
-          <label class="row">Tileset <select id="s-art"><option value="awbw">AWBW</option><option value="libaw">libaw</option></select></label>
-          <label class="row">Animate <input type="checkbox" id="s-anim"></label>
-          <label class="row">Shoals <select id="s-shoals"><option value="custom">Custom</option><option value="classic">Classic</option></select></label>
-          <label class="row">HP bars <input type="checkbox" id="s-hp"></label>
-          <label class="row">Follow the action <input type="checkbox" id="s-camera"></label>
-          <p class="hint">Drawn by <a href="https://github.com/collinjackson/libaw">libaw</a>'s replay viewer; these are its settings.</p>
-          </div>
-          <div class="pane" data-pane="moves" hidden>
-          <label class="row">Ghost Input <input type="checkbox" id="s-ghost"></label>
-          <p class="hint">A cursor plays each move as the player made it: the unit's range, the arrow along its path, its menu, and for an attack its targets. Inspired by <a href="https://greasyfork.org/en/scripts/604828-awbw-ghost-input">AWBW Ghost Input</a> by onetrickwolf, which does this live on AWBW.</p>
-          <label class="row">Terrain info <input type="checkbox" id="s-tip"></label>
-          <p class="hint">Hovering or tapping a tile shows the unit on it and its terrain, with defence stars.</p>
-          </div>
-          <div class="pane" data-pane="sound" hidden>
-          <label class="row">Sound <input type="checkbox" id="s-sound"></label>
-          <label class="row">Music volume <input type="range" id="s-music" min="0" max="1" step="0.05"></label>
-          <label class="row">Effects volume <input type="range" id="s-sfx" min="0" max="1" step="0.05"></label>
-          <label class="row">Music <select id="s-game"><option value="DS">Dual Strike</option><option value="AW2">Advance Wars 2</option><option value="cc0-march">CC0: March</option><option value="cc0-retro">CC0: Retro</option></select></label>
-          <label class="row">Effects <select id="s-effects"><option value="game">AWBW Music Player</option><option value="cc0">CC0</option></select></label>
-          <p class="hint">Dual Strike, Advance Wars 2 and the Music Player's effects are as in <a href="https://greasyfork.org/en/scripts/518170-improved-awbw-music-player">Improved AWBW Music Player</a> by DeveloperJose and _twiggy; that audio loads from its author's site. The CC0 music (Zane Little, Juhani Junkala, Wolfgang, via OpenGameArt) and effects (<a href="https://kenney.nl">Kenney</a>) are this page's own. Volume at 0 turns either off.</p>
-          </div>
-        </div></span>
-    `;
 const VIEW = `<div class="view" id="view-board"><div class="cutin" id="cutin" aria-live="polite"><div class="band"><img alt=""><div class="pw"><small></small><span></span></div></div></div><div class="gameover" id="gameover" hidden><div><small>Game over</small><span></span></div></div><div class="msg" id="boardmsg">Loading the board…</div><div class="unmute" id="unmute" hidden aria-live="polite"><svg width="56" height="56" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5z" fill="currentColor"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg><span>Click to unmute</span></div></div>`;
-if ($('controls') && !$('controls').children.length) $('controls').innerHTML = CONTROLS;
+mountControls();
 if ($('stage') && !$('view-board')) $('stage').insertAdjacentHTML('beforeend', VIEW);
 const CHANNEL = 'awbwbattleground';
 const BG = 'https://api.awbwbg.otw.gg';
@@ -58,7 +25,6 @@ const signed = (n) => `<span class="${n > 0 ? 'up' : n < 0 ? 'down' : ''}">${n >
 // link in the header.
 // Theme: Auto (the system's), Light or Dark, per browser. It colours the page around the board,
 // the board's margins (white or near black) and Twitch's chat.
-const isDark = () => document.documentElement.dataset.theme === 'dark' || (document.documentElement.dataset.theme !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
 // The board's own shape (libaw sets it on its SVG: the map plus its headroom), so on a phone the
 // stage is sized to it instead of a fixed box with blank bands above and below a wide map.
 function boardShape(f) {
@@ -85,20 +51,7 @@ function showChat() {
   if ($('chat').hidden) { $('chat').replaceChildren(); return; }
   $('chat').innerHTML = `<iframe title="Twitch chat" src="https://www.twitch.tv/embed/${CHANNEL}/chat?parent=${encodeURIComponent(host)}${isDark() ? '&darkpopout' : ''}"></iframe>`;
 }
-function setTheme(t, first = false) {
-  const was = isDark();
-  if (t === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t;
-  $('s-theme').value = t;
-  boardBackground();
-  if (first || isDark() !== was) showChat();
-  // libaw's viewers (the board, the reel) take the same theme for their menus, tips and captions.
-  for (const f of document.querySelectorAll('iframe')) if (f.src.includes('/libaw/')) f.contentWindow?.postMessage({ type: 'libaw-theme', theme: t }, location.origin);
-}
-let theme = 'auto';
-try { theme = localStorage.getItem('battle-lab-theme') || 'auto'; } catch {}
-setTheme(theme, true);
-$('s-theme').onchange = () => { try { localStorage.setItem('battle-lab-theme', $('s-theme').value); } catch {} setTheme($('s-theme').value); };
-matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if ($('s-theme').value === 'auto') { boardBackground(); showChat(); } });
+initTheme((t, flipped) => { boardBackground(); if (flipped) showChat(); });
 // The side panes: one at a time, remembered in this browser.
 function pane(which) {
   for (const t of ['commentary', 'chat', 'trades', 'boards']) {
@@ -463,76 +416,8 @@ const once = (id) => {
   if (PLAYED.size > 500) PLAYED.delete(PLAYED.values().next().value);
   return true;
 };
-// Sound: off until the viewer turns it on (browsers need a click first). Volumes and soundtrack
-// are remembered; whether it's on is not, so a reload never starts playing by itself.
-const SPK_ON = '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5z" fill="currentColor"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/></svg>';
-const SPK_OFF = '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5z" fill="currentColor"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>';
-const SOUND_DEFAULT = { music: 0.35, sfx: 0.5, game: 'DS', effects: 'game' };
-let soundPrefs = { ...SOUND_DEFAULT };
-try { Object.assign(soundPrefs, JSON.parse(localStorage.getItem('battle-lab-sound') || '{}')); } catch {}
-const sound = new Sound(soundPrefs);
-window.__sound = sound;   // for checking from the console
-const saveSound = () => { try { localStorage.setItem('battle-lab-sound', JSON.stringify({ music: sound.vol.music, sfx: sound.vol.sfx, game: sound.game, effects: sound.effects })); } catch {} };
-function setSound(on) {
-  if (on) sound.on(); else sound.off();
-  $('speaker').setAttribute('aria-pressed', String(on)); $('speaker').title = on ? 'Sound on' : 'Sound off';
-  $('speaker').innerHTML = on ? SPK_ON : SPK_OFF;
-  $('s-sound').checked = on;
-  try { sessionStorage.setItem('battle-lab-sound-on', on ? '1' : ''); } catch {}
-  if (on) boardTheme();
-}
-// Sound on or off is remembered per tab (a reload keeps it). Browsers hold audio back until the
-// page is touched, so after a reload it starts with the first click or key.
-let wokeAt = 0;
-function wakeSound() { if (sound.enabled && $('speaker').classList.contains('blocked')) wokeAt = Date.now(); if (!sound.enabled) return;
-  sound.ctx?.resume?.();
-  // The theme held back after a reload is already at its old spot: play that one.
-  if (sound.track?.paused && sound.track.src) sound.track.play().then(() => sound.onBlocked(false), () => {});
-  else boardTheme(true);
-}
-// Held back (the browser lets a site play sound only after a click, unless it has played a lot there
-// before, as Twitch has): as Twitch does, the speaker shows muted and "Click to unmute" shows over
-// the board for a few seconds. Any click or key, on the board too, brings the sound in.
-let unmuteTimer = 0;
-sound.onBlocked = (blocked) => {
-  const held = blocked && sound.enabled, was = $('speaker').classList.contains('blocked');
-  $('speaker').classList.toggle('blocked', held);
-  $('speaker').innerHTML = held || !sound.enabled ? SPK_OFF : SPK_ON;
-  $('speaker').title = held ? 'Click to unmute (the browser holds sound back until the page is clicked)' : sound.enabled ? 'Sound on' : 'Sound off';
-  const u = $('unmute');
-  // The overlay only once it's clearly held (just after a reload Chrome often lets it play a moment later).
-  if (held && !was) { clearTimeout(unmuteTimer); unmuteTimer = setTimeout(() => {
-    if (!$('speaker').classList.contains('blocked')) return;
-    u.hidden = false; requestAnimationFrame(() => u.classList.add('on'));
-    unmuteTimer = setTimeout(() => u.classList.remove('on'), 4000);
-  }, 1500); }
-  if (!held) { clearTimeout(unmuteTimer); u.classList.remove('on'); }
-};
-const wakeIfHeld = () => { if ($('speaker').classList.contains('blocked')) wakeSound(); };
-for (const ev of ['pointerdown', 'keydown']) { addEventListener(ev, wakeSound, { once: true, capture: true }); addEventListener(ev, wakeIfHeld, { capture: true }); }
-// The board is its own page (an iframe): listen in it too. A click there counts for this page as well.
-function hearBoard(f) {
-  f.addEventListener('load', () => { try { for (const ev of ['pointerdown', 'keydown']) f.contentWindow.addEventListener(ev, wakeIfHeld, { capture: true }); } catch {} });
-}
-try { if (sessionStorage.getItem('battle-lab-sound-on')) queueMicrotask(() => setSound(true)); } catch {}
-// Where the theme was, so a reload carries on from there (per tab, like sound on/off).
-try { sound.resume = JSON.parse(sessionStorage.getItem('battle-lab-theme-at') || 'null'); } catch {}
-addEventListener('pagehide', () => {
-  try { sessionStorage.setItem('battle-lab-theme-at', JSON.stringify(sound.track && !sound.track.paused ? { url: sound.trackURL, t: sound.track.currentTime } : null)); } catch {}
-});
-// A click on the speaker while sound is held back resumes it rather than turning it off.
-$('speaker').onclick = (e) => {
-  e.stopPropagation();
-  if (Date.now() - wokeAt < 1500) return;   // this click was the one that resumed it
-  if ($('speaker').classList.contains('blocked')) { sound.onBlocked(false); wakeSound(); return; }
-  setSound(!sound.enabled);
-};
-$('s-sound').onchange = () => setSound($('s-sound').checked);
-$('s-music').value = sound.vol.music; $('s-sfx').value = sound.vol.sfx; $('s-game').value = sound.game; $('s-effects').value = sound.effects;
-$('s-music').oninput = () => { sound.setVolume('music', +$('s-music').value); saveSound(); };
-$('s-sfx').oninput = () => { sound.setVolume('sfx', +$('s-sfx').value); saveSound(); };
-$('s-game').onchange = () => { sound.game = $('s-game').value; saveSound(); boardTheme(true); };
-$('s-effects').onchange = () => { sound.setEffects($('s-effects').value); saveSound(); };
+// Sound: the speaker and the Sound tab (controls.js); this page plays the board's theme and effects.
+const { sound, wakeSound, hearBoard } = initSound({ boardTheme: (force) => boardTheme(force) });
 // The theme of the CO whose turn the board is showing; their power theme once a power is on.
 function boardTheme(force = false) {
   const doc = BOARD.doc;
@@ -600,45 +485,12 @@ function cutin(r, at) {
   });
   requestAnimationFrame(() => { if (box.dataset.step === id) box.classList.add('on'); });
 }
-// The board's settings (libaw's viewer options), remembered in this browser.
-// HP bars are off by default (players preferred AWBW's numbers, 2026-11-26). Settings saved before
-// then (v < 2) always had hp: true, so that one is dropped from them.
-const LOOK_DEFAULT = { art: 'awbw', anim: true, shoals: 'custom', hp: false, camera: false, ghost: true, tip: true, v: 2 };
-let look = { ...LOOK_DEFAULT };
-try {
-  const saved = JSON.parse(localStorage.getItem('battle-lab-look') || '{}');
-  if (!(saved.v >= 2)) delete saved.hp;
-  Object.assign(look, saved, { v: 2 });
-} catch {}
-const ctl = { art: $('s-art'), anim: $('s-anim'), shoals: $('s-shoals'), hp: $('s-hp'), camera: $('s-camera'), ghost: $('s-ghost'), tip: $('s-tip') };
-function syncMenu() {
-  for (const [k, c] of Object.entries(ctl)) c[c.type === 'checkbox' ? 'checked' : 'value'] = look[k];
-  ctl.anim.disabled = ctl.shoals.disabled = look.art !== 'awbw';
-}
-syncMenu();
-for (const [k, c] of Object.entries(ctl)) c.onchange = () => {
-  look[k] = c.type === 'checkbox' ? c.checked : c.value;
-  try { localStorage.setItem('battle-lab-look', JSON.stringify(look)); } catch {}
-  syncMenu();
+// The board's settings (libaw's viewer options) and the menu (controls.js, shared with the replay page).
+const look = initLook(() => {
   BOARD.key = ''; BOARD.busy = false; BOARD.fresh = true; if (BOARD.doc) showBoard(BOARD.next ?? BOARD.doc, BOARD.next ? 0 : null);   // redraw with the new settings
   try { render(); } catch {}   // the player cards' colours
-};
-$('gear').onclick = (e) => { e.stopPropagation(); const m = $('menu'); m.hidden = !m.hidden; $('gear').setAttribute('aria-expanded', String(!m.hidden)); };
-$('menu').onclick = (e) => e.stopPropagation();
-// The settings menu's tabs (Board, Input, Sound; Input's pane is still "moves" for saved choices), remembered per browser.
-function menuPane(name) {
-  for (const b of document.querySelectorAll('.mtabs button')) b.setAttribute('aria-selected', String(b.dataset.pane === name));
-  for (const p of document.querySelectorAll('.menu .pane')) p.hidden = p.dataset.pane !== name;
-  try { localStorage.setItem('battle-lab-menu', name); } catch {}
-}
-for (const b of document.querySelectorAll('.mtabs button')) b.onclick = () => menuPane(b.dataset.pane);
-try { const m = localStorage.getItem('battle-lab-menu'); if (m && document.querySelector(`.mtabs [data-pane="${m}"]`)) menuPane(m); } catch {}
-const closeMenu = () => { $('menu').hidden = true; $('gear').setAttribute('aria-expanded', 'false'); };
-// A tap on the page outside the board closes the board's tile tip (libaw's viewer, in the iframe).
-addEventListener('pointerdown', (e) => { if (e.pointerType !== 'mouse') try { document.querySelector('.view iframe:last-of-type')?.contentWindow?.__replay?.hideTip?.(); } catch {} }, { capture: true });
-document.addEventListener('click', closeMenu);
-// Clicks on the board land in its iframe, not this page: listen there too.
-window.addEventListener('blur', () => setTimeout(() => { if (document.activeElement?.tagName === 'IFRAME') closeMenu(); }));
+});
+const closeMenu = initMenu();
 const lookParams = (doc = BOARD.doc) => `art=${look.art}&face=sides&pad=even&anim=${look.anim ? 1 : 0}&shoals=${look.shoals}&hp=${look.hp ? 'bars' : ''}&camera=${look.camera ? 1 : ''}&ghost=${look.ghost ? 1 : ''}${look.tip ? '' : '&tip=0'}&armies=${armiesParam(doc)}` +
   `&water=${encodeURIComponent(location.origin + '/awbw-water.json')}`;
 // age: seconds since the relay made the board (null if unknown). A page that has just opened

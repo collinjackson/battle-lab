@@ -148,8 +148,11 @@ relay, and the source POSTs the same events to `/exhibition/ingest`, one JSON ob
 chat and leaderboard; chat lines already kept are not kept twice. `deploy/relay.sh` sets the token
 from the `battle-lab-exhibition-token` secret when it exists.
 
-Both pages share `web/lab.js` (the libaw board, sound, settings, the player cards) and
+Both pages share `web/lab.js` (the libaw board, sound, the player cards) and
 `web/lab.css`, and the commentary pane (`web/commentary.js`; Battleground's in `web/battleground.js`); `web/exhibition.js` adds the Arena page's seat panel, team chat and leaderboard.
+The header's speaker and Settings (theme, the board's look, Ghost Input, sound and volumes) are
+`web/controls.js`, on all three pages, the replay/Custom page (`web/replay.js`) included: the same
+settings, kept in the browser under the same keys, applied to its board at the moment shown.
 
 ## Hosting it
 
