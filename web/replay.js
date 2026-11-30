@@ -102,7 +102,7 @@ async function awbw(id, again = false) {
   $('r-awbw').value = id;
   $('r-kind').textContent = 'AWBW';
   $('r-title').textContent = `AWBW game ${id}`;
-  document.title = `AWBW game ${id} · Battle Lab Replay`;
+  document.title = `AWBW game ${id} · Battle Lab`;
   $('r-links').replaceChildren(el('a', { href: `https://awbw.amarriner.com/game.php?games_id=${id}`, target: '_blank', rel: 'noopener', textContent: 'Game on AWBW ↗' }));
   loading(`Loading AWBW game ${id}…`);
   const t0 = Date.now();
@@ -216,7 +216,7 @@ function card(r) {
   $('r-kind').textContent = aw ? `AWBW${r.fog ? ' · fog of war' : ''}` : arena ? '🤖 Arena' : 'Battleground';
   const title = r.players?.length ? matchup(r) : arena ? 'Arena game' : `AWBW game ${r.game}`;
   $('r-title').textContent = title;
-  document.title = `${title} · Battle Lab Replay`;
+  document.title = `${title} · Battle Lab`;
   // The result is shown only once the board reaches the game's end (no spoiler for a caster).
   RESULT = r.result ? { text: outcome(r), title: r.result + (r.reason ? ` (${r.reason})` : '') } : null;
   $('r-result').textContent = ''; $('r-result').hidden = true;
@@ -262,7 +262,7 @@ if (q.has('awbw')) {
 function landing() {
   $('stage').closest('main').classList.add('nogame');
   $('landing').hidden = false;
-  document.title = 'Custom · Battle Lab Replay';
+  document.title = 'Watch AWBW games live · Battle Lab';
   const input = $('l-awbw'), err = $('l-err');
   const go = (text, quiet) => {
     const id = awbwId(text);
