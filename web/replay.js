@@ -12,6 +12,7 @@ import { matchup, outcome, teamsOf, teamName, isTeamGame } from './recap-text.js
 
 const RELAY = (window.BATTLE_LAB_RELAY || '').replace(/\/$/, '');
 const q = new URLSearchParams(location.search);
+if (!q.get('id') && !q.get('game')) document.getElementById('nav-custom')?.setAttribute('aria-current', 'page');   // the Custom page (?awbw= or nothing)
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter((k) => k != null && k !== '')); return e; };
 const BARRED = new RegExp('\\bfl' + 'ak', 'i');   // a CO Battle Lab never names
@@ -159,7 +160,7 @@ async function recap() {
 let RESULT = null;
 function card(r) {
   const arena = r.kind === 'arena', aw = r.kind === 'awbw';
-  if (!aw) $(arena ? 'nav-arena' : 'nav-bg').setAttribute('aria-current', 'page');
+  $(aw ? 'nav-custom' : arena ? 'nav-arena' : 'nav-bg').setAttribute('aria-current', 'page');
   $('r-kind').textContent = aw ? `AWBW${r.fog ? ' · fog of war' : ''}` : arena ? '🤖 Arena' : 'Battleground';
   const title = r.players?.length ? matchup(r) : arena ? 'Arena game' : `AWBW game ${r.game}`;
   $('r-title').textContent = title;
@@ -236,7 +237,7 @@ function start(r) {
 // (the SVG keeps its shape, so any map fits) on the page's board colour.
 function paint(f) {
   const css = f.contentDocument?.getElementById('bl');
-  if (css) css.textContent = `.screen svg{width:100vw;height:100vh}html,body,.screen{margin:0;overflow:hidden;background:${boardBg()}}`
+  if (css) css.textContent = `.screen svg{width:100vw;height:100vh}html,body,.screen{margin:0;overflow:hidden;background:${boardBg()}}body{border:0!important}.stage{margin:0;padding:0;max-width:none}.screen{border-radius:0}`
     + '#gamebar,#gamectl,#timeline,#days,.fit,.meta{display:none!important}.fx-power-bar,.fx-power{display:none}';
 }
 
