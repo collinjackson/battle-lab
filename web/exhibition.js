@@ -168,7 +168,7 @@ function lbxDraw() {
   if (LBX.view === 'bots') {
     head.innerHTML = `<tr>${th('rank', '#', 'rank')}${th('name', 'Bot')}${th('brain', 'Brain', 'brain')}${nums}</tr>`;
     body.innerHTML = sorted(d?.bots).map((b) => row([`<td class="rank">${b.rank}</td>`,
-      `<td class="who"><b>${esc(b.name)}</b>${fresh(b)}<small class="co">${esc(b.co ?? '')}</small></td>`,
+      `<td class="who"><b>${esc(b.name)}</b><small class="co">${esc(b.co ?? '')}</small></td>`,
       `<td class="brain">${brainTag(b.engine, '')}</td>`, ...tail(b)])).join('') || none(6);
   } else if (LBX.view === 'cos') {
     head.innerHTML = `<tr>${th('rank', '#', 'rank')}${th('name', 'CO')}${nums}</tr>`;
