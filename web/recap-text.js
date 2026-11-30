@@ -26,7 +26,8 @@ const escH = (x) => String(x).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '
 export const BRAIN_INFO = {
   'greedy AI': 'Scores every legal action by the position right after it and plays the best one. Open source: <a href="https://github.com/hevol-awbw/awbw-sim-greedy" target="_blank" rel="noopener">Greedy AI</a> by hevol-awbw.',
   'search AI': 'Plans each whole turn ahead with a search over move sequences on the libaw engine, then plays it. Closed source.',
-  'hosted': 'A bot reached over an HTTP API, run on its owner\'s server. Closed source.',
+  // A third-party bot reached by URL (none plays yet). The house's own API seats are the search AI.
+  'hosted': 'A third-party bot reached over an HTTP API on its owner\'s server: the Arena sees only its moves.',
 };
 export const brainInfo = (b) => BRAIN_INFO[String(b).trim()] ?? BRAIN_INFO[String(b).trim().toLowerCase()] ?? null;
 // A brain's tag as HTML: "Greedy AI" linked to its repo, titled "Greedy AI by hevol-awbw".
