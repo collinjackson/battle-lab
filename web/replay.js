@@ -222,7 +222,7 @@ if (q.has('awbw')) {
 // No game asked for (the Custom page on its own): no board, a big box to paste a game into and
 // every recap below it, newest first. No results shown: the list stays spoiler-free.
 function landing() {
-  $('stage').closest('main').classList.add('empty');
+  $('stage').closest('main').classList.add('nogame');
   $('landing').hidden = false;
   document.title = 'Custom · Battle Lab Replay';
   const input = $('l-awbw'), err = $('l-err');
@@ -264,6 +264,39 @@ function landing() {
     $('l-more').hidden = rows.length <= shown;
     $('l-more').textContent = `Load more (${rows.length - shown} left)`;
   }
+  // Live now: the stream game (humans), the Arena game (bots), then AWBW's own current standard and
+  // high-funds games (the relay asks AWBW only while someone is looking: server/lobby.py). Never fog.
+  const LIVE_SHOWN = 6;
+  let liveAll = [], liveMore = false;
+  function liveCard(g) {
+    const arena = g.kind === 'arena', bg = g.kind === 'battleground';
+    const r = { players: g.players ?? [], kind: g.kind };
+    const names = r.players.map((p) => p.name);
+    const pairs = arena ? (names.length > 6 ? `${names.slice(0, 6).join(', ')} +${names.length - 6} more` : names.join(', '))
+      : r.players.length <= 4 ? r.players.filter((p) => p.co).map((p) => `${p.name}: ${p.co}`).join(' · ') : '';
+    const label = bg ? 'Battleground · on stream' : arena ? '🤖 Arena · bots' : [g.type, g.league].filter(Boolean).join(' · ');
+    return el('a', { className: `lcard${bg ? ' bg' : ''}`, href: g.href, title: roster(r) },
+      el('span', { className: 'k', textContent: label }),
+      el('b', { textContent: matchup(r) || (arena ? 'Arena game' : `AWBW game ${g.game}`) }),
+      pairs ? el('span', { className: 'cos', textContent: pairs }) : null,
+      el('small', { textContent: [g.map, g.size, g.day ? `Day ${g.day}` : ''].filter(Boolean).join(' · ') }),
+      el('span', { className: 'cta', textContent: arena ? 'Watch on the Arena page →' : 'Watch live →' }));
+  }
+  function liveRender() {
+    const top = liveAll.filter((g) => g.kind !== 'awbw'), rest = liveAll.filter((g) => g.kind === 'awbw');
+    const shown = liveMore ? rest : rest.slice(0, LIVE_SHOWN);
+    $('l-cards').replaceChildren(...[...top, ...shown].map(liveCard));
+    $('l-live').hidden = !liveAll.length;
+    $('l-live-more').hidden = liveMore || rest.length <= LIVE_SHOWN;
+    $('l-live-more').textContent = `Show ${rest.length - LIVE_SHOWN} more`;
+  }
+  $('l-live-more').onclick = () => { liveMore = true; liveRender(); };
+  const liveNow = () => fetch(`${RELAY}/live-suggestions.json`, { cache: 'no-store' }).then((r) => r.json())
+    .then((d) => { liveAll = d.games ?? []; liveRender(); })
+    .catch(() => {});
+  liveNow();
+  setInterval(() => { if (!document.hidden) liveNow(); }, 90000);   // the relay refreshes AWBW's list at most every 3 min, for everyone
+
   fetch(`${RELAY}/recaps.json`, { cache: 'no-store' }).then((r) => r.json())
     .then((doc) => { all = (doc.recaps ?? []).slice().sort((a, b) => String(b.finished ?? '').localeCompare(String(a.finished ?? ''))); render(); })
     .catch(() => render('Couldn’t reach Battle Lab’s server for the recaps. Try again later.'));

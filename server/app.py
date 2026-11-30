@@ -20,6 +20,9 @@
                       "Authorization: Bearer <EXHIBITION_TOKEN>". For a feed source with no public
                       address (it pushes; the relay never connects to it)
   GET  /ws            websocket: {"type": "board"|"season"|"exhibition", ...} on connect and on every change
+  GET  /live-suggestions.json  games being played now for the Custom page to suggest ({"games": [card]}):
+                      the stream game, AWBW's current standard and high-funds games (fetched only on demand,
+                      at most every 2-3 min; server/lobby.py), and the Arena game (server/suggest.py)
   GET  /recaps.json   finished games' recap Shorts, newest first ({"recaps": [{id, kind battleground|arena,
                       game, players, map, days, result, link, finished, url, poster, duration, plays}],
                       "pending": [...]}; ?kind= to filter); server/recaps.py
@@ -53,6 +56,8 @@ import recaps  # noqa: E402
 import replays  # noqa: E402
 import awbw_games  # noqa: E402
 import live_games  # noqa: E402
+import suggest  # noqa: E402
+import lobby  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / "web"
@@ -311,6 +316,7 @@ class Hub:
         self.want = asyncio.Event()
         self.target = None            # (gid, turns, fog) from the latest Battleground state
         self.heard = 0.0              # when Battleground's feed last spoke
+        self.bg_meta = {}             # the stream game's market metadata (map name, game type), for /live-suggestions.json
         self.board_at = 0.0
         self.walk_now = False         # the live feed saw a turn end: walk without the usual wait
         self.live_up = False
@@ -350,6 +356,7 @@ class Hub:
 
     async def on_state(self, state):
         self.heard = time.time()
+        self.bg_meta = ((state.get("market") or {}).get("metadata")) or self.bg_meta
         if self.season.add(state.get("last_result")):
             log("season: recorded market", state["last_result"]["market_id"])
             await self.send(json.dumps({"type": "season", "season": self.season.doc()}))
@@ -770,6 +777,31 @@ async def board_json(r):
     return json_resp({**hub.shown, "age": hub.board_age(), "clock": hub.clock(), "awbw": hub.awbw()})
 
 
+def EXHIBITION_ONLY_ENV():
+    return os.environ.get("EXHIBITION_ONLY") == "1"
+
+
+def lobby_fetch(app):
+    """One AWBW current-games page, politely (the relay's User-Agent); a 429 or any error raises."""
+    async def fetch(url):
+        http = await app["live"].session()
+        async with http.get(url, headers={"User-Agent": relay.UA}) as res:
+            if res.status != 200:
+                raise RuntimeError(f"AWBW {res.status}")
+            return await res.text()
+    return fetch
+
+
+async def live_suggestions_json(r):
+    """Games being played now that the Custom page suggests (server/suggest.py, server/lobby.py)."""
+    hub, lb = r.app["hub"], r.app["lobby"]
+    games = await lb.current()
+    skip = [hub.board.get("game")] if hub.board.get("game") else []
+    d = suggest.doc(hub.board, hub.bg_meta, hub.exhibition, hub.exhibition_age(), [lobby.card(g) for g in lobby.pick(games, 8, skip)])
+    d["listed_at"] = int(lb.at) or None
+    return web.json_response(d, headers={"Cache-Control": "public, max-age=30"})
+
+
 async def recaps_json(r):
     kind = r.query.get("kind")
     return json_resp(r.app["hub"].recaps.doc(kind if kind in ("battleground", "arena") else None))
@@ -789,6 +821,7 @@ async def awbw_replay(r):
     202 while it's fetched, or why it can't be shown."""
     status, body = await r.app["awbw"].lookup(r.match_info.get("gid", ""))
     if status == 200:
+        r.app["lobby"].ended(r.match_info.get("gid", ""))   # a listed game that's over: the list refreshes
         # The mirror's copy never changes; a relay copy with turns missing gives way to it later.
         age = 86400 if getattr(body, "final", True) else 300
         return web.Response(body=bytes(body), content_type="application/json",
@@ -953,11 +986,14 @@ def make_app(store=None, background=True):
     app["awbw"] = awbw_games.AwbwGames(app["hub"].store, BIN, replays=app["hub"].replays)
     app["live"] = live_games.LiveGames(app["hub"].store, app["hub"].replays, BIN, on_finished=app["awbw"].ended)
     app.on_cleanup.append(lambda a: a["live"].close())
+    app["lobby"] = lobby.Lobby(fetch=None if EXHIBITION_ONLY_ENV() else lobby_fetch(app))
+    app["live"].on_over = app["lobby"].ended
     app.router.add_get("/ws", ws_handler)
     app.router.add_get("/board.json", board_json)
     app.router.add_get("/season.json", season_json)
     app.router.add_get("/commentary.json", commentary_json)
     app.router.add_get("/recaps.json", recaps_json)
+    app.router.add_get("/live-suggestions.json", live_suggestions_json)
     app.router.add_post("/recap-play.json", recap_play)
     app.router.add_get("/replay.json", replay_json)
     app.router.add_get("/awbw-replay/{gid}.json", awbw_replay)

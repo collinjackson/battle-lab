@@ -88,6 +88,69 @@
   #rcard .livenote { font-size: 13px; margin: 8px 0 0; color: var(--muted); }
   #rcard .livenote[hidden] { display: none; }
   #side > .credit { color: var(--muted); font-size: 12px; }
+  /* No game (the Custom page on its own): no board, a big paste box and every recap, full width. */
+  main.rp.nogame { display: block; overflow-y: auto; }
+  main.rp.nogame > #stage, main.rp.nogame > #side { display: none; }
+  #landing[hidden] { display: none; }
+  #landing { max-width: 920px; margin: 0 auto; padding: 20px 0 8px; }
+  #landing h2 { margin: 0 0 4px; font-size: clamp(24px, 4vw, 34px); letter-spacing: -.02em; line-height: 1.15; }
+  #landing .lede { margin: 0 0 16px; color: var(--muted); font-size: 15px; }
+  .paste { display: flex; gap: 10px; }
+  .paste input { flex: 1; min-width: 0; font: inherit; font-size: 20px; color: var(--ink); background: var(--panel); border: 2px solid var(--line); border-radius: 14px; height: 64px; padding: 0 18px; }
+  .paste input::placeholder { color: var(--muted); opacity: .85; }
+  .paste input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 22%, transparent); }
+  .paste button { flex: none; font: inherit; font-size: 18px; font-weight: 700; height: 64px; padding: 0 28px; border-radius: 14px; cursor: pointer; color: var(--accent-ink); background: var(--accent); border: 2px solid var(--accent); }
+  .paste button:hover { filter: brightness(1.08); }
+  #landing .hint { margin: 10px 2px 0; color: var(--muted); font-size: 13px; }
+  #landing .err { margin: 10px 2px 0; color: var(--down); font-size: 14px; font-weight: 600; }
+  #landing .err[hidden] { display: none; }
+  #l-live[hidden] { display: none; }
+  .lcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+  .lcard { display: grid; gap: 4px; padding: 14px 16px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; color: var(--ink); text-decoration: none; min-width: 0; }
+  a.lcard, a.lcard:visited { color: var(--ink); text-decoration: none; }
+  .lcard:hover { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
+  .lcard .k { display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+  .lcard.bg { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); }
+  .lcard .k::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #d62f2f; animation: pulse 1.6s ease-in-out infinite; }
+  .lcard b { font-size: 16px; font-weight: 650; overflow-wrap: anywhere; }
+  .lcard .cos { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+  .lcard small { color: var(--muted); font-size: 12px; }
+  .lcard .cta { margin-top: 6px; font-size: 13px; font-weight: 700; color: var(--accent); }
+  @media (prefers-reduced-motion: reduce) { .lcard .k::before { animation: none; } }
+  .lhead { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; margin: 36px 0 10px; }
+  .lhead h3 { margin: 0; font-size: 19px; }
+  .lhead h3 small { font-size: 13px; font-weight: 500; color: var(--muted); margin-left: 6px; }
+  .lhead .seg { margin: 0; }
+  .rlist { list-style: none; margin: 0; padding: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  .rlist li { display: grid; grid-template-columns: 112px minmax(0, 1fr) auto; gap: 4px 14px; align-items: center; padding: 12px 16px; }
+  .rlist li + li { border-top: 1px solid var(--line); }
+  .rlist li:hover { background: color-mix(in srgb, var(--chip) 55%, transparent); }
+  .rlist .k { font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); white-space: nowrap; }
+  .rlist .who { min-width: 0; }
+  .rlist .who b { display: block; font-weight: 650; overflow-wrap: anywhere; }
+  .rlist .who a.m { color: var(--ink); text-decoration: none; }
+  .rlist .who a.m:hover { text-decoration: underline; }
+  .rlist .who small { display: block; color: var(--muted); font-size: 12px; }
+  .rlist .go { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+  .rlist .go a { font-size: 13px; font-weight: 600; text-decoration: none; padding: 5px 11px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); white-space: nowrap; }
+  .rlist .go a.play { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  .rlist .go a:hover { border-color: var(--muted); }
+  .rlist .go a.play:hover { filter: brightness(1.08); }
+  #l-empty { color: var(--muted); font-size: 14px; padding: 14px 16px; margin: 0; }
+  #l-empty[hidden], #l-more[hidden], #l-live-more[hidden] { display: none; }
+  #l-more, #l-live-more { display: block; margin: 12px auto 0; font: inherit; font-size: 14px; font-weight: 600; height: 38px; padding: 0 20px; border-radius: 10px; cursor: pointer; color: var(--ink); background: var(--panel); border: 1px solid var(--line); }
+  #l-more:hover, #l-live-more:hover { border-color: var(--muted); }
+  #landing .credit { color: var(--muted); font-size: 12px; margin: 20px 0 0; text-align: center; }
+  @media (max-width: 640px) {
+    #landing { padding: 8px 0 4px; }
+    .paste { flex-direction: column; gap: 8px; }
+    .paste input { flex: none; font-size: 17px; height: 56px; padding: 0 14px; }
+    .paste button { height: 50px; font-size: 17px; }
+    .lhead { margin-top: 28px; }
+    .rlist li { grid-template-columns: minmax(0, 1fr); padding: 12px 14px; gap: 4px; }
+    .rlist .go { justify-content: flex-start; margin-top: 4px; }
+    .rlist .go a { padding: 7px 14px; }
+  }
   @media (max-width: 900px) {
     main.rp { grid-template-columns: minmax(0, 1fr); }
     #stage > .view { flex: none; aspect-ratio: var(--board-ar, 1); max-height: 72vh; max-height: 72svh; }
@@ -104,6 +167,29 @@
   <a class="gh" style="margin-left:auto" href="https://github.com/collinjackson/battle-lab" title="Source on GitHub" aria-label="Source on GitHub"><svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span class="ghtext">GitHub</span></a>
 </header>
 <main class="rp">
+  <section id="landing" aria-label="Load a game" hidden>
+    <h2>Watch any AWBW game</h2>
+    <p class="lede">Every turn on Battle Lab’s board: scrub to any moment.</p>
+    <form class="paste" id="l-form">
+      <input id="l-awbw" name="awbw" inputmode="url" enterkeyhint="go" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste an AWBW game link or number" aria-label="AWBW game link or number" aria-describedby="l-hint">
+      <button type="submit">Load</button>
+    </form>
+    <p class="err" id="l-err" role="alert" hidden></p>
+    <p class="hint" id="l-hint">Finished and live games both work. Paste a game number, or a link from AWBW (game page or replay) or awbw.mooo.com. Live fog games can’t be followed.</p>
+    <div id="l-live" hidden>
+      <div class="lhead"><h3>Live now <small>being played right now, on AWBW and in the Arena</small></h3></div>
+      <div class="lcards" id="l-cards"></div>
+      <button class="more" id="l-live-more" type="button" hidden>Show more</button>
+    </div>
+    <div class="lhead">
+      <h3>Recaps <small>Battle Lab’s games, newest first</small></h3>
+      <div class="seg" role="group" aria-label="Which games"><button data-k="" aria-pressed="true">All</button><button data-k="battleground" aria-pressed="false">Battleground</button><button data-k="arena" aria-pressed="false">🤖 Arena</button></div>
+    </div>
+    <ol class="rlist" id="l-list"></ol>
+    <p id="l-empty">Loading…</p>
+    <button id="l-more" type="button" hidden>Load more</button>
+    <p class="credit">Feedback? <a href="mailto:battle-lab@googlegroups.com">battle-lab@googlegroups.com</a></p>
+  </section>
   <section id="stage" aria-label="The game">
     <div class="view" id="rview">
       <div class="msg" id="rmsg">Loading the game…</div>

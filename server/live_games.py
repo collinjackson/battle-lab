@@ -424,6 +424,14 @@ class LiveGames:
         self.pacer = pacer or awbw_games.Pacer(gap=API_GAP, per_hour=1500)
         self._run = run          # tests: a stand-in for Follow.run
         self.on_finished = on_finished
+        self.on_over = None      # gid -> None: a game seen to be over (the live list refreshes; server/lobby.py)
+
+    def _over(self, gid):
+        if self.on_over:
+            try:
+                self.on_over(str(gid))
+            except Exception as e:
+                log(gid, "on_over:", type(e).__name__, e)
 
     async def session(self):
         if self.http is None:
@@ -485,9 +493,12 @@ class LiveGames:
 
     def refuse(self, gid, code, message, ttl):
         self.refused[str(gid)] = (time.time() + ttl, code, message)
+        if code == "finished":
+            self._over(gid)
 
     async def finished(self, gid, turns=None, fog_ok=False):
         """Game gid is over: on_finished makes its replay from the turns kept. True if it did."""
+        self._over(gid)
         if not self.on_finished:
             return False
         try:   # blocking (the store, libaw): off the loop
