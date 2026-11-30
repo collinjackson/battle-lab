@@ -13,17 +13,26 @@ mirror doesn't have it yet).
   room first).
 - Fog games are refused before anything is shown: a spectator can't see their units, and neither
   can Battle Lab's viewers. They replay once finished, from the mirror.
-- A game that ends stops being followed; its replay then comes from the mirror as usual.
+- A game that ends stops being followed, and the turns it was followed through become the relay's
+  own copy of its replay (awbw_games.AwbwGames.ended), served by /awbw-replay until the mirror has
+  it.
+- A game already over when asked for: if it ended within RECENT_DAYS (by its GameOver's
+  gameEndDate, AWBW's date) its history is loaded once, the same single load a live game gets,
+  fog or not (a finished game hides nothing), and kept as the relay's copy. Older games come only
+  from the mirror.
 - Polite: replay-API requests one at a time, API_GAP s apart for every followed game together, a
   User-Agent naming Battle Lab, back-off on errors, and a 429 stops every follow for COOL_OFF s.
 
 Messages to the page: {"type": "status", "message"} while loading; {"type": "game", "game": <libaw
 game storyboard, "live": true, "meta">} once loaded (and to each viewer who joins later);
 {"type": "turns", "from": i, "turns": [...]} the turns from index i on, as they are now;
-{"type": "over", "over": {...}} when the game ends; {"type": "error", "code", "message"} when
-following stops (busy, fog, finished, slow, failed, ...).
+{"type": "over", "over": {...}, "replay": bool} when the game ends (replay: its whole replay is
+ready at /awbw-replay); {"type": "finished"} when the game is over and its replay is ready;
+{"type": "not_live", "reason", "message"} when the game can't be followed because of what it is
+(reason: over, fog, not_found); {"type": "error", "code", "message"} when following stops for
+Battle Lab's reasons (busy, slow, failed, lost). A socket never closes without one of these.
 """
-import asyncio, json, os, subprocess, tempfile, time
+import asyncio, datetime, json, os, subprocess, tempfile, time
 from pathlib import Path
 
 import awbw_games
@@ -36,6 +45,8 @@ TURN_GAP = 3.0         # s between a turn's end on the live feed and fetching th
 COOL_OFF = 900.0       # s nothing is followed after AWBW answers 429
 FINISHED_FOR = 1800    # s a finished game is refused here (its replay comes from the mirror)
 FOG_FOR = 7 * 86400
+RECENT_DAYS = 1        # a game over by at most this many days (AWBW's date) is loaded from AWBW once
+AWBW_TZ = datetime.timezone(datetime.timedelta(hours=-5))   # AWBW's dates are US Eastern
 FAILED_FOR = 300
 LIVE_TRIES = 5         # live-feed connections in a row that fail before following stops
 UA = awbw_games.UA
@@ -54,6 +65,34 @@ class Refused(Exception):
 
 class RateLimited(Exception):
     pass
+
+
+class Done(Exception):
+    """The game was over: loaded whole, and its replay is ready (or not: made)."""
+    def __init__(self, made):
+        super().__init__("done")
+        self.made = made
+
+
+def ended_recently(over, today=None):
+    """Whether a GameOver's gameEndDate ("YYYY-MM-DD", AWBW's date) is within RECENT_DAYS of today
+    (AWBW's). No date, no: such a game comes from the mirror."""
+    try:
+        end = datetime.date.fromisoformat(str((over or {}).get("gameEndDate") or "")[:10])
+    except ValueError:
+        return False
+    today = today or datetime.datetime.now(AWBW_TZ).date()
+    return 0 <= (today - end).days <= RECENT_DAYS
+
+
+NOT_LIVE = {"finished": "over", "fog": "fog", "not_found": "not_found"}
+
+
+def refusal(e):
+    """The message telling the page why a game isn't (or is no longer) followed."""
+    if e.code in NOT_LIVE:
+        return {"type": "not_live", "reason": NOT_LIVE[e.code], "message": e.message}
+    return {"type": "error", "code": e.code, "message": e.message}
 
 
 def is_fog(rec):
@@ -78,7 +117,9 @@ MSG = {
     "busy": "Battle Lab is following as many live games as it can right now. Try again later.",
     "fog": "This is a fog-of-war game. A spectator can’t see its units, so Battle Lab doesn’t show it while it’s being "
            "played. Its replay will be here once it’s finished.",
-    "finished": "This game is over. Its replay will be here once the awbw.mooo.com replay mirror has it: try again later.",
+    "finished": "This game is over, and the replay mirror (awbw.mooo.com) doesn’t have it yet. Battle Lab loads "
+                "only games that ended in the last day from AWBW; older ones come from the mirror. Its replay will "
+                "be here once the mirror has it, so try again soon.",
     "slow": "AWBW asked Battle Lab to slow down, so live games are paused for a while. Try again later.",
     "not_found": "AWBW doesn’t have a game with that number (or won’t show it to spectators).",
     "failed": "Battle Lab couldn’t follow this game live. Try again later.",
@@ -99,6 +140,7 @@ class Follow:
         self.sbs = {}                # turn index -> storyboard
         self.walker = None
         self.ended = False
+        self.fog_ok = False          # the game is over: nothing hidden, fog or not
 
     # Viewers -----------------------------------------------------------------------------------
     async def send(self, viewer, msg):
@@ -156,10 +198,12 @@ class Follow:
         except RateLimited:
             log(self.gid, "AWBW answered 429: every live game stops for", int(COOL_OFF), "s")
             await self.hub.cool_off(self)
+        except Done as d:
+            await self.end({"type": "finished"} if d.made else refusal(Refused("finished", MSG["finished"])))
         except Refused as e:
             log(self.gid, "refused:", e.code)
             self.hub.refuse(self.gid, e.code, e.message, e.ttl)
-            await self.end({"type": "error", "code": e.code, "message": e.message})
+            await self.end(refusal(e))
         except Exception as e:
             log(self.gid, f"failed: {type(e).__name__} {str(e)[:300]}")
             await self.end({"type": "error", "code": "failed", "message": MSG["failed"]})
@@ -183,43 +227,51 @@ class Follow:
         w = self.walker = relay.Walker(int(self.gid))
         have = w.resume(kept)
         listed = []
+        have_already = {}            # turn index -> (day, pid, record) fetched before the walk
         if have == 0:
             first = await self.fetch(w.payload())
             if not isinstance(first, dict) or not isinstance(first.get("gameState"), dict):
                 raise Refused("not_found", MSG["not_found"], FAILED_FOR)
-            if is_fog(first):
-                raise Refused("fog", MSG["fog"], FOG_FOR)
             listed = turns_listed(first)
-            first_rec = first
-        else:
-            if is_fog(kept[0]):
+            if listed:
+                have_already[0] = (listed[0][0], listed[0][1], first)
+            # Before walking a whole game: is it over? (The last turn listed, one request.)
+            over = relay.game_over(first) if len(listed) <= 1 else None
+            if len(listed) > 1:
+                n = len(listed) - 1
+                last = await self.fetch({"gameId": int(self.gid), "turn": n, "turnDay": listed[n][0], "turnPId": listed[n][1], "initial": False})
+                if isinstance(last, dict):
+                    over = relay.game_over(last)
+                    have_already[n] = (listed[n][0], listed[n][1], last)
+            if over:
+                if not ended_recently(over):
+                    raise Refused("finished", MSG["finished"], FINISHED_FOR)   # older: the mirror's
+                self.fog_ok = True       # it's over: nothing is hidden any more
+                log(self.gid, f"over on {over.get('gameEndDate')}, not on the mirror yet: loading it once")
+            elif is_fog(first):
                 raise Refused("fog", MSG["fog"], FOG_FOR)
-            first_rec = None
-        # Before walking a whole game: is it over? (The last turn listed, one request.)
-        if have == 0 and len(listed) > 1:
-            n = len(listed) - 1
-            last = await self.fetch({"gameId": int(self.gid), "turn": n, "turnDay": listed[n][0], "turnPId": listed[n][1], "initial": False})
-            if isinstance(last, dict) and relay.game_over(last):
-                raise Refused("finished", MSG["finished"], FINISHED_FOR)
+        elif is_fog(kept[0]):
+            raise Refused("fog", MSG["fog"], FOG_FOR)
         total = len(listed) or None
         got = {"n": 0}
         async def fetch(payload):
-            if first_rec is not None and payload.get("turn") == 0 and not got["n"]:
-                got["n"] += 1
-                return first_rec     # already fetched
             got["n"] += 1
-            i = payload.get("turn", 0) + 1
-            await self.set_status(f"Loading turn {i}{f' of {total}' if total else ''} from AWBW…")
+            t = payload.get("turn", 0)
+            pre = have_already.pop(t, None)
+            if pre and (t == 0 or (pre[0], pre[1]) == (payload.get("turnDay"), payload.get("turnPId"))):
+                return pre[2]        # already fetched
+            await self.set_status(f"Loading turn {t + 1}{f' of {total}' if total else ''} from AWBW…")
             rec = await self.fetch(payload)
-            if is_fog(rec):
+            if is_fog(rec) and not self.fog_ok:
                 raise Refused("fog", MSG["fog"], FOG_FOR)
             return rec
-        await self.set_status("Loading the game from AWBW…")
+        await self.set_status("This game just ended: loading it from AWBW, once…" if self.fog_ok else "Loading the game from AWBW…")
         await w.walk(fetch, self._nosleep)
-        if w.over:
-            await loop.run_in_executor(None, self.hub.replays.keep, self.gid, dict(w.turns))
-            raise Refused("finished", MSG["finished"], FINISHED_FOR)
         await loop.run_in_executor(None, self.hub.replays.keep, self.gid, dict(w.turns))
+        if w.over:
+            log(self.gid, f"over: loaded whole ({got['n']} turns), making its replay")
+            await self.set_status("Making the replay…")
+            raise Done(await self.hub.finished(self.gid, dict(w.turns), fog_ok=True))
         await self.set_status("Making the board…")
         recs = [w.turns[i] for i in sorted(w.turns)] + ([w.current[1]] if w.current else [])
         sbs = await loop.run_in_executor(None, self.hub.build_game, self.gid, recs)
@@ -345,8 +397,8 @@ class Follow:
                 await asyncio.sleep(delay); delay = min(60.0, delay * 2)
         log(self.gid, "game over: no longer following")
         self.hub.refuse(self.gid, "finished", MSG["finished"], FINISHED_FOR)
-        self.hub.finished(self.gid)
-        await self.end({"type": "over", "over": self.sbs[max(self.sbs)].get("over") if self.sbs else None})
+        made = await self.hub.finished(self.gid, dict(w.turns))   # the relay's copy of its replay
+        await self.end({"type": "over", "over": self.sbs[max(self.sbs)].get("over") if self.sbs else None, "replay": made})
 
     async def _show_soon(self):
         await asyncio.sleep(0.3)   # a burst of messages (move + fire) makes one board
@@ -434,10 +486,15 @@ class LiveGames:
     def refuse(self, gid, code, message, ttl):
         self.refused[str(gid)] = (time.time() + ttl, code, message)
 
-    def finished(self, gid):
-        if self.on_finished:   # blocking (the store): off the loop
-            fut = asyncio.get_running_loop().run_in_executor(None, self.on_finished, str(gid))
-            fut.add_done_callback(lambda f: f.exception() and log(gid, "on_finished:", f.exception()))
+    async def finished(self, gid, turns=None, fog_ok=False):
+        """Game gid is over: on_finished makes its replay from the turns kept. True if it did."""
+        if not self.on_finished:
+            return False
+        try:   # blocking (the store, libaw): off the loop
+            return bool(await asyncio.get_running_loop().run_in_executor(None, self.on_finished, str(gid), turns, fog_ok))
+        except Exception as e:
+            log(gid, "on_finished:", type(e).__name__, e)
+            return False
 
     async def cool_off(self, caller=None):
         """AWBW said 429: every game stops (the caller's own task ends by itself)."""

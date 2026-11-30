@@ -3,6 +3,12 @@
 The answer is libaw's game storyboard (what the replay page plays), made once and kept:
 
 - From the store if it was made before (replays/awbw-ID.json.gz).
+- Else the relay's own copy (replays/awbw-relay-ID.json.gz): made from the AWBW turns the relay
+  kept of the game (turns/ID/, server/replays.py) once it's over, whether it was Battleground's
+  stream game or followed live for the replay page (server/live_games.py), or loaded from AWBW once
+  because it ended within the last day (RECENT_DAYS; the mirror lags). Only a finished record
+  (a GameOver on its last turn) makes one. A copy with turns missing (the relay was restarting)
+  gives way to the mirror's when the mirror has the game, and is served while it doesn't.
 - Else the game's replay zip, fetched from awbw.mooo.com (a public mirror of AWBW's replay
   downloads; Battle Lab gets replays only from there, never from AWBW, to keep its load on AWBW
   light), turned into replay-API turn records (vendor/libaw/tools/awbw_zip.py, from libaw's
@@ -31,6 +37,7 @@ for _p in (Path(os.environ.get("LIBAW_WEB", ROOT / "vendor/libaw")) / "tools", R
         sys.path.insert(0, str(_p))
         break
 import awbw_zip   # noqa: E402
+import relay      # noqa: E402
 
 UA = "battle-lab/0.1 (Battle Lab replay viewer; https://github.com/collinjackson/battle-lab)"
 MIRROR_HOST = "awbw.mooo.com"
@@ -48,6 +55,14 @@ GID = re.compile(r"\d{1,9}")
 
 def log(*a):
     print(time.strftime("%H:%M:%S"), "awbw-games:", *a, flush=True)
+
+
+OWN = "replays/awbw-relay-{gid}.json.gz"
+
+
+class Served(bytes):
+    """A storyboard's gzipped bytes; final is False for a relay copy the mirror's may replace."""
+    final = True
 
 
 class Refused(Exception):
@@ -150,8 +165,10 @@ def awbw_zip_is_fog(rec):
 
 
 class AwbwGames:
-    def __init__(self, store, bin_="awbw-replay", pacer=None, http=None):
+    def __init__(self, store, bin_="awbw-replay", pacer=None, http=None, replays=None):
         self.store, self.bin = store, bin_
+        self.replays = replays             # the relay's kept AWBW turns (server/replays.py)
+        self.own_ready = {}                # gid -> (gzipped relay copy, complete?)
         self.pacer = pacer or Pacer()
         self.http = http                   # an aiohttp ClientSession (made on first use)
         self.queue = deque()               # game ids waiting
@@ -185,6 +202,74 @@ class AwbwGames:
             self._keep(gid, data)
         return data
 
+    # The relay's own copy ----------------------------------------------------------------------
+    def own(self, gid):
+        """(gzipped storyboard, complete?) of the relay's own copy of finished game gid, or None:
+        as stored, else made from its kept turns if they end the game. Blocking."""
+        gid = str(int(gid))
+        if gid in self.own_ready:
+            return self.own_ready[gid]
+        data = self.store.read_bytes(OWN.format(gid=gid))
+        if data:
+            try:
+                full = not json.loads(gzip.decompress(data)).get("missing")
+            except Exception as e:
+                log(gid, "relay copy unreadable:", e)
+                data = None
+            else:
+                return self._keep_own(gid, data, full)
+        if self.replays is None:
+            return None
+        n, last = self.replays.last_turn(gid)
+        if n < 2 or not relay.game_over(last):
+            return None   # not over (or never kept): /awbw-replay shows only finished games
+        try:
+            return self.make_own(gid)
+        except Exception as e:
+            log(gid, "relay copy not made:", type(e).__name__, str(e)[:300])
+            return None
+
+    def make_own(self, gid, extra=None, fog_ok=False):
+        """The relay's own copy of game gid from its kept turns (and extra, {index: record}), stored;
+        (gzipped storyboard, complete?), or None if the record doesn't end the game. Blocking."""
+        gid = str(int(gid))
+        recs = self.replays.turns(gid, extra)
+        if len(recs) < 2 or not relay.game_over(recs[max(recs)]):
+            return None
+        doc = self.replays.build(gid, recs, fog_ok=fog_ok)
+        if not doc:
+            return None
+        doc["source"] = "awbw"
+        doc["relay"] = True
+        doc["meta"] = meta_of(gid, [recs[i] for i in sorted(recs)])
+        data = gzip.compress(json.dumps(doc, separators=(",", ":")).encode())
+        self.store.write_bytes(OWN.format(gid=gid), data)
+        full = not doc.get("missing")
+        log(gid, f"relay copy made: {len(doc.get('turns') or [])} turns, {len(data) // 1024} KB"
+            + ("" if full else f", {doc['missing']} turns missing"))
+        return self._keep_own(gid, data, full)
+
+    def _keep_own(self, gid, data, full):
+        self.own_ready.pop(gid, None)
+        self.own_ready[gid] = (data, full)
+        while len(self.own_ready) > 6:
+            self.own_ready.pop(next(iter(self.own_ready)))
+        return data, full
+
+    def ended(self, gid, turns=None, fog_ok=False):
+        """A game followed live (or loaded from AWBW) is over: its relay copy is made from the
+        turns kept, and the mirror is asked again next time. True if there's a copy. Blocking."""
+        self.recheck(gid)
+        try:
+            return bool(self.make_own(gid, turns, fog_ok=fog_ok))
+        except Exception as e:
+            log(gid, "relay copy not made:", type(e).__name__, str(e)[:300])
+            return False
+
+    def available(self, gid):
+        """Whether /awbw-replay has game gid ready (the mirror's copy or the relay's). Blocking."""
+        return bool(self.stored(gid) or self.own(gid))
+
     def _keep(self, gid, data):
         self.ready.pop(gid, None)
         self.ready[gid] = data
@@ -200,7 +285,22 @@ class AwbwGames:
         loop = asyncio.get_running_loop()
         data = await loop.run_in_executor(None, self.stored, gid)
         if data:
-            return 200, data
+            return 200, Served(data)
+        own = await loop.run_in_executor(None, self.own, gid)
+        if own and own[1]:
+            return 200, self._own(own)      # the whole game: as good as the mirror's
+        status, body = await self._lookup(gid, loop)
+        if own and status in (404, 409, 502, 503):
+            return 200, self._own(own)      # turns missing, but better than nothing until the mirror has it
+        return status, body
+
+    @staticmethod
+    def _own(own):
+        s = Served(own[0])
+        s.final = own[1]
+        return s
+
+    async def _lookup(self, gid, loop):
         r = self.refused.get(gid)
         if r and r[0] > time.time():
             return self._refusal(r[1], r[2])

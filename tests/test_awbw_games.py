@@ -182,3 +182,94 @@ def test_bad_ids_and_a_full_queue(tmp_path):
         st, body = await g.lookup("999")
         assert st == 503 and body["error"] == "busy"
     asyncio.run(go())
+
+
+# The relay's own copy (replays/awbw-relay-ID.json.gz) -------------------------------------------
+import replays as replays_mod  # noqa: E402
+
+
+def api_turn(i, over=False):
+    acts = [{"action": "Build"}]
+    if over:
+        acts.append({"action": "Resign", "GameOver": {"day": 2, "gameEndDate": "2026-11-29", "winners": [11], "losers": [22]}})
+    else:
+        acts.append({"action": "NextTurn", "day": 1 + (i + 1) // 2, "nextPId": 22 if i % 2 == 0 else 11})
+    players = {"0": {"players_id": 11, "players_order": 1, "users_username": "alice", "co_name": "Andy"},
+               "1": {"players_id": 22, "players_order": 2, "users_username": "bob", "co_name": "Max"}}
+    return {"gameState": {"fog_array": "", "players": players}, "actions": acts, "day": 1 + i // 2}
+
+
+def with_relay(tmp_path, responses, kept):
+    g, asked = make(tmp_path, responses)
+    reps = replays_mod.Replays(g.store, "true")
+    def build(gid, extra=None, fog_ok=False):   # libaw's part, faked
+        recs = reps.turns(gid, extra)
+        idx = sorted(recs)
+        doc = {"format": "libaw-game", "turns": replays_mod.with_gaps([{} for _ in idx], idx)}
+        missing = sum(t.get("gap", 0) for t in doc["turns"])
+        if missing:
+            doc["missing"] = missing
+        return doc
+    reps.build = build
+    reps.keep(5, kept)
+    g.replays = reps
+    return g, asked, reps
+
+
+def test_a_battleground_or_followed_game_is_served_from_the_relays_copy_not_the_mirror(tmp_path):
+    g, asked, _ = with_relay(tmp_path, {}, {0: api_turn(0), 1: api_turn(1), 2: api_turn(2, over=True)})
+    async def go():
+        st, body = await g.lookup("5")
+        assert st == 200 and body.final
+        doc = json.loads(gzip.decompress(body))
+        assert doc["relay"] and doc["meta"]["result"] == "alice wins." and doc["meta"]["finished"] == "2026-11-29"
+        assert [p["name"] for p in doc["meta"]["players"]] == ["alice", "bob"]
+        g.own_ready.clear()
+        assert (await g.lookup("5"))[0] == 200, "kept in the store"
+        assert g.available("5")
+    asyncio.run(go())
+    assert asked == [], "neither the mirror nor AWBW asked"
+    assert (tmp_path / "replays/awbw-relay-5.json.gz").exists()
+
+
+def test_an_unfinished_record_is_never_served_as_a_replay(tmp_path):
+    g, asked, _ = with_relay(tmp_path, {awbw_games.MIRROR.format(gid=5): (404, b"", "text/html")},
+                             {0: api_turn(0), 1: api_turn(1)})
+    async def go():
+        st, body = await until_done(g, "5")
+        assert st == 404 and body["error"] == "not_available"
+        assert not g.available("5")
+    asyncio.run(go())
+    assert asked == [awbw_games.MIRROR.format(gid=5)]
+
+
+def test_a_copy_with_turns_missing_waits_for_the_mirror_and_gives_way_to_it(tmp_path):
+    g, asked, _ = with_relay(tmp_path, {awbw_games.MIRROR.format(gid=5): (404, b"", "text/html")},
+                             {0: api_turn(0), 2: api_turn(2, over=True)})
+    async def go():
+        st, body = await until_done(g, "5")
+        assert st == 200 and not body.final, "the mirror lacks it: the relay's copy, gaps and all"
+        assert json.loads(gzip.decompress(body))["missing"] == 1
+        # The mirror gets it: its copy replaces the relay's.
+        g.responses = None
+        led = json.loads((tmp_path / "awbw/fetched/5.json").read_text()); led["retry_after"] = 0
+        (tmp_path / "awbw/fetched/5.json").write_text(json.dumps(led)); g.refused.clear()
+        async def get(gid, url, host, what):
+            asked.append(url)
+            return {awbw_games.MIRROR.format(gid=5): (200, replay_zip(True), "application/zip"),
+                    awbw_games.AWBW_MAP.format(mid=9): (200, json.dumps(MAP).encode(), "application/json")}[url]
+        g._get = get
+        st, body = await until_done(g, "5")
+        assert st == 200 and body.final and json.loads(gzip.decompress(body))["meta"]["map"] == "Tiny"
+    asyncio.run(go())
+
+
+def test_a_game_that_ends_while_followed_becomes_the_relays_copy(tmp_path):
+    g, asked, reps = with_relay(tmp_path, {}, {0: api_turn(0), 1: api_turn(1)})
+    assert not g.available("5")
+    assert g.ended("5", {2: api_turn(2, over=True)}) is True
+    async def go():
+        st, body = await g.lookup("5")
+        assert st == 200 and body.final
+    asyncio.run(go())
+    assert asked == []

@@ -789,8 +789,10 @@ async def awbw_replay(r):
     202 while it's fetched, or why it can't be shown."""
     status, body = await r.app["awbw"].lookup(r.match_info.get("gid", ""))
     if status == 200:
-        return web.Response(body=body, content_type="application/json",
-                            headers={"Content-Encoding": "gzip", "Cache-Control": "public, max-age=86400"})
+        # The mirror's copy never changes; a relay copy with turns missing gives way to it later.
+        age = 86400 if getattr(body, "final", True) else 300
+        return web.Response(body=bytes(body), content_type="application/json",
+                            headers={"Content-Encoding": "gzip", "Cache-Control": f"public, max-age={age}"})
     return web.json_response(body, status=status, headers={"Cache-Control": "no-store"})
 
 
@@ -816,7 +818,7 @@ async def awbw_live(r):
         await ws.close()
         return ws
     gid = str(int(gid))
-    if await asyncio.get_running_loop().run_in_executor(None, r.app["awbw"].stored, gid):
+    if await asyncio.get_running_loop().run_in_executor(None, r.app["awbw"].available, gid):
         await ws.send_str(json.dumps({"type": "finished"}))   # its replay is ready: /awbw-replay/GAME.json
         await ws.close()
         return ws
@@ -824,7 +826,7 @@ async def awbw_live(r):
     try:
         f = live.join(gid, viewer)
     except live_games.Refused as e:
-        await ws.send_str(json.dumps({"type": "error", "code": e.code, "message": e.message}))
+        await ws.send_str(json.dumps(live_games.refusal(e)))   # why it isn't followed, never a silent close
         await ws.close()
         return ws
     try:
@@ -948,8 +950,8 @@ async def index(r):
 def make_app(store=None, background=True):
     app = web.Application(middlewares=[cors], client_max_size=INGEST_MAX)
     app["hub"] = Hub(store or make_store(os.environ.get("STORE", str(ROOT / "var"))))
-    app["awbw"] = awbw_games.AwbwGames(app["hub"].store, BIN)
-    app["live"] = live_games.LiveGames(app["hub"].store, app["hub"].replays, BIN, on_finished=app["awbw"].recheck)
+    app["awbw"] = awbw_games.AwbwGames(app["hub"].store, BIN, replays=app["hub"].replays)
+    app["live"] = live_games.LiveGames(app["hub"].store, app["hub"].replays, BIN, on_finished=app["awbw"].ended)
     app.on_cleanup.append(lambda a: a["live"].close())
     app.router.add_get("/ws", ws_handler)
     app.router.add_get("/board.json", board_json)

@@ -153,12 +153,12 @@ def test_a_fog_game_is_refused_after_one_request_and_nothing_sent():
             await f.load(); assert False
         except Refused as e:
             assert e.code == "fog"
-        assert len(calls) == 1
+        assert len(calls) == 2, "the first turn, then the last listed (is it over?)"
         assert not any(m.get("type") == "game" for m in v.got)
     asyncio.run(go())
 
 
-def test_a_finished_game_is_refused_without_walking_it():
+def test_a_game_over_for_days_is_refused_without_walking_it():
     async def go():
         lg = LiveGames(store=None, replays=FakeReplays())
         calls = []
@@ -166,13 +166,15 @@ def test_a_finished_game_is_refused_without_walking_it():
         async def fetch(payload):
             calls.append(payload["turn"])
             if payload["turn"] == 2:
-                return {**turn(2, nxt=False), "actions": [{"action": "Resign", "GameOver": {"winners": [11]}}]}
+                return {**turn(2, nxt=False), "actions": [{"action": "Resign", "GameOver": {"winners": [11], "gameEndDate": "2026-01-02"}}]}
             return turn(payload["turn"])
         f.fetch = fetch
         try:
             await f.load(); assert False
         except Refused as e:
             assert e.code == "finished"
+            assert live_games.refusal(e)["type"] == "not_live" and live_games.refusal(e)["reason"] == "over"
+            assert "mirror" in e.message
         assert calls == [0, 2], "the first turn, then the last listed: no walk"
     asyncio.run(go())
 
@@ -183,3 +185,62 @@ def test_walker_resumes_after_kept_turns():
     assert w.resume(kept) == 2
     assert w.cursor[0] == 2 and set(w.turns) == {0, 1}
     assert relay.Walker(5).resume({1: turn(1)}) == 0, "a gap at the start: walk from the start"
+
+
+def test_ended_recently_is_by_awbws_date():
+    import datetime
+    today = datetime.date(2026, 11, 30)
+    assert live_games.ended_recently({"gameEndDate": "2026-11-30"}, today)
+    assert live_games.ended_recently({"gameEndDate": "2026-11-29"}, today)
+    assert not live_games.ended_recently({"gameEndDate": "2026-11-28"}, today)
+    assert not live_games.ended_recently({"gameEndDate": None}, today), "no date: the mirror's"
+    assert not live_games.ended_recently({}, today)
+    assert not live_games.ended_recently({"gameEndDate": "2026-12-05"}, today)
+
+
+def test_a_game_that_just_ended_is_loaded_once_whole_fog_and_all_and_kept():
+    import datetime
+    async def go():
+        made = []
+        def on_finished(gid, turns, fog_ok):
+            made.append((gid, sorted(turns), fog_ok))
+            return True
+        reps = FakeReplays()
+        lg = LiveGames(store=None, replays=reps, on_finished=on_finished)
+        today = datetime.datetime.now(live_games.AWBW_TZ).date().isoformat()
+        calls = []
+        def rec(i):
+            r = turn(i, fog=[[1]])
+            r["daySelector"] = ["1_11", "1_22", "2_11"]
+            r["actions"][-1].update({"day": [1, 2, 2][i], "nextPId": [22, 11, 11][i]})
+            return r
+        async def fetch(payload):
+            calls.append(payload["turn"])
+            if payload["turn"] == 2:
+                return {**turn(2, nxt=False, fog=[[1]]), "actions": [{"action": "Resign", "GameOver": {"winners": [11], "gameEndDate": today}}]}
+            return rec(payload["turn"])
+        f = live_games.Follow(lg, "5")
+        f.fetch = fetch
+        v = Viewer(); f.viewers.add(v); lg.games["5"] = f
+        await f.run()
+        assert calls == [0, 2, 1], "the first and last turns once each (reused by the walk), then the one between"
+        assert made == [("5", [0, 1, 2], True)]
+        assert sorted(reps.kept) == [0, 1, 2], "its turns are kept: never fetched again"
+        assert v.got[-1] == {"type": "finished"} and v.closed
+    asyncio.run(go())
+
+
+def test_a_live_game_that_ends_makes_its_replay_before_saying_so():
+    async def go():
+        lg = LiveGames(store=None, replays=FakeReplays(), on_finished=lambda gid, turns, fog_ok: gid == "5")
+        assert await lg.finished("5", {0: {}}) is True
+        assert await lg.finished("6") is False
+        def boom(*a): raise RuntimeError("x")
+        assert await LiveGames(store=None, replays=None, on_finished=boom).finished("5") is False
+        assert await LiveGames(store=None, replays=None).finished("5") is False
+    asyncio.run(go())
+
+
+def test_refusals_say_what_kind():
+    assert live_games.refusal(Refused("fog", "f")) == {"type": "not_live", "reason": "fog", "message": "f"}
+    assert live_games.refusal(Refused("busy", "b")) == {"type": "error", "code": "busy", "message": "b"}

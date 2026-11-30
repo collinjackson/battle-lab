@@ -7,7 +7,9 @@
 // (/awbw-replay/ID.json; server/awbw_games.py), answering 202 while it fetches. A game still being
 // played (or one the mirror doesn't have yet) is followed live instead: the relay's /awbw-live/ID
 // websocket sends the game so far, then its turns as they grow (server/live_games.py), and the
-// board takes them in place (libaw's __game.update). Never a fog game.
+// board takes them in place (libaw's __game.update). Never a fog game while it's played. A game
+// that just ended and isn't on the mirror yet comes from the relay's own copy (the turns it kept
+// following it, or loaded once from AWBW: the socket says "finished" and the page asks again).
 import { matchup, outcome, teamsOf, teamName, isTeamGame } from './recap-text.js';
 
 const RELAY = (window.BATTLE_LAB_RELAY || '').replace(/\/$/, '');
@@ -58,7 +60,7 @@ function why(status, body) {
   return body?.message || 'Battle Lab couldn’t load that game. Try again later.';
 }
 
-async function awbw(id) {
+async function awbw(id, again = false) {
   $('r-awbw').value = id;
   $('r-kind').textContent = 'AWBW';
   $('r-title').textContent = `AWBW game ${id}`;
@@ -79,7 +81,17 @@ async function awbw(id) {
                replay: URL.createObjectURL(new Blob([text], { type: 'application/json' })) };
     }
     const body = await res.json().catch(() => ({}));
-    if (res.status === 404 || res.status === 409) return live(id);
+    if ((res.status === 404 || res.status === 409) && !again) {
+      // Not on the mirror: followed live if it's being played; a game that just ended is loaded
+      // once and kept, and then its replay is here (the socket says "finished").
+      const got = await live(id);
+      return got === 'finished' ? awbw(id, true) : got;
+    }
+    if (res.status === 404 || res.status === 409) {
+      const text = 'This game just ended. Its replay will be here once the replay mirror (awbw.mooo.com) has it, soon. Try again later.';
+      fail(text); $('r-load-err').hidden = false; $('r-load-err').textContent = text;
+      return null;
+    }
     if (res.status !== 202) {
       fail(why(res.status, body));
       $('r-load-err').hidden = false; $('r-load-err').textContent = why(res.status, body);
@@ -93,22 +105,23 @@ async function awbw(id) {
   }
 }
 
-// A game in progress, live: resolves with the game once the relay has it (null if it can't be
-// followed); later turns go to the board as they come.
+// A game in progress, live: resolves with the game once the relay has it, 'finished' if the game
+// is over and its replay is ready, or null if it can't be shown (the relay always says why);
+// later turns go to the board as they come.
 const LIVE = { G: null, doc: null, ended: false, ws: null };
 function live(id) {
   loading('Checking whether the game is being played…', 'Games in progress are followed live from AWBW: one connection for everyone watching.');
   const base = (RELAY || location.origin).replace(/^http/, 'ws');
   return new Promise((done) => {
-    let got = false;
+    let got = false, said = false;
     const ws = LIVE.ws = new WebSocket(`${base}/awbw-live/${id}`);
-    const stop = (text) => { if (!got) { fail(text); $('r-load-err').hidden = false; $('r-load-err').textContent = text; done(null); } };
+    const stop = (text) => { if (!got && !said) { said = true; fail(text); $('r-load-err').hidden = false; $('r-load-err').textContent = text; done(null); } };
     ws.onmessage = (e) => {
       let m; try { m = JSON.parse(e.data); } catch { return; }
       if (m.type === 'status') { if (!got) loading(m.message, 'Games in progress are followed live from AWBW: one connection for everyone watching.'); }
-      else if (m.type === 'finished') { LIVE.ended = true; location.reload(); }
-      else if (m.type === 'error') { LIVE.ended = true; if (got) liveState('lost', m.message); else stop(m.message); }
-      else if (m.type === 'over') { LIVE.ended = true; liveState('over'); }
+      else if (m.type === 'finished') { LIVE.ended = true; if (got) liveState('over', null, true); else if (!said) { said = true; done('finished'); } }
+      else if (m.type === 'error' || m.type === 'not_live') { LIVE.ended = true; if (got) liveState(m.reason === 'over' ? 'over' : 'lost', m.message); else stop(m.message); }
+      else if (m.type === 'over') { LIVE.ended = true; liveState('over', null, !!m.replay); }
       else if (m.type === 'game') {
         LIVE.doc = m.game;
         if (got) { liveApply(); return; }
@@ -123,7 +136,7 @@ function live(id) {
       }
     };
     ws.onclose = () => {
-      if (!got) stop('Battle Lab couldn’t follow this game live. Try again later.');
+      if (!got) stop('Battle Lab lost its connection to its server. Try again later.');
       else if (!LIVE.ended) liveState('lost');
     };
   });
@@ -140,12 +153,13 @@ function liveApply() {
   }).catch((e) => console.warn('live update', e));
 }
 // The badge and note: Live, the game over, or the connection lost (a snapshot).
-function liveState(state, why) {
+function liveState(state, why, ready) {
   const b = $('r-live'), n = $('r-livenote');
   b.hidden = false; n.hidden = state === 'live';
   b.dataset.state = state;
   b.textContent = { live: 'Live', over: 'Game over', lost: 'Snapshot' }[state];
-  if (state === 'over') n.textContent = 'The game just ended, so Battle Lab stopped following it. Its full replay will be here once the awbw.mooo.com mirror has it.';
+  if (state === 'over' && ready) n.replaceChildren('The game just ended, so Battle Lab stopped following it. Its whole replay is saved: ', el('a', { href: location.href, textContent: 'reload to watch it from the start' }), '.');
+  else if (state === 'over') n.textContent = why || 'The game just ended, so Battle Lab stopped following it. Its full replay will be here once the awbw.mooo.com mirror has it.';
   if (state === 'lost') { n.replaceChildren(`${why ? `${why} ` : 'The live connection was lost. '}This is a snapshot: `, el('a', { href: location.href, textContent: 'reload for the latest' }), '.'); }
 }
 

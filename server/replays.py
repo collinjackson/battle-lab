@@ -70,6 +70,17 @@ class Replays:
                 break
         return n
 
+    def last_turn(self, gid):
+        """(how many turns are kept, the last kept one's record or None) of game gid. Blocking."""
+        have = self._kept(gid)
+        if not have:
+            return 0, None
+        try:
+            return len(have), json.loads(self.store.read(f"turns/{gid}/{max(have):03d}.json") or "null")
+        except Exception as e:
+            log(f"game {gid} turn {max(have)}: unreadable:", e)
+            return len(have), None
+
     def turns(self, gid, extra=None):
         """{index: record} of game gid: the kept turns, and extra ({index: record}, in memory) over them."""
         out = {}
@@ -84,8 +95,9 @@ class Replays:
         return {i: v for i, v in out.items() if isinstance(v, dict)}
 
     # The replay -------------------------------------------------------------------------------
-    def build(self, gid, extra=None):
-        """Game gid's game storyboard (a dict), or None (fewer than two turns, or a fog game)."""
+    def build(self, gid, extra=None, fog_ok=False):
+        """Game gid's game storyboard (a dict), or None (fewer than two turns, or a fog game unless
+        fog_ok: a finished game hides nothing, so its whole record may be shown)."""
         recs = self.turns(gid, extra)
         if len(recs) < 2:
             return None
@@ -100,7 +112,7 @@ class Replays:
         sbs = doc.get("turns") or []
         if len(sbs) != len(idx):
             raise RuntimeError(f"{len(sbs)} storyboards of {len(idx)} turns")
-        if any((sb.get("start") or {}).get("fog") for sb in sbs):
+        if not fog_ok and any((sb.get("start") or {}).get("fog") for sb in sbs):
             return None   # the page never showed it: no replay
         doc["turns"] = with_gaps(sbs, idx)
         doc["game"] = int(gid)
