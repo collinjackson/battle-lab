@@ -31,6 +31,20 @@ const look = { art: 'awbw', anim: true, shoals: 'custom', hp: false };
 try { const s = JSON.parse(localStorage.getItem('battle-lab-look') || '{}'); for (const k of Object.keys(look)) if (k in s && !(k === 'hp' && !(s.v >= 2))) look[k] = s[k]; } catch {}
 const boardBg = () => getComputedStyle(document.documentElement).getPropertyValue('--board').trim() || '#0b0d11';
 
+
+// Shows or hides a section by sliding it open or shut (height and fade), so content below moves
+// smoothly instead of jumping. Instant with reduced motion.
+function slide(node, show) {
+  if (show === !node.hidden) return;
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (show) node.hidden = false;
+  if (calm) { node.hidden = !show; return; }
+  const h = node.scrollHeight, open = [{ height: '0px', opacity: 0, transform: 'translateY(-8px)' }, { height: `${h}px`, opacity: 1, transform: 'none' }];
+  node.style.overflow = 'hidden';
+  const a = node.animate(show ? open : open.slice().reverse(), { duration: show ? 450 : 300, easing: 'cubic-bezier(.2,.7,.2,1)' });
+  a.onfinish = () => { node.style.overflow = ''; if (!show) node.hidden = true; };
+}
+
 function fail(text) { $('rmsg').hidden = false; $('rmsg').textContent = text; }
 function loading(text, sub) {
   $('rmsg').hidden = false;
@@ -286,7 +300,7 @@ function landing() {
     const top = liveAll.filter((g) => g.kind !== 'awbw'), rest = liveAll.filter((g) => g.kind === 'awbw');
     const shown = liveMore ? rest : rest.slice(0, LIVE_SHOWN);
     $('l-cards').replaceChildren(...[...top, ...shown].map(liveCard));
-    $('l-live').hidden = !liveAll.length;
+    slide($('l-live'), !!liveAll.length);
     $('l-live-more').hidden = liveMore || rest.length <= LIVE_SHOWN;
     $('l-live-more').textContent = `Show ${rest.length - LIVE_SHOWN} more`;
   }
