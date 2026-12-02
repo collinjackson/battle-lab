@@ -44,21 +44,21 @@ hooks.players = (players, stats) => {
   let ti = 0;
   for (const [team, ps] of byTeam) {
     const label = named ? named[ti] : `Team ${team}`; ti++;
-    const units = ps.reduce((n, p) => n + p.unitCount, 0), income = ps.reduce((n, p) => n + p.income, 0);
+    const units = ps.reduce((n, p) => n + p.unitCount, 0), income = ps.reduce((n, p) => n + p.income, 0), armyV = ps.reduce((n, p) => n + (p.armyValue ?? 0), 0);
     // Named for its brain: a small ⓘ opens what that brain is (kept open across updates).
     const kinds = named ? [...new Set(ps.map((p) => p.engine))].filter((k) => brainInfo(k)) : [];
     const key = `t:${team}`, open = infoOpen.has(key);
     const btn = kinds.length ? ` <button class="binfo" data-k="${esc(key)}" aria-expanded="${open}" aria-label="About ${esc(label)}" title="About ${esc(label)}">?</button>` : '';
     // The explanation sits inside the (sticky) team header, so it stays in view while the seats scroll.
     const info = open && kinds.length ? `<div class="binfo-text">${kinds.map((k) => (kinds.length > 1 ? `<b>${esc(brainLabel(k))}</b>: ` : '') + brainInfo(k)).join('<br>')}</div>` : '';
-    html.push(`<div class="team"><b>${esc(label)}${btn}</b><span>${units} units · ${gold(income)} income</span>${info}</div>`);
+    html.push(`<div class="team"><b>${esc(label)}${btn}</b><span>army ${gold(armyV)} · ${gold(income)} income · ${units} units</span>${info}</div>`);
     for (const p of ps) {
       const on = p.pid === stats?.currentTurnPid;
       const army = ARMY[codeOf(p.pid, X.countries?.[p.pid])] ?? 'var(--muted)';
       html.push(`<div class="seat${on ? ' on' : ''}" style="--army:${army}">` +
         `${barBtn(p.pid, 'sw')}<small class="no">${p.seat}</small>` +
         `<span class="name">${esc(p.username)}</span>${brainTag(p.engine)}<span class="co">${esc(COS[p.coId] ?? '')}</span>` +
-        `<span class="stats">${gold(p.funds)} · ${p.unitCount} units · ${gold(p.income)}/day</span></div>`);
+        `<span class="stats">army ${gold(p.armyValue ?? 0)} · funds ${gold(p.funds)} · ${gold(p.income)}/day</span></div>`);
     }
   }
   panel.innerHTML = html.join('');
