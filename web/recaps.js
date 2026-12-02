@@ -2,7 +2,7 @@
 // relay when a game ends; server/recaps.py), newest first, filtered to Battleground, Arena or all.
 // Each plays inline and links to the game (AWBW for Battleground). A play is counted once, the
 // first time a video starts on this page view: no cookies, nothing stored about the viewer.
-import { matchup, roster, outcome, replayHref } from './recap-text.js';
+import { matchup, roster, replayHref } from './recap-text.js';
 const RELAY = window.BATTLE_LAB_RELAY ?? '';
 const $ = (id) => document.getElementById(id);
 const page = document.body.dataset.page === 'exhibition' ? 'arena' : 'battleground';
@@ -78,7 +78,7 @@ function render() {
     list.append(el('article', { className: 'rc' }, v,
       el('span', { className: 'k', textContent: r.kind === 'arena' ? '🤖 Arena' : 'Battleground' }),
       el('b', { textContent: matchup(r), title: roster(r) }),
-      r.result ? el('small', { className: 'res', textContent: outcome(r), title: r.result ? r.result + (r.reason ? ` (${r.reason})` : '') : '' }) : null,
+      // No result here: it would spoil the recap (Collin, 2026-12-02). The video and the replay's last turn show it.
       el('small', { textContent: meta }),
       el('small', {}, link, r.plays ? `${link ? ' · ' : ''}▶ ${r.plays}` : '')));
   }
