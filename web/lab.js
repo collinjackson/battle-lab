@@ -497,7 +497,7 @@ const look = initLook(() => {
   try { render(); } catch {}   // the player cards' colours
 });
 const closeMenu = initMenu();
-const lookParams = (doc = BOARD.doc) => `art=${look.art}&face=sides&pad=even&anim=${look.anim ? 1 : 0}&shoals=${look.shoals}&hp=${look.hp ? 'bars' : ''}&camera=${look.camera ? 1 : ''}&ghost=${look.ghost && !FAST ? 1 : ''}${FAST ? `&overlap=${FAST_OVERLAP}` : ''}${look.tip ? '' : '&tip=0'}&armies=${armiesParam(doc)}` +
+const lookParams = (doc = BOARD.doc) => `art=${look.art}&face=sides&pad=even&anim=${look.anim ? 1 : 0}&shoals=${look.shoals}&hp=${look.hp ? 'bars' : ''}&camera=${look.camera ? 1 : ''}${EXHIB && look.cloud ? '&cloud=1' : ''}&ghost=${look.ghost && !FAST ? 1 : ''}${FAST ? `&overlap=${FAST_OVERLAP}` : ''}${look.tip ? '' : '&tip=0'}&armies=${armiesParam(doc)}` +
   `&water=${encodeURIComponent(location.origin + '/awbw-water.json')}`;
 // age: seconds since the relay made the board (null if unknown). A page that has just opened
 // starts the turn that far in, as if it had been watching, or on its end.

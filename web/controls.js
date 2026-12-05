@@ -22,6 +22,8 @@ export const CONTROLS = `      <button id="speaker" class="icon speaker" aria-pr
           <label class="row">Shoals <select id="s-shoals"><option value="custom">Custom</option><option value="classic">Classic</option></select></label>
           <label class="row">HP bars <input type="checkbox" id="s-hp"></label>
           <label class="row">Follow the action <input type="checkbox" id="s-camera"></label>
+          <label class="row">Fog cloud <input type="checkbox" id="s-cloud"></label>
+          <p class="hint">Arena fog games: a grey cloud over what the bot to move can't see, with the units under it dimmed. Bot games only; human games' fog is never shown.</p>
           <p class="hint">Drawn by <a href="https://github.com/collinjackson/libaw">libaw</a>'s replay viewer; these are its settings.</p>
           </div>
           <div class="pane" data-pane="moves" hidden>
@@ -149,14 +151,14 @@ export function initSound({ boardTheme = () => {} } = {}) {
 export function initLook(onChange = () => {}) {
   // HP bars are off by default (players preferred AWBW's numbers, 2026-11-26). Settings saved before
   // then (v < 2) always had hp: true, so that one is dropped from them.
-  const LOOK_DEFAULT = { art: 'awbw', anim: true, shoals: 'custom', hp: false, camera: false, ghost: true, tip: true, v: 2 };
+  const LOOK_DEFAULT = { art: 'awbw', anim: true, shoals: 'custom', hp: false, camera: false, cloud: true, ghost: true, tip: true, v: 2 };
   let look = { ...LOOK_DEFAULT };
   try {
     const saved = JSON.parse(localStorage.getItem('battle-lab-look') || '{}');
     if (!(saved.v >= 2)) delete saved.hp;
     Object.assign(look, saved, { v: 2 });
   } catch {}
-  const ctl = { art: $('s-art'), anim: $('s-anim'), shoals: $('s-shoals'), hp: $('s-hp'), camera: $('s-camera'), ghost: $('s-ghost'), tip: $('s-tip') };
+  const ctl = { art: $('s-art'), anim: $('s-anim'), shoals: $('s-shoals'), hp: $('s-hp'), camera: $('s-camera'), cloud: $('s-cloud'), ghost: $('s-ghost'), tip: $('s-tip') };
   function syncMenu() {
     for (const [k, c] of Object.entries(ctl)) c[c.type === 'checkbox' ? 'checked' : 'value'] = look[k];
     ctl.anim.disabled = ctl.shoals.disabled = look.art !== 'awbw';

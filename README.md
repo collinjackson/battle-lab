@@ -100,6 +100,10 @@ plays fine without it.
   `/exhibition-game.json`), followed live, so you can rewind, step and scrub. Fog games are shown
   whole, as on the Arena page, with each seat's view a choice. The relay also keeps each finished
   turn in its store (`arena-turns/GAME/`), so a restart mid-game loses none of them.
+- **Fog cloud** (Arena fog games, Settings → Board → Fog cloud, on by default): the board shows
+  every unit, with a soft grey cloud over what the bot to move can't see and the units under it
+  (or hidden from it, like a dived Sub) dimmed. Worked out in the page by libaw's engine (`pkg/`).
+  Only for bot games: a human game's fog is never shown.
 - **Fast mode (experimental)**: add `?fast=1` to the Battleground or Arena address (`?fast=3` for 3×
   speed; the default is 2×). A player's moves then run nearly at once, each a quarter second after
   the last (libaw's `overlap`), as fast-paced videos of a turn show them; attacks and captures
