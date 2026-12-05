@@ -232,7 +232,7 @@ function ownCards(gs) {
       Object.assign(p, { team: team[p.pid], engine: x.engine ?? '' });
     });
     [...players].sort((a, b) => (a.order ?? 0) - (b.order ?? 0)).forEach((p, i) => { p.seat = i + 1; });
-    state = { own: true, exhibition: true, stats: { players, currentTurnPid: gs.current ?? d.player, day: gs.day ?? d.day, weather: gs.weather },
+    state = { own: true, exhibition: true, mode: d.exhibition?.mode, stats: { players, currentTurnPid: gs.current ?? d.player, day: gs.day ?? d.day, weather: gs.weather },
               game: { game_id: d.game, title: `${d.exhibition?.map ?? 'Bot game'}: ${Object.values(sizes).join(' vs ')}`, game_url: null } };
     render();
     return;
@@ -338,7 +338,7 @@ function render() {
   const title = m?.title ?? (g ? g.title ?? `Game #${g.game_id}` : b ? `Game #${b.game}${bname ? `: ${bname}` : ''}` : state ? 'No game on stream' : 'Loading…');
   const url = g?.game_url ?? (b ? `https://awbw.amarriner.com/game.php?games_id=${encodeURIComponent(b.game)}` : null);
   $('mtitle').innerHTML = url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(title)}</a>` : esc(title);
-  $('mmeta').textContent = state?.own ? [state.exhibition ? 'Live bot game, played off AWBW' : null, s?.day ? `Day ${s.day}` : null, weatherLabel(s), BOARD.doc?.over ? 'game over' : null].filter(Boolean).join(' · ')
+  $('mmeta').textContent = state?.own ? [state.exhibition ? (state.mode === 'live' ? 'Live bot game, played off AWBW' : 'Bot game, played off AWBW') : null, s?.day ? `Day ${s.day}` : null, weatherLabel(s), BOARD.doc?.over ? 'game over' : null].filter(Boolean).join(' · ')
     : m ? [s?.day ? `Day ${s.day}` : null, s?.fog ? 'fog' : null, m.status === 'open' ? 'betting open' : m.status].filter(Boolean).join(' · ')
     : b ? [b.day ? `Day ${b.day}` : null, b.over ? 'game over' : null].filter(Boolean).join(' · ')
     : state?.last_result ? `Last: ${state.last_result.title} → ${state.last_result.winning_outcome?.name ?? 'cancelled'}` : state ? 'Between games.' : '';

@@ -12,7 +12,7 @@ const ICON_FIT = '<svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="t
 const BAR = (rewind) => `<div class="bbar" id="bbar">
   ${rewind ? `<button type="button" class="bb-rew" id="bb-rew" title="Rewind this game" aria-label="Rewind" aria-expanded="false">${ICON_REWIND}<span>Rewind</span></button>
   <div class="bb-tl" id="bb-tl" hidden>
-    <button type="button" class="bb-live" id="bb-live" title="Back to the live game"><span class="dot"></span>Live</button>
+    <button type="button" class="bb-live" id="bb-live" title="Jump to the latest move"><span class="dot"></span>Latest</button>
     <button type="button" id="bb-pt" title="Previous turn" aria-label="Previous turn">«</button>
     <button type="button" id="bb-p" title="Back one action" aria-label="Back one action">‹</button>
     <input type="range" id="bb-scrub" min="0" max="0" value="0" aria-label="Turn and action" disabled>
