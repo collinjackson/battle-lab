@@ -29,6 +29,8 @@ export const CONTROLS = `      <button id="speaker" class="icon speaker" aria-pr
           <div class="pane" data-pane="moves" hidden>
           <label class="row">Ghost Input <input type="checkbox" id="s-ghost"></label>
           <p class="hint">A cursor plays each move as the player made it: the unit's range, the arrow along its path, its menu, and for an attack its targets. Inspired by <a href="https://greasyfork.org/en/scripts/604828-awbw-ghost-input">AWBW Ghost Input</a> by onetrickwolf, which does this live on AWBW.</p>
+          <label class="row">Fast turns <select id="s-fast"><option value="auto">Auto</option><option value="on">On</option><option value="off">Off</option></select></label>
+          <p class="hint">A player's moves run nearly at once, at twice the speed, attacks still one at a time, with no Ghost Input. Auto: on for Arena games of 4 or more bots.</p>
           <label class="row">Terrain info <input type="checkbox" id="s-tip"></label>
           <p class="hint">Hovering or tapping a tile shows the unit on it and its terrain, with defence stars.</p>
           </div>
@@ -151,14 +153,14 @@ export function initSound({ boardTheme = () => {} } = {}) {
 export function initLook(onChange = () => {}) {
   // HP bars are off by default (players preferred AWBW's numbers, 2026-11-26). Settings saved before
   // then (v < 2) always had hp: true, so that one is dropped from them.
-  const LOOK_DEFAULT = { art: 'awbw', anim: true, shoals: 'custom', hp: false, camera: false, cloud: true, ghost: true, tip: true, v: 2 };
+  const LOOK_DEFAULT = { art: 'awbw', anim: true, shoals: 'custom', hp: false, camera: false, cloud: true, fast: 'auto', ghost: true, tip: true, v: 2 };
   let look = { ...LOOK_DEFAULT };
   try {
     const saved = JSON.parse(localStorage.getItem('battle-lab-look') || '{}');
     if (!(saved.v >= 2)) delete saved.hp;
     Object.assign(look, saved, { v: 2 });
   } catch {}
-  const ctl = { art: $('s-art'), anim: $('s-anim'), shoals: $('s-shoals'), hp: $('s-hp'), camera: $('s-camera'), cloud: $('s-cloud'), ghost: $('s-ghost'), tip: $('s-tip') };
+  const ctl = { art: $('s-art'), anim: $('s-anim'), shoals: $('s-shoals'), hp: $('s-hp'), camera: $('s-camera'), cloud: $('s-cloud'), fast: $('s-fast'), ghost: $('s-ghost'), tip: $('s-tip') };
   function syncMenu() {
     for (const [k, c] of Object.entries(ctl)) c[c.type === 'checkbox' ? 'checked' : 'value'] = look[k];
     ctl.anim.disabled = ctl.shoals.disabled = look.art !== 'awbw';

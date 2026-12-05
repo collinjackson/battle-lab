@@ -104,11 +104,15 @@ plays fine without it.
   every unit, with a soft grey cloud over what the bot to move can't see and the units under it
   (or hidden from it, like a dived Sub) dimmed. Worked out in the page by libaw's engine (`pkg/`).
   Only for bot games: a human game's fog is never shown.
-- **Fast mode (experimental)**: add `?fast=1` to the Battleground or Arena address (`?fast=3` for 3×
-  speed; the default is 2×). A player's moves then run nearly at once, each a quarter second after
-  the last (libaw's `overlap`), as fast-paced videos of a turn show them; attacks and captures
-  stay one at a time, and Ghost Input is off. On the Arena the board still can't get ahead of the
-  game: the runner releases moves at its own pace, so a quick turn then holds until the next.
+- **Fast turns** (Settings → Input → Fast turns: Auto, On or Off; `?fast=0`, `?fast=1` or
+  `?fast=N` for N× in the address overrides it): a player's moves run nearly at once, each a
+  quarter second after the last (libaw's `overlap`), at 2×, as fast-paced videos of a turn show
+  them; attacks and captures stay one at a time, and Ghost Input is off. Auto turns it on for
+  Arena games of 4 or more bots. The Arena's runner sets the real pace: it releases moves no faster
+  than its `min_action_ms` and its `anim_speed`, so the board can't get ahead of the game.
+- **Game rules** (the ⓘ after the game's line): day limit and how it's decided, unit limit, funds
+  per property, capture limit, fog, teams, from the board's start and the Arena feed's
+  `exhibition.max_days` / `exhibition.day_limit_rule`.
 - **Hover or tap a tile** to see what's on it. **Press and hold a unit** for its ranges.
 - **Zoom the board**: pinch it on a phone (or pinch a trackpad), then drag to look around; a double
   tap or the **Fit** button shows the whole board again. Zoomed in, the camera stops following the

@@ -306,3 +306,8 @@ th.sortable button:hover, th.sortable[aria-sort] button { color: var(--ink); }
 th.sortable button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
 th.num.sortable button { display: block; text-align: right; }
 th.num.sortable { padding-left: 10px; }
+
+/* The game's rules (lab.js rulesButton): an ⓘ after the game's line, opening a short list. */
+.rules-i { font: inherit; font-size: 13px; line-height: 1; padding: 0 2px; border: 0; background: none; color: var(--muted); cursor: pointer; vertical-align: baseline; }
+.rules-i:hover, .rules-i[aria-expanded="true"] { color: inherit; }
+#mmeta ul.rules { margin: 6px 0 2px; padding-left: 18px; font-size: 12.5px; line-height: 1.45; }

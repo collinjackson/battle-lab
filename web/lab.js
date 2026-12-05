@@ -10,12 +10,20 @@ export const hooks = { players: null };
 export const PAGE = document.body.dataset.page || 'battleground';
 const EXHIB = PAGE === 'exhibition';
 const ARENA_SPEED = 1.5;   // the Arena's playback speed (bot games: the runner paces its feed to it)
-// Experimental fast mode (?fast=1, or ?fast=N for N× speed; default 2): a player's moves run nearly
-// at once, overlapped (libaw's &overlap), as the fast-paced videos of a turn show them, with no
-// Ghost Input (its cursor acts each move out one at a time). Attacks and captures stay one at a time.
-const FAST = (() => { const v = new URLSearchParams(location.search).get('fast'); if (v == null || v === '0') return 0; const n = Number(v); return n > 1 ? Math.min(n, 8) : 2; })();
+// Fast turns: a player's moves run nearly at once, overlapped (libaw's &overlap), as the fast-paced
+// videos of a turn show them, at 2x, with no Ghost Input (its cursor acts each move out one at a
+// time). Attacks and captures stay one at a time. Settings > Input > Fast turns: Auto (on for Arena
+// games of 4 or more seats, whose turns are many and short), On or Off; ?fast=0 / ?fast=1 / ?fast=N
+// (N x speed) in the address overrides it.
+const FAST_URL = (() => { const v = new URLSearchParams(location.search).get('fast'); if (v == null) return null; if (v === '0') return 0; const n = Number(v); return n > 1 ? Math.min(n, 8) : 2; })();
 const FAST_OVERLAP = 0.25;   // seconds between the starts of overlapped moves
-if (FAST) console.info(`battle-lab: fast mode (${FAST}x, moves overlapped, no Ghost Input)`);
+function fastFor(doc) {
+  if (FAST_URL != null) return FAST_URL;
+  const f = look?.fast ?? 'auto';
+  if (f === 'on') return 2;
+  if (f === 'off') return 0;
+  return EXHIB && (doc?.start?.players?.length ?? 0) >= 4 ? 2 : 0;
+}
 // The parts both pages draw the same: sound and settings in the header, the board's frame.
 const VIEW = `<div class="view" id="view-board"><div class="cutin" id="cutin" aria-live="polite"><div class="band"><img alt=""><div class="pw"><small></small><span></span></div></div></div><div class="gameover" id="gameover" hidden><div><small>Game over</small><span></span></div></div><div class="msg" id="boardmsg">Loading the board…</div><div class="unmute" id="unmute" hidden aria-live="polite"><svg width="56" height="56" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5z" fill="currentColor"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg><span>Click to unmute</span></div></div>`;
 mountControls();
@@ -333,6 +341,7 @@ function render() {
     : m ? [s?.day ? `Day ${s.day}` : null, s?.fog ? 'fog' : null, m.status === 'open' ? 'betting open' : m.status].filter(Boolean).join(' · ')
     : b ? [b.day ? `Day ${b.day}` : null, b.over ? 'game over' : null].filter(Boolean).join(' · ')
     : state?.last_result ? `Last: ${state.last_result.title} → ${state.last_result.winning_outcome?.name ?? 'cancelled'}` : state ? 'Between games.' : '';
+  rulesButton();
   starN = 0;
   if (hooks.players) { hooks.players(players, s); return; }   // the exhibition page draws its own seats
   $('players').innerHTML = players.map((p) => {
@@ -366,6 +375,42 @@ function render() {
            `<td class="num${sell ? ' sold' : ''}">${sell ? `−${gold(Math.abs(t.cost))}` : gold(t.cost)}</td><td class="num">${profit}</td><td class="num">${(100 * t.price_at_trade).toFixed(0)}%</td></tr>`;
   }).join('') : '<tr><td colspan="5" class="empty">No trades yet.</td></tr>';
 }
+// The game's limits and settings, from the board's start (libaw storyboard) and, for the Arena, the
+// feed's exhibition block: day limit and how it's decided (exhibition.max_days, .day_limit_rule),
+// unit limit (start.unit_limit; none in the Arena), funds per property, capture limit, fog, teams,
+// powers. Shown behind an ⓘ after the game's line. What the board doesn't carry is left out.
+export function rulesOf(doc) {
+  const s = doc?.start, ex = doc?.exhibition ?? {};
+  if (!s) return [];
+  const out = [];
+  const maxDays = ex.max_days ?? s.max_days ?? null;
+  if (maxDays) out.push(`Day limit ${maxDays}: ${ex.day_limit_rule ?? (EXHIB ? 'most properties wins (a tie is a draw)' : 'as AWBW decides it')}`);
+  if (s.unit_limit != null) out.push(`Unit limit ${s.unit_limit} per army`);
+  else if (EXHIB) out.push('No unit limit');
+  if (s.funds_per_property != null) out.push(`${gold(s.funds_per_property)} funds per property`);
+  if (s.capture_limit) out.push(`Capture limit ${s.capture_limit} properties`);
+  out.push(s.fog ? (EXHIB ? 'Fog of war (each bot sees only its own view; you see everything)' : 'Fog of war') : 'No fog');
+  const ps = s.players ?? [], teams = new Map();
+  for (const p of ps) { const t = p.team ?? p.id; teams.set(t, (teams.get(t) ?? 0) + 1); }
+  if (ps.length) out.push(teams.size === ps.length ? (ps.length === 2 ? '1 vs 1' : `Free for all, ${ps.length} armies`)
+    : `Teams: ${[...teams.values()].join(' vs ')}`);
+  if (s.powers === false) out.push('CO powers off');
+  if (s.weather_setting && s.weather_setting !== 'clear') out.push(`Weather: ${s.weather_setting}`);
+  return out;
+}
+function rulesButton() {
+  const m = $('mmeta'), d = BOARD.doc;
+  const lines = d && !d.none && !d.fog ? rulesOf(d) : [];
+  if (!m || !lines.length) return;
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'rules-i'; b.textContent = 'ⓘ';
+  b.setAttribute('aria-label', 'Game rules'); b.title = lines.join('\n');
+  b.setAttribute('aria-expanded', String(!!RULES_OPEN));
+  b.onclick = (e) => { e.stopPropagation(); RULES_OPEN = !RULES_OPEN; render(); };
+  m.append(' ', b);
+  if (RULES_OPEN) { const u = document.createElement('ul'); u.className = 'rules'; for (const l of lines) u.appendChild(Object.assign(document.createElement('li'), { textContent: l })); m.appendChild(u); }
+}
+let RULES_OPEN = false;
 // One feed from Battleground at a time: reconnecting (revive, back/forward cache, a dead socket)
 // closes the old socket and stops its poll first. Two at once, one still on a Battleground server
 // with an earlier game, flipped the page between the two games every few seconds (2026-11-26).
@@ -497,7 +542,7 @@ const look = initLook(() => {
   try { render(); } catch {}   // the player cards' colours
 });
 const closeMenu = initMenu();
-const lookParams = (doc = BOARD.doc) => `art=${look.art}&face=sides&pad=even&anim=${look.anim ? 1 : 0}&shoals=${look.shoals}&hp=${look.hp ? 'bars' : ''}&camera=${look.camera ? 1 : ''}${EXHIB && look.cloud ? '&cloud=1' : ''}&ghost=${look.ghost && !FAST ? 1 : ''}${FAST ? `&overlap=${FAST_OVERLAP}` : ''}${look.tip ? '' : '&tip=0'}&armies=${armiesParam(doc)}` +
+const lookParams = (doc = BOARD.doc) => `art=${look.art}&face=sides&pad=even&anim=${look.anim ? 1 : 0}&shoals=${look.shoals}&hp=${look.hp ? 'bars' : ''}&camera=${look.camera ? 1 : ''}${EXHIB && look.cloud ? '&cloud=1' : ''}&ghost=${look.ghost && !fastFor(doc) ? 1 : ''}${fastFor(doc) ? `&overlap=${FAST_OVERLAP}` : ''}${look.tip ? '' : '&tip=0'}&armies=${armiesParam(doc)}` +
   `&water=${encodeURIComponent(location.origin + '/awbw-water.json')}`;
 // age: seconds since the relay made the board (null if unknown). A page that has just opened
 // starts the turn that far in, as if it had been watching, or on its end.
@@ -559,6 +604,7 @@ function showBoard(doc, age = doc?.age ?? null) {
     return;
   }
   $('boardmsg').hidden = true;
+  if (fastFor(doc) !== BOARD.fast) BOARD.fresh = true;   // fast turns on or off: a viewer with the other timing
   BOARD.power = null; BOARD.weather = null;
   boardTheme();
   // A viewer already up takes the new board in place (libaw's __replay.update: no reload), any
@@ -577,6 +623,8 @@ function showBoard(doc, age = doc?.age ?? null) {
     return;
   }
   const f = document.createElement('iframe');
+  BOARD.fast = fastFor(doc);
+  if (BOARD.fast) console.info(`battle-lab: fast turns (${BOARD.fast}x, moves overlapped, no Ghost Input)`);
   hearBoard(f);
   BOARD.pace = 1;
   f.title = 'The stream game';
@@ -643,7 +691,7 @@ function showBoard(doc, age = doc?.age ?? null) {
           if (r.ghostPace && pace !== (BOARD.pace ?? 1)) { BOARD.pace = pace; pos = r.ghostPace(pace, pos); }
           // Arena: one steady, slightly brisk speed (the runner releases moves at this pace:
           // awbw-bot exhibit anim_speed), never a rush to catch up.
-          if (last) pos += ((now - last) / 1000) * (FAST ? Math.max(FAST, BOARD.next && !EXHIB ? 3 : 0) : EXHIB ? ARENA_SPEED : BOARD.next ? 3 : 1);
+          if (last) pos += ((now - last) / 1000) * (BOARD.fast ? Math.max(BOARD.fast, BOARD.next && !EXHIB ? 3 : 0) : EXHIB ? ARENA_SPEED : BOARD.next ? 3 : 1);
           last = now;
           const at = Math.min(pos, r.duration);
           r.renderAt(at);
