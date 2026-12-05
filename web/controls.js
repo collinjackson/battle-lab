@@ -15,7 +15,11 @@ export const CONTROLS = `      <button id="speaker" class="icon speaker" aria-pr
             <button role="tab" data-pane="sound" aria-selected="false">Sound</button>
           </div>
           <div class="pane" data-pane="look">
-          <label class="row">Theme <select id="s-theme"><option value="auto">Auto</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+          <label class="row">Theme <select id="s-theme"><option value="auto">System</option><option value="light">Light</option><option value="dark">Dark</option>
+            <optgroup label="Armies"><option value="os">Orange Star</option><option value="bm">Blue Moon</option><option value="ge">Green Earth</option><option value="yc">Yellow Comet</option><option value="bh">Black Hole</option><option value="army">Auto (army to move)</option></optgroup>
+            <optgroup label="More"><option value="nord">Nord</option><option value="tokyo">Tokyo Night</option></optgroup></select></label>
+          <label class="row">Dim map (GBA tone) <input type="checkbox" id="s-dim"></label>
+          <p class="hint">Alt+T switches between your theme and System. Army themes and Dim map adapted from <a href="https://greasyfork.org/en/scripts/608154-awbw-colorschemes-themes">AWBW Colorschemes &amp; Themes</a> by TheFineMelody (MIT).</p>
           <hr style="border:0;border-top:1px solid var(--line);margin:2px 0">
           <label class="row">Tileset <select id="s-art"><option value="awbw">AWBW</option><option value="libaw">libaw</option></select></label>
           <label class="row">Animate <input type="checkbox" id="s-anim"></label>
@@ -53,12 +57,34 @@ export const isDark = () => document.documentElement.dataset.theme === 'dark' ||
 let onTheme = () => {};
 /** Sets the theme (not saved; the menu saves it). libaw's viewers (the board, the reel) take the
  *  same theme for their menus, tips and captions. */
+// Palettes (lab.css data-palette): each with its scheme, which libaw's viewers and the board's
+// margin take. 'army' follows the army to move (followArmy) in the system's scheme.
+export const PALETTES = { os: 'light', yc: 'light', bm: 'dark', ge: 'dark', bh: 'dark', nord: 'dark', tokyo: 'dark' };
+// Every army's nearest of the five army palettes, for Auto (army to move).
+const ARMY_PALETTE = { os: 'os', rf: 'os', ab: 'os', pc: 'os', bd: 'yc', yc: 'yc', uw: 'yc', bm: 'bm', ci: 'bm', aa: 'bm', tg: 'bm',
+  ge: 'ge', js: 'ge', ar: 'ge', bh: 'bh', pl: 'bh', ne: 'bh', gs: 'bh', sc: 'bh', wn: 'bh' };
+let themeChoice = 'auto';
 export function setTheme(t, first = false) {
-  const was = isDark();
-  if (t === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t;
+  const was = isDark(), r = document.documentElement;
+  if (!(t in PALETTES) && !['auto', 'light', 'dark', 'army'].includes(t)) t = 'auto';
+  themeChoice = t;
+  const scheme = PALETTES[t] ?? (t === 'light' || t === 'dark' ? t : null);
+  if (scheme) r.dataset.theme = scheme; else delete r.dataset.theme;
+  if (PALETTES[t]) r.dataset.palette = t; else if (t !== 'army') delete r.dataset.palette;
+  r.classList.toggle('army-follow', t === 'army');
+  if (t === 'army' && armyNow) followArmy(armyNow);
   $('s-theme').value = t;
   onTheme(t, first || isDark() !== was);
-  for (const f of document.querySelectorAll('iframe')) if (f.src.includes('/libaw/')) f.contentWindow?.postMessage({ type: 'libaw-theme', theme: t }, location.origin);
+  const lt = scheme ?? 'auto';
+  for (const f of document.querySelectorAll('iframe')) if (f.src.includes('/libaw/')) f.contentWindow?.postMessage({ type: 'libaw-theme', theme: lt }, location.origin);
+}
+/** The army whose turn the board shows (an AWBW country code): Auto (army to move) takes its palette. */
+let armyNow = null;
+export function followArmy(code) {
+  armyNow = code || null;
+  if (themeChoice !== 'army') return;
+  const p = ARMY_PALETTE[armyNow];
+  if (p) document.documentElement.dataset.palette = p; else delete document.documentElement.dataset.palette;
 }
 /** cb(theme, flipped): the page repaints around the board (flipped: light and dark swapped). */
 export function initTheme(cb) {
@@ -66,7 +92,18 @@ export function initTheme(cb) {
   let theme = 'auto';
   try { theme = localStorage.getItem('battle-lab-theme') || 'auto'; } catch {}
   setTheme(theme, true);
-  $('s-theme').onchange = () => { try { localStorage.setItem('battle-lab-theme', $('s-theme').value); } catch {} setTheme($('s-theme').value); };
+  const choose = (t) => { try { localStorage.setItem('battle-lab-theme', t); if (t !== 'auto') localStorage.setItem('battle-lab-theme-last', t); } catch {} setTheme(t); };
+  $('s-theme').onchange = () => choose($('s-theme').value);
+  // Alt+T: your theme and System, back and forth (not while typing).
+  addEventListener('keydown', (e) => {
+    if (!e.altKey || e.ctrlKey || e.metaKey || e.code !== 'KeyT') return;
+    const el = document.activeElement;
+    if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
+    e.preventDefault();
+    let last = 'dark';
+    try { last = localStorage.getItem('battle-lab-theme-last') || last; } catch {}
+    choose(themeChoice === 'auto' ? last : 'auto');
+  });
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if ($('s-theme').value === 'auto') onTheme('auto', true); });
 }
 
@@ -153,23 +190,27 @@ export function initSound({ boardTheme = () => {} } = {}) {
 export function initLook(onChange = () => {}) {
   // HP bars are off by default (players preferred AWBW's numbers, 2026-11-26). Settings saved before
   // then (v < 2) always had hp: true, so that one is dropped from them.
-  const LOOK_DEFAULT = { art: 'awbw', anim: true, shoals: 'custom', hp: false, camera: false, cloud: true, fast: 'auto', ghost: true, tip: true, v: 2 };
+  const LOOK_DEFAULT = { art: 'awbw', anim: true, shoals: 'custom', hp: false, camera: false, cloud: true, dim: false, fast: 'auto', ghost: true, tip: true, v: 2 };
   let look = { ...LOOK_DEFAULT };
   try {
     const saved = JSON.parse(localStorage.getItem('battle-lab-look') || '{}');
     if (!(saved.v >= 2)) delete saved.hp;
     Object.assign(look, saved, { v: 2 });
   } catch {}
-  const ctl = { art: $('s-art'), anim: $('s-anim'), shoals: $('s-shoals'), hp: $('s-hp'), camera: $('s-camera'), cloud: $('s-cloud'), fast: $('s-fast'), ghost: $('s-ghost'), tip: $('s-tip') };
+  const ctl = { art: $('s-art'), anim: $('s-anim'), shoals: $('s-shoals'), hp: $('s-hp'), camera: $('s-camera'), cloud: $('s-cloud'), dim: $('s-dim'), fast: $('s-fast'), ghost: $('s-ghost'), tip: $('s-tip') };
   function syncMenu() {
     for (const [k, c] of Object.entries(ctl)) c[c.type === 'checkbox' ? 'checked' : 'value'] = look[k];
     ctl.anim.disabled = ctl.shoals.disabled = look.art !== 'awbw';
   }
   syncMenu();
+  // Dim map: a filter on the board's frame (lab.css), no redraw.
+  const dim = () => { if (look.dim) document.documentElement.dataset.dim = '1'; else delete document.documentElement.dataset.dim; };
+  dim();
   for (const [k, c] of Object.entries(ctl)) c.onchange = () => {
     look[k] = c.type === 'checkbox' ? c.checked : c.value;
     try { localStorage.setItem('battle-lab-look', JSON.stringify(look)); } catch {}
     syncMenu();
+    if (k === 'dim') return dim();
     onChange(k);   // the page redraws its board with them
   };
   return look;

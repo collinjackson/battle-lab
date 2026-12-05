@@ -11,7 +11,7 @@
 // that just ended and isn't on the mirror yet comes from the relay's own copy (the turns it kept
 // following it, or loaded once from AWBW: the socket says "finished" and the page asks again).
 import { matchup, roster, outcome, teamsOf, teamName, brainTeamNames, brainTag, isTeamGame, replayHref } from './recap-text.js';
-import { mountControls, initTheme, setTheme, initSound, initLook, initMenu } from './controls.js';
+import { mountControls, initTheme, setTheme, initSound, initLook, initMenu, followArmy } from './controls.js';
 import { themeURL, stepSounds } from './sound.js';
 
 const RELAY = (window.BATTLE_LAB_RELAY || '').replace(/\/$/, '');
@@ -457,7 +457,7 @@ function start(r) {
   // The theme changed on another Battle Lab page (their Settings): this page and libaw's viewer follow.
   addEventListener('storage', (e) => {
     if (e.key !== 'battle-lab-theme') return;
-    setTheme(e.newValue === 'light' || e.newValue === 'dark' ? e.newValue : 'auto');
+    setTheme(e.newValue || 'auto');
   });
   requestAnimationFrame(fxTick);
 }
@@ -468,6 +468,7 @@ function replayTheme(force = false) {
   const G = gw()?.__game;
   if (!G?.info) return;
   const i = G.info(), p = i.players.find((x) => x.now);
+  if (p) followArmy(G.game.turns[i.turn]?.countries?.[p.id]);   // Theme: Auto (army to move)
   if (!p?.co) return;
   const pw = G.game.stateAt({ turn: i.turn, k: i.k })?.players?.find((x) => String(x.id) === String(i.player))?.power;
   sound.playTheme(themeURL(p.co, pw === 'S' ? 'scop' : pw === 'Y' ? 'cop' : null, sound.game), force);

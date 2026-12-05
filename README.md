@@ -60,7 +60,12 @@ plays fine without it.
   - Board: AWBW's art or libaw's, animated sprites, HP bars, the camera following the action.
   - Moves: Ghost Input-style arrows and cursor.
   - Sound: volumes, and the Dual Strike or Advance Wars 2 soundtrack.
-  - Theme: light, dark, or your system's.
+  - Theme: System, Light or Dark; the five army themes (Orange Star, Blue Moon, Green Earth,
+    Yellow Comet, Black Hole) or Auto (army to move), which follows the army whose turn it is; Nord
+    and Tokyo Night. Alt+T switches between yours and System. Army themes and Dim map adapted from
+    [AWBW Colorschemes & Themes](https://greasyfork.org/en/scripts/608154-awbw-colorschemes-themes)
+    by TheFineMelody (MIT).
+  - Dim map (GBA tone): the board a little darker and softer, like the GBA's screen.
 - **Commentary** (beside the board): the turn on the board, with each line as its move plays.
 - **Recaps** (beside Commentary, on both pages): a Short of each finished game, under a minute and
   vertical, newest first, for Battleground, the Arena or both. Each plays in place and links to the

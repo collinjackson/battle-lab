@@ -7,7 +7,7 @@
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <meta name="description" content="Bot vs bot Advance Wars games played off AWBW, live on libaw's board, with commentary on each turn and the bots' leaderboard.">
 <link rel="stylesheet" href="/lab.css">
-<script>try { const t = localStorage.getItem('battle-lab-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch {}</script>
+<script>try { const t = localStorage.getItem('battle-lab-theme'), r = document.documentElement, P = { os: 'light', yc: 'light', bm: 'dark', ge: 'dark', bh: 'dark', nord: 'dark', tokyo: 'dark' }; if (t === 'light' || t === 'dark') r.dataset.theme = t; else if (P[t]) { r.dataset.theme = P[t]; r.dataset.palette = t; } if (JSON.parse(localStorage.getItem('battle-lab-look') || '{}').dim) r.dataset.dim = '1'; } catch {}</script>
 </head>
 <body data-page="exhibition">
 <header>

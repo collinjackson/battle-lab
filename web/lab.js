@@ -2,7 +2,7 @@
 // cards. index.html is the Battleground game (Twitch chat, market, leaderboards); exhibition.html
 // is a bot game played off AWBW (seats and commentary, js in exhibition.js). <body data-page> says which.
 import { themeURL, stepSounds } from './sound.js';
-import { mountControls, initTheme, initSound, initLook, initMenu, isDark } from './controls.js';
+import { mountControls, initTheme, initSound, initLook, initMenu, isDark, followArmy } from './controls.js';
 export const RELAY = (window.BATTLE_LAB_RELAY || '').replace(/\/$/, '');   // the relay (Cloud Run); '' = this server
 const $ = (id) => document.getElementById(id);
 // What a page adds: hooks.players(players, stats) draws the seat panel itself.
@@ -579,6 +579,7 @@ function showBoard(doc, age = doc?.age ?? null) {
   }
   BOARD.next = null; BOARD.nextAt = null;
   BOARD.doc = doc;
+  if (doc && !doc.none) followArmy(codeOf(doc.player, doc.countries?.[doc.player]));   // Theme: Auto (army to move)
   if (own) { BOARD.ownState = null; ownCards(); }
   else if (!state?.game) render();
   $('gameover').hidden = true;

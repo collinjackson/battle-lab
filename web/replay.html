@@ -13,7 +13,7 @@
 <meta property="og:url" content="https://battle-lab-pi.vercel.app/custom">
 <meta name="twitter:card" content="summary">
 <link rel="stylesheet" href="/lab.css">
-<script>try { const t = localStorage.getItem('battle-lab-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch {}</script>
+<script>try { const t = localStorage.getItem('battle-lab-theme'), r = document.documentElement, P = { os: 'light', yc: 'light', bm: 'dark', ge: 'dark', bh: 'dark', nord: 'dark', tokyo: 'dark' }; if (t === 'light' || t === 'dark') r.dataset.theme = t; else if (P[t]) { r.dataset.theme = P[t]; r.dataset.palette = t; } if (JSON.parse(localStorage.getItem('battle-lab-look') || '{}').dim) r.dataset.dim = '1'; } catch {}</script>
 <style>
   /* The replay page: the board fills its column (any map fits), the timeline and controls under
      it; on the right the game's card and the moment shown. */
