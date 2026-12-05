@@ -26,6 +26,7 @@ const ROLLOFF = new Set(['APC', 'Anti-Air', 'Artillery', 'B-Copter', 'Black Bomb
 // libaw's unit names that differ from AWBW's.
 const ALIAS = { Missiles: 'Missile', Rockets: 'Rocket' };
 
+const isPowerTheme = (url) => /co-power|battle-loop/.test(String(url ?? ''));
 const coKey = (co) => String(co ?? '').toLowerCase().replace(/[^a-z]/g, '');
 
 // The CC0 soundtracks (web/music/cc0, see its README): one theme for play, the tense one for a power.
@@ -97,6 +98,7 @@ export class Sound {
     this.enabled = false; this.vol = { music, sfx }; this.game = game;
     this.effects = effects === 'cc0' ? 'cc0' : 'game';   // which effects: the game's, or CC0 stand-ins
     this.track = null; this.trackURL = null;
+    this.pending = null;   // the theme to play once the one playing has played through (playTheme)
     this.ctx = null; this.gain = null; this.buffers = new Map(); this.live = new Set();
     this.pool = []; this.useElements = false;
     this.recent = new Map();   // effect name -> when it last started (play: no pile-ups)
@@ -113,7 +115,9 @@ export class Sound {
       this.gain.gain.value = this.vol.sfx;
       this.ctx.resume?.();
     } catch { this.useElements = true; }
-    if (this.trackURL) this.playTheme(this.trackURL, true);
+    const u = this.pending ?? this.trackURL;
+    this.pending = null;
+    if (u) this.playTheme(u, true);
   }
 
   off() {
@@ -134,14 +138,30 @@ export class Sound {
     if (kind === 'sfx' && this.gain) this.gain.gain.value = v;
   }
 
-  /** Loop a theme (by URL); the same URL keeps playing. */
+  /** Loop a theme (by URL); the same URL keeps playing. A theme plays through at least once: a
+   *  new one (not forced) waits for the end of its first play, then takes over (a power's theme
+   *  cuts in at once). Turns can be far shorter than a theme (the Arena's bots, 8 seats: each
+   *  seat's CO theme came on for a few seconds, 2026-12-05). */
   playTheme(url, force = false) {
+    if (url && url === this.trackURL && this.pending) { this.pending = null; if (this.track) this.track.loop = true; }   // back to the one playing: it carries on
+    if (url && url !== this.trackURL && !force && this.enabled && this.track && !this.track.paused && !isPowerTheme(url) && this.firstPlayLeft() > 0) {
+      this.pending = url; this.track.loop = false;   // 'ended' (below) plays it
+      return;
+    }
     if (!url || (url === this.trackURL && !force && this.track && !this.track.paused)) { this.trackURL = url; return; }
-    this.trackURL = url;
+    this.trackURL = url; this.pending = null;
     if (!this.enabled) return;
     const old = this.track;
     const a = new Audio(url);
     a.loop = true; a.volume = this.vol.music;
+    // Whether it has played through once yet (looping wraps currentTime back to the start).
+    a._last = 0; a._through = false;
+    a.addEventListener('timeupdate', () => { if (a.currentTime < a._last - 1) a._through = true; a._last = a.currentTime; });
+    a.addEventListener('ended', () => {
+      if (this.track !== a) return;
+      const next = this.pending; this.pending = null;
+      if (next) this.playTheme(next, true); else { a.loop = true; a.play().catch(() => {}); }
+    });
     a.onerror = () => {   // no such theme on this soundtrack: try the other one, then stay quiet
       if (url.includes('/aw-ds/')) this.playTheme(url.replace('/aw-ds/', '/aw2/'), true);
     };
@@ -164,6 +184,13 @@ export class Sound {
     go();
     if (old) { old.pause(); old.removeAttribute('src'); old.load(); }   // release its player
     this.track = a;
+  }
+
+  /** Seconds left in the theme's first play (0 once it has played through, or if unknown). */
+  firstPlayLeft() {
+    const a = this.track;
+    if (!a || a._through || !isFinite(a.duration) || !a.duration) return 0;
+    return Math.max(0, a.duration - a.currentTime);
   }
 
   /** The effects to play: 'game' or 'cc0'. */

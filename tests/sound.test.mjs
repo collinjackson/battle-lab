@@ -56,3 +56,38 @@ for (const g of ['cc0-march', 'cc0-retro']) {
 }
 assert.equal(themeURL(null, null, 'cc0-march'), null);
 assert.ok(themeURL('Sami', null, 'DS').startsWith(B));
+
+// A theme plays through once before the next CO's takes over (a power's cuts in at once).
+{
+  const { Sound } = await import('../web/sound.js');
+  class FakeAudio {
+    constructor(src) { this.src = src; this.paused = true; this.loop = false; this.currentTime = 0; this.duration = 100; this.on = {}; FakeAudio.made.push(this); }
+    addEventListener(k, f) { (this.on[k] ||= []).push(f); }
+    play() { this.paused = false; return Promise.resolve(); }
+    pause() { this.paused = true; }
+    removeAttribute() {} load() {}
+    fire(k) { for (const f of this.on[k] ?? []) f(); }
+  }
+  FakeAudio.made = [];
+  globalThis.Audio = FakeAudio;
+  const s = new Sound(); s.enabled = true;
+  const a = themeURL('Andy'), b = themeURL('Sami'), c = themeURL('Max'), pw = themeURL('Sami', 'cop');
+  s.playTheme(a);
+  const first = s.track;
+  first.currentTime = 10; first.fire('timeupdate');
+  s.playTheme(b);
+  assert.equal(s.track, first, 'the next theme waits');
+  assert.equal(s.pending, b); assert.equal(first.loop, false);
+  s.playTheme(a);
+  assert.equal(s.pending, null, 'back to the one playing: it carries on'); assert.equal(first.loop, true);
+  s.playTheme(c);
+  first.fire('ended');
+  assert.equal(s.trackURL, c, 'the waiting theme takes over at the end'); assert.notEqual(s.track, first);
+  const second = s.track;
+  second.currentTime = 99; second.fire('timeupdate'); second.currentTime = 1; second.fire('timeupdate');   // looped: played through
+  s.playTheme(a);
+  assert.equal(s.trackURL, a, 'once played through, a new theme comes on at once');
+  s.playTheme(pw);
+  assert.equal(s.trackURL, pw, 'a power theme cuts in');
+}
+console.log('sound ok (play-through)');

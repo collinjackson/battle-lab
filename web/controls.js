@@ -92,9 +92,10 @@ export function initSound({ boardTheme = () => {} } = {}) {
   let wokeAt = 0;
   function wakeSound() { if (sound.enabled && $('speaker').classList.contains('blocked')) wokeAt = Date.now(); if (!sound.enabled) return;
     sound.ctx?.resume?.();
-    // The theme held back after a reload is already at its old spot: play that one.
+    // The theme held back after a reload is already at its old spot: play that one. One already
+    // playing carries on (a click on the board restarted it from the top).
     if (sound.track?.paused && sound.track.src) sound.track.play().then(() => sound.onBlocked(false), () => {});
-    else boardTheme(true);
+    else if (!sound.track || sound.track.paused) boardTheme(true);
   }
   // Held back (the browser lets a site play sound only after a click, unless it has played a lot there
   // before, as Twitch has): as Twitch does, the speaker shows muted and "Click to unmute" shows over
