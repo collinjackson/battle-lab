@@ -29,7 +29,7 @@ def main():
     s = js[js.index('"terrain/aw2/":{'):]
     out = {"sheet": SITE + "terrain_spritesheet.png", "width": width, "height": height, "tiles": {}}
     for weather in ("clear", "rain", "snow"):
-        a = s.index(f"{weather}:{{"); b = s.index("}},", a)
+        a = s.index(f"{weather}:{{"); b = s.index("}},", a) + 1   # keep the last entry's closing brace
         out["tiles"][weather] = {n: [int(x), int(y), int(w), int(h)] for n, x, y, w, h in
                                  re.findall(r"([a-z0-9]+):\{x:(\d+),y:(\d+),w:(\d+),h:(\d+)\}", s[a:b])}
     f = Path(__file__).resolve().parent.parent / "web/awbw-water.json"
