@@ -3,6 +3,7 @@
 // is a bot game played off AWBW (seats and commentary, js in exhibition.js). <body data-page> says which.
 import { themeURL, stepSounds } from './sound.js';
 import { mountControls, initTheme, initSound, initLook, initMenu, isDark, followArmy } from './controls.js';
+import { initBoardBar } from './boardbar.js';
 export const RELAY = (window.BATTLE_LAB_RELAY || '').replace(/\/$/, '');   // the relay (Cloud Run); '' = this server
 const $ = (id) => document.getElementById(id);
 // What a page adds: hooks.players(players, stats) draws the seat panel itself.
@@ -384,17 +385,17 @@ export function rulesOf(doc) {
   if (!s) return [];
   const out = [];
   const maxDays = ex.max_days ?? s.max_days ?? null;
-  if (maxDays) out.push(`Day limit ${maxDays}: ${ex.day_limit_rule ?? (EXHIB ? 'most properties wins (a tie is a draw)' : 'as AWBW decides it')}`);
-  if (s.unit_limit != null) out.push(`Unit limit ${s.unit_limit} per army`);
+  if (maxDays) out.push(`Day limit ${maxDays}${ex.day_limit_rule ? ` (${ex.day_limit_rule})` : EXHIB ? ' (most properties wins)' : ''}`);
+  if (s.unit_limit != null) out.push(`Unit limit ${s.unit_limit}`);
   else if (EXHIB) out.push('No unit limit');
-  if (s.funds_per_property != null) out.push(`${gold(s.funds_per_property)} funds per property`);
-  if (s.capture_limit) out.push(`Capture limit ${s.capture_limit} properties`);
-  out.push(s.fog ? (EXHIB ? 'Fog of war (each bot sees only its own view; you see everything)' : 'Fog of war') : 'No fog');
+  if (s.funds_per_property != null) out.push(`${gold(s.funds_per_property)} G per property`);
+  if (s.capture_limit) out.push(`Capture limit ${s.capture_limit}`);
+  out.push(s.fog ? 'Fog' : 'No fog');
   const ps = s.players ?? [], teams = new Map();
   for (const p of ps) { const t = p.team ?? p.id; teams.set(t, (teams.get(t) ?? 0) + 1); }
-  if (ps.length) out.push(teams.size === ps.length ? (ps.length === 2 ? '1 vs 1' : `Free for all, ${ps.length} armies`)
-    : `Teams: ${[...teams.values()].join(' vs ')}`);
-  if (s.powers === false) out.push('CO powers off');
+  if (ps.length) out.push(teams.size === ps.length ? (ps.length === 2 ? '1v1' : `FFA, ${ps.length} armies`)
+    : `Teams ${[...teams.values()].join('v')}`);
+  if (s.powers === false) out.push('Powers off');
   if (s.weather_setting && s.weather_setting !== 'clear') out.push(`Weather: ${s.weather_setting}`);
   return out;
 }
@@ -542,12 +543,18 @@ const look = initLook(() => {
   try { render(); } catch {}   // the player cards' colours
 });
 const closeMenu = initMenu();
+// Under the board: zoom, and on the Arena a rewind (boardbar.js).
+const liveFrame = () => document.querySelector('#view-board iframe:not(.leaving)');
+const BAR = $('stage') ? initBoardBar({ stage: $('stage'), rewind: EXHIB, relay: RELAY, look, liveFrame,
+  bg: () => getComputedStyle(document.documentElement).getPropertyValue('--board').trim() || '#0b0d11',
+  onFrame: (f) => { f.contentDocument?.addEventListener('pointerdown', closeMenu); f.contentDocument?.addEventListener('pointerdown', wakeSound, { once: true }); } }) : null;
 const lookParams = (doc = BOARD.doc) => `art=${look.art}&face=sides&pad=even&anim=${look.anim ? 1 : 0}&shoals=${look.shoals}&hp=${look.hp ? 'bars' : ''}&camera=${look.camera ? 1 : ''}${EXHIB && look.cloud ? '&cloud=1' : ''}&ghost=${look.ghost && !fastFor(doc) ? 1 : ''}${fastFor(doc) ? `&overlap=${FAST_OVERLAP}` : ''}${look.tip ? '' : '&tip=0'}&armies=${armiesParam(doc)}` +
   `&water=${encodeURIComponent(location.origin + '/awbw-water.json')}`;
 // age: seconds since the relay made the board (null if unknown). A page that has just opened
 // starts the turn that far in, as if it had been watching, or on its end.
 function showBoard(doc, age = doc?.age ?? null) {
   const got = Date.now();
+  BAR?.take(doc);   // rewound: the live game's turns keep coming in
   if (doc?.own && doc.game && !own) enterOwn(doc.game);
   const onStream = state?.game?.game_id;   // a board from an earlier game waits for the new one's
   // (Battleground only: the Arena has no stream game, its newest game is the one to show. Its
@@ -644,9 +651,10 @@ function showBoard(doc, age = doc?.age ?? null) {
   BOARD.loading = Date.now();
   f.onload = () => {
     const css = f.contentDocument?.createElement('style');
-    if (css) { css.textContent = '.screen svg{width:100vw;height:100vh}html,body,.screen{margin:0;overflow:hidden}.fx-power-bar,.fx-power{display:none}'; f.contentDocument.head.appendChild(css); }
+    if (css) { css.textContent = '.screen svg{width:100vw;height:100vh}html,body,.screen{margin:0;padding:0;overflow:hidden}.fx-power-bar,.fx-power,.fit{display:none!important}'; f.contentDocument.head.appendChild(css); }   // zoom and Fit: the bar under the board
     boardBackground();
     boardShape(f);
+    BAR?.hook(f); BAR?.zoomUi();
     f.contentDocument?.addEventListener('pointerdown', closeMenu);
     f.contentDocument?.addEventListener('pointerdown', wakeSound, { once: true });
     // The turn plays once, with its sounds, then the board holds its end until the next turn

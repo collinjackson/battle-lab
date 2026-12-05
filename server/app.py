@@ -1083,6 +1083,8 @@ def make_app(store=None, background=True):
     app.router.add_get("/battleground.js", page_file("battleground.js"))
     app.router.add_get("/recaps.js", page_file("recaps.js"))
     app.router.add_get("/controls.js", page_file("controls.js"))
+    app.router.add_get("/boardbar.js", page_file("boardbar.js"))
+    app.router.add_get("/arena-game.js", page_file("arena-game.js"))
     app.router.add_get("/replay.js", page_file("replay.js"))
     app.router.add_get("/recap-text.js", page_file("recap-text.js"))
     app.router.add_get("/tab-memory.js", page_file("tab-memory.js"))

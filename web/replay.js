@@ -13,6 +13,7 @@
 import { matchup, roster, outcome, teamsOf, teamName, brainTeamNames, brainTag, isTeamGame, replayHref } from './recap-text.js';
 import { mountControls, initTheme, setTheme, initSound, initLook, initMenu, followArmy } from './controls.js';
 import { themeURL, stepSounds } from './sound.js';
+import { fetchArenaGame, withTurn, viewerParams, viewerCss } from './arena-game.js';
 
 const RELAY = (window.BATTLE_LAB_RELAY || '').replace(/\/$/, '');
 const q = new URLSearchParams(location.search);
@@ -208,7 +209,7 @@ async function arena() {
   $('r-title').textContent = 'Arena game';
   loading('Loading the Arena game…');
   let doc;
-  try { doc = await fetch(`${RELAY}/exhibition-game.json`, { cache: 'no-store' }).then((r) => r.json()); }
+  try { doc = await fetchArenaGame(RELAY); }
   catch { fail('Couldn’t reach Battle Lab’s server. Check your connection and try again.'); return null; }
   if (!doc?.turns?.length) { fail('No Arena game is being played right now: the next one starts soon, on the Arena page.'); return null; }
   LIVE.doc = doc;
@@ -225,16 +226,14 @@ function arenaFollow(game) {
       if (Number(b.game) > Number(game)) { LIVE.ended = true; LIVE.ws?.close(); liveState('over', 'This game is over, and the Arena has moved on to the next one: reload for it, or watch it on the Arena page.'); }
       return;
     }
-    const turns = LIVE.doc.turns.slice(), i = turns.findIndex((t) => t.turn === b.turn);
-    if (i >= 0) turns[i] = b;
-    else if (!turns.length || b.turn > turns[turns.length - 1].turn) turns.push(b);
-    else return;
-    LIVE.doc = { ...LIVE.doc, turns }; LIVE.dirty = true;
+    const doc = withTurn(LIVE.doc, b);
+    if (!doc) return;
+    LIVE.doc = doc; LIVE.dirty = true;
     liveApply();
     if (b.over) { LIVE.ended = true; LIVE.ws?.close(); liveState('over', 'The game is over: every turn is here.'); }
   };
   // After a dropped connection, the turns missed meanwhile come from the relay's copy.
-  const resync = () => fetch(`${RELAY}/exhibition-game.json`, { cache: 'no-store' }).then((r) => r.json()).then((d) => {
+  const resync = () => fetchArenaGame(RELAY).then((d) => {
     if (String(d?.meta?.game) !== String(game)) return take(d?.turns?.at(-1));
     LIVE.doc = { ...LIVE.doc, turns: d.turns }; LIVE.dirty = true; liveApply();
     if (d.meta.over) { LIVE.ended = true; LIVE.ws?.close(); liveState('over', 'The game is over: every turn is here.'); }
@@ -395,10 +394,7 @@ function landing() {
 // The viewer's address: the game, the board's settings, and where to open (at: {turn, k, view, speed}).
 function boardSrc(at) {
   const { r, game } = SRC;
-  const p = new URLSearchParams({ capture: '1', art: look.art, face: 'sides', pad: 'even', anim: look.anim ? '1' : '0', shoals: look.shoals,
-    hp: look.hp ? 'bars' : '', camera: look.camera ? '1' : '', ghost: look.ghost ? '1' : '', wheel: 'zoom', water: `${location.origin}/awbw-water.json`,
-    theme: document.documentElement.dataset.theme || 'auto', game });
-  if (!look.tip) p.set('tip', '0');
+  const p = viewerParams(look, game);
   if (at) {
     p.set('turn', String(at.turn + 1)); p.set('step', String(at.k));
     if (at.view) p.set('view', at.view);
@@ -515,8 +511,7 @@ function heardMove(G) {
 // (the SVG keeps its shape, so any map fits) on the page's board colour.
 function paint(f) {
   const css = f.contentDocument?.getElementById('bl');
-  if (css) css.textContent = `.screen svg{width:100vw;height:100vh}html,body,.screen{margin:0;overflow:hidden;background:${boardBg()}}body{border:0!important}.stage{margin:0;padding:0;max-width:none}.screen{border-radius:0}`
-    + '#gamebar,#gamectl,#timeline,#days,.fit,.meta{display:none!important}.fx-power-bar,.fx-power{display:none}';
+  if (css) css.textContent = viewerCss(boardBg());
 }
 
 function hook(f, w, r) {

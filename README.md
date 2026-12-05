@@ -100,8 +100,7 @@ plays fine without it.
     User-Agent naming Battle Lab, and failures remembered for a while. When it's busy, the page
     says so; try again in a minute.
   - What it downloads stays in the relay's private store, and only the replay is served.
-- **The Arena's game in the replay viewer** (`/replay?arena=live`, "Open in the replay viewer" on
-  the Arena page): every turn of the game being played so far (the relay's
+- **The Arena's game in the replay viewer** (`/replay?arena=live`): every turn of the game being played so far (the relay's
   `/exhibition-game.json`), followed live, so you can rewind, step and scrub. Fog games are shown
   whole, as on the Arena page, with each seat's view a choice. The relay also keeps each finished
   turn in its store (`arena-turns/GAME/`), so a restart mid-game loses none of them.
@@ -119,9 +118,15 @@ plays fine without it.
   per property, capture limit, fog, teams, from the board's start and the Arena feed's
   `exhibition.max_days` / `exhibition.day_limit_rule`.
 - **Hover or tap a tile** to see what's on it. **Press and hold a unit** for its ranges.
-- **Zoom the board**: pinch it on a phone (or pinch a trackpad), then drag to look around; a double
-  tap or the **Fit** button shows the whole board again. Zoomed in, the camera stops following the
-  action until you press **Follow**.
+- **Zoom the board**: −, + and Fit in the bar under the board (never on it), a pinch on a phone or
+  trackpad, then drag to look around; a double tap also fits the whole board again. Zoomed in, the
+  camera stops following the action until you press Fit.
+- **Rewind** (Arena, the ⟲ button in the bar under the board): the game so far (the relay's
+  `/exhibition-game.json`) laid over the live board, with a scrubber, « ‹ › » (← → and Shift, too)
+  and **Live** (or Escape) to go back. The live board keeps playing underneath, and its new turns
+  join the rewound game as they come in. Same viewer and code as the replay page's `?arena=live`
+  (`web/arena-game.js`, `web/boardbar.js`). Battleground has no rewind: its relay keeps the stream
+  game's turns only for the recap's replay.
 
 ## How it works
 

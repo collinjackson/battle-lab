@@ -18,23 +18,21 @@ export const CONTROLS = `      <button id="speaker" class="icon speaker" aria-pr
           <label class="row">Theme <select id="s-theme"><option value="auto">System</option><option value="light">Light</option><option value="dark">Dark</option>
             <optgroup label="Armies"><option value="os">Orange Star</option><option value="bm">Blue Moon</option><option value="ge">Green Earth</option><option value="yc">Yellow Comet</option><option value="bh">Black Hole</option><option value="army">Auto (army to move)</option></optgroup>
             <optgroup label="More"><option value="nord">Nord</option><option value="tokyo">Tokyo Night</option></optgroup></select></label>
-          <label class="row">Dim map (GBA tone) <input type="checkbox" id="s-dim"></label>
-          <p class="hint">Alt+T switches between your theme and System. Army themes and Dim map adapted from <a href="https://greasyfork.org/en/scripts/608154-awbw-colorschemes-themes">AWBW Colorschemes &amp; Themes</a> by TheFineMelody (MIT).</p>
+          <label class="row" title="A darker, GBA-like tone">Dim map <input type="checkbox" id="s-dim"></label>
+          <p class="hint">Alt+T toggles. From <a href="https://greasyfork.org/en/scripts/608154-awbw-colorschemes-themes" title="AWBW Colorschemes &amp; Themes by TheFineMelody (MIT)">TheFineMelody's themes</a> (MIT).</p>
           <hr style="border:0;border-top:1px solid var(--line);margin:2px 0">
           <label class="row">Tileset <select id="s-art"><option value="awbw">AWBW</option><option value="libaw">libaw</option></select></label>
           <label class="row">Animate <input type="checkbox" id="s-anim"></label>
           <label class="row">Shoals <select id="s-shoals"><option value="custom">Custom</option><option value="classic">Classic</option></select></label>
           <label class="row">HP bars <input type="checkbox" id="s-hp"></label>
           <label class="row">Follow the action <input type="checkbox" id="s-camera"></label>
-          <label class="row">Fog cloud <input type="checkbox" id="s-cloud"></label>
-          <p class="hint">Arena fog games: a grey cloud over what the bot to move can't see, with the units under it dimmed. Bot games only; human games' fog is never shown.</p>
+          <label class="row" title="Arena fog games: clouds over what the bot to move can't see">Fog cloud <input type="checkbox" id="s-cloud"></label>
           <p class="hint">Drawn by <a href="https://github.com/collinjackson/libaw">libaw</a>'s replay viewer; these are its settings.</p>
           </div>
           <div class="pane" data-pane="moves" hidden>
           <label class="row">Ghost Input <input type="checkbox" id="s-ghost"></label>
           <p class="hint">A cursor plays each move as the player made it: the unit's range, the arrow along its path, its menu, and for an attack its targets. Inspired by <a href="https://greasyfork.org/en/scripts/604828-awbw-ghost-input">AWBW Ghost Input</a> by onetrickwolf, which does this live on AWBW.</p>
-          <label class="row">Fast turns <select id="s-fast"><option value="auto">Auto</option><option value="on">On</option><option value="off">Off</option></select></label>
-          <p class="hint">A player's moves run nearly at once, at twice the speed, attacks still one at a time, with no Ghost Input. Auto: on for Arena games of 4 or more bots.</p>
+          <label class="row" title="A player's moves overlap, at 2× speed, no Ghost Input. Auto: Arena games of 4+ bots">Fast turns <select id="s-fast"><option value="auto">Auto</option><option value="on">On</option><option value="off">Off</option></select></label>
           <label class="row">Terrain info <input type="checkbox" id="s-tip"></label>
           <p class="hint">Hovering or tapping a tile shows the unit on it and its terrain, with defence stars.</p>
           </div>

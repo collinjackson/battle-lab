@@ -358,4 +358,27 @@ th.num.sortable { padding-left: 10px; }
 @media (prefers-reduced-motion: reduce) { :root.army-follow body, :root.army-follow .card, :root.army-follow header, :root.army-follow .menu { transition: none; } }
 /* Dim map (GBA tone): the board a little darker and softer, like the GBA's screen. CSS filters run
    on the GPU (an SVG gamma filter over an animated iframe redraws on the CPU every frame). */
-:root[data-dim="1"] #view-board iframe, :root[data-dim="1"] #rview iframe { filter: brightness(.82) contrast(.96) saturate(.9); }
+:root[data-dim="1"] #view-board iframe, :root[data-dim="1"] #rview iframe, :root[data-dim="1"] .bb-hist iframe { filter: brightness(.82) contrast(.96) saturate(.9); }
+/* The bar under the board (boardbar.js): zoom, and on the Arena a rewind. Never on the board. */
+#stage.with-bar > #view-board { border-radius: 11px 11px 0 0; }
+.bbar { flex: none; display: flex; align-items: center; gap: 4px; height: 36px; padding: 0 6px; background: var(--panel); border-top: 1px solid var(--line); border-radius: 0 0 11px 11px; font-size: 12px; color: var(--muted); }
+.bbar button { font: 600 13px/1 system-ui, sans-serif; color: var(--ink); background: transparent; border: 1px solid transparent; border-radius: 6px; height: 26px; min-width: 26px; padding: 0 6px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
+.bbar button:hover:not([disabled]) { background: var(--chip); border-color: var(--line); }
+.bbar button[disabled] { opacity: .35; cursor: default; }
+.bbar button[hidden], .bbar [hidden] { display: none !important; }
+.bbar .bb-grow { flex: 1; }
+.bbar .bb-zoom { display: inline-flex; gap: 2px; flex: none; }
+.bbar .bb-rew { color: var(--muted); font-weight: 600; }
+.bbar .bb-rew:hover { color: var(--ink); }
+.bb-tl { display: flex; align-items: center; gap: 2px; flex: 1 1 auto; min-width: 0; }
+.bb-tl input[type=range] { flex: 1 1 auto; min-width: 40px; margin: 0 4px; accent-color: var(--accent); }
+.bb-tl .bb-at { flex: none; min-width: 3.6em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bbar .bb-live { color: var(--ink); border-color: var(--line); }
+.bbar .bb-live .dot { width: 7px; height: 7px; border-radius: 50%; border: 2px solid #e5484d; box-sizing: border-box; }   /* hollow: not live now; a click goes back */
+.bb-tl:not([hidden]) + .bb-grow { flex: 0 0 4px; }
+/* The rewound game, laid over the live board (which keeps playing underneath). */
+#stage .bb-hist { position: absolute; left: 0; right: 0; top: 0; bottom: 37px; z-index: 7; border-radius: 11px 11px 0 0; }
+@media (max-width: 520px) {
+  .bbar .bb-rew span, .bb-tl .bb-at { display: none; }
+  .bb-tl:not([hidden]) ~ .bb-zoom #bb-zin, .bb-tl:not([hidden]) ~ .bb-zoom #bb-zout { display: none; }   /* rewound on a phone: pinch zooms, Fit stays */
+}

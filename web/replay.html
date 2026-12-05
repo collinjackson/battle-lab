@@ -24,11 +24,10 @@
   #stage { padding: 0; overflow: hidden; }
   #stage > .view { flex: 1; min-height: 0; border-radius: 11px 11px 0 0; }
   .view .msg[hidden] { display: none; }
-  .zoom { position: absolute; right: 8px; bottom: 8px; z-index: 3; display: flex; gap: 4px; }
+  /* Zoom sits in the controls row, under the board, never on it. */
+  .zoom { display: inline-flex; gap: 2px; }
   .zoom[hidden] { display: none; }
-  .zoom button { font: 700 14px/1 system-ui, sans-serif; min-width: 32px; height: 30px; padding: 0 10px; color: #f7f8fa; background: rgba(16, 20, 28, .82);
-    border: 1px solid rgba(255, 255, 255, .25); border-radius: 8px; cursor: pointer; }
-  .zoom button:hover { background: rgba(16, 20, 28, .95); }
+  .zoom button { min-width: 30px; padding-left: 8px; padding-right: 8px; }
   .zoom button[disabled] { opacity: .45; cursor: default; }
   .rbar { flex: none; padding: 8px 12px 10px; background: var(--panel); border-top: 1px solid var(--line); border-radius: 0 0 11px 11px; }
   .tl { position: relative; height: 26px; }
@@ -205,11 +204,6 @@
     <div class="view" id="rview">
       <div class="msg" id="rmsg">Loading the game…</div>
       <div class="unmute" id="unmute" hidden aria-live="polite"><svg width="56" height="56" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5z" fill="currentColor"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg><span>Click to unmute</span></div>
-      <div class="zoom" id="zoom" hidden>
-        <button id="z-out" title="Zoom out (−)" aria-label="Zoom out">−</button>
-        <button id="z-in" title="Zoom in (+)" aria-label="Zoom in">+</button>
-        <button id="z-fit" title="The whole board (0)">Fit</button>
-      </div>
     </div>
     <div class="rbar" id="rbar" hidden>
       <div class="tl"><div class="turns" id="r-turns"></div><input id="r-scrub" type="range" min="0" max="0" value="0" aria-label="Turn and action"></div>
@@ -224,6 +218,7 @@
         <button id="r-end" title="Game end (End)" aria-label="Game end">⏭</button>
         <select id="r-speed" title="Speed" aria-label="Speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option></select>
         <span class="grow"></span>
+        <span class="zoom" id="zoom" hidden><button id="z-out" title="Zoom out (−)" aria-label="Zoom out">−</button><button id="z-in" title="Zoom in (+)" aria-label="Zoom in">+</button><button id="z-fit" title="Whole board (0)">Fit</button></span>
         <label><span>View as</span> <select id="r-view" aria-label="View as"></select></label>
       </div>
     </div>
