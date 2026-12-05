@@ -53,7 +53,9 @@ plays fine without it.
 
 - **Sound** (the speaker over the board): CO themes and unit sound effects, in step with the
   board, from the author of the Improved AWBW Music Player. Browsers need one click on the page
-  before they allow sound.
+  before they allow sound. Each theme plays through at least once before the next player's
+  takes over (a CO power's theme cuts in at once), so short turns don't flip the music every few
+  seconds.
 - **Settings** (the gear):
   - Board: AWBW's art or libaw's, animated sprites, HP bars, the camera following the action.
   - Moves: Ghost Input-style arrows and cursor.
@@ -93,6 +95,16 @@ plays fine without it.
     User-Agent naming Battle Lab, and failures remembered for a while. When it's busy, the page
     says so; try again in a minute.
   - What it downloads stays in the relay's private store, and only the replay is served.
+- **The Arena's game in the replay viewer** (`/replay?arena=live`, "Open in the replay viewer" on
+  the Arena page): every turn of the game being played so far (the relay's
+  `/exhibition-game.json`), followed live, so you can rewind, step and scrub. Fog games are shown
+  whole, as on the Arena page, with each seat's view a choice. The relay also keeps each finished
+  turn in its store (`arena-turns/GAME/`), so a restart mid-game loses none of them.
+- **Fast mode (experimental)**: add `?fast=1` to the Battleground or Arena address (`?fast=3` for 3×
+  speed; the default is 2×). A player's moves then run nearly at once, each a quarter second after
+  the last (libaw's `overlap`), as fast-paced videos of a turn show them; attacks and captures
+  stay one at a time, and Ghost Input is off. On the Arena the board still can't get ahead of the
+  game: the runner releases moves at its own pace, so a quick turn then holds until the next.
 - **Hover or tap a tile** to see what's on it. **Press and hold a unit** for its ranges.
 - **Zoom the board**: pinch it on a phone (or pinch a trackpad), then drag to look around; a double
   tap or the **Fit** button shows the whole board again. Zoomed in, the camera stops following the

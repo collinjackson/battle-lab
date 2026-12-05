@@ -14,6 +14,9 @@
   GET  /exhibition-reels.json  that game's turn reels' cards so far ({"game", "cards": [...]}, newest last)
   GET  /exhibition-reel.json?turn=N  one turn's reel: its storyboard with the picked moments and captions
   GET  /exhibition-leaderboard.json  the exhibition bots' leaderboard
+  GET  /exhibition-game.json  the exhibition game so far as a libaw game storyboard ({"format":
+                      "libaw-game", "turns": [each turn's last board], "meta": {game, map, players,
+                      day, over}}), gzipped: the replay page's ?arena=live, which then follows /ws
   GET  /arena         the Arena page (web/exhibition.html): bot games played off AWBW; /exhibition redirects here
   POST /exhibition/ingest  an external game feed pushed to the relay (EXHIBITION_TOKEN): the same
                       events as EXHIBITION_FEED's, one JSON object per line, with
@@ -433,14 +436,45 @@ class Hub:
         return round(time.time() - self.shown_at, 1) if self.shown_at else None
 
     # The exhibition feed (external games, e.g. bot vs bot off AWBW) ---------------------------
+    # Each finished turn's last board is also kept in the store (arena-turns/GAME/NNN.json), so a
+    # relay restart mid-game keeps the turns so far for the replay page and the game's recap.
+    def _ex_turns_read(self, game):
+        out = {}
+        try:
+            for n in self.store.list(f"arena-turns/{game}/"):
+                m = re.search(r"/(\d+)\.json$", n)
+                t = json.loads(self.store.read(n) or "null") if m else None
+                if isinstance(t, dict) and str(t.get("game")) == str(game):
+                    out[int(m.group(1))] = t
+        except Exception as e:
+            log(f"arena game {game}: kept turns unreadable:", e)
+        return out
+
+    def _ex_turn_write(self, b):
+        try:
+            self.store.write(f"arena-turns/{b['game']}/{int(b['turn']):04d}.json", json.dumps(b, separators=(",", ":")))
+        except Exception as e:
+            log(f"arena game {b.get('game')} turn {b.get('turn')}: not kept:", e)
+
     async def set_exhibition(self, doc):
-        if doc.get("game") != self.exhibition.get("game"):
+        loop = asyncio.get_running_loop()
+        prev = self.exhibition
+        if doc.get("game") != prev.get("game"):
             self.exhibition_chat = []
             self.exhibition_reels = {}
             self.exhibition_turns = {}
+            if doc.get("game") is not None and not doc.get("none"):
+                kept = await loop.run_in_executor(None, self._ex_turns_read, doc["game"])
+                for t, b in kept.items():
+                    self.exhibition_turns.setdefault(t, b)
         self.exhibition = doc; self.exhibition_at = time.time()
         if isinstance(doc.get("turn"), int) and doc.get("steps") is not None:
             self.exhibition_turns[doc["turn"]] = doc
+            # The turn before this board is over (a new turn, or a new game after it): keep it.
+            done = [prev] if prev.get("turn") != doc["turn"] or prev.get("game") != doc.get("game") else []
+            for b in done + ([doc] if doc.get("over") else []):
+                if b and b.get("game") is not None and isinstance(b.get("turn"), int):
+                    loop.run_in_executor(None, self._ex_turn_write, b)
         if doc.get("over") and doc.get("game"):   # the game is over: its recap Short
             self.recaps.enqueue("arena", doc["game"], [self.exhibition_turns[t] for t in sorted(self.exhibition_turns)])
         await self.send(json.dumps({"type": "exhibition", "board": doc, "age": 0}))
@@ -904,6 +938,36 @@ async def exhibition_ingest(r):
     return json_resp({"ok": True, "events": n, "used": used})
 
 
+def exhibition_game(hub):
+    """The exhibition game so far: every turn's last board the relay kept, as a libaw game storyboard."""
+    ex = hub.exhibition or {}
+    turns = [hub.exhibition_turns[t] for t in sorted(hub.exhibition_turns)]
+    if ex.get("none") or not turns:
+        return {"format": "libaw-game", "turns": [], "meta": {"game": ex.get("game")}}
+    last = turns[-1]
+    found = recaps.brains(turns)
+    players = recaps.with_brains(suggest._players(last), found)
+    return {"format": "libaw-game", "turns": turns,
+            "meta": {"game": last.get("game"), "map": (last.get("exhibition") or {}).get("map"), "players": players,
+                     "day": last.get("day"), "size": suggest._size(last), "over": bool(last.get("over"))}}
+
+
+async def exhibition_game_json(r):
+    """/exhibition-game.json, gzipped (a long game's turns run to megabytes as JSON). The gzip is
+    kept until the game moves on (a new turn or step), so many viewers cost one."""
+    import gzip
+    hub = r.app["hub"]
+    ex = hub.exhibition or {}
+    key = (ex.get("game"), ex.get("turn"), len(ex.get("steps") or []), bool(ex.get("over")), len(hub.exhibition_turns))
+    cached = getattr(hub, "_exgame", None)
+    if not cached or cached[0] != key:
+        doc = exhibition_game(hub)
+        data = await asyncio.get_running_loop().run_in_executor(None, lambda: gzip.compress(json.dumps(doc, separators=(",", ":")).encode(), 6))
+        cached = hub._exgame = (key, data)
+    return web.Response(body=cached[1], content_type="application/json",
+                        headers={"Content-Encoding": "gzip", "Cache-Control": "no-store"})
+
+
 async def exhibition_chat_json(r):
     hub = r.app["hub"]
     return json_resp({"game": hub.exhibition.get("game"), "lines": hub.exhibition_chat})
@@ -1000,6 +1064,7 @@ def make_app(store=None, background=True):
     app.router.add_get("/awbw-live/{gid}", awbw_live)
     app.router.add_get("/exhibition.json", exhibition_json)
     app.router.add_get("/exhibition-chat.json", exhibition_chat_json)
+    app.router.add_get("/exhibition-game.json", exhibition_game_json)
     app.router.add_get("/exhibition-leaderboard.json", exhibition_lb_json)
     app.router.add_get("/exhibition-reels.json", exhibition_reels_json)
     app.router.add_get("/exhibition-reel.json", exhibition_reel_json)
@@ -1017,6 +1082,7 @@ def make_app(store=None, background=True):
     app.router.add_get("/commentary.js", page_file("commentary.js"))
     app.router.add_get("/battleground.js", page_file("battleground.js"))
     app.router.add_get("/recaps.js", page_file("recaps.js"))
+    app.router.add_get("/controls.js", page_file("controls.js"))
     app.router.add_get("/replay.js", page_file("replay.js"))
     app.router.add_get("/recap-text.js", page_file("recap-text.js"))
     app.router.add_get("/tab-memory.js", page_file("tab-memory.js"))

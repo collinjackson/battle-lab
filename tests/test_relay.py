@@ -300,6 +300,39 @@ def test_exhibition_ingest_needs_the_token_and_rebroadcasts(tmp_path, monkeypatc
     asyncio.run(run())
 
 
+def test_exhibition_game_is_the_turns_so_far(tmp_path, monkeypatch):
+    from aiohttp.test_utils import TestClient, TestServer
+    seats = {"1": {"username": "Alpha", "engine": "search"}, "2": {"username": "Beta", "engine": "greedy"}}
+    start = {"width": 2, "height": 1, "players": [{"id": 1, "co": "Andy", "team": "A"}, {"id": 2, "co": "Sami", "team": "B"}]}
+    sb = lambda turn, steps, game=7: {"format": "libaw-storyboard", "game": game, "turn": turn, "day": 1 + turn // 2, "steps": steps,
+                                      "start": start, "names": {"1": "Alpha", "2": "Beta"}, "exhibition": {"map": "Two Tiles", "seats": seats}}
+
+    async def run():
+        monkeypatch.setattr(appmod, "EXHIBITION_TOKEN", "s3cret")
+        a = appmod.make_app(store=appmod.LocalStore(tmp_path), background=False)
+        auth = {"Authorization": "Bearer s3cret"}
+        async with TestClient(TestServer(a)) as c:
+            assert (await (await c.get("/exhibition-game.json")).json())["turns"] == []
+            for b in (sb(1, [{"type": "end"}]), sb(2, []), sb(2, [{"type": "end"}])):
+                await c.post("/exhibition/ingest", data=json.dumps({"type": "board", "board": b}), headers=auth)
+            r = await c.get("/exhibition-game.json")
+            assert r.status == 200 and r.headers.get("Access-Control-Allow-Origin") == "*"
+            g = await r.json()
+            assert g["format"] == "libaw-game" and [t["turn"] for t in g["turns"]] == [1, 2]
+            assert g["turns"][1]["steps"] == [{"type": "end"}], "each turn as its last board"
+            assert g["meta"]["map"] == "Two Tiles" and g["meta"]["game"] == 7
+            assert [(p["name"], p["brain"]) for p in g["meta"]["players"]] == [("Alpha", "search"), ("Beta", "greedy")]
+            await c.post("/exhibition/ingest", data=json.dumps({"type": "board", "board": sb(1, [], game=8)}), headers=auth)
+            assert [t["game"] for t in (await (await c.get("/exhibition-game.json")).json())["turns"]] == [8], "a new game starts over"
+        # A restart: game 7's finished turn was kept, and comes back when its boards do.
+        a = appmod.make_app(store=appmod.LocalStore(tmp_path), background=False)
+        async with TestClient(TestServer(a)) as c:
+            await c.post("/exhibition/ingest", data=json.dumps({"type": "board", "board": sb(3, [])}), headers=auth)
+            g = await (await c.get("/exhibition-game.json")).json()
+            assert [t["turn"] for t in g["turns"]] == [1, 2, 3]
+    asyncio.run(run())
+
+
 def test_arena_page_and_the_old_address_redirects(tmp_path):
     from aiohttp.test_utils import TestClient, TestServer
 

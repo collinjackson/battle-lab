@@ -16,7 +16,7 @@ import { themeURL, stepSounds } from './sound.js';
 
 const RELAY = (window.BATTLE_LAB_RELAY || '').replace(/\/$/, '');
 const q = new URLSearchParams(location.search);
-if (!q.get('id') && !q.get('game')) document.getElementById('nav-custom')?.setAttribute('aria-current', 'page');   // the Custom page (?awbw= or nothing)
+if (!q.get('id') && !q.get('game') && !q.get('arena')) document.getElementById('nav-custom')?.setAttribute('aria-current', 'page');   // the Custom page (?awbw= or nothing)
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter((k) => k != null && k !== '')); return e; };
 const BARRED = new RegExp('\\bfl' + 'ak', 'i');   // a CO Battle Lab never names
@@ -201,6 +201,54 @@ function liveState(state, why, ready) {
   if (state === 'lost') { n.replaceChildren(`${why ? `${why} ` : 'The live connection was lost. '}This is a snapshot: `, el('a', { href: location.href, textContent: 'reload for the latest' }), '.'); }
 }
 
+// ?arena=live: the Arena's game being played, every turn so far (the relay's /exhibition-game.json),
+// then followed on the relay's socket as the Arena page follows it: each board takes its turn's place.
+async function arena() {
+  $('r-kind').textContent = '🤖 Arena';
+  $('r-title').textContent = 'Arena game';
+  loading('Loading the Arena game…');
+  let doc;
+  try { doc = await fetch(`${RELAY}/exhibition-game.json`, { cache: 'no-store' }).then((r) => r.json()); }
+  catch { fail('Couldn’t reach Battle Lab’s server. Check your connection and try again.'); return null; }
+  if (!doc?.turns?.length) { fail('No Arena game is being played right now: the next one starts soon, on the Arena page.'); return null; }
+  LIVE.doc = doc;
+  const m = doc.meta ?? {};
+  if (!m.over) arenaFollow(m.game);
+  return { ...m, kind: 'arena', live: !m.over, days: m.day, players: (m.players ?? []).map((p) => ({ ...p, co: coName(p.co) })),
+           replay: URL.createObjectURL(new Blob([JSON.stringify(doc)], { type: 'application/json' })) };
+}
+function arenaFollow(game) {
+  const url = (RELAY || location.origin).replace(/^http/, 'ws') + '/ws';
+  const take = (b) => {
+    if (!b || b.none || !Array.isArray(b.steps)) return;
+    if (String(b.game) !== String(game)) {
+      if (Number(b.game) > Number(game)) { LIVE.ended = true; LIVE.ws?.close(); liveState('over', 'This game is over, and the Arena has moved on to the next one: reload for it, or watch it on the Arena page.'); }
+      return;
+    }
+    const turns = LIVE.doc.turns.slice(), i = turns.findIndex((t) => t.turn === b.turn);
+    if (i >= 0) turns[i] = b;
+    else if (!turns.length || b.turn > turns[turns.length - 1].turn) turns.push(b);
+    else return;
+    LIVE.doc = { ...LIVE.doc, turns }; LIVE.dirty = true;
+    liveApply();
+    if (b.over) { LIVE.ended = true; LIVE.ws?.close(); liveState('over', 'The game is over: every turn is here.'); }
+  };
+  // After a dropped connection, the turns missed meanwhile come from the relay's copy.
+  const resync = () => fetch(`${RELAY}/exhibition-game.json`, { cache: 'no-store' }).then((r) => r.json()).then((d) => {
+    if (String(d?.meta?.game) !== String(game)) return take(d?.turns?.at(-1));
+    LIVE.doc = { ...LIVE.doc, turns: d.turns }; LIVE.dirty = true; liveApply();
+    if (d.meta.over) { LIVE.ended = true; LIVE.ws?.close(); liveState('over', 'The game is over: every turn is here.'); }
+  }).catch(() => {});
+  let tries = 0;
+  const connect = () => {
+    const ws = LIVE.ws = new WebSocket(url);
+    ws.onopen = () => { if (tries) resync(); tries = 0; };
+    ws.onmessage = (e) => { let d; try { d = JSON.parse(e.data); } catch { return; } if (d.type === 'exhibition') take(d.board); };
+    ws.onclose = () => { if (LIVE.ended) return; tries++; setTimeout(() => { if (!LIVE.ended) connect(); }, Math.min(30000, 2000 * tries)); };
+  };
+  connect();
+}
+
 async function recap() {
   const id = q.get('id');
   if (!id) return q.get('game') ? { id: null, kind: q.get('kind') || 'arena', replay: q.get('game'), players: [] } : null;
@@ -249,6 +297,9 @@ if (q.has('awbw')) {
   const R = id ? await awbw(id) : null;
   if (!id) fail('That isn’t an AWBW game number.');
   else if (R) start(R);
+} else if (q.get('arena')) {
+  const R = await arena();
+  if (R) start(R);
 } else if (!q.get('id') && !q.get('game')) {
   landing();
 } else {
@@ -480,15 +531,16 @@ function hook(f, w, r) {
   const s0 = G.game.turns[0]?.start;
   if (s0) { size = `${s0.width}×${s0.height}`; meta(r); }
 
-  // Whose view. A fog game shows only what a player saw: no "All".
+  // Whose view. A fog game on AWBW shows only what a player saw: no "All". The Arena's fog games
+  // are shown whole, as on the Arena page (its boards hold every unit), each seat's view a choice.
   let views = G.viewers;
-  if (G.info().fog) views = views.filter((v) => v.pid != null);
+  if (G.info().fog && r.kind !== 'arena') views = views.filter((v) => v.pid != null);
   $('r-view').replaceChildren(...views.map((v) => el('option', { value: v.id, textContent: v.label })));
   $('r-view').value = views.some((v) => v.id === G.viewer.id) ? G.viewer.id : views[0]?.id;
   if ($('r-view').value !== G.viewer.id) G.setView($('r-view').value);
   $('r-view').onchange = () => G.setView($('r-view').value);
-  // A live game is only ever the spectator's view (AWBW sends nothing more), so no choice to offer.
-  $('r-view').closest('label').hidden = views.length < 2 || !!r.live;
+  // A live AWBW game is only ever the spectator's view (AWBW sends nothing more), so no choice to offer.
+  $('r-view').closest('label').hidden = views.length < 2 || (!!r.live && r.kind !== 'arena');
   $('r-speed').value = String(G.speed);
   $('r-speed').onchange = () => { const s = f.contentDocument.getElementById('g-speed'); s.value = $('r-speed').value; s.dispatchEvent(new Event('change')); };
 
