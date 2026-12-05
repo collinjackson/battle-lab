@@ -10,6 +10,12 @@ export const hooks = { players: null };
 export const PAGE = document.body.dataset.page || 'battleground';
 const EXHIB = PAGE === 'exhibition';
 const ARENA_SPEED = 1.5;   // the Arena's playback speed (bot games: the runner paces its feed to it)
+// Experimental fast mode (?fast=1, or ?fast=N for N× speed; default 2): a player's moves run nearly
+// at once, overlapped (libaw's &overlap), as the fast-paced videos of a turn show them, with no
+// Ghost Input (its cursor acts each move out one at a time). Attacks and captures stay one at a time.
+const FAST = (() => { const v = new URLSearchParams(location.search).get('fast'); if (v == null || v === '0') return 0; const n = Number(v); return n > 1 ? Math.min(n, 8) : 2; })();
+const FAST_OVERLAP = 0.25;   // seconds between the starts of overlapped moves
+if (FAST) console.info(`battle-lab: fast mode (${FAST}x, moves overlapped, no Ghost Input)`);
 // The parts both pages draw the same: sound and settings in the header, the board's frame.
 const VIEW = `<div class="view" id="view-board"><div class="cutin" id="cutin" aria-live="polite"><div class="band"><img alt=""><div class="pw"><small></small><span></span></div></div></div><div class="gameover" id="gameover" hidden><div><small>Game over</small><span></span></div></div><div class="msg" id="boardmsg">Loading the board…</div><div class="unmute" id="unmute" hidden aria-live="polite"><svg width="56" height="56" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5z" fill="currentColor"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg><span>Click to unmute</span></div></div>`;
 mountControls();
@@ -491,7 +497,7 @@ const look = initLook(() => {
   try { render(); } catch {}   // the player cards' colours
 });
 const closeMenu = initMenu();
-const lookParams = (doc = BOARD.doc) => `art=${look.art}&face=sides&pad=even&anim=${look.anim ? 1 : 0}&shoals=${look.shoals}&hp=${look.hp ? 'bars' : ''}&camera=${look.camera ? 1 : ''}&ghost=${look.ghost ? 1 : ''}${look.tip ? '' : '&tip=0'}&armies=${armiesParam(doc)}` +
+const lookParams = (doc = BOARD.doc) => `art=${look.art}&face=sides&pad=even&anim=${look.anim ? 1 : 0}&shoals=${look.shoals}&hp=${look.hp ? 'bars' : ''}&camera=${look.camera ? 1 : ''}&ghost=${look.ghost && !FAST ? 1 : ''}${FAST ? `&overlap=${FAST_OVERLAP}` : ''}${look.tip ? '' : '&tip=0'}&armies=${armiesParam(doc)}` +
   `&water=${encodeURIComponent(location.origin + '/awbw-water.json')}`;
 // age: seconds since the relay made the board (null if unknown). A page that has just opened
 // starts the turn that far in, as if it had been watching, or on its end.
@@ -637,7 +643,7 @@ function showBoard(doc, age = doc?.age ?? null) {
           if (r.ghostPace && pace !== (BOARD.pace ?? 1)) { BOARD.pace = pace; pos = r.ghostPace(pace, pos); }
           // Arena: one steady, slightly brisk speed (the runner releases moves at this pace:
           // awbw-bot exhibit anim_speed), never a rush to catch up.
-          if (last) pos += ((now - last) / 1000) * (EXHIB ? ARENA_SPEED : BOARD.next ? 3 : 1);
+          if (last) pos += ((now - last) / 1000) * (FAST ? Math.max(FAST, BOARD.next && !EXHIB ? 3 : 0) : EXHIB ? ARENA_SPEED : BOARD.next ? 3 : 1);
           last = now;
           const at = Math.min(pos, r.duration);
           r.renderAt(at);
