@@ -536,7 +536,10 @@ function showBoard(doc, age = doc?.age ?? null) {
   for (const st of doc?.steps ?? []) if (st.type === 'power') portrait(st.co);
   const view = $('view-board');
   BOARD.key = key; BOARD.loading = 0; BOARD.busy = false;
-  (BOARD.changes ||= []).push(Date.now());
+  // For the flapping check below: a board coming back to one it had left (not just the next turn,
+  // nor the same one redrawn with new settings).
+  if (key !== BOARD.lastKey) { (BOARD.changes ||= []).push({ t: Date.now(), key, back: (BOARD.seen ||= new Map()).has(key) }); BOARD.seen.set(key, Date.now()); BOARD.lastKey = key; }
+  for (const [k, t] of BOARD.seen ?? []) if (Date.now() - t > 600000) BOARD.seen.delete(k);
   cancelAnimationFrame(BOARD.raf);
   // The board on screen stays up while the next one loads behind it, then the new one fades in
   // over it (no blank frame between turns; acted units ease back to full colour).
@@ -713,6 +716,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) { hiddenAt = Date.now(); return; }
   if (hiddenAt && Date.now() - hiddenAt > 20000) { hiddenAt = 0; return revive('the tab was hidden'); }
   hiddenAt = 0;
+  if (BOARD.loading) BOARD.loading = Date.now();   // its 45 s start again now that it can draw
 });
 document.addEventListener('resume', () => revive('the tab was frozen'));   // Chrome on Android
 document.addEventListener('visibilitychange', () => {
@@ -823,9 +827,12 @@ function arenaFetch(fresh = false) {
   }).catch(() => {});
 }
 if (EXHIB) setInterval(() => { if (!document.hidden) arenaFetch(); }, 30000);
-// If the page still can't show the stream game's board after all that, reload it, at most once
-// every 10 minutes (so a real outage doesn't turn into a reload loop).
+// If the page still can't show the stream game's board after all that, start a fresh board first
+// (no reload: the sound, the commentary and the reader's place stay); only if that hasn't helped
+// within a few minutes, reload the page, at most once every 10 minutes (so a real outage doesn't
+// turn into a reload loop).
 function reloadPage(why) {
+  if (Date.now() - (BOARD.rescuedAt || 0) > 180000) { BOARD.rescuedAt = Date.now(); BOARD.loading = 0; BOARD.stuck = 0; return revive(why); }
   let last = 0;
   try { last = +sessionStorage.getItem('battle-lab-reloaded') || 0; } catch {}
   if (Date.now() - last < 600000) return;
@@ -845,10 +852,13 @@ setInterval(() => {
     state = st; render(); showBoard(BOARD.doc);
   }).catch(() => {});
   if (BOARD.stuck >= 4) reloadPage('board stuck on waiting');
-  // Flapping: the board switching back and forth many times a minute (turns come far slower).
+  // Flapping: the board switching back and forth between boards (two feeds, two games) many times
+  // a minute. Only a return to a board it had left counts: moving on to new turns never does. (It
+  // counted every change, so an Arena game with many short turns, 8 seats, reloaded the page,
+  // 2026-12-05.)
   const now = Date.now();
-  BOARD.changes = (BOARD.changes || []).filter((t) => now - t < 60000);
-  if (BOARD.changes.length >= 6) reloadPage('board keeps switching');
-  // A replay that never got ready.
-  if (BOARD.loading && now - BOARD.loading > 45000) reloadPage('replay never loaded');
+  BOARD.changes = (BOARD.changes || []).filter((c) => now - c.t < 60000);
+  if (BOARD.changes.filter((c) => c.back).length >= 3) { BOARD.changes = []; reloadPage('board keeps switching'); }
+  // A replay that never got ready (while the tab shows: a hidden tab doesn't draw, so it can't be).
+  if (BOARD.loading && !document.hidden && now - BOARD.loading > 45000) reloadPage('replay never loaded');
 }, 20000);
