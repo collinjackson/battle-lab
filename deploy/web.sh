@@ -20,8 +20,21 @@ mkdir -p $OUT/sfx $OUT/music && cp -R $HERE/web/sfx/cc0 $OUT/sfx/cc0 && cp -R $H
 cp $HERE/web/replay.html $OUT/custom.html      # /custom: the replay page with its Load AWBW game box
 cp $HERE/web/exhibition.html $OUT/arena.html   # the Arena page's address; /exhibition redirects to it
 print -r -- "window.BATTLE_LAB_RELAY = '$RELAY';" > $OUT/config.js
-cat > $OUT/vercel.json <<'JSON'
+# Hosted arena bots' public endpoints: /bots/NAME/act and /bots/NAME/health are passed through to
+# the bot's own server, so its registry entry names this site, not the server. The origins aren't
+# committed: HOSTED_BOTS="NAME=https://ORIGIN ..." from the environment, else deploy/hosted-bots.env
+# (gitignored, one NAME=https://ORIGIN a line).
+HB=${HOSTED_BOTS:-$( [[ -f $HERE/deploy/hosted-bots.env ]] && { grep -v '^#' $HERE/deploy/hosted-bots.env || true; } | tr '\n' ' ' )}
+REWRITES=""
+for pair in ${=HB}; do
+  name=${pair%%=*}; origin=${pair#*=}
+  [[ $name =~ '^[a-z0-9_-]+$' && $origin =~ '^https://[A-Za-z0-9.-]+(/[A-Za-z0-9._/-]*)?$' ]] || { echo "bad hosted bot $pair" >&2; exit 1; }
+  REWRITES+="${REWRITES:+,}{ \"source\": \"/bots/$name/:path(act|health)\", \"destination\": \"${origin%/}/:path\" }"
+done
+[[ -n $REWRITES ]] || echo "web.sh: no hosted bots (HOSTED_BOTS or deploy/hosted-bots.env): /bots/* won't be served" >&2
+cat > $OUT/vercel.json <<JSON
 { "cleanUrls": true,
+  "rewrites": [$REWRITES],
   "redirects": [{ "source": "/exhibition", "destination": "/arena", "permanent": true }],
   "headers": [
   { "source": "/(index.html|arena|arena.html|exhibition|exhibition.html|lab.js|lab.css|exhibition.js|recaps.js|recap-text.js|replay|replay.html|custom|custom.html|replay.js|controls.js|boardbar.js|arena-game.js|sound.js|tab-memory.js|commentary.js|battleground.js|config.js)?", "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }] }

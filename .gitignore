@@ -5,3 +5,4 @@ __pycache__/
 .pytest_cache/
 deploy/out/
 web/awbw-water.json
+deploy/hosted-bots.env
