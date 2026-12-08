@@ -114,6 +114,16 @@ plays fine without it.
   them; attacks and captures stay one at a time, and Ghost Input is off. Auto turns it on for
   Arena games of 4 or more bots. The Arena's runner sets the real pace: it releases moves no faster
   than its `min_action_ms` and its `anim_speed`, so the board can't get ahead of the game.
+- **Verified** (Arena seats and leaderboard): a seat or row naming a bot in
+  [libaw-arena's registry](https://github.com/collinjackson/libaw-arena/blob/main/bots.json) (its
+  `registry`) shows the entry's title and a **Verified** badge if its `verified` object names a loader
+  digest listed in libaw-arena's `sealed/LOADERS`: the author sealed it, the arena ran it sandboxed,
+  and anyone can verify the games' signed transcripts (`sealed/transcripts/`). The badge links to
+  the registry entry (its commitment), and the seat's ⓘ and the leaderboard's note link the
+  transcripts. A hosted bot that isn't verified shows **unranked**: it plays on its owner's server,
+  and its games are listed apart from the ratings. The page reads `bots.json` and `LOADERS` from
+  GitHub when it loads (`web/registry.js`), so a newly verified bot needs no deploy; if GitHub
+  can't be reached, no bot gets the badge.
 - **Game rules** (the ⓘ after the game's line): day limit and how it's decided, unit limit, funds
   per property, capture limit, fog, teams, from the board's start and the Arena feed's
   `exhibition.max_days` / `exhibition.day_limit_rule`.
@@ -162,7 +172,9 @@ to a Server-Sent Events URL whose events are:
 - `{"type": "chat", "line": {game, turn, step, day, team, pid, name, country, text}}`: a seat's
   note to its team. The page shows it once the board has played `step` steps of that turn, never
   ahead, grouped by team with an A / B / both filter.
-- `{"type": "leaderboard", "leaderboard": {games, bots, cos, engines}}`: the bots' ratings.
+- `{"type": "leaderboard", "leaderboard": {games, bots, cos, brains, unranked}}`: the bots' ratings,
+  and `unranked` (optional): hosted bots' games, counted (games, wins) but never rated, shown in their
+  own table under the ladder.
 
 The relay passes on only those fields, and serves `/exhibition.json`, `/exhibition-chat.json`
 and `/exhibition-leaderboard.json`. Each board's `game` id is where a market can attach later.

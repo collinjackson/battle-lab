@@ -267,6 +267,23 @@ nav.pages a[aria-current="page"] { background: var(--panel); color: var(--ink); 
 #xlb td.who small.co { display: block; color: var(--muted); font-size: 11.5px; }
 #xlb .brain { width: 84px; }
 #xlb small.new { color: var(--muted); font-weight: 600; font-size: 10px; text-transform: uppercase; }
+#xlbut { table-layout: fixed; font-size: 13px; margin-bottom: 4px; }
+#xlbut .num { width: 52px; } #xlbut .narrow { width: 44px; } #xlbut .brain { width: 84px; }
+#xlbut td.who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#xlbut td.who small.co { display: block; color: var(--muted); font-size: 11.5px; }
+#xlbu { margin-top: 12px; }
+#xlbu[hidden], #xlbv[hidden] { display: none; }
+/* libaw-arena registry bots (web/registry.js): Verified (sealed, sandboxed, approved loader) or unranked (hosted). */
+.verified, .unranked { font-size: 10px; font-weight: 700; letter-spacing: .02em; border-radius: 999px; padding: 0 6px; white-space: nowrap; text-decoration: none; }
+.verified { color: #0f7a3d; border: 1px solid color-mix(in srgb, #1a9e55 55%, transparent); background: color-mix(in srgb, #1a9e55 12%, transparent); }
+.verified::before { content: "✓ "; }
+:root[data-theme="dark"] .verified { color: #5fd68e; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .verified { color: #5fd68e; } }
+.unranked { color: var(--muted); border: 1px solid var(--line); }
+.vtx { font-size: 11px; color: var(--muted); }
+.seat .sbrain { grid-area: tag; white-space: nowrap; }
+#xlb td.brain, #xlbut td.brain { overflow: hidden; text-overflow: ellipsis; }
+#xlb td.brain .verified, #xlb td.brain .unranked, #xlbut td.brain .verified, #xlbut td.brain .unranked { display: block; width: fit-content; margin-top: 1px; }
 @media (max-width: 900px) { #xpanes { flex: none; height: max(520px, 78vh); } .seats { max-height: 40vh; } }
 @media (max-width: 520px) {
   nav.pages a { padding: 3px 7px; font-size: 12px; } .seat .stats { font-size: 11px; }

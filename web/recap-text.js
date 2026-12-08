@@ -31,9 +31,14 @@ export const BRAIN_INFO = {
   'greedy AI': 'Scores every legal action by the position right after it and plays the best one. Open source: <a href="https://github.com/hevol-awbw/awbw-sim-greedy" target="_blank" rel="noopener">Greedy AI</a> by hevol-awbw.',
   'search AI': 'Plans each whole turn ahead with a search over move sequences on the libaw engine, then plays it. Closed source; a hosted bot in the <a href="https://github.com/collinjackson/libaw-arena/blob/main/bots.json#L44-L55" target="_blank" rel="noopener">libaw-arena registry</a>.',
   'learned AI': 'A neural network trained on bot self-play and human AWBW games. It plans each turn with a short search guided by the network. Closed source.',
-  // A third-party bot reached by URL (none plays yet). The house's own API seats are the search AI.
-  'hosted': 'A third-party bot reached over an HTTP API on its owner\'s server: the Arena sees only its moves.',
+  // A third-party bot reached by URL. The house's own API seats are the search AI. A seat naming its
+  // registry entry gets that entry's own info instead (web/registry.js).
+  'hosted': 'A third-party bot reached over an HTTP API on its owner\'s server: the Arena sees only its moves, so its games are unranked.',
+  'verified': 'A bot sealed by its author and run by the Arena in a sandbox (no network, only the referee); anyone can check its games\' signed transcripts.',
 };
+// Brains that are also a hosted entry in the libaw-arena registry: their ⓘ shows the entry's badge.
+export const BRAIN_REGISTRY = { 'search AI': 'search-ai' };
+export const brainRegistry = (b) => BRAIN_REGISTRY[String(b).trim()] ?? null;
 export const brainInfo = (b) => BRAIN_INFO[String(b).trim()] ?? BRAIN_INFO[String(b).trim().toLowerCase()] ?? null;
 // A brain's tag as HTML: "Greedy AI" linked to its repo, titled "Greedy AI by hevol-awbw".
 export function brainTag(b, cls = 'tag') {

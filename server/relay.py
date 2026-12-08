@@ -317,6 +317,7 @@ def exhibition_reel(data):
 
 # The leaderboard's public tables: bots (a name and a brain), COs and brains, each one ladder.
 LEADERBOARD_KEYS = ("games", "bots", "cos", "brains")
+LEADERBOARD_OPTIONAL = ("unranked",)   # hosted bots' games, no rating (passed on only when sent)
 EMPTY_LEADERBOARD = {"games": 0, "bots": [], "cos": [], "brains": []}
 
 
@@ -329,4 +330,4 @@ def exhibition_leaderboard(data):
     lb = m.get("leaderboard") if isinstance(m, dict) and m.get("type") == "leaderboard" else None
     if not isinstance(lb, dict):
         return None
-    return {k: lb.get(k) for k in LEADERBOARD_KEYS}
+    return {**{k: lb.get(k) for k in LEADERBOARD_KEYS}, **{k: lb[k] for k in LEADERBOARD_OPTIONAL if k in lb}}

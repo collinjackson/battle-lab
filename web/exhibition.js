@@ -4,10 +4,25 @@
 // turn's lines, in step with the board) and the bots' leaderboard.
 import { hooks, ARMY, COS, esc, gold, codeOf, barBtn, RELAY } from './lab.js';
 import { commentary, linesFrom } from './commentary.js';
-import { brainTeamNames, brainTag, brainInfo, brainLabel } from './recap-text.js';
+import { brainTeamNames, brainTag, brainInfo, brainLabel, brainRegistry } from './recap-text.js';
+import { loadRegistry, regTag, regBadge, regInfo } from './registry.js';
 
 const $ = (id) => document.getElementById(id);
 const X = { seats: {}, at: { game: null, turn: 0, done: 0 } };
+// libaw-arena's registry (web/registry.js): a seat or leaderboard row naming a registry bot shows its
+// entry, with "Verified" (sealed, sandboxed, approved loader) or "unranked" (hosted). Redrawn once read.
+let REG = new Map();
+loadRegistry().then((m) => { REG = m; if (lastPlayers) hooks.players(...lastPlayers); lbxDraw(); });
+// A registry seat or row is named for its entry's title; a brain that's also a registry entry (the
+// search AI) says so in its ⓘ, without a badge on its seats: the house plays it, not the sandbox.
+const regOf = (x) => (x?.registry ? REG.get(x.registry) ?? null : null);
+const regName = (x) => regOf(x)?.title ?? x.registry;
+const brainCell = (x, cls = '') => (x.registry ? regTag(regOf(x), regName(x), cls) + regBadge(regOf(x), { transcripts: false }) : brainTag(x.engine, cls));
+function aboutBrain(p) {
+  if (p.registry) return regInfo(regOf(p)) || brainInfo(p.brain) || '';
+  const e = REG.get(brainRegistry(p.engine));
+  return (brainInfo(p.engine) ?? '') + (e?.verified ? `<br>Its sealed build in the registry:${regBadge(e)}` : '');
+}
 
 // Seats --------------------------------------------------------------------------------------
 // A fixed-height scroll area that keeps the seat to move in view; scrolling it by hand pauses
@@ -32,8 +47,10 @@ panel.addEventListener('click', (e) => {
   const k = b.dataset.k; if (infoOpen.has(k)) infoOpen.delete(k); else infoOpen.add(k);
   if (lastPlayers) hooks.players(...lastPlayers);
 });
-hooks.players = (players, stats) => {
-  lastPlayers = [players, stats];
+hooks.players = (seats, stats) => {
+  lastPlayers = [seats, stats];
+  // A registry seat goes by its entry's title (brain keeps its engine tag, for the ⓘ fallback).
+  const players = seats.map((p) => (p.registry ? { ...p, brain: p.engine, engine: regName(p) } : p));
   const byTeam = new Map();
   for (const p of [...players].sort((a, b) => (a.order ?? 0) - (b.order ?? 0))) {
     if (!byTeam.has(p.team)) byTeam.set(p.team, []);
@@ -46,18 +63,20 @@ hooks.players = (players, stats) => {
     const label = named ? named[ti] : `Team ${team}`; ti++;
     const units = ps.reduce((n, p) => n + p.unitCount, 0), income = ps.reduce((n, p) => n + p.income, 0), armyV = ps.reduce((n, p) => n + (p.armyValue ?? 0), 0);
     // Named for its brain: a small ⓘ opens what that brain is (kept open across updates).
-    const kinds = named ? [...new Set(ps.map((p) => p.engine))].filter((k) => brainInfo(k)) : [];
+    const about = new Map();
+    if (named) for (const p of ps) if (!about.has(p.engine)) { const t = aboutBrain(p); if (t) about.set(p.engine, t); }
+    const kinds = [...about.keys()];
     const key = `t:${team}`, open = infoOpen.has(key);
     const btn = kinds.length ? ` <button class="binfo" data-k="${esc(key)}" aria-expanded="${open}" aria-label="About ${esc(label)}" title="About ${esc(label)}">?</button>` : '';
     // The explanation sits inside the (sticky) team header, so it stays in view while the seats scroll.
-    const info = open && kinds.length ? `<div class="binfo-text">${kinds.map((k) => (kinds.length > 1 ? `<b>${esc(brainLabel(k))}</b>: ` : '') + brainInfo(k)).join('<br>')}</div>` : '';
+    const info = open && kinds.length ? `<div class="binfo-text">${kinds.map((k) => (kinds.length > 1 ? `<b>${esc(brainLabel(k))}</b>: ` : '') + about.get(k)).join('<br>')}</div>` : '';
     html.push(`<div class="team"><b>${esc(label)}${btn}</b><span>army ${gold(armyV)} · ${gold(income)} income · ${units} units</span>${info}</div>`);
     for (const p of ps) {
       const on = p.pid === stats?.currentTurnPid;
       const army = ARMY[codeOf(p.pid, X.countries?.[p.pid])] ?? 'var(--muted)';
       html.push(`<div class="seat${on ? ' on' : ''}" style="--army:${army}">` +
         `${barBtn(p.pid, 'sw')}<small class="no">${p.seat}</small>` +
-        `<span class="name">${esc(p.username)}</span>${brainTag(p.engine)}<span class="co">${esc(COS[p.coId] ?? '')}</span>` +
+        `<span class="name">${esc(p.username)}</span><span class="sbrain">${brainCell(p, 'tag')}</span><span class="co">${esc(COS[p.coId] ?? '')}</span>` +
         `<span class="stats">army ${gold(p.armyValue ?? 0)} · funds ${gold(p.funds)} · ${gold(p.income)}/day</span></div>`);
     }
   }
@@ -169,15 +188,33 @@ function lbxDraw() {
     head.innerHTML = `<tr>${th('rank', '#', 'rank')}${th('name', 'Bot')}${th('brain', 'Brain', 'brain')}${nums}</tr>`;
     body.innerHTML = sorted(d?.bots).map((b) => row([`<td class="rank">${b.rank}</td>`,
       `<td class="who"><b>${esc(b.name)}</b><small class="co">${esc(b.co ?? '')}</small></td>`,
-      `<td class="brain">${brainTag(b.engine, '')}</td>`, ...tail(b)])).join('') || none(6);
+      `<td class="brain">${brainCell(b)}</td>`, ...tail(b)])).join('') || none(6);
   } else if (LBX.view === 'cos') {
     head.innerHTML = `<tr>${th('rank', '#', 'rank')}${th('name', 'CO')}${nums}</tr>`;
     body.innerHTML = sorted(d?.cos).map((c) => row([`<td class="rank">${c.rank}</td>`, `<td class="who">${esc(c.co)}${fresh(c)}</td>`, ...tail(c)])).join('') || none(5);
   } else {
     head.innerHTML = `<tr>${th('rank', '#', 'rank')}${th('brain', 'Brain')}${nums}</tr>`;
     body.innerHTML = sorted(d?.brains).map((e) => row([`<td class="rank">${e.rank}</td>`,
-      `<td class="who">${brainTag(e.engine, '')}${fresh(e)}</td>`, ...tail(e)])).join('') || none(5);
+      `<td class="who">${brainCell(e)}${fresh(e)}</td>`, ...tail(e)])).join('') || none(5);
   }
+  unrankedDraw(d);
+  // The verified bots on the board, each linked to its signed transcripts.
+  const shown = [...new Set([...(d?.bots ?? []), ...(d?.brains ?? []), ...(d?.unranked?.bots ?? [])].map((x) => x.registry).filter(Boolean))]
+    .map((n) => REG.get(n)).filter((e) => e?.verified);
+  $('xlbv').hidden = !shown.length;
+  $('xlbv').innerHTML = shown.length ? `<b class="verified">Verified</b>: sealed by its author, sandboxed by the arena, and anyone can check its games' signed transcripts: ` +
+    shown.map((e) => `<a href="${esc(e.verified.transcripts)}" target="_blank" rel="noopener">${esc(e.title)}</a>`).join(', ') + '.' : '';
+}
+// Hosted bots' games (on their owners' servers, so nothing shows the moves are the bot's own): only
+// counted, never rated, in their own table under the ladder (tools/exhibition_board.py's "unranked").
+function unrankedDraw(d) {
+  const u = d?.unranked, list = u?.bots ?? [];
+  $('xlbu').hidden = LBX.view !== 'bots' || !list.length;
+  if ($('xlbu').hidden) return;
+  $('xlbuh').textContent = `Unranked: ${u.games} game${u.games === 1 ? '' : 's'} with a hosted bot`;
+  $('xlbut').tHead.innerHTML = '<tr><th>Bot</th><th class="brain">Brain</th><th class="num narrow">Games</th><th class="num narrow">Won</th></tr>';
+  $('xlbut').tBodies[0].innerHTML = list.map((b) => `<tr><td class="who"><b>${esc(b.name)}</b><small class="co">${esc(b.co ?? '')}</small></td>` +
+    `<td class="brain">${brainCell(b)}</td><td class="num">${b.games}</td><td class="num" title="${b.wins} won">${pct(b.wins, b.games)}</td></tr>`).join('');
 }
 $('xlb').tHead.addEventListener('click', (e) => {
   const k = e.target.closest('button[data-sort]')?.dataset.sort; if (!k) return;

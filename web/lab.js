@@ -231,7 +231,7 @@ function ownCards(gs) {
     for (const p of gs.players ?? []) sizes[p.team] = (sizes[p.team] ?? 0) + 1;
     players.forEach((p) => {
       const x = d.exhibition?.seats?.[p.pid] ?? {};
-      Object.assign(p, { team: team[p.pid], engine: x.engine ?? '' });
+      Object.assign(p, { team: team[p.pid], engine: x.engine ?? '', registry: x.registry ?? null });
     });
     [...players].sort((a, b) => (a.order ?? 0) - (b.order ?? 0)).forEach((p, i) => { p.seat = i + 1; });
     state = { own: true, exhibition: true, mode: d.exhibition?.mode, stats: { players, currentTurnPid: gs.current ?? d.player, day: gs.day ?? d.day, weather: gs.weather },

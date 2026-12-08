@@ -1,0 +1,57 @@
+// node --test tests/registry.test.mjs: the Arena's Verified badge (web/registry.js) counts a registry
+// bot as verified only if its `verified` object names a loader listed in sealed/LOADERS.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, existsSync } from 'node:fs';
+import { parseLoaders, parseRegistry, loadRegistry, regBadge, regInfo, regTag } from '../web/registry.js';
+
+const A = 'sha256:' + 'a'.repeat(64), B = 'sha256:' + 'b'.repeat(64), C = 'sha256:' + 'c'.repeat(64);
+const LOADERS = `# comment ${B}\n\n${A}  ${'1'.repeat(40)}  2026-12-08  First loader\n  # ${C}\nnot-a-digest x\n`;
+const entry = (name, verified) => ({ name, title: name.toUpperCase(), owner: 'o', endpoint: 'https://x', protocol: { name: 'act', version: 1 }, source: 'closed', style: 'Plays <well>.', ...(verified ? { verified } : {}) });
+const v = (loader, extra = {}) => ({ sealed: true, commitment: C, ciphertext: B, loader, since: '2026-12-08', ...extra });
+const BOTS = JSON.stringify({ open: [], hosted: [entry('ok', v(A)), entry('unlisted', v(B)), entry('plain'), entry('unsealed', v(A, { sealed: false })),
+  entry('evil', v(A, { transcripts: 'javascript:alert(1)' }))] }, null, 2);
+
+test('LOADERS: digests only, comments and junk skipped', () => {
+  assert.deepEqual([...parseLoaders(LOADERS)], [A]);
+  assert.equal(parseLoaders('').size, 0);
+});
+
+test('verified only with a listed loader and a sealed entry', () => {
+  const r = parseRegistry(BOTS, LOADERS);
+  assert.equal(r.get('ok').verified.commitment, C);
+  assert.match(r.get('ok').verified.transcripts, /libaw-arena\/tree\/main\/sealed\/transcripts$/);
+  assert.equal(r.get('unlisted').verified, null);
+  assert.equal(r.get('plain').verified, null);
+  assert.equal(r.get('unsealed').verified, null);
+  assert.equal(parseRegistry(BOTS, '').get('ok').verified, null);   // no LOADERS: nobody is verified
+  assert.match(r.get('evil').verified.transcripts, /^https:\/\/github\.com\//);   // a non-https URL is replaced
+  const line = BOTS.split('\n').findIndex((l) => l.includes('"name": "ok"')) + 1;
+  assert.equal(r.get('ok').href, `https://github.com/collinjackson/libaw-arena/blob/main/bots.json#L${line}`);
+});
+
+test('badges: Verified links the entry and its transcripts; hosted is unranked', () => {
+  const r = parseRegistry(BOTS, LOADERS);
+  const b = regBadge(r.get('ok'));
+  assert.match(b, /class="verified" href="https:\/\/github\.com\/collinjackson\/libaw-arena\/blob\/main\/bots\.json#L\d+"[^>]*>Verified</);
+  assert.match(b, /class="vtx" href="https:\/\/github\.com\/collinjackson\/libaw-arena\/tree\/main\/sealed\/transcripts"/);
+  assert.doesNotMatch(regBadge(r.get('ok'), { transcripts: false }), /vtx/);
+  assert.match(regBadge(r.get('unlisted')), /class="unranked"/);
+  assert.doesNotMatch(regBadge(r.get('unlisted')), /Verified/);
+  assert.equal(regBadge(undefined), '');
+  assert.match(regInfo(r.get('ok')), /Plays &lt;well&gt;\. Closed source\. Sealed by its author/);
+  assert.match(regTag(r.get('ok'), 'ok'), />OK<\/a>$/);
+  assert.equal(regTag(null, '<x>'), '<span class="tag">&lt;x&gt;</span>');
+});
+
+test('a registry that cannot be read gives no badges', async () => {
+  const m = await loadRegistry(() => Promise.resolve({ ok: false }));
+  assert.equal(m.size, 0);
+});
+
+// The real files, when libaw-arena is checked out beside this repo: Search AI is verified today.
+const ARENA = new URL('../../libaw-arena/', import.meta.url);
+test('libaw-arena checkout: search-ai is verified', { skip: !existsSync(new URL('bots.json', ARENA)) }, () => {
+  const r = parseRegistry(readFileSync(new URL('bots.json', ARENA), 'utf8'), readFileSync(new URL('sealed/LOADERS', ARENA), 'utf8'));
+  assert.ok(r.get('search-ai')?.verified, 'search-ai verified');
+});

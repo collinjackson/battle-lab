@@ -257,8 +257,9 @@ def test_exhibition_chat_keeps_only_page_fields():
 
 
 def test_exhibition_leaderboard_keeps_only_its_tables():
-    lb = {"games": 2, "bots": [{"name": "Repairbot"}], "cos": [], "brains": [{"engine": "search AI"}], "results": "private"}
-    assert relay.exhibition_leaderboard(json.dumps({"type": "leaderboard", "leaderboard": lb})) == {k: lb[k] for k in ("games", "bots", "cos", "brains")}
+    lb = {"games": 2, "bots": [{"name": "Repairbot", "registry": "search-ai"}], "cos": [], "brains": [{"engine": "search AI"}], "results": "private",
+          "unranked": {"games": 1, "bots": [{"name": "Hostbot", "engine": "hosted", "registry": "hb", "games": 1, "wins": 0}]}}
+    assert relay.exhibition_leaderboard(json.dumps({"type": "leaderboard", "leaderboard": lb})) == {k: lb[k] for k in ("games", "bots", "cos", "brains", "unranked")}
     assert relay.exhibition_leaderboard(json.dumps({"type": "chat", "line": {}})) is None
 
 
