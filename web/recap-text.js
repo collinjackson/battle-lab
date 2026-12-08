@@ -19,13 +19,18 @@ export const teamName = (t, i) => `Team ${t || String.fromCharCode(65 + i)}`;
 // team (most common first). Each team's name must differ from the others', else every team falls
 // back to its letter. null when any player has no brain (human games).
 // Open bots' authors, credited wherever their brain is named: the label links to the bot's repo.
-export const BRAIN_CREDITS = { 'greedy AI': { by: 'hevol-awbw', url: 'https://github.com/hevol-awbw/awbw-sim-greedy' } };
+export const BRAIN_CREDITS = {
+  'greedy AI': { by: 'hevol-awbw', url: 'https://github.com/hevol-awbw/awbw-sim-greedy' },
+  // The house bot's entry in the libaw-arena registry (its hosted list).
+  'search AI': { by: 'collinjackson', url: 'https://github.com/collinjackson/libaw-arena/blob/main/bots.json#L44-L55' },
+};
 const credit = (b) => BRAIN_CREDITS[String(b).trim()] ?? BRAIN_CREDITS[String(b).trim().toLowerCase()];
 const escH = (x) => String(x).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 // What each brain is, for the Arena's ⓘ next to a team named for it. HTML; keys as the feed names them.
 export const BRAIN_INFO = {
   'greedy AI': 'Scores every legal action by the position right after it and plays the best one. Open source: <a href="https://github.com/hevol-awbw/awbw-sim-greedy" target="_blank" rel="noopener">Greedy AI</a> by hevol-awbw.',
-  'search AI': 'Plans each whole turn ahead with a search over move sequences on the libaw engine, then plays it. Closed source.',
+  'search AI': 'Plans each whole turn ahead with a search over move sequences on the libaw engine, then plays it. Closed source; a hosted bot in the <a href="https://github.com/collinjackson/libaw-arena/blob/main/bots.json#L44-L55" target="_blank" rel="noopener">libaw-arena registry</a>.',
+  'learned AI': 'A neural network trained on bot self-play and human AWBW games. It plans each turn with a short search guided by the network. Closed source.',
   // A third-party bot reached by URL (none plays yet). The house's own API seats are the search AI.
   'hosted': 'A third-party bot reached over an HTTP API on its owner\'s server: the Arena sees only its moves.',
 };
