@@ -23,7 +23,9 @@ function fastFor(doc) {
   const f = look?.fast ?? 'auto';
   if (f === 'on') return 2;
   if (f === 'off') return 0;
-  return EXHIB && (doc?.start?.players?.length ?? 0) >= 4 ? 2 : 0;
+  // Auto is off (2026-12-08): the Arena's bots now think longer than playback takes, so there's time
+  // for Ghost Input's cursor. Fast turns were only on (for 4+ bot games) to keep the action continuous.
+  return 0;
 }
 // The parts both pages draw the same: sound and settings in the header, the board's frame.
 const VIEW = `<div class="view" id="view-board"><div class="cutin" id="cutin" aria-live="polite"><div class="band"><img alt=""><div class="pw"><small></small><span></span></div></div></div><div class="gameover" id="gameover" hidden><div><small>Game over</small><span></span></div></div><div class="msg" id="boardmsg">Loading the board…</div><div class="unmute" id="unmute" hidden aria-live="polite"><svg width="56" height="56" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5z" fill="currentColor"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg><span>Click to unmute</span></div></div>`;

@@ -32,7 +32,7 @@ export const CONTROLS = `      <button id="speaker" class="icon speaker" aria-pr
           <div class="pane" data-pane="moves" hidden>
           <label class="row">Ghost Input <input type="checkbox" id="s-ghost"></label>
           <p class="hint">A cursor plays each move as the player made it: the unit's range, the arrow along its path, its menu, and for an attack its targets. Inspired by <a href="https://greasyfork.org/en/scripts/604828-awbw-ghost-input">AWBW Ghost Input</a> by onetrickwolf, which does this live on AWBW.</p>
-          <label class="row" title="A player's moves overlap, at 2× speed, no Ghost Input. Auto: Arena games of 4+ bots">Fast turns <select id="s-fast"><option value="auto">Auto</option><option value="on">On</option><option value="off">Off</option></select></label>
+          <label class="row" title="A player's moves overlap, at 2× speed, no Ghost Input. Auto: off">Fast turns <select id="s-fast"><option value="auto">Auto</option><option value="on">On</option><option value="off">Off</option></select></label>
           <label class="row">Terrain info <input type="checkbox" id="s-tip"></label>
           <p class="hint">Hovering or tapping a tile shows the unit on it and its terrain, with defence stars.</p>
           </div>
