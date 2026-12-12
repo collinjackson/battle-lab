@@ -113,8 +113,14 @@ async function awbw(id, again = false) {
     catch { fail('Couldn’t reach Battle Lab’s server. Check your connection and try again.'); return null; }
     if (res.status === 200) {
       const text = await res.text();
+      performance.mark('bl:fetched');
+      // The page needs only the game's card (meta); the board's frame reads the whole game. The
+      // relay puts {"game", "source", "meta"} first, so a long game isn't parsed twice here.
       let doc;
-      try { doc = JSON.parse(text); } catch { fail('Battle Lab sent a broken replay. Try again later.'); return null; }
+      const cut = text.indexOf(',"format":');
+      try { doc = cut > 0 && text.startsWith('{"game"') ? JSON.parse(text.slice(0, cut) + '}') : JSON.parse(text); }
+      catch { try { doc = JSON.parse(text); } catch { fail('Battle Lab sent a broken replay. Try again later.'); return null; } }
+      performance.mark('bl:parsed');
       const m = doc.meta ?? {};
       return { ...m, kind: 'awbw', game: Number(id), players: (m.players ?? []).map((p) => ({ ...p, co: coName(p.co), tag: coName(p.tag) })),
                replay: URL.createObjectURL(new Blob([text], { type: 'application/json' })) };
