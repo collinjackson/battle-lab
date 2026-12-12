@@ -426,9 +426,9 @@ function whenReady(f, r) {
   const t0 = Date.now();
   const wait = setInterval(() => {
     const w = f.contentWindow;
-    // The loading message goes once the first board is painted (libaw marks libaw:board): the units
+    // The loading message goes once the first board is painted (libaw marks libaw:first-paint): the units
     // and sprites still arriving show that it's loading, and the text over terrain is hard to read.
-    try { if (!$('rmsg').hidden && w?.performance?.getEntriesByName('libaw:board').length) $('rmsg').hidden = true; } catch {}
+    try { if (!$('rmsg').hidden && w?.performance?.getEntriesByName('libaw:first-paint').length) $('rmsg').hidden = true; } catch {}
     if (w?.__game?.info && w.__replay?.ready) { clearInterval(wait); hook(f, w, r); }
     else if (Date.now() - t0 > 30000) { clearInterval(wait); fail(f.contentDocument?.getElementById('meta')?.textContent || 'The game didn’t load.'); }
   }, 100);
