@@ -80,7 +80,7 @@ function bar(ready) {
 function fail(text) { $('rmsg').hidden = false; $('rmsg').textContent = text; $('rbar').hidden = true; }
 function loading(text, sub) {
   bar(false);
-  // Where the handle goes isn't known until the game arrives: hidden until then.
+  // Where the handle goes isn't known until the board is ready: hidden until then (then it fades in).
   if ($('r-scrub').max === '0') $('r-scrub').parentElement.classList.add('pending');
   $('rmsg').hidden = false;
   $('rmsg').replaceChildren(...[el('span', { className: 'spin', ariaHidden: 'true' }), text, sub ? el('span', { className: 'sub', textContent: sub }) : null].filter(Boolean));
@@ -132,11 +132,7 @@ async function awbw(id, again = false) {
       catch { try { doc = JSON.parse(text); } catch { fail('Battle Lab sent a broken replay. Try again later.'); return null; } }
       performance.mark('bl:parsed');
       const m = doc.meta ?? {};
-      // The turn count (for the slider's handle while the board loads) without parsing the turns:
-      // each turn's storyboard starts with its "countries" key (keys are sorted). 0 if not found.
-      let nTurns = doc.turns?.length ?? 0;
-      if (!nTurns) for (let i = text.indexOf('{"countries":', cut); i >= 0; i = text.indexOf('{"countries":', i + 13)) nTurns++;
-      return { ...m, kind: 'awbw', game: Number(id), nTurns, players: (m.players ?? []).map((p) => ({ ...p, co: coName(p.co), tag: coName(p.tag) })),
+      return { ...m, kind: 'awbw', game: Number(id), players: (m.players ?? []).map((p) => ({ ...p, co: coName(p.co), tag: coName(p.tag) })),
                replay: URL.createObjectURL(new Blob([text], { type: 'application/json' })) };
     }
     const body = await res.json().catch(() => ({}));
@@ -186,7 +182,7 @@ function live(id) {
         if (got) { liveApply(); return; }
         got = true;
         const meta = m.game.meta ?? {};
-        done({ ...meta, kind: 'awbw', live: true, game: Number(id), nTurns: m.game.turns?.length, players: (meta.players ?? []).map((p) => ({ ...p, co: coName(p.co), tag: coName(p.tag) })),
+        done({ ...meta, kind: 'awbw', live: true, game: Number(id), players: (meta.players ?? []).map((p) => ({ ...p, co: coName(p.co), tag: coName(p.tag) })),
                replay: URL.createObjectURL(new Blob([JSON.stringify(m.game)], { type: 'application/json' })) });
       } else if (m.type === 'turns' && LIVE.doc) {
         LIVE.doc = { ...LIVE.doc, turns: LIVE.doc.turns.slice(0, m.from).concat(m.turns) };
@@ -235,7 +231,7 @@ async function arena() {
   LIVE.doc = doc;
   const m = doc.meta ?? {};
   if (!m.over) arenaFollow(m.game);
-  return { ...m, kind: 'arena', live: !m.over, days: m.day, nTurns: doc.turns.length, players: (m.players ?? []).map((p) => ({ ...p, co: coName(p.co) })),
+  return { ...m, kind: 'arena', live: !m.over, days: m.day, players: (m.players ?? []).map((p) => ({ ...p, co: coName(p.co) })),
            replay: URL.createObjectURL(new Blob([JSON.stringify(doc)], { type: 'application/json' })) };
 }
 function arenaFollow(game) {
@@ -449,14 +445,6 @@ function reloadBoard() {
 function start(r) {
   card(r);
   bar(false);
-  // Until the board is ready, the handle waits about where the game will open (?turn=N, a live
-  // game's newest turn, else the start), so it doesn't jump from the far left at the end.
-  if (r.nTurns > 1) {
-    const want = q.get('turn') ? (Number(q.get('turn')) || 1) - 1 : r.live ? r.nTurns - 1 : 0;
-    $('r-scrub').max = '1000';
-    $('r-scrub').value = String(Math.round(1000 * Math.min(Math.max(want, 0), r.nTurns - 1) / (r.nTurns - 1)));
-    $('r-scrub').parentElement.classList.remove('pending');
-  }
   SRC = { r, game: new URL(r.replay.startsWith('/') ? RELAY + r.replay : r.replay, location.href).href };
   if (r.live) liveState('live');
   const f = FRAME = el('iframe', { title: 'The game', src: boardSrc(null) });
