@@ -4,7 +4,6 @@
 import { themeURL, stepSounds } from './sound.js';
 import { mountControls, initTheme, initSound, initLook, initMenu, isDark, followArmy } from './controls.js';
 import { initBoardBar } from './boardbar.js';
-import { dressEarly } from './arena-game.js';
 export const RELAY = (window.BATTLE_LAB_RELAY || '').replace(/\/$/, '');   // the relay (Cloud Run); '' = this server
 const $ = (id) => document.getElementById(id);
 // What a page adds: hooks.players(players, stats) draws the seat panel itself.
@@ -52,9 +51,11 @@ function boardShape(f) {
   set();
   new MutationObserver(set).observe(svg, { attributes: true, attributeFilter: ['style'] });
 }
+const boardColor = () => getComputedStyle(document.documentElement).getPropertyValue('--board').trim();
+// The board's frame on the page's board colour: set in the viewer's address (bg=), and sent again
+// when the theme changes.
 function boardBackground() {
-  const doc = document.querySelector('#view-board iframe:not(.leaving)')?.contentDocument;
-  if (doc?.body) for (const e of [doc.documentElement, doc.body, doc.querySelector('.screen')]) if (e) e.style.background = getComputedStyle(document.documentElement).getPropertyValue('--board');
+  document.querySelector('#view-board iframe:not(.leaving)')?.contentWindow?.postMessage({ type: 'libaw-bg', bg: boardColor() }, '*');
 }
 // Your own copy (the relay run with GAME=<id>): which game, or null on Battleground's.
 let own = window.BATTLE_LAB_GAME ? String(window.BATTLE_LAB_GAME) : null;
@@ -648,11 +649,10 @@ function showBoard(doc, age = doc?.age ?? null) {
   // The viewer gets this very board (not a fresh /board.json, which may already be a newer turn).
   if (BOARD.blob) URL.revokeObjectURL(BOARD.blob);
   BOARD.blob = URL.createObjectURL(new Blob([JSON.stringify(doc)], { type: 'application/json' }));
-  f.src = `/libaw/web/replay.html?capture=1&theme=${document.documentElement.dataset.theme || 'auto'}&${lookParams(doc)}${look.render === 'canvas' ? '&render=canvas' : ''}&sb=` + encodeURIComponent(BOARD.blob);
+  f.src = `/libaw/web/replay.html?capture=1&embed=1&power=0&bg=${encodeURIComponent(boardColor())}&theme=${document.documentElement.dataset.theme || 'auto'}&${lookParams(doc)}${look.render === 'canvas' ? '&render=canvas' : ''}&sb=` + encodeURIComponent(BOARD.blob);
   BOARD.busy = true;
   view.appendChild(f);
   BOARD.loading = Date.now();
-  dressEarly(f, (d) => { const css = d.createElement('style'); css.textContent = '.screen svg{width:100vw;height:100vh}html,body,.screen{margin:0;padding:0;overflow:hidden}.fx-power-bar,.fx-power,.fit{display:none!important}'; d.head.appendChild(css); });   // zoom and Fit: the bar under the board
   f.onload = () => {
     boardBackground();
     boardShape(f);

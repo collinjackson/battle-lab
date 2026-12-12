@@ -13,7 +13,7 @@
 import { matchup, roster, outcome, teamsOf, teamName, brainTeamNames, brainTag, isTeamGame, replayHref } from './recap-text.js';
 import { mountControls, initTheme, setTheme, initSound, initLook, initMenu, followArmy } from './controls.js';
 import { themeURL, stepSounds } from './sound.js';
-import { fetchArenaGame, withTurn, viewerParams, viewerCss, dressEarly } from './arena-game.js';
+import { fetchArenaGame, withTurn, viewerParams } from './arena-game.js';
 
 const RELAY = (window.BATTLE_LAB_RELAY || '').replace(/\/$/, '');
 const q = new URLSearchParams(location.search);
@@ -410,7 +410,7 @@ function landing() {
 // The viewer's address: the game, the board's settings, and where to open (at: {turn, k, view, speed}).
 function boardSrc(at) {
   const { r, game } = SRC;
-  const p = viewerParams(look, game);
+  const p = viewerParams(look, game, boardBg());
   if (at) {
     p.set('turn', String(at.turn + 1)); p.set('step', String(at.k));
     if (at.view) p.set('view', at.view);
@@ -441,7 +441,6 @@ function reloadBoard() {
   const at = { ...G.at, view: G.viewer?.pid == null ? null : G.viewer.id, speed: G.speed };
   if (SRC.r.live) LIVE.dirty = true;   // the turns that came in since it opened go back on
   stopFx();
-  dressEarly(FRAME, (d) => { const css = d.createElement('style'); css.id = 'bl'; d.head.appendChild(css); paint(FRAME); });
   FRAME.src = boardSrc(at);
   whenReady(FRAME, SRC.r);
 }
@@ -455,8 +454,6 @@ function start(r) {
   f.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;border:0';
   hearBoard(f);
   $('rview').prepend(f);
-  // The page's CSS for the viewer (its own controls hidden) goes in before the viewer draws anything.
-  dressEarly(f, (d) => { const css = d.createElement('style'); css.id = 'bl'; d.head.appendChild(css); paint(f); });
   f.addEventListener('load', () => {
     const d = f.contentDocument;
     if (!d) return;
@@ -526,11 +523,10 @@ function heardMove(G) {
   themeT = setTimeout(() => replayTheme(), G.playing ? 0 : 250);
 }
 
-// The viewer's own header, controls and Fit go (this page has its own); the board fills the frame
-// (the SVG keeps its shape, so any map fits) on the page's board colour.
+// The board's frame on the page's board colour (viewerParams sets it as the viewer loads; a theme
+// change sends the new one).
 function paint(f) {
-  const css = f.contentDocument?.getElementById('bl');
-  if (css) css.textContent = viewerCss(boardBg());
+  f.contentWindow?.postMessage({ type: 'libaw-bg', bg: boardBg() }, '*');
 }
 
 function hook(f, w, r) {

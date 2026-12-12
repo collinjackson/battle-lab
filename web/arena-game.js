@@ -19,11 +19,16 @@ export function withTurn(doc, b) {
 }
 
 /** The viewer's settings for a game storyboard at URL game, with the page's look (Settings). */
-export function viewerParams(look, game) {
+/** bg: the page's board colour (any CSS color), for the frame around the board. */
+export function viewerParams(look, game, bg = null) {
   const p = new URLSearchParams({ capture: '1', art: look.art, face: 'sides', pad: 'even', anim: look.anim ? '1' : '0', shoals: look.shoals,
     hp: look.hp ? 'bars' : '', camera: look.camera ? '1' : '', ghost: look.ghost ? '1' : '', wheel: 'zoom', water: `${location.origin}/awbw-water.json`,
     theme: document.documentElement.dataset.theme || 'auto', game });
   if (!look.tip) p.set('tip', '0');
+  // Only the board, filling the frame (libaw's embed mode: its header, controls, timeline and Fit
+  // never render; this page has its own), without the CO power banner. bg: the board colour.
+  p.set('embed', '1'); p.set('power', '0');
+  if (bg) p.set('bg', bg);
   p.set('fade', '1');   // units fade in as their sprites arrive on the first load (capture=1 alone wouldn't: it's for recordings)
   // Renderer (Settings, or ?render=canvas on the page): libaw's board draws its terrain and fog on
   // a canvas, far fewer elements on big maps. SVG by default.
@@ -31,32 +36,3 @@ export function viewerParams(look, game) {
   return p;
 }
 
-/** Calls dress(doc) once, as soon as the viewer's own document (not the iframe's first about:blank)
- *  has a <head>: before its body is drawn, so the viewer's native controls never flash. The iframe's
- *  load event comes too late for that (after the viewer has rendered its controls). */
-export function dressEarly(f, dress) {
-  let prev = null;   // the document showing now (before a new f.src takes over): not the one to wait for
-  try { prev = f.contentDocument; } catch {}
-  const once = (skipPrev) => {   // dresses the current viewer document if it isn't yet; true once dressed
-    try {
-      const d = f.contentDocument;
-      if (!d?.head || f.contentWindow.location.href === 'about:blank' || (skipPrev === true && d === prev)) return false;
-      if (!d.head.querySelector('style[data-dressed]')) {
-        const mark = d.createElement('style'); mark.dataset.dressed = '1'; d.head.appendChild(mark);
-        dress(d);
-      }
-      return true;
-    } catch { return false; }
-  };
-  // Watch frame by frame for the next viewer document (call again before changing f.src).
-  const start = Date.now();
-  const tick = () => { if (f.isConnected && !once(true) && Date.now() - start < 30000) requestAnimationFrame(tick); };
-  tick();
-  // The load event backs it up (and dresses a document the frame loads later on its own).
-  if (!f.dataset.dressLoad) { f.dataset.dressLoad = '1'; f.addEventListener('load', () => once()); }
-}
-
-/** CSS for the viewer in a page that has its own controls: its header, controls and Fit go, and
- *  the board fills the frame (the SVG keeps its shape) on the page's board colour. */
-export const viewerCss = (bg) => `.screen svg{width:100vw;height:100vh}html,body,.screen{margin:0;overflow:hidden;background:${bg}}body{border:0!important;padding:0!important}.stage{margin:0;padding:0;max-width:none}.screen{border-radius:0}`
-  + '#gamebar,#gamectl,#timeline,#days,.fit,.meta{display:none!important}.fx-power-bar,.fx-power{display:none}';
