@@ -4,6 +4,7 @@
 import { themeURL, stepSounds } from './sound.js';
 import { mountControls, initTheme, initSound, initLook, initMenu, isDark, followArmy } from './controls.js';
 import { initBoardBar } from './boardbar.js';
+import { dressEarly } from './arena-game.js';
 export const RELAY = (window.BATTLE_LAB_RELAY || '').replace(/\/$/, '');   // the relay (Cloud Run); '' = this server
 const $ = (id) => document.getElementById(id);
 // What a page adds: hooks.players(players, stats) draws the seat panel itself.
@@ -651,9 +652,8 @@ function showBoard(doc, age = doc?.age ?? null) {
   BOARD.busy = true;
   view.appendChild(f);
   BOARD.loading = Date.now();
+  dressEarly(f, (d) => { const css = d.createElement('style'); css.textContent = '.screen svg{width:100vw;height:100vh}html,body,.screen{margin:0;padding:0;overflow:hidden}.fx-power-bar,.fx-power,.fit{display:none!important}'; d.head.appendChild(css); });   // zoom and Fit: the bar under the board
   f.onload = () => {
-    const css = f.contentDocument?.createElement('style');
-    if (css) { css.textContent = '.screen svg{width:100vw;height:100vh}html,body,.screen{margin:0;padding:0;overflow:hidden}.fx-power-bar,.fx-power,.fit{display:none!important}'; f.contentDocument.head.appendChild(css); }   // zoom and Fit: the bar under the board
     boardBackground();
     boardShape(f);
     BAR?.hook(f); BAR?.zoomUi();

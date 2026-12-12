@@ -4,7 +4,7 @@
 // in game mode, with a scrubber, steps back and forward and Live. The live board keeps playing
 // underneath, and its turns keep coming into the rewound game; Live closes it and shows the live
 // board again. Nothing here sits on the board.
-import { fetchArenaGame, withTurn, viewerParams, viewerCss } from './arena-game.js';
+import { fetchArenaGame, withTurn, viewerParams, viewerCss, dressEarly } from './arena-game.js';
 
 const ICON_REWIND = '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="M12 8v4l3 2"/></svg>';
 const ICON_FIT = '<svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>';
@@ -85,12 +85,10 @@ export function initBoardBar({ stage, rewind, relay, look, liveFrame, bg, onFram
     f.src = `/libaw/web/replay.html?${p}`;
     box.appendChild(f);
     stage.appendChild(box);
+    dressEarly(f, (d) => { const css = d.createElement('style'); css.textContent = viewerCss(bg()); d.head.appendChild(css); });
     f.addEventListener('load', () => {
       const d = f.contentDocument;
       if (!d) return;
-      const css = d.createElement('style');
-      css.textContent = viewerCss(bg());
-      d.head.appendChild(css);
       d.addEventListener('keydown', keys);
       onFrame?.(f);
     });
