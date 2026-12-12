@@ -74,11 +74,14 @@ function slide(node, show) {
 // ready), so the board doesn't shrink when it appears; a failed load gives the space back.
 function bar(ready) {
   $('rbar').hidden = false;
+  if (ready) $('r-scrub').parentElement.classList.remove('pending');
   for (const c of $('rbar').querySelectorAll('button, select, input')) c.disabled = !ready;
 }
 function fail(text) { $('rmsg').hidden = false; $('rmsg').textContent = text; $('rbar').hidden = true; }
 function loading(text, sub) {
   bar(false);
+  // Where the handle goes isn't known until the game arrives: hidden until then.
+  if ($('r-scrub').max === '0') $('r-scrub').parentElement.classList.add('pending');
   $('rmsg').hidden = false;
   $('rmsg').replaceChildren(...[el('span', { className: 'spin', ariaHidden: 'true' }), text, sub ? el('span', { className: 'sub', textContent: sub }) : null].filter(Boolean));
 }
@@ -448,6 +451,7 @@ function start(r) {
     const want = q.get('turn') ? (Number(q.get('turn')) || 1) - 1 : r.live ? r.nTurns - 1 : 0;
     $('r-scrub').max = '1000';
     $('r-scrub').value = String(Math.round(1000 * Math.min(Math.max(want, 0), r.nTurns - 1) / (r.nTurns - 1)));
+    $('r-scrub').parentElement.classList.remove('pending');
   }
   SRC = { r, game: new URL(r.replay.startsWith('/') ? RELAY + r.replay : r.replay, location.href).href };
   if (r.live) liveState('live');

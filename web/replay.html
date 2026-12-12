@@ -41,6 +41,8 @@
   .tl input::-moz-range-track { background: transparent; }
   .tl input::-webkit-slider-thumb { -webkit-appearance: none; width: 6px; height: 26px; border-radius: 3px; background: var(--ink); box-shadow: 0 0 0 2px var(--panel); }
   .tl input::-moz-range-thumb { width: 6px; height: 26px; border-radius: 3px; background: var(--ink); border: 0; }
+  .tl.pending input::-webkit-slider-thumb { opacity: 0; }
+  .tl.pending input::-moz-range-thumb { opacity: 0; }
   .days { position: relative; height: 14px; font-size: 10px; color: var(--muted); }
   .days span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
   .ctl { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 6px; }
