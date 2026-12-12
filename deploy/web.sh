@@ -14,7 +14,8 @@ WATER=$HERE/web/awbw-water.json   # AWBW sprite-sheet coordinates: made locally,
 OUT=$HERE/deploy/out/battle-lab          # kept between runs: it holds the .vercel link
 mkdir -p $OUT; find $OUT -mindepth 1 -maxdepth 1 ! -name .vercel -exec rm -rf {} +
 cp $HERE/web/index.html $HERE/web/exhibition.html $HERE/web/lab.js $HERE/web/lab.css $HERE/web/exhibition.js $HERE/web/commentary.js $HERE/web/battleground.js $HERE/web/recaps.js $HERE/web/recap-text.js $HERE/web/registry.js $HERE/web/replay.html $HERE/web/replay.js $HERE/web/tab-memory.js \
-   $HERE/web/awbw-water.json $HERE/web/sound.js $HERE/web/controls.js $HERE/web/boardbar.js $HERE/web/arena-game.js $HERE/web/favicon.svg $OUT/
+   $HERE/web/awbw-water.json $HERE/web/sound.js $HERE/web/controls.js $HERE/web/boardbar.js $HERE/web/arena-game.js $HERE/web/favicon.svg \
+   $HERE/web/practice.html $HERE/web/practice.js $HERE/web/practice-frame.js $OUT/
 cp -R $HERE/vendor/libaw $OUT/libaw
 mkdir -p $OUT/sfx $OUT/music && cp -R $HERE/web/sfx/cc0 $OUT/sfx/cc0 && cp -R $HERE/web/music/cc0 $OUT/music/cc0   # the CC0 effects and music (their READMEs)
 cp $HERE/web/replay.html $OUT/custom.html      # /custom: the replay page with its Load AWBW game box
@@ -35,9 +36,10 @@ done
 cat > $OUT/vercel.json <<JSON
 { "cleanUrls": true,
   "rewrites": [$REWRITES],
-  "redirects": [{ "source": "/exhibition", "destination": "/arena", "permanent": true }],
+  "redirects": [{ "source": "/exhibition", "destination": "/arena", "permanent": true },
+    { "source": "/custom", "has": [{ "type": "query", "key": "practice" }], "destination": "/practice", "permanent": false }],
   "headers": [
-  { "source": "/(index.html|arena|arena.html|exhibition|exhibition.html|lab.js|lab.css|exhibition.js|recaps.js|recap-text.js|registry.js|replay|replay.html|custom|custom.html|replay.js|controls.js|boardbar.js|arena-game.js|sound.js|tab-memory.js|commentary.js|battleground.js|config.js)?", "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }] }
+  { "source": "/(index.html|arena|arena.html|exhibition|exhibition.html|lab.js|lab.css|exhibition.js|recaps.js|recap-text.js|registry.js|replay|replay.html|custom|custom.html|replay.js|practice|practice.html|practice.js|practice-frame.js|controls.js|boardbar.js|arena-game.js|sound.js|tab-memory.js|commentary.js|battleground.js|config.js)?", "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }] }
 ] }
 JSON
 cd $OUT && vercel deploy --prod --yes

@@ -18,6 +18,7 @@
                       "libaw-game", "turns": [each turn's last board], "meta": {game, map, players,
                       day, over}}), gzipped: the replay page's ?arena=live, which then follows /ws
   GET  /arena         the Arena page (web/exhibition.html): bot games played off AWBW; /exhibition redirects here
+  GET  /practice      the Practice page (web/practice.html): libaw's practice sandbox, the engine in the page
   POST /exhibition/ingest  an external game feed pushed to the relay (EXHIBITION_TOKEN): the same
                       events as EXHIBITION_FEED's, one JSON object per line, with
                       "Authorization: Bearer <EXHIBITION_TOKEN>". For a feed source with no public
@@ -57,6 +58,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import relay  # noqa: E402
 import recaps  # noqa: E402
 import replays  # noqa: E402
+import previews  # noqa: E402
 import awbw_games  # noqa: E402
 import live_games  # noqa: E402
 import suggest  # noqa: E402
@@ -312,6 +314,7 @@ class Hub:
         self.exhibition_turns = {}         # that game's last board of each turn (its recap Short, at the end)
         self.recaps = recaps.Recaps(store)
         self.replays = replays.Replays(store, BIN)
+        self.previews = previews.Previews(store, self.replays, LIBAW_WEB)
         self.recaps.make_replay = self.make_replay
         self.recaps.on_new = lambda e: self.send(json.dumps({"type": "recap", "recap": e}))
         self.clients = set()
@@ -850,6 +853,15 @@ async def replay_json(r):
                         headers={"Content-Encoding": "gzip", "Cache-Control": "public, max-age=600"})
 
 
+async def recap_preview(r):
+    """A recap's map preview (server/previews.py): its day-1 board, a PNG one pixel a tile."""
+    rid = str(r.match_info.get("rid", ""))[:40]
+    data = await asyncio.get_running_loop().run_in_executor(None, r.app["hub"].previews.get, rid)
+    if not data:
+        raise web.HTTPNotFound()
+    return web.Response(body=data, content_type="image/png", headers={"Cache-Control": "public, max-age=604800, immutable"})
+
+
 async def awbw_replay(r):
     """Any finished AWBW game's replay, by id (server/awbw_games.py): the game storyboard, or
     202 while it's fetched, or why it can't be shown."""
@@ -1060,6 +1072,7 @@ def make_app(store=None, background=True):
     app.router.add_get("/live-suggestions.json", live_suggestions_json)
     app.router.add_post("/recap-play.json", recap_play)
     app.router.add_get("/replay.json", replay_json)
+    app.router.add_get("/recap-preview/{rid}.png", recap_preview)
     app.router.add_get("/awbw-replay/{gid}.json", awbw_replay)
     app.router.add_get("/awbw-live/{gid}", awbw_live)
     app.router.add_get("/exhibition.json", exhibition_json)
@@ -1089,6 +1102,10 @@ def make_app(store=None, background=True):
     app.router.add_get("/recap-text.js", page_file("recap-text.js"))
     app.router.add_get("/tab-memory.js", page_file("tab-memory.js"))
     app.router.add_get("/replay", page_file("replay.html"))
+    app.router.add_get("/practice", page_file("practice.html"))
+    app.router.add_get("/practice.html", page_file("practice.html"))
+    app.router.add_get("/practice.js", page_file("practice.js"))
+    app.router.add_get("/practice-frame.js", page_file("practice-frame.js"))
     app.router.add_get("/replay.html", page_file("replay.html"))
     app.router.add_get("/arena", page_file("exhibition.html"))
     app.router.add_get("/exhibition", arena_redirect)   # the page's first address, kept for shared links
