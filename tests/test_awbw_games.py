@@ -273,3 +273,26 @@ def test_a_game_that_ends_while_followed_becomes_the_relays_copy(tmp_path):
         assert st == 200 and body.final
     asyncio.run(go())
     assert asked == []
+
+
+def test_build_streams_records_to_libaw_and_puts_the_games_fields_first(tmp_path):
+    # A stand-in for libaw's --game-storyboard -: reads one record a line, prints a storyboard.
+    fake = tmp_path / "fake-libaw"
+    fake.write_text("#!/usr/bin/env python3\nimport sys, json\nassert sys.argv[1:] == ['--game-storyboard', '-']\n"
+                    "n = sum(1 for l in sys.stdin if l.strip())\nprint(json.dumps({'format': 'libaw-game', 'turns': list(range(n))}))\n")
+    fake.chmod(0o755)
+    g = AwbwGames(FakeStore(tmp_path), bin_=str(fake))
+    data = g._build(7, ({"day": i} for i in range(3)), {"kind": "awbw"})
+    doc = json.loads(gzip.decompress(data))
+    assert list(doc)[:3] == ["game", "source", "meta"] and doc["game"] == 7 and doc["turns"] == [0, 1, 2]
+    assert g.store.read_bytes("replays/awbw-7.json.gz") == data
+
+
+def test_build_reports_libaw_rejecting_the_game(tmp_path):
+    fake = tmp_path / "fake-libaw"
+    fake.write_text("#!/usr/bin/env python3\nimport sys\nsys.stdin.read()\nsys.exit('bad turn 2')\n")
+    fake.chmod(0o755)
+    g = AwbwGames(FakeStore(tmp_path), bin_=str(fake))
+    import pytest
+    with pytest.raises(RuntimeError, match="bad turn 2"):
+        g._build(7, [{"day": 1}], {})

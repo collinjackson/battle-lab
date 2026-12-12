@@ -27,7 +27,7 @@ Politeness: one outbound request at a time, at least GAP s between requests to t
 at most PER_HOUR requests an hour in all, a User-Agent naming Battle Lab, and failures remembered
 for a while.
 """
-import asyncio, gzip, json, os, re, subprocess, sys, tempfile, time
+import asyncio, gzip, io, json, os, re, subprocess, sys, tempfile, threading, time
 from collections import deque
 from pathlib import Path
 
@@ -439,26 +439,69 @@ class AwbwGames:
         mp = await self._map(gid, first.get("maps_id"))
         # The players' names, from the record's own messages ("X has resigned!", "X is the
         # winner!"): nothing is asked of AWBW for them.
-        names = awbw_zip.names_in(states, turns)
-        recs = [r for _, r in awbw_zip.records(raw, awbw_zip.terrain_grid(mp), names)]
-        meta = meta_of(gid, recs, mp.get("Name"), first.get("maps_id"), first.get("name"))
-        return recs, meta
+        # The records are made one at a time as they're read (awbw_zip.Records): a long 50x50 game's
+        # are far bigger than Cloud Run's 512 MiB, and its disk is memory too.
+        def make():
+            names = awbw_zip.names_in(states, turns)
+            recs = awbw_zip.Records((None, states, turns), awbw_zip.terrain_grid(mp), names)
+            return recs, meta_of(gid, recs, mp.get("Name"), first.get("maps_id"), first.get("name"))
+        return await asyncio.get_running_loop().run_in_executor(None, make)
 
     def _build(self, gid, recs, meta):
         """The game storyboard, gzipped and stored. Blocking."""
-        with tempfile.TemporaryDirectory(prefix=f"awbw-{gid}-") as d:
-            for i, rec in enumerate(recs):
-                Path(d, f"turn-{i:03d}.json").write_text(json.dumps(rec))
-            r = subprocess.run([self.bin, "--game-storyboard", d], capture_output=True, text=True, timeout=600)
-        if r.returncode != 0:
-            raise RuntimeError(f"libaw rejected the game: {r.stderr.strip()[-400:]}")
-        doc = json.loads(r.stdout)
-        doc["game"] = int(gid)
-        doc["source"] = "awbw"
-        doc["meta"] = meta
-        data = gzip.compress(json.dumps(doc, separators=(",", ":")).encode())
+        # Streamed: each record goes to libaw on its stdin as it's made (one JSON a line), and libaw's
+        # storyboard is gzipped as it comes, this game's fields put in front; neither the records
+        # nor the storyboard (tens of MB of JSON for a long 50x50 game) is ever whole in memory.
+        p = subprocess.Popen([self.bin, "--game-storyboard", "-"], stdin=subprocess.PIPE,
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        err, fed = [], []
+        def feed():
+            try:
+                for rec in recs:
+                    p.stdin.write(json.dumps(rec, separators=(",", ":")).encode() + b"\n")
+                    fed.append(1)
+            except BrokenPipeError:
+                pass
+            except BaseException as e:      # a record that can't be made: libaw gets no more
+                err.append(e)
+            finally:
+                try:
+                    p.stdin.close()
+                except BrokenPipeError:
+                    pass
+        threads = [threading.Thread(target=feed, daemon=True),
+                   threading.Thread(target=lambda: err.append(p.stderr.read()), daemon=True)]
+        for t in threads:
+            t.start()
+        head = json.dumps({"game": int(gid), "source": "awbw", "meta": meta}, separators=(",", ":"))
+        buf = io.BytesIO()
+        with gzip.GzipFile(fileobj=buf, mode="wb") as z:
+            first = p.stdout.read(1 << 16).lstrip()
+            if first[:1] != b"{":
+                first = b""
+            else:
+                # {"game":..,"source":..,"meta":..,<libaw's keys>} (or just ours if libaw's is {}).
+                rest = first[1:].lstrip()
+                z.write(head[:-1].encode() + (b"," if rest[:1] != b"}" else b"") + rest)
+                while chunk := p.stdout.read(1 << 20):
+                    z.write(chunk)
+        try:
+            code = p.wait(timeout=600)
+        except subprocess.TimeoutExpired:
+            p.kill()
+            raise RuntimeError("libaw took too long to make the replay")
+        for t in threads:
+            t.join()
+        bad = [e for e in err if isinstance(e, BaseException)]
+        if bad:
+            raise bad[0]
+        if code != 0 or not first:
+            msg = b"".join(e for e in err if isinstance(e, bytes)).decode(errors="replace").strip()
+            raise RuntimeError(f"libaw rejected the game: {msg[-400:]}")
+        turns = len(fed)
+        data = buf.getvalue()
         self.store.write_bytes(f"replays/awbw-{gid}.json.gz", data)
-        log(gid, f"replay made: {len(doc.get('turns') or [])} turns, {len(data) // 1024} KB")
+        log(gid, f"replay made: {turns} turns, {len(data) // 1024} KB")
         return data
 
 
