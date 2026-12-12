@@ -132,7 +132,11 @@ async function awbw(id, again = false) {
       catch { try { doc = JSON.parse(text); } catch { fail('Battle Lab sent a broken replay. Try again later.'); return null; } }
       performance.mark('bl:parsed');
       const m = doc.meta ?? {};
-      return { ...m, kind: 'awbw', game: Number(id), nTurns: doc.turns?.length, players: (m.players ?? []).map((p) => ({ ...p, co: coName(p.co), tag: coName(p.tag) })),
+      // The turn count (for the slider's handle while the board loads) without parsing the turns:
+      // each turn's storyboard starts with its "countries" key (keys are sorted). 0 if not found.
+      let nTurns = doc.turns?.length ?? 0;
+      if (!nTurns) for (let i = text.indexOf('{"countries":', cut); i >= 0; i = text.indexOf('{"countries":', i + 13)) nTurns++;
+      return { ...m, kind: 'awbw', game: Number(id), nTurns, players: (m.players ?? []).map((p) => ({ ...p, co: coName(p.co), tag: coName(p.tag) })),
                replay: URL.createObjectURL(new Blob([text], { type: 'application/json' })) };
     }
     const body = await res.json().catch(() => ({}));
