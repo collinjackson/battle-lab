@@ -70,8 +70,15 @@ function slide(node, show) {
   a.onfinish = () => { node.style.overflow = ''; node.style.boxSizing = ''; if (!show) node.hidden = true; };
 }
 
-function fail(text) { $('rmsg').hidden = false; $('rmsg').textContent = text; }
+// The controls bar takes its space as soon as a game is on its way (disabled until the board is
+// ready), so the board doesn't shrink when it appears; a failed load gives the space back.
+function bar(ready) {
+  $('rbar').hidden = false;
+  for (const c of $('rbar').querySelectorAll('button, select, input')) c.disabled = !ready;
+}
+function fail(text) { $('rmsg').hidden = false; $('rmsg').textContent = text; $('rbar').hidden = true; }
 function loading(text, sub) {
+  bar(false);
   $('rmsg').hidden = false;
   $('rmsg').replaceChildren(...[el('span', { className: 'spin', ariaHidden: 'true' }), text, sub ? el('span', { className: 'sub', textContent: sub }) : null].filter(Boolean));
 }
@@ -434,6 +441,7 @@ function reloadBoard() {
 
 function start(r) {
   card(r);
+  bar(false);
   SRC = { r, game: new URL(r.replay.startsWith('/') ? RELAY + r.replay : r.replay, location.href).href };
   if (r.live) liveState('live');
   const f = FRAME = el('iframe', { title: 'The game', src: boardSrc(null) });
@@ -524,7 +532,8 @@ function hook(f, w, r) {
   const G = w.__game, RP = w.__replay;
   $('rmsg').hidden = true;
   if (r.live) { LIVE.G = G; if (LIVE.dirty) liveApply(); }
-  $('rbar').hidden = $('rnow').hidden = $('zoom').hidden = false;
+  bar(true);
+  $('rnow').hidden = $('zoom').hidden = false;
   // On a phone the board's frame takes the board's own shape (libaw sets it on its SVG).
   const svg = f.contentDocument.getElementById('board');
   const shape = () => { const ar = svg?.style.aspectRatio; if (ar) $('stage').style.setProperty('--board-ar', ar); };
