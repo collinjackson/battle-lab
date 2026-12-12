@@ -29,6 +29,7 @@ const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const dot = (c) => { const e = el('span', { className: 'dot' }); e.style.background = c; return e; };
 const gold = (n) => Math.round(n).toLocaleString();
 
+const EARLY = { want: null };   // the slider before the board is ready (earlySlider)
 const boardBg = () => getComputedStyle(document.documentElement).getPropertyValue('--board').trim() || '#0b0d11';
 
 // The header's speaker and Settings, as on Battleground and the Arena (controls.js: the same
@@ -568,7 +569,6 @@ function drawTimeline(turns, totalActions) {
 // The slider before the board is ready: the viewer's __gameInfo (the game processed, before its
 // sprites and engine load) draws the timeline and places the handle where it'll be; a drag meanwhile
 // is kept (EARLY.want) and gone to once the board is ready.
-const EARLY = { want: null };
 function earlySlider(gi) {
   drawTimeline(gi.timeline(), gi.total);
   // The turn the handle is in: each turn's place on the slider is its actions and its start.
