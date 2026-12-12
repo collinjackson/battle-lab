@@ -119,7 +119,9 @@ async function awbw(id, again = false) {
   const t0 = Date.now();
   for (;;) {
     let res;
-    try { res = await fetch(`${RELAY}/awbw-replay/${id}.json`, { cache: 'no-store' }); }
+    // The browser's cache follows the relay's headers: a finished game's replay is kept (a day for the
+    // mirror's copy, 5 min for the relay's own), while 202s and errors are never cached.
+    try { res = await fetch(`${RELAY}/awbw-replay/${id}.json`); }
     catch { fail('Couldn’t reach Battle Lab’s server. Check your connection and try again.'); return null; }
     if (res.status === 200) {
       const text = await res.text();
