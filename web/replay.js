@@ -426,8 +426,11 @@ function boardSrc(at) {
 // Waits for the viewer to be ready, then drives it (again after a reload).
 function whenReady(f, r) {
   const t0 = Date.now();
+  let early = false;
+  EARLY.want = null;
   const wait = setInterval(() => {
     const w = f.contentWindow;
+    try { if (!early && w?.__gameInfo && !w.__replay?.ready) { early = true; earlySlider(w.__gameInfo); } } catch {}
     // The loading message goes once the first board is painted (libaw marks libaw:first-paint): the units
     // and sprites still arriving show that it's loading, and the text over terrain is hard to read.
     try { if (!$('rmsg').hidden && w?.performance?.getEntriesByName('libaw:first-paint').length) $('rmsg').hidden = true; } catch {}
@@ -531,6 +534,53 @@ function paint(f) {
   f.contentWindow?.postMessage({ type: 'libaw-bg', bg: boardBg() }, '*');
 }
 
+// The timeline (turns: the viewer's G.timeline(), total: its G.game.total): a segment per turn in
+// its player's colour, as long as its actions; days marked; the slider's range.
+function drawTimeline(turns, totalActions) {
+  const total = turns.reduce((a, t) => a + t.size, 0);
+  let at = 0, day = null, lastF = -1, n = 0;
+  const gap = 26 / Math.max(200, $('r-days').clientWidth || 600);
+  const segs = [], labels = [];
+  turns.forEach((t, i) => {
+    const d = el('div', { title: `Day ${t.day}: ${t.name}${t.gap ? ` (${t.gap} turn${t.gap === 1 ? '' : 's'} missing before it)` : ''}` });
+    d.style.flex = `${t.size} 1 0`; d.style.background = t.colour;
+    if (t.gap) d.classList.add('gap');
+    if (t.day !== day) {
+      if (i) d.classList.add('day');
+      day = t.day;
+      const fr = at / total;
+      if (!((i && fr - lastF < (n === 1 ? gap * 2.2 : gap)) || (i && fr > 1 - gap / 2))) {
+        lastF = fr; n++;
+        const e = el('span', { textContent: i ? t.day : `Day ${t.day}` });
+        e.style.left = `${Math.max(1.5, fr * 100)}%`;
+        if (!i) e.style.transform = 'none';
+        labels.push(e);
+      }
+    }
+    at += t.size;
+    segs.push(d);
+  });
+  $('r-turns').replaceChildren(...segs);
+  $('r-days').replaceChildren(...labels);
+  $('r-scrub').max = String(totalActions - 1);
+}
+
+// The slider before the board is ready: the viewer's __gameInfo (the game processed, before its
+// sprites and engine load) draws the timeline and places the handle where it'll be; a drag meanwhile
+// is kept (EARLY.want) and gone to once the board is ready.
+const EARLY = { want: null };
+function earlySlider(gi) {
+  drawTimeline(gi.timeline(), gi.total);
+  // The turn the handle is in: each turn's place on the slider is its actions and its start.
+  let turn = 0;
+  for (let at = 0, sizes = gi.timeline().map((t) => t.size); turn < sizes.length - 1 && at + sizes[turn] <= gi.index; turn++) at += sizes[turn];
+  [...$('r-turns').children].forEach((d, k) => d.classList.toggle('on', k === turn));
+  $('r-scrub').value = String(gi.index);
+  $('r-scrub').disabled = false;
+  $('r-scrub').oninput = () => { EARLY.want = Number($('r-scrub').value); };
+  $('r-scrub').parentElement.classList.remove('pending');
+}
+
 function hook(f, w, r) {
   const G = w.__game, RP = w.__replay;
   $('rmsg').hidden = true;
@@ -564,32 +614,7 @@ function hook(f, w, r) {
     const key = `${$('r-days').clientWidth}|${G.game.total}|${G.game.turns.length}`;
     if (built === key) return;
     built = key;
-    const turns = G.timeline(), total = turns.reduce((a, t) => a + t.size, 0);
-    let at = 0, day = null, lastF = -1, n = 0;
-    const gap = 26 / Math.max(200, $('r-days').clientWidth || 600);
-    const segs = [], labels = [];
-    turns.forEach((t, i) => {
-      const d = el('div', { title: `Day ${t.day}: ${t.name}${t.gap ? ` (${t.gap} turn${t.gap === 1 ? '' : 's'} missing before it)` : ''}` });
-      d.style.flex = `${t.size} 1 0`; d.style.background = t.colour;
-      if (t.gap) d.classList.add('gap');
-      if (t.day !== day) {
-        if (i) d.classList.add('day');
-        day = t.day;
-        const fr = at / total;
-        if (!((i && fr - lastF < (n === 1 ? gap * 2.2 : gap)) || (i && fr > 1 - gap / 2))) {
-          lastF = fr; n++;
-          const e = el('span', { textContent: i ? t.day : `Day ${t.day}` });
-          e.style.left = `${Math.max(1.5, fr * 100)}%`;
-          if (!i) e.style.transform = 'none';
-          labels.push(e);
-        }
-      }
-      at += t.size;
-      segs.push(d);
-    });
-    $('r-turns').replaceChildren(...segs);
-    $('r-days').replaceChildren(...labels);
-    $('r-scrub').max = String(G.game.total - 1);
+    drawTimeline(G.timeline(), G.game.total);
   }
   onResize = () => { clearTimeout(timeline.t); timeline.t = setTimeout(timeline, 150); };
   // New board settings (the art colours the timeline): drawn again.
@@ -601,6 +626,8 @@ function hook(f, w, r) {
     if (want == null) requestAnimationFrame(() => { const v = want; want = null; G.go(G.game.at(v)); });
     want = Number($('r-scrub').value);
   };
+  // A drag before the board was ready: go there now.
+  if (EARLY.want != null) { const v = EARLY.want; EARLY.want = null; G.go(G.game.at(v)); }
   const go = (fn) => () => { fn(); setTimeout(ui, 0); };
   $('r-start').onclick = go(() => G.go(G.game.first()));
   $('r-end').onclick = go(() => G.go(G.game.last()));
