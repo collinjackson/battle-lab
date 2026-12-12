@@ -24,13 +24,11 @@ export function viewerParams(look, game) {
     hp: look.hp ? 'bars' : '', camera: look.camera ? '1' : '', ghost: look.ghost ? '1' : '', wheel: 'zoom', water: `${location.origin}/awbw-water.json`,
     theme: document.documentElement.dataset.theme || 'auto', game });
   if (!look.tip) p.set('tip', '0');
-  if (renderParam()) p.set('render', renderParam());
+  // Renderer (Settings, or ?render=canvas on the page): libaw's board draws its terrain and fog on
+  // a canvas, far fewer elements on big maps. SVG by default.
+  if (look.render === 'canvas') p.set('render', 'canvas');
   return p;
 }
-
-/** ?render=canvas on the page: libaw's board draws its terrain and fog on a canvas (far fewer
- *  elements on big maps). Off by default; passed on to the viewer. */
-export const renderParam = () => (new URLSearchParams(globalThis.location?.search ?? '').get('render') === 'canvas' ? 'canvas' : '');
 
 /** CSS for the viewer in a page that has its own controls: its header, controls and Fit go, and
  *  the board fills the frame (the SVG keeps its shape) on the page's board colour. */

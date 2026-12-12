@@ -4,7 +4,6 @@
 import { themeURL, stepSounds } from './sound.js';
 import { mountControls, initTheme, initSound, initLook, initMenu, isDark, followArmy } from './controls.js';
 import { initBoardBar } from './boardbar.js';
-import { renderParam } from './arena-game.js';
 export const RELAY = (window.BATTLE_LAB_RELAY || '').replace(/\/$/, '');   // the relay (Cloud Run); '' = this server
 const $ = (id) => document.getElementById(id);
 // What a page adds: hooks.players(players, stats) draws the seat panel itself.
@@ -648,7 +647,7 @@ function showBoard(doc, age = doc?.age ?? null) {
   // The viewer gets this very board (not a fresh /board.json, which may already be a newer turn).
   if (BOARD.blob) URL.revokeObjectURL(BOARD.blob);
   BOARD.blob = URL.createObjectURL(new Blob([JSON.stringify(doc)], { type: 'application/json' }));
-  f.src = `/libaw/web/replay.html?capture=1&theme=${document.documentElement.dataset.theme || 'auto'}&${lookParams(doc)}${renderParam() ? '&render=canvas' : ''}&sb=` + encodeURIComponent(BOARD.blob);
+  f.src = `/libaw/web/replay.html?capture=1&theme=${document.documentElement.dataset.theme || 'auto'}&${lookParams(doc)}${look.render === 'canvas' ? '&render=canvas' : ''}&sb=` + encodeURIComponent(BOARD.blob);
   BOARD.busy = true;
   view.appendChild(f);
   BOARD.loading = Date.now();

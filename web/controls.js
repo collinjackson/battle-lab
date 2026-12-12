@@ -27,6 +27,7 @@ export const CONTROLS = `      <button id="speaker" class="icon speaker" aria-pr
           <label class="row">HP bars <input type="checkbox" id="s-hp"></label>
           <label class="row">Follow the action <input type="checkbox" id="s-camera"></label>
           <label class="row" title="Arena fog games: clouds over what the bot to move can't see">Fog cloud <input type="checkbox" id="s-cloud"></label>
+          <label class="row" title="Canvas draws the map as one picture instead of thousands of pieces: lighter on huge maps. Switches in place.">Renderer <select id="s-render"><option value="svg">SVG</option><option value="canvas">Canvas</option></select></label>
           <p class="hint">Drawn by <a href="https://github.com/collinjackson/libaw">libaw</a>'s replay viewer; these are its settings.</p>
           </div>
           <div class="pane" data-pane="moves" hidden>
@@ -188,14 +189,17 @@ export function initSound({ boardTheme = () => {} } = {}) {
 export function initLook(onChange = () => {}) {
   // HP bars are off by default (players preferred AWBW's numbers, 2026-11-26). Settings saved before
   // then (v < 2) always had hp: true, so that one is dropped from them.
-  const LOOK_DEFAULT = { art: 'awbw', anim: true, shoals: 'custom', hp: false, camera: false, cloud: true, dim: false, fast: 'auto', ghost: true, tip: true, v: 2 };
+  const LOOK_DEFAULT = { art: 'awbw', anim: true, shoals: 'custom', hp: false, camera: false, cloud: true, dim: false, fast: 'auto', ghost: true, tip: true, render: 'svg', v: 2 };
   let look = { ...LOOK_DEFAULT };
   try {
     const saved = JSON.parse(localStorage.getItem('battle-lab-look') || '{}');
     if (!(saved.v >= 2)) delete saved.hp;
     Object.assign(look, saved, { v: 2 });
   } catch {}
-  const ctl = { art: $('s-art'), anim: $('s-anim'), shoals: $('s-shoals'), hp: $('s-hp'), camera: $('s-camera'), cloud: $('s-cloud'), dim: $('s-dim'), fast: $('s-fast'), ghost: $('s-ghost'), tip: $('s-tip') };
+  // ?render=canvas (or svg) on the page: that renderer for this visit (the menu's choice is kept).
+  const rq = new URLSearchParams(location.search).get('render');
+  if (rq === 'canvas' || rq === 'svg') look.render = rq;
+  const ctl = { art: $('s-art'), anim: $('s-anim'), shoals: $('s-shoals'), hp: $('s-hp'), camera: $('s-camera'), cloud: $('s-cloud'), dim: $('s-dim'), fast: $('s-fast'), ghost: $('s-ghost'), tip: $('s-tip'), render: $('s-render') };
   function syncMenu() {
     for (const [k, c] of Object.entries(ctl)) c[c.type === 'checkbox' ? 'checked' : 'value'] = look[k];
     ctl.anim.disabled = ctl.shoals.disabled = look.art !== 'awbw';
@@ -209,6 +213,8 @@ export function initLook(onChange = () => {}) {
     try { localStorage.setItem('battle-lab-look', JSON.stringify(look)); } catch {}
     syncMenu();
     if (k === 'dim') return dim();
+    // The renderer switches in place in every libaw board on the page: same moment, no reload.
+    if (k === 'render') { for (const f of document.querySelectorAll('iframe[src^="/libaw/"]')) f.contentWindow?.postMessage({ type: 'libaw-render', render: look.render }, location.origin); return; }
     onChange(k);   // the page redraws its board with them
   };
   return look;
