@@ -40,7 +40,9 @@ export function renderMap(cat, m, { tile = 12, countryColors = {}, units = true 
       const base = { building: 'plain', road: 'plain', river: 'plain', pipe: 'plain', seam: 'plain', rubble: 'plain', silo: 'plain', 'silo-empty': 'plain', bridge: 'sea' }[k] ?? k;
       rect(X, Y, t, t, C[base] ?? C.plain);
       if (k === 'wood') { rect(X + t * 0.2, Y + t * 0.2, t * 0.25, t * 0.25, '#1f5a28'); rect(X + t * 0.55, Y + t * 0.5, t * 0.25, t * 0.25, '#1f5a28'); }
-      if (k === 'mountain') { rect(X, Y, t, t, C.plain); tri(X + t * 0.1, Y + t * 0.15, Math.round(t * 0.8), C.mountain); }
+      // A mountain: a triangle on plain; under 8 px a tile, a solid block (a triangle that small
+      // reads as noise, and a field of them hides the shape a map draws).
+      if (k === 'mountain' && t >= 8) { rect(X, Y, t, t, C.plain); tri(X + t * 0.1, Y + t * 0.15, Math.round(t * 0.8), C.mountain); }
       if (k === 'road' || k === 'river' || k === 'pipe') {
         const hex = C[k], o = (t - lw) / 2;
         rect(X + o, Y + o, lw, lw, hex);

@@ -113,6 +113,16 @@
   .imgdlg .terr { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
   .imgdlg .terr label { font-size: 12.5px; margin: 2px 0; }
   .imgdlg .sw0 { display: inline-block; width: 12px; height: 12px; border-radius: 3px; box-shadow: 0 0 0 1px rgba(0,0,0,.3); }
+  .imgdlg .sw0.clear { background: repeating-conic-gradient(#8888 0 25%, #fff 0 50%) 0 0 / 6px 6px !important; }
+  .imgdlg .cmap { display: grid; grid-template-columns: auto auto 1fr; gap: 3px 8px; align-items: center; font-size: 12.5px; margin: 2px 0 6px; }
+  .imgdlg .cmap select { font: inherit; max-width: 100%; }
+  .imgdlg .cmap .pct { color: var(--muted); font-variant-numeric: tabular-nums; text-align: right; }
+  .imgdlg .sug button, .imgdlg .warn button { font: inherit; margin-left: 6px; padding: 1px 8px; }
+  .imgdlg .warn { font-size: 12.5px; color: #b5651d; }
+  .imgdlg .cands { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .imgdlg .cands button { display: grid; gap: 3px; justify-items: center; padding: 4px; border: 1px solid var(--line); border-radius: 8px; background: none; color: inherit; font: 11.5px system-ui, sans-serif; cursor: pointer; min-width: 0; }
+  .imgdlg .cands button.on { outline: 2px solid #ffcf3a; }
+  .imgdlg .cands canvas { max-width: 100%; max-height: 90px; border: none; background: none; }
   .dlgbar { display: flex; gap: 8px; justify-content: flex-end; margin-top: 10px; }
   @media (max-width: 900px) {
     body { height: auto; min-height: 100%; }
@@ -196,7 +206,7 @@
         <p class="hint">Opens the map of a finished AWBW game (from the awbw.mooo.com replay mirror, as Custom does), with its starting units.</p>
         <h3>Image to map</h3>
         <div class="row"><button id="img-open">Turn an image into a map…</button></div>
-        <p class="hint">Each tile becomes the terrain closest in color: blue sea, green plains, black teleporters. The image stays on your device.</p>
+        <p class="hint">Each of the image's colors becomes one terrain (white plains, blue sea, strong colors mountains), keeping the lines of logos and letters. The image stays on your device.</p>
       </div>
       <div class="pane" data-pane="check" hidden>
         <ul class="hints" id="hints"></ul>
@@ -219,12 +229,18 @@
       <img id="img-src" alt="The image" hidden>
       <canvas id="img-pv" aria-label="Preview of the map" hidden></canvas>
       <span class="hint" id="img-size"></span>
+      <span class="warn" id="img-warn" hidden></span>
+      <div class="cands" id="img-cands" hidden></div>
     </div>
     <div class="opts">
       <label>Longest side <input type="number" id="img-max" min="2" max="100" value="50"> tiles</label>
-      <label>Each tile <select id="img-sample"><option value="majority">Most common color</option><option value="average">Average color (photos)</option></select></label>
+      <div class="hint sug" id="img-suggest" hidden></div>
+      <label>Each tile <select id="img-sample"><option value="lines">Keep lines (logos, text)</option><option value="majority">Most common color</option><option value="average">Average color (photos)</option></select></label>
       <label><input type="checkbox" id="img-dither"> Dither (mix tiles for shades; uses averages)</label>
       <label title="Every army's buildings, pipes, silos and bridges too"><input type="checkbox" id="img-funny"> Funny mode: anything goes</label>
+      <label><input type="checkbox" id="img-trim" checked> Trim empty (transparent) margins</label>
+      <div class="hint" id="img-cmap-h" hidden>The image's colors, one terrain each:</div>
+      <div class="cmap" id="img-cmap"></div>
       <div class="hint">Terrain to use:</div>
       <div class="terr" id="img-terr"></div>
       <p class="hint">Your image is read in this page only; it's never uploaded.</p>

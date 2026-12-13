@@ -8,7 +8,7 @@ import { Board, TILE } from '/libaw/web/js/board.js';
 import { awbwArt, awbwWaterName, awbwUnitName, spriteId, AWBW_COUNTRIES, AWBW_BASE, AWBW_STILL_BASE } from '/libaw/web/js/art.js';
 import { COUNTRY_COLOURS } from '/libaw/web/js/game.js';
 import * as M from './map-core.js';
-import { buildPalette, fitSize, imageToMap, TERRAIN_COLORS } from './map-image.js';
+import { buildPalette, fitSize, imageToMap, TERRAIN_COLORS, analyzeImage, defaultMapping, suggestSize, shapeCheck, tileLabels, trimClear } from './map-image.js';
 import { checkMap, armies } from './map-check.js';
 import { renderMap } from './map-png.js';
 
@@ -694,13 +694,17 @@ function playMap() {
 $('play').onclick = playMap;
 
 // ---------------------------------------------------------------------------------------------
-// Image to map: read in the page from a canvas, never uploaded.
+// Image to map: read in the page from a canvas, never uploaded. The image's dominant colors each
+// get one terrain (a table the user can change); "Keep lines" keeps strokes and letter holes; the
+// size is suggested from the thinnest stroke and the shape check; three candidates side by side.
 const dlg = $('img-dlg');
-let img = null, imgResult = null;
+let img = null, an = null, imgResult = null, sug = null;
+const override = new Map();   // cluster index -> terrain key the user chose
 const allowed = new Set(TERRAIN_COLORS.map((t) => t.key));
 $('img-terr').innerHTML = TERRAIN_COLORS.map((t) => `<label><input type="checkbox" value="${t.key}" checked> <span class="sw0" style="background:${t.colors[0]}"></span> ${t.label}</label>`).join('');
 for (const c of $('img-terr').querySelectorAll('input')) c.onchange = () => { c.checked ? allowed.add(c.value) : allowed.delete(c.value); renderImage(); };
 for (const id of ['img-max', 'img-dither', 'img-funny', 'img-sample']) $(id).addEventListener('input', () => renderImage());
+$('img-trim').addEventListener('input', () => analyze());
 function openImageDialog() { if (!dlg.open) dlg.showModal(); }
 $('img-open').onclick = openImageDialog;
 $('img-cancel').onclick = () => dlg.close();
@@ -714,27 +718,101 @@ function loadImage(file) {
     const c = document.createElement('canvas');
     c.width = Math.max(1, Math.round(im.naturalWidth * s)); c.height = Math.max(1, Math.round(im.naturalHeight * s));
     const g = c.getContext('2d', { willReadFrequently: true });
+    g.imageSmoothingEnabled = s < 1;
     g.drawImage(im, 0, 0, c.width, c.height);
     img = { w: c.width, h: c.height, data: g.getImageData(0, 0, c.width, c.height).data, name: file.name.replace(/\.[a-z0-9]+$/i, '') };
     $('img-src').src = url; $('img-src').hidden = false;
-    renderImage();
+    analyze({ fresh: true });
   };
   im.onerror = () => toast('Couldn’t read that image.');
   im.src = url;
 }
-function renderImage() {
+// Colors, shapes and the suggested size: once an image (and when Trim changes).
+function analyze({ fresh = false } = {}) {
   if (!img) return;
+  const t = $('img-trim').checked ? trimClear(img.data, img.w, img.h) : { rgba: img.data, w: img.w, h: img.h };
+  an = analyzeImage(t.rgba, t.w, t.h);
+  override.clear();
+  sug = suggestSize(an, M.MAX_SIDE);
+  // A drawing (a few flat colors) is bumped up to its suggested size, and pixel art goes to one
+  // tile a pixel; otherwise the size set stays.
+  const graphic = an.clusters.filter((c) => !c.transparent).length <= 6;
+  if (fresh && sug && !sug.over && graphic && (sug.size > M.clampSide($('img-max').value) || pixelArt())) $('img-max').value = String(Math.max(2, sug.size));
+  renderImage();
+}
+const pixelArt = () => !!sug && an.feature <= 1.5 && sug.size === Math.max(an.w, an.h);
+function paletteNow() { return buildPalette(cat, { allowed, funny: $('img-funny').checked, countryColors: COUNTRY_COLOURS }); }
+function mappingNow(palette) {
+  const keys = defaultMapping(an.clusters, palette, { funny: $('img-funny').checked });
+  const have = new Set(palette.map((p) => p.key));
+  return keys.map((k, i) => (have.has(override.get(i)) ? override.get(i) : k));
+}
+function drawCanvas(cv, m, fit) {
+  const tile = Math.max(1, Math.min(12, Math.floor(fit / Math.max(m.width, m.height))));
+  const c = mapCanvas(m, tile);
+  cv.width = c.width; cv.height = c.height;
+  cv.getContext('2d').drawImage(c, 0, 0);
+}
+const CANDS = [
+  { key: 'lines', label: 'Keep lines', opts: { sample: 'lines', dither: false } },
+  { key: 'majority', label: 'Most common', opts: { sample: 'majority', dither: false } },
+  { key: 'dither', label: 'Dither', opts: { sample: 'average', dither: true } },
+];
+function renderImage() {
+  if (!img || !an) return;
   const max = M.clampSide($('img-max').value);
-  const size = fitSize(img.w, img.h, max);
-  const palette = buildPalette(cat, { allowed, funny: $('img-funny').checked, countryColors: COUNTRY_COLOURS });
-  imgResult = imageToMap(cat, img.data, img.w, img.h, { size, palette, dither: $('img-dither').checked, sample: $('img-sample').value, name: img.name });
-  const tile = Math.max(2, Math.min(12, Math.floor(360 / Math.max(...size))));
-  const c = mapCanvas(imgResult, tile), pv = $('img-pv');
-  pv.width = c.width; pv.height = c.height;
-  pv.getContext('2d').drawImage(c, 0, 0);
-  pv.hidden = false;
+  const size = fitSize(an.w, an.h, max);
+  const palette = paletteNow(), keys = mappingNow(palette);
+  const idOf = new Map(palette.map((p) => [p.key, p.id])), hexOf = new Map(palette.map((p) => [p.key, p.hex]));
+  const mapping = keys.map((k) => idOf.get(k));
+  const dither = $('img-dither').checked, sample = $('img-sample').value;
+  const make = (o) => imageToMap(cat, an.rgba, an.w, an.h, { size, palette, analysis: an, mapping, name: img.name, ...o });
+  imgResult = make({ sample, dither });
+  drawCanvas($('img-pv'), imgResult, 360);
+  $('img-pv').hidden = false;
   $('img-size').textContent = `${size[0]}×${size[1]} tiles (preview colors, not the art)`;
   $('img-apply').disabled = false;
+  // The color table: swatch, share, terrain.
+  const choices = [...new Map(palette.map((p) => [p.key, p])).values()];
+  $('img-cmap-h').hidden = false;
+  $('img-cmap').innerHTML = an.clusters.map((c, i) => `<span class="sw0${c.transparent ? ' clear' : ''}" style="${c.transparent ? '' : `background:${c.hex}`}" title="${c.transparent ? 'Transparent' : c.hex}"></span>`
+    + `<span class="pct">${c.share < 0.01 ? '<1' : Math.round(c.share * 100)}%</span>`
+    + `<select data-i="${i}" aria-label="Terrain for ${c.transparent ? 'transparent' : c.hex}" ${dither ? 'disabled title="Dither uses every allowed terrain"' : ''}>${choices.map((p) => `<option value="${p.key}"${p.key === keys[i] ? ' selected' : ''}>${p.label}</option>`).join('')}</select>`).join('');
+  for (const sel of $('img-cmap').querySelectorAll('select')) {
+    sel.style.boxShadow = `inset 4px 0 0 ${hexOf.get(sel.value)}`;
+    sel.onchange = () => { override.set(Number(sel.dataset.i), sel.value); renderImage(); };
+  }
+  // The size suggestion, and the shape check at this size.
+  const sg = $('img-suggest');
+  sg.hidden = !sug;
+  if (sug) {
+    sg.innerHTML = sug.over
+      ? `Crisp letters and lines need more than ${M.MAX_SIDE} tiles, the editor’s limit: crop the image to fewer letters before loading it (Trim margins helps too), or accept some merged.${max < M.MAX_SIDE ? ` <button type="button" id="img-use" data-n="${M.MAX_SIDE}">Use ${M.MAX_SIDE}</button>` : ''}`
+      : pixelArt() ? `Suggested: ${sug.size} tiles, one a pixel${sug.size === max ? ' ✓' : ` <button type="button" id="img-use" data-n="${sug.size}">Use ${sug.size}</button>`}`
+      : max >= sug.size ? `Suggested: at least ${sug.size} tiles ✓`
+      : `Suggested: ${sug.size} tiles for crisp letters and lines <button type="button" id="img-use" data-n="${sug.size}">Use ${sug.size}</button>`;
+    const b = $('img-use');
+    if (b) b.onclick = () => { $('img-max').value = b.dataset.n; renderImage(); };
+  }
+  const warn = $('img-warn');
+  warn.hidden = true;
+  if (!dither && an.enclosed.some((c) => c)) {
+    const chk = shapeCheck(an, tileLabels(an, size[0], size[1], sample), size[0], size[1]);
+    if (chk.lost) {
+      warn.hidden = false;
+      warn.textContent = `${chk.lost} of ${chk.want} enclosed shapes (letters, holes in letters) merge or vanish at this size.`;
+    }
+  }
+  // Three candidates at this size: click one to choose it.
+  const cands = $('img-cands');
+  cands.hidden = false;
+  const on = dither ? 'dither' : sample;
+  cands.innerHTML = CANDS.map((c) => `<button type="button" data-k="${c.key}" class="${c.key === on ? 'on' : ''}" aria-pressed="${c.key === on}"><canvas></canvas>${c.label}</button>`).join('');
+  for (const btn of cands.querySelectorAll('button')) {
+    const c = CANDS.find((x) => x.key === btn.dataset.k);
+    drawCanvas(btn.querySelector('canvas'), c.key === on ? imgResult : make(c.opts), 120);
+    btn.onclick = () => { $('img-sample').value = c.opts.sample; $('img-dither').checked = c.opts.dither; renderImage(); };
+  }
 }
 $('img-apply').onclick = () => {
   if (!imgResult) return;

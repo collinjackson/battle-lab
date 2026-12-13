@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as M from '../web/map-core.js';
-import { buildPalette, fitSize, sampleCells, quantize, quantizeMajority, imageToMap, hexToOklab } from '../web/map-image.js';
+import { buildPalette, fitSize, sampleCells, quantize, quantizeMajority, imageToMap, hexToOklab, clusterColors, defaultMapping, analyzeImage, tileLabels, thinMask, edgeDistance, enclosedCounts, shapeCheck, suggestSize, trimClear } from '../web/map-image.js';
 import { checkMap, armies } from '../web/map-check.js';
 import { renderMap } from '../web/map-png.js';
 
@@ -192,6 +192,63 @@ assert.equal(cat.has(1000), false, 'the Replay Player’s joined seas are not pa
   // Roads drawn in grey come out joined.
   const road = imageToMap(cat, px(3, 3, (x, y) => (y === 1 ? [156, 156, 156] : [143, 207, 92])), 3, 3, { size: [3, 3], palette: pal });
   assert.deepEqual([road.terrain[3], road.terrain[4], road.terrain[5]], [15, 15, 15]);
+}
+
+// ---- image to map: colors, strokes, shapes ----
+{
+  const pal = buildPalette(cat);
+  const px = (w, h, f) => { const d = new Uint8ClampedArray(w * h * 4); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const [r, g, b, a = 255] = f(x, y); d.set([r, g, b, a], (y * w + x) * 4); } return d; };
+  const RED = [214, 32, 39], WHITE = [255, 255, 255], CLEAR = [0, 0, 0, 0];
+  // Clustering: red, white and transparent, plus a few anti-aliased pinks on the edge, are 3 colors.
+  const logo = px(60, 20, (x, y) => (x < 10 ? CLEAR : x === 30 ? [235, 140, 145] : x < 30 ? RED : WHITE));
+  const { clusters, labels } = clusterColors(logo, 60, 20);
+  assert.equal(clusters.length, 3, 'red, white, transparent (the edge folds into one of them)');
+  assert.equal(clusters.filter((c) => c.transparent).length, 1);
+  assert.ok(clusters[0].count >= clusters[1].count && clusters[1].count >= clusters[2].count, 'biggest first');
+  assert.equal(labels[0], clusters.findIndex((c) => c.transparent));
+  assert.equal(labels[15], labels[25], 'one red');
+  assert.equal(clusterColors(px(5, 5, () => [10, 200, 30]), 5, 5).clusters.length, 1, 'a flat image is one color');
+  // Each color one terrain, with sensible defaults: red strokes a mountain, white a plain, transparent the sea.
+  const keys = defaultMapping(clusters, pal);
+  const keyOf = (pred) => keys[clusters.findIndex(pred)];
+  const isRed = (c) => !c.transparent && c.lab[1] > 0.15;
+  assert.equal(keyOf((c) => c.transparent), 'sea');
+  assert.equal(keyOf((c) => !c.transparent && c.lab[0] > 0.95), 'plain');
+  assert.equal(keyOf(isRed), 'mountain');
+  assert.equal(new Set(keys).size, 3, 'no two colors share a terrain');
+  // A color between two terrains: the old nearest-terrain vote flips tile by tile (a checkerboard);
+  // with clusters, the whole patch is one terrain.
+  const olive = px(8, 8, (x, y) => ((x + y) % 2 ? [0x60, 0x62, 0x28] : [0x5a, 0x6a, 0x2c]));
+  assert.equal(new Set(quantizeMajority(olive, 8, 8, 8, 8, pal)).size, 2, 'old: two terrains');
+  const oan = analyzeImage(olive, 8, 8);
+  const omap = defaultMapping(oan.clusters, pal).map((k) => pal.find((p) => p.key === k).id);
+  assert.equal(new Set(imageToMap(cat, olive, 8, 8, { size: [8, 8], palette: pal, analysis: oan, mapping: omap }).terrain).size, 1, 'new: one');
+  // The stroke rule: a red line 4 px wide in 10 px tiles covers 40% of the tiles it's in. The most common
+  // color loses it; Keep lines keeps it (a thin part counts double).
+  const line = px(40, 40, (x) => (x >= 16 && x < 20 ? RED : WHITE));
+  const lan = analyzeImage(line, 40, 40);
+  const red = lan.clusters.findIndex(isRed);
+  const thin = thinMask(edgeDistance(lan.labels, 40, 40), 40, 40, 7);
+  assert.equal(thin[20 * 40 + 17], 1, 'the line is thin');
+  assert.equal(thin[20 * 40 + 30], 0, 'the field is not');
+  assert.ok(!tileLabels(lan, 4, 4, 'majority').includes(red), 'most common: the line is gone');
+  assert.deepEqual([...tileLabels(lan, 4, 4, 'lines')].map((l) => +(l === red)).join(''), '0100'.repeat(4), 'keep lines: a column of it');
+  // The hole check: an "o" (a red ring with a white counter) on white. Enclosed shapes: the ring and its hole.
+  const o = px(40, 40, (x, y) => { const d = Math.max(Math.abs(x - 19.5), Math.abs(y - 19.5)); return d < 10 && d > 4 ? RED : WHITE; });
+  const oa = analyzeImage(o, 40, 40);
+  assert.equal([...oa.enclosed].reduce((a, b) => a + b, 0), 2, 'ring and counter');
+  assert.deepEqual([...enclosedCounts(oa.labels, 40, 40, 2, 1)], [1, 1], 'one white (the counter; the white outside touches the edge), one red');
+  const coarse = shapeCheck(oa, tileLabels(oa, 4, 4, 'majority'), 4, 4);
+  assert.ok(coarse.lost >= 1, 'at 4 tiles the counter closes up');
+  assert.equal(coarse.missing.some((m) => m.label === oa.labels[20 * 40 + 20]), true, 'and the lost shape is the white one');
+  const s = suggestSize(oa, 100);
+  assert.ok(s && !s.over && s.size >= 5 && s.size <= 40, `a suggestion (${s?.size})`);
+  const [sw, sh] = fitSize(40, 40, s.size);
+  assert.equal(shapeCheck(oa, tileLabels(oa, sw, sh, 'lines'), sw, sh).lost, 0, 'which keeps the counter');
+  assert.equal(suggestSize(analyzeImage(px(4, 4, () => WHITE), 4, 4), 100), null, 'nothing enclosed: no suggestion');
+  // Trimming transparent margins.
+  const t = trimClear(px(10, 6, (x, y) => (x >= 2 && x < 7 && y >= 1 && y < 4 ? RED : CLEAR)), 10, 6);
+  assert.deepEqual([t.w, t.h], [5, 3]);
 }
 
 // ---- hints ----

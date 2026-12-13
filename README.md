@@ -115,10 +115,22 @@ plays fine without it.
   - Import: AWBW's map text, the editor's JSON, a units list, or a finished AWBW game's map (from
     the replay mirror, as Custom loads it), by file, paste or drop.
   - Export: AWBW's map text (copy or download), the units list, JSON, and a PNG.
-  - Image to map: each tile becomes the terrain nearest its color in OKLab (black a teleporter,
-    blue sea, green plains, ...), by the most common color in the tile or the average (photos),
-    optionally dithered; choose the terrains allowed, or Funny mode (every army's buildings, pipes,
-    silos, bridges). Preview, then edit as usual. The image is read in the page, never uploaded.
+  - Image to map: the image is reduced to its few dominant colors (k-means in OKLab, k picked by an
+    elbow test, at most 8, transparent a color of its own), and each color gets ONE terrain, so a
+    color with no close terrain can't come out as a checkerboard of two. A table (swatch, share,
+    terrain) shows the choice and lets you change it; by default white and light colors are plains,
+    blue sea, grey road, black and strong reds mountains, green plains or woods, transparent the
+    sea, and the two biggest colors get different terrains. Each tile then takes one color:
+    **Keep lines (logos, text)**, the default, lets a thin stroke win a tile it covers about a third
+    of (pixels in parts narrower than 1.5 tiles count double), then repairs shapes the check finds
+    lost; or **Most common color**, or **Average color (photos)**; or Dither (each tile's average
+    to the nearest allowed terrain, with error diffusion). A topology check counts the enclosed
+    shapes (letters, the holes in o, e, a) in the image and on the map and warns when some merge or
+    vanish; the suggested size is the smallest that keeps them all (from the thinnest stroke up), a
+    drawing is bumped to it, pixel art goes to one tile a pixel, and past the editor's 100 tiles it
+    says to crop. Three candidates (Keep lines, Most common, Dither) side by side; click one. Trim
+    empty margins, choose the terrains allowed, or Funny mode (every army's buildings, pipes, silos,
+    bridges). Preview, then edit as usual. The image is read in the page, never uploaded.
   - Hints (the Check pane; warnings, never blockers): an HQ per army, units and properties per
     army, units on terrain they can't stand on, bases cut off by land from every other army, ports
     with no sea, how symmetric the map is (tap a hint to see its tiles).
