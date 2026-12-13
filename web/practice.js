@@ -11,12 +11,13 @@ const closeMenu = initMenu();
 const look = initLook((k) => {
   // The tileset switches in place (the game goes on); the frame reads the other settings only as it loads.
   if (k === 'art') frame.contentWindow?.postMessage({ type: 'libaw-art', art: look.art }, location.origin);
+  if (k === 'anim') frame.contentWindow?.postMessage({ type: 'libaw-anim', anim: look.anim }, location.origin);
 });
 let theme = 'auto';
 try { theme = localStorage.getItem('battle-lab-theme') || 'auto'; } catch { /* private mode */ }
 const frame = document.createElement('iframe');
 frame.title = 'Practice board';
-frame.src = practiceSrc({ theme, art: look.art, search: location.search, water: `${location.origin}/awbw-water.json` });
+frame.src = practiceSrc({ theme, art: look.art, anim: look.anim, search: location.search, water: `${location.origin}/awbw-water.json` });
 // The map editor's Play this map (?map=editor): its map, kept in this tab's sessionStorage, goes to
 // the frame when it asks (libaw-map-ready). The frame plays it with libaw's engine: nothing leaves.
 const PLAY_KEY = 'battle-lab-play-map';

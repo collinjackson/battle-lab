@@ -25,3 +25,10 @@ test('CO names from the page address, nothing else', () => {
   assert.equal(p.get('x'), null);
   assert.equal(params(practiceSrc({ search: '?co=%3Cimg%3E' })).get('co'), null);
 });
+
+test('the editor map and the animation setting reach the frame', async () => {
+  const { practiceSrc } = await import('../web/practice-frame.js');
+  const u = new URL(practiceSrc({ search: '?practice=1&map=editor', anim: false }), 'https://x');
+  assert.equal(u.searchParams.get('map'), 'editor');
+  assert.equal(u.searchParams.get('anim'), '0');
+});
