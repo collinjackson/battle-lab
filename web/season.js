@@ -1,4 +1,5 @@
-// The Arena page's Season tab: a rated libaw-arena season's standings (libaw-arena docs/seasons.md),
+// The Arena page's Ratings tab: the Arena rated pilot's standings (internally libaw-arena season 0;
+// publicly never a bare season number, since Battleground numbers its own seasons) (libaw-arena docs/seasons.md),
 // from the relay's copy of the season runner's files (/arena-season/SEASON/standings.json). Each bot's
 // Bradley-Terry rating with its uncertainty, games and record; a Verified badge for sealed seats
 // (sealed by the author, sandboxed by the arena, signed transcripts). Under it, every game with its
@@ -51,7 +52,7 @@ function draw() {
   if (!$('xseason')) return;
   const d = DOC;
   const titles = Object.fromEntries((d?.rows ?? []).map((r) => [r.name, r.title]));
-  $('xsh').innerHTML = `${esc(d?.title ?? `Season ${SEASON} (pilot)`)} <span class="pilot" title="A pilot season: the rules and caveats are in docs/seasons.md">pilot</span>`;
+  $('xsh').innerHTML = `Arena ratings <span class="pilot" title="The Arena rated pilot: the rules and caveats are in libaw-arena docs/seasons.md">pilot</span>`;
   $('xsmeta').textContent = d ? `${d.played ?? d.counted} of ${d.scheduled} scheduled games played${d.void ? `, ${d.void} void` : ''}` : 'Loading…';
   $('xst').tHead.innerHTML = '<tr><th class="rank">#</th><th>Bot</th><th class="num">Rating</th><th class="num narrow">Games</th><th class="num">W-D-L</th></tr>';
   $('xst').tBodies[0].innerHTML = d ? standingsRows(d, REG) : '<tr><td colspan="5" class="empty">Loading…</td></tr>';
