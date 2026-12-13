@@ -19,8 +19,10 @@ let theme = 'auto';
 try { theme = localStorage.getItem('battle-lab-theme') || 'auto'; } catch { /* private mode */ }
 const frame = document.createElement('iframe');
 frame.title = 'Practice board';
+// Search AI plays the campaign only (the relay accepts nothing else); an editor map gets libaw's greedy bot.
+const editorMap = new URLSearchParams(location.search).get('map') === 'editor';
 frame.src = practiceSrc({ theme, art: look.art, anim: look.anim, search: location.search, water: `${location.origin}/awbw-water.json`,
-  bot: searchAiRoute(window.BATTLE_LAB_RELAY, location.origin) });
+  bot: editorMap ? '' : searchAiRoute(window.BATTLE_LAB_RELAY, location.origin) });
 // The map editor's Play this map (?map=editor): its map, kept in this tab's sessionStorage, goes to
 // the frame when it asks (libaw-map-ready). The frame plays it with libaw's engine: nothing leaves.
 const PLAY_KEY = 'battle-lab-play-map';

@@ -10,6 +10,9 @@ export CLOUDSDK_ACTIVE_CONFIG_NAME=${GCLOUD_CONFIG:-com-tower}
 P=${PROJECT:-comtower} R=${REGION:-us-central1} SVC=battle-lab BUCKET=${BUCKET:-comtower-battle-lab}
 HERE=${0:A:h:h} LIBAW=${LIBAW:-$HOME/repos/libaw}
 $HERE/tools/vendor_libaw.sh
+# The campaign's maps, the only ones Search AI's route accepts (server/campaign-maps.json, from
+# libaw's web/pkg; not committed). Without them the route refuses every map.
+node $HERE/tools/campaign_maps.mjs $LIBAW $HERE/server/campaign-maps.json || exit 1
 WATER=$HERE/web/awbw-water.json   # AWBW sprite-sheet coordinates: made locally, never committed
 [[ -f $WATER ]] || python3 -I $HERE/tools/awbw_water.py
 CTX=$(mktemp -d)

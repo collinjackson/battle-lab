@@ -4,17 +4,26 @@ holds (env SEARCH_AI_TOKEN, from Secret Manager at deploy), so the page never ha
 is the bot's endpoint (POST <url>/act). Without both the route answers 503 and the page plays
 libaw's greedy bot instead.
 
+Only the campaign's own maps are accepted: the state's terrain must hash to one of the maps in
+campaign-maps.json (written at deploy from libaw by tools/campaign_maps.mjs) and hold the megabase
+(libaw's terrain 1200/1201, which no AWBW map can have). Anything else, an AWBW ladder game say,
+is refused (400, counted as "refused"), so the route can't be used to get moves for a real game.
+The megabase is then translated for Search AI (an AWBW engine): walls as pipe, doors as bases.
+
 The request is checked before it goes on (size, act-v1's keys and types); the bot gets 15 s. Every
 request is logged with its outcome and latency (never the token or the body), and /practice/bot/stats
 counts them, to watch the load on the bot's machine. No rate limit for now.
 """
-import json, os, time
+import copy, hashlib, json, os, time
+from pathlib import Path
 
 from aiohttp import ClientSession, ClientTimeout, web
 
 MAX_BODY = 2 * 1024 * 1024
 TIMEOUT_S = float(os.environ.get("SEARCH_AI_TIMEOUT", "15"))
-STATS = {"requests": 0, "ok": 0, "bad_request": 0, "bot_error": 0, "timeout": 0, "unconfigured": 0, "ms_total": 0, "ms_max": 0}
+MAPS_FILE = Path(os.environ.get("CAMPAIGN_MAPS", Path(__file__).resolve().parent / "campaign-maps.json"))
+WALL, DOOR = 1201, 1200   # libaw's megabase: no AWBW map has these
+STATS = {"requests": 0, "ok": 0, "bad_request": 0, "refused": 0, "bot_error": 0, "timeout": 0, "unconfigured": 0, "ms_total": 0, "ms_max": 0}
 
 
 def config():
@@ -40,6 +49,71 @@ def check(body):
     if not isinstance(body.get("think_ms"), int) or not 0 < body["think_ms"] <= 60000:
         return "think_ms must be a number of milliseconds"
     return None
+
+
+def _items(v):
+    return list(v.values()) if isinstance(v, dict) else list(v) if isinstance(v, list) else []
+
+
+def map_key(gs):
+    """A map's identity: its size and terrain, building squares blanked (their owners change as the
+    game goes) and listed. None when the terrain isn't readable."""
+    try:
+        cells, spots = {}, set()
+        for col in _items(gs.get("terrain")):
+            for c in _items(col):
+                if c:
+                    cells[(int(c["tiles_x"]), int(c["tiles_y"]))] = int(c["terrain_id"])
+        for col in _items(gs.get("buildings")):
+            for b in _items(col):
+                if b:
+                    spots.add((int(b["buildings_x"]), int(b["buildings_y"])))
+        if not cells:
+            return None
+        w, h = max(x for x, _ in cells) + 1, max(y for _, y in cells) + 1
+        if w * h > 10000:
+            return None
+        grid = [0 if (x, y) in spots else cells.get((x, y), -1) for y in range(h) for x in range(w)]
+        return hashlib.sha256(json.dumps([w, h, grid, sorted(spots)]).encode()).hexdigest()
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+_ALLOWED = None
+
+
+def allowed():
+    """The campaign maps' keys (from MAPS_FILE; none without it: then every map is refused)."""
+    global _ALLOWED
+    if _ALLOWED is None:
+        try:
+            doc = json.loads(MAPS_FILE.read_text())
+            _ALLOWED = {k for k in (map_key(m) for m in doc.get("maps", [])) if k}
+        except (OSError, ValueError):
+            _ALLOWED = set()
+    return _ALLOWED
+
+
+def campaign_map(gs):
+    """Whether a turn file's map is one of the campaign's (and has its megabase)."""
+    ids = {int(c.get("terrain_id", 0)) for col in _items(gs.get("terrain")) for c in _items(col) if isinstance(c, dict)}
+    return WALL in ids and DOOR in ids and map_key(gs) in allowed()
+
+
+def for_awbw(state):
+    """The state with the megabase as AWBW terrain: walls as horizontal pipe (nothing but a
+    Piperunner, banned here, crosses them), doors as bases (Black Hole's while held)."""
+    st = copy.deepcopy(state)
+    gs = st["gameState"]
+    for col in _items(gs.get("terrain")):
+        for c in _items(col):
+            if isinstance(c, dict) and int(c.get("terrain_id", 0)) in (WALL, DOOR):
+                c["terrain_id"] = 102 if int(c["terrain_id"]) == WALL else 92
+    for col in _items(gs.get("buildings")):
+        for b in _items(col):
+            if isinstance(b, dict) and int(b.get("terrain_id", 0)) == DOOR:
+                b["terrain_id"] = 92 if b.get("buildings_players_id") is not None else 35
+    return st
 
 
 def valid_action(a):
@@ -76,6 +150,10 @@ async def search_ai(r):
     if bad:
         _log("bad_request", ms())
         return web.json_response({"ok": False, "error": bad}, status=400)
+    if not campaign_map(body["state"]["gameState"]):
+        _log("refused", ms())
+        return web.json_response({"ok": False, "error": "Search AI plays only Battle Lab's campaign maps"}, status=400)
+    body = {**body, "state": for_awbw(body["state"])}
     session = r.app.get("bot_session")
     own = session is None
     if own:
@@ -105,7 +183,8 @@ async def search_ai(r):
 
 async def stats(r):
     n = STATS["requests"]
-    return web.json_response({**STATS, "ms_mean": round(STATS["ms_total"] / n) if n else 0, "configured": config()[0] is not None})
+    return web.json_response({**STATS, "ms_mean": round(STATS["ms_total"] / n) if n else 0, "configured": config()[0] is not None,
+                              "campaign_maps": len(allowed())})
 
 
 async def preflight(r):

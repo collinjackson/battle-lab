@@ -21,8 +21,7 @@ export function planAt(G, { title = '', game = '', live = false } = {}) {
 /** The planner frame's address with Battle Lab's theme scheme and tileset. */
 export function planSrc({ theme = 'auto', art = 'awbw', water = '', bot = '' } = {}) {
   const p = new URLSearchParams({ host: '1', plan: '1', theme: SCHEMES[theme] ?? 'auto', art: art === 'libaw' ? 'libaw' : 'awbw' });
-  // The other side's reply: Search AI (finished games only; the caller decides), else the greedy bot.
-  if (bot) { p.set('bot', bot); p.set('botname', 'Search AI'); }
+  if (bot) { p.set('bot', bot); p.set('botname', 'Search AI'); }   // unused: plans get the greedy bot
   if (water) p.set('water', water);
   return `${PLAN_PAGE}?${p}`;
 }

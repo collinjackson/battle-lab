@@ -1,5 +1,7 @@
-import asyncio, json, sys
+import asyncio, json, os, shutil, subprocess, sys
 from pathlib import Path
+
+import pytest
 
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
@@ -8,7 +10,29 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "server"))
 import hosted_bot  # noqa: E402
 
 TOKEN = "s3cret-token-for-tests-only-0123456789"
-BODY = {"state": {"gameState": {"currentTurnPId": 2}}, "game": "practice-1", "powers": False, "dives": False, "banned": [], "think_ms": 10000}
+def turn(rows, buildings=()):
+    """A turn file's gameState: rows of terrain ids, buildings [(x, y, terrain_id, owner)]."""
+    terrain = {str(x): {str(y): {"tiles_x": x, "tiles_y": y, "terrain_id": t} for y, t in enumerate(col)} for x, col in enumerate(zip(*rows))}
+    cols = {}
+    for x, y, t, o in buildings:
+        cols.setdefault(str(x), {})[str(y)] = {"buildings_x": x, "buildings_y": y, "terrain_id": t, "buildings_players_id": o}
+    return {"currentTurnPId": 2, "terrain": terrain, "buildings": cols}
+
+
+CAMPAIGN = turn([[1, 1201, 1201, 1201, 1], [3, 1201, 1201, 1201, 3], [3, 1200, 1200, 1200, 3], [1, 1, 42, 1, 1]],
+                [(1, 2, 1200, 2), (2, 2, 1200, 2), (3, 2, 1200, 2), (2, 3, 42, 1)])
+AWBW = turn([[1, 2, 3, 1, 1], [3, 28, 28, 1, 3], [3, 1, 39, 1, 3], [1, 1, 42, 1, 1]], [(2, 2, 39, 1), (2, 3, 42, 1)])
+
+
+@pytest.fixture(autouse=True)
+def campaign_maps(tmp_path, monkeypatch):
+    f = tmp_path / "campaign-maps.json"
+    f.write_text(json.dumps({"maps": [{"terrain": CAMPAIGN["terrain"], "buildings": CAMPAIGN["buildings"]}]}))
+    monkeypatch.setattr(hosted_bot, "MAPS_FILE", f)
+    monkeypatch.setattr(hosted_bot, "_ALLOWED", None)
+
+
+BODY = {"state": {"gameState": CAMPAIGN}, "game": "practice-1", "powers": False, "dives": False, "banned": [], "think_ms": 10000}
 
 
 def run(coro):
@@ -46,6 +70,52 @@ def test_forwards_with_the_token_and_never_echoes_it(monkeypatch):
     assert status == 200 and json.loads(text)["action"] == {"type": "end_turn"}
     assert seen["auth"] == f"Bearer {TOKEN}" and seen["body"]["game"] == "practice-1"
     assert TOKEN not in text
+    # The bot gets AWBW terrain: walls as pipe, doors as Black Hole bases.
+    gs = seen["body"]["state"]["gameState"]
+    ids = {c["terrain_id"] for col in gs["terrain"].values() for c in col.values()}
+    assert 1200 not in ids and 1201 not in ids and {102, 92} <= ids
+    assert gs["buildings"]["1"]["2"]["terrain_id"] == 92
+
+
+def test_only_the_campaigns_maps_are_accepted(monkeypatch):
+    """An AWBW map (a ladder game, say) never reaches Search AI; nor a megabase on another map."""
+    calls = []
+
+    async def act(r):
+        calls.append(1)
+        return web.json_response({"type": "end_turn"})
+
+    other = json.loads(json.dumps(CAMPAIGN))
+    other["terrain"]["0"]["3"]["terrain_id"] = 28   # same megabase, one square different
+
+    async def go(c):
+        out = []
+        for gs in (AWBW, other, {**CAMPAIGN, "terrain": {}}):
+            r = await c.post("/practice/bot/search-ai", data=json.dumps({**BODY, "state": {"gameState": gs}}))
+            out.append((r.status, (await r.json())["error"]))
+        out.append((await c.get("/practice/bot/stats")).status)
+        stats = await (await c.get("/practice/bot/stats")).json()
+        return out, stats
+
+    out, stats = run(with_bot(act, go, monkeypatch))
+    assert [o[0] for o in out[:3]] == [400, 400, 400] and not calls
+    assert all("campaign" in o[1] for o in out[:3])
+    assert stats["refused"] >= 3 and stats["campaign_maps"] == 1
+
+
+@pytest.mark.skipif(not shutil.which("node") or not (Path(os.environ.get("LIBAW", Path(__file__).resolve().parents[2] / "libaw")) / "web/pkg/libaw_wasm.js").exists(),
+                    reason="needs node and libaw's web/pkg")
+def test_the_real_campaign_maps(tmp_path, monkeypatch):
+    """tools/campaign_maps.mjs from libaw: its maps are accepted and hold the megabase."""
+    libaw = Path(os.environ.get("LIBAW", Path(__file__).resolve().parents[2] / "libaw"))
+    out = tmp_path / "maps.json"
+    subprocess.run(["node", str(Path(__file__).resolve().parents[1] / "tools/campaign_maps.mjs"), str(libaw), str(out)], check=True, capture_output=True)
+    monkeypatch.setattr(hosted_bot, "MAPS_FILE", out)
+    monkeypatch.setattr(hosted_bot, "_ALLOWED", None)
+    maps = json.loads(out.read_text())["maps"]
+    assert len(hosted_bot.allowed()) == 3
+    assert all(hosted_bot.campaign_map(m) for m in maps)
+    assert not hosted_bot.campaign_map(AWBW)
 
 
 def test_bad_requests_are_refused_before_the_bot(monkeypatch):

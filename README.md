@@ -88,8 +88,11 @@ plays fine without it.
   Field Orders (a pouch when folded) list objectives that wire funds and unlock builds; Sturm has
   a word after his turn. Black Hole is **Search AI** through the relay (`POST
   /practice/bot/search-ai`, which holds its token), libaw's greedy bot when it's down (with a
-  note). Sound and music follow the speaker and Settings as on the other pages (off until turned
-  on). `?map=editor` plays the map editor's map. Plan this turn asks Search AI only for finished games.
+  note). The route accepts only the campaign's own maps (their terrain hashes, made at deploy by
+  `tools/campaign_maps.mjs`, and libaw's megabase tiles, which no AWBW map has) and refuses
+  anything else, so it can't be used to get moves for an AWBW game. Sound and music follow the
+  speaker and Settings as on the other pages (off until turned on). `?map=editor` plays the map
+  editor's map against libaw's greedy bot, as Plan this turn does.
 - **Map editor** (`/editor`, Map editor in the header): make AWBW maps in the browser, on libaw's
   board in AWBW's art or libaw's, light or dark. Nothing is stored anywhere but your browser: the map
   you're editing is kept there (one draft, so a reload loses nothing; New map clears it), and
