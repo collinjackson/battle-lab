@@ -1,4 +1,4 @@
-"""AWBW games being played now, for the Custom page's "Live now" list (GET /live-suggestions.json).
+"""AWBW games being played now, for the Spectate page's "Live now" list (GET /live-suggestions.json).
 
 The list comes from AWBW's own current-games pages, standard and high funds, first page only:
   https://awbw.amarriner.com/gamescurrent_all.php?start=1&tag=W&type=std   (and type=hf)
@@ -6,7 +6,7 @@ Both are fetched together as one refresh, and only when someone is looking:
 
 - On demand: a request for the list when it's more than REFRESH_AFTER (3 min) old refreshes it,
   at most once per REFRESH_AFTER for everyone (never per viewer). Nobody asking, no fetches. The
-  Custom page asks every 90 s while it's open, so that is the only "background" refresh.
+  Spectate page asks every 90 s while it's open, so that is the only "background" refresh.
 - When a listed game ends: the live follower (server/live_games.py) or the replay lookup sees it
   over and calls ended(gid); the list is refreshed DEBOUNCE s later (two games ending together make
   one refresh), at most once per END_GAP.
@@ -93,7 +93,7 @@ def pick(games, limit=8, skip=()):
 
 
 def card(g):
-    return {"kind": "awbw", "type": LABEL.get(g["kind"], g["kind"]), "game": g["game"], "href": f"/custom?awbw={g['game']}",
+    return {"kind": "awbw", "type": LABEL.get(g["kind"], g["kind"]), "game": g["game"], "href": f"/spectate?awbw={g['game']}",
             "players": [{k: p[k] for k in ("name", "co", "team")} for p in g["players"]],
             "map": g["map"], "day": g["day"], "league": g["league"], "follows": g["follows"]}
 

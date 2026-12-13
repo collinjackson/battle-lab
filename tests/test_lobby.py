@@ -41,7 +41,7 @@ def test_pick_skips_fog_and_stream_and_interleaves():
     got = [g["game"] for g in lobby.pick(gs, skip=[4])]
     assert got == [3, 5, 1]
     c = lobby.card(lobby.pick(gs)[0])
-    assert c["href"] == "/custom?awbw=3" and c["type"] == "Standard" and "result" not in c
+    assert c["href"] == "/spectate?awbw=3" and c["type"] == "Standard" and "result" not in c
 
 
 def test_real_page():

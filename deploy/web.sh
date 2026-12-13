@@ -20,7 +20,7 @@ cp $HERE/web/index.html $HERE/web/exhibition.html $HERE/web/lab.js $HERE/web/lab
 cp -R $HERE/vendor/libaw $OUT/libaw
 cp $HERE/web/editor.html $HERE/web/editor.js $HERE/web/map-core.js $HERE/web/map-image.js $HERE/web/map-check.js $HERE/web/map-png.js $OUT/   # the map editor (/editor)
 mkdir -p $OUT/sfx $OUT/music && cp -R $HERE/web/sfx/cc0 $OUT/sfx/cc0 && cp -R $HERE/web/music/cc0 $OUT/music/cc0   # the CC0 effects and music (their READMEs)
-cp $HERE/web/replay.html $OUT/custom.html      # /custom: the replay page with its Load AWBW game box
+cp $HERE/web/replay.html $OUT/spectate.html    # /spectate: the replay page with its Load AWBW game box (/custom redirects here)
 cp $HERE/web/exhibition.html $OUT/arena.html   # the Arena page's address; /exhibition redirects to it
 print -r -- "window.BATTLE_LAB_RELAY = '$RELAY';" > $OUT/config.js
 # Hosted arena bots' public endpoints: /bots/NAME/act and /bots/NAME/health are passed through to
@@ -40,9 +40,10 @@ cat > $OUT/vercel.json <<JSON
   "rewrites": [$REWRITES],
   "redirects": [{ "source": "/exhibition", "destination": "/arena", "permanent": true },
     { "source": "/custom", "has": [{ "type": "query", "key": "practice" }], "destination": "/campaign", "permanent": false },
-    { "source": "/practice", "destination": "/campaign", "permanent": false }],
+    { "source": "/practice", "destination": "/campaign", "permanent": false },
+    { "source": "/custom", "destination": "/spectate", "permanent": true }],
   "headers": [
-  { "source": "/(index.html|arena|arena.html|exhibition|exhibition.html|lab.js|lab.css|exhibition.js|recaps.js|recap-text.js|registry.js|replay|replay.html|custom|custom.html|replay.js|campaign|campaign.html|campaign.js|practice-frame.js|plan|plan.html|plan.js|plan-core.js|plan-button.js|controls.js|boardbar.js|arena-game.js|season.js|sound.js|tab-memory.js|commentary.js|battleground.js|config.js)?", "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }] }
+  { "source": "/(index.html|arena|arena.html|exhibition|exhibition.html|lab.js|lab.css|exhibition.js|recaps.js|recap-text.js|registry.js|replay|replay.html|spectate|spectate.html|replay.js|campaign|campaign.html|campaign.js|practice-frame.js|plan|plan.html|plan.js|plan-core.js|plan-button.js|controls.js|boardbar.js|arena-game.js|season.js|sound.js|tab-memory.js|commentary.js|battleground.js|config.js)?", "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }] }
   ,{ "source": "/(editor|editor.html|editor.js|map-core.js|map-image.js|map-check.js|map-png.js)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }] }
 ] }
 JSON

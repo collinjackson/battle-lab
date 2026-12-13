@@ -1,4 +1,4 @@
-// The Custom replay page's "Plan this turn" (an AWBW game, finished or followed live; never fog):
+// The Spectate replay page's "Plan this turn" (an AWBW game, finished or followed live; never fog):
 // the turn at the moment the viewer shows goes to /plan, which plays it with libaw's engine in the
 // browser. Nothing is sent to AWBW: the plan is kept in this browser (localStorage) for the new tab.
 import { planAt, PLAN_KEY } from './plan-core.js';

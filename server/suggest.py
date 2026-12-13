@@ -1,4 +1,4 @@
-"""Live games to suggest on the Custom page (GET /live-suggestions.json): what's being played right
+"""Live games to suggest on the Spectate page (GET /live-suggestions.json): what's being played right
 now that a viewer can open. The Battleground stream game comes from Battleground's feed and the
 relay's own board, the Arena game from the exhibition feed.
 
@@ -39,7 +39,7 @@ def battleground(board, meta):
         return None
     gid = int(board["game"])
     m = meta if str((meta or {}).get("game_id")) == str(gid) else {}
-    return {"kind": "battleground", "game": gid, "href": f"/custom?awbw={gid}", "players": _players(board),
+    return {"kind": "battleground", "game": gid, "href": f"/spectate?awbw={gid}", "players": _players(board),
             "map": m.get("map_name"), "day": board.get("day"), "size": _size(board),
             "type": m.get("game_type")}
 

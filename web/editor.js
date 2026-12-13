@@ -624,7 +624,7 @@ wrap.addEventListener('drop', async (e) => {
   if (f.type.startsWith('image/')) { openImageDialog(); loadImage(f); } else importText(await f.text(), f.name.replace(/\.(txt|csv|json)$/i, ''));
 });
 
-// A finished AWBW game's map, from the relay (the same replay the Custom page shows).
+// A finished AWBW game's map, from the relay (the same replay the Spectate page shows).
 $('i-game-go').onclick = async () => {
   const raw = $('i-game').value.trim();
   const id = /games_id=(\d+)/.exec(raw)?.[1] ?? /^\d+$/.exec(raw)?.[0];

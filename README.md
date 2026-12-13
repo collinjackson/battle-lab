@@ -77,7 +77,7 @@ plays fine without it.
   −, + and Fit, the wheel or a pinch, and drag to look around. A Battleground game's replay is made
   from the relay's own copies of its turns (`server/replays.py`: it keeps each turn as it's played,
   and asks AWBW for nothing more); turns it never saw are skipped, with a note where they were.
-- **Plan this turn** (`/plan`, from the button under the Custom page's board for an AWBW game,
+- **Plan this turn** (`/plan`, from the button under the Spectate page's board for an AWBW game,
   finished or live, never fog): the turn at the moment the viewer shows, with the exact state, in
   libaw's planner (engine in the browser): the player to move acts, the others pass or libaw's
   greedy bot replies; undo/redo, reset, luck, end turn, a copyable summary. Nothing is sent to AWBW.
@@ -113,7 +113,7 @@ plays fine without it.
   - New maps up to 100×100 (AWBW's own limit may be lower: a hint says so past 50×50); resize or
     crop, keeping the map at any corner, side or the middle.
   - Import: AWBW's map text, the editor's JSON, a units list, or a finished AWBW game's map (from
-    the replay mirror, as Custom loads it), by file, paste or drop.
+    the replay mirror, as Spectate loads it), by file, paste or drop.
   - Export: AWBW's map text (copy or download), the units list, JSON, and a PNG.
   - Image to map: the image is reduced to its few dominant colors (k-means in OKLab, k picked by an
     elbow test, at most 8, transparent a color of its own), and each color gets ONE terrain, so a
@@ -276,7 +276,7 @@ from the `battle-lab-exhibition-token` secret when it exists.
 Both pages share `web/lab.js` (the libaw board, sound, the player cards) and
 `web/lab.css`, and the commentary pane (`web/commentary.js`; Battleground's in `web/battleground.js`); `web/exhibition.js` adds the Arena page's seat panel, team chat and leaderboard.
 The header's speaker and Settings (theme, the board's look, Ghost Input, sound and volumes) are
-`web/controls.js`, on all three pages, the replay/Custom page (`web/replay.js`) included: the same
+`web/controls.js`, on all three pages, the replay/Spectate page (`web/replay.js`) included: the same
 settings, kept in the browser under the same keys, applied to its board at the moment shown.
 
 ## Hosting it

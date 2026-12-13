@@ -21,7 +21,7 @@
                       "libaw-game", "turns": [each turn's last board], "meta": {game, map, players,
                       day, over}}), gzipped: the replay page's ?arena=live, which then follows /ws
   GET  /arena         the Arena page (web/exhibition.html): bot games played off AWBW; /exhibition redirects here
-  GET  /plan          Plan this turn (web/plan.html): a turn of an AWBW game from the Custom page, in libaw's planner
+  GET  /plan          Plan this turn (web/plan.html): a turn of an AWBW game from the Spectate page, in libaw's planner
   GET  /campaign      the Campaign page (web/campaign.html): libaw's practice page, the engine in the page
                       (/practice, and /custom?practice=1, redirect here with the query kept)
   POST /exhibition/ingest  an external game feed pushed to the relay (EXHIBITION_TOKEN): the same
@@ -29,7 +29,7 @@
                       "Authorization: Bearer <EXHIBITION_TOKEN>". For a feed source with no public
                       address (it pushes; the relay never connects to it)
   GET  /ws            websocket: {"type": "board"|"season"|"exhibition", ...} on connect and on every change
-  GET  /live-suggestions.json  games being played now for the Custom page to suggest ({"games": [card]}):
+  GET  /live-suggestions.json  games being played now for the Spectate page to suggest ({"games": [card]}):
                       the stream game, AWBW's current standard and high-funds games (fetched only on demand,
                       at most every 2-3 min; server/lobby.py), and the Arena game (server/suggest.py)
   GET  /recaps.json   finished games' recap Shorts, newest first ({"recaps": [{id, kind battleground|arena,
@@ -862,7 +862,7 @@ def lobby_fetch(app):
 
 
 async def live_suggestions_json(r):
-    """Games being played now that the Custom page suggests (server/suggest.py, server/lobby.py)."""
+    """Games being played now that the Spectate page suggests (server/suggest.py, server/lobby.py)."""
     hub, lb = r.app["hub"], r.app["lobby"]
     games = await lb.current()
     skip = [hub.board.get("game")] if hub.board.get("game") else []

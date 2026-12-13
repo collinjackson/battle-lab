@@ -1,4 +1,4 @@
-// Map previews for game lists (the Custom page's recaps), in JS for tools/preview-bench.html: a
+// Map previews for game lists (the Spectate page's recaps), in JS for tools/preview-bench.html: a
 // plain colored box per tile, as AWBW's own game and map lists show them. No sprites, no animation.
 // The relay (server/previews.py, the same colors) makes each from a game's day-1 board as
 //   {w, h, t: one character a tile, row by row (TERRAIN below), b: [[tile index, country code], ...]

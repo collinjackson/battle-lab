@@ -12,7 +12,7 @@ BOARD = {"game": 7, "day": 3, "names": {"1": "Ann", "2": "Bo"},
 def test_battleground_card():
     d = suggest.doc(BOARD, {"game_id": "7", "map_name": "Finagled", "game_type": "standard"}, {"none": True}, None)
     [c] = d["games"]
-    assert c["href"] == "/custom?awbw=7" and c["map"] == "Finagled" and c["day"] == 3 and c["size"] == "18×15"
+    assert c["href"] == "/spectate?awbw=7" and c["map"] == "Finagled" and c["day"] == 3 and c["size"] == "18×15"
     assert [p["co"] for p in c["players"]] == ["Max", None]   # a barred CO is never named
     assert "result" not in c
 

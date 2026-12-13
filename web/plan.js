@@ -1,5 +1,5 @@
 // The Plan page (/plan): one turn of an AWBW game, from the moment the replay viewer showed (Plan
-// this turn on the Custom page), played with libaw's engine in the browser: the player to move
+// this turn on the Spectate page), played with libaw's engine in the browser: the player to move
 // acts, the others pass or libaw's greedy bot replies. A what-if: nothing is sent to AWBW.
 import { mountControls, initTheme, setTheme, initLook, initMenu } from './controls.js';
 import { planSrc, PLAN_KEY } from './plan-core.js';
@@ -17,7 +17,7 @@ if (!plan?.start) {
 } else {
   document.title = `Plan · Day ${plan.day} · Battle Lab`;
   $('pl-what').textContent = `${plan.title || `AWBW game ${plan.game}`} · day ${plan.day}${plan.step ? `, after ${plan.step} actions` : ''}`;
-  if (plan.game) $('pl-back').href = `/custom?awbw=${encodeURIComponent(plan.game)}&turn=${plan.turn}&step=${plan.step}`;
+  if (plan.game) $('pl-back').href = `/spectate?awbw=${encodeURIComponent(plan.game)}&turn=${plan.turn}&step=${plan.step}`;
   let theme = 'auto';
   try { theme = localStorage.getItem('battle-lab-theme') || 'auto'; } catch { /* private mode */ }
   frame = document.createElement('iframe');

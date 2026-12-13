@@ -1,4 +1,4 @@
-// The header's controls, the same on every Battle Lab page (Battleground, Arena, Custom and its
+// The header's controls, the same on every Battle Lab page (Battleground, Arena, Spectate and its
 // replays): the speaker (sound on or off), and Settings (theme, the board's look, input, sound and
 // volumes). Each page mounts them in its <div id="controls"> and says what a change means for its
 // board through the callbacks below. Kept in this browser under the same keys on every page

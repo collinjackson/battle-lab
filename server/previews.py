@@ -1,4 +1,4 @@
-"""Map previews for the Custom page's recaps: each game's day-1 board (the map as it started, so no
+"""Map previews for the Spectate page's recaps: each game's day-1 board (the map as it started, so no
 spoilers) as a plain colored box per tile, the way AWBW's own game lists preview a map, drawn as a
 PNG one pixel a tile (the page scales it up without smoothing). Made from the replay the relay
 already keeps (server/replays.py), once, then stored (previews/ID.png); nothing is asked of AWBW.

@@ -17,7 +17,7 @@ import { fetchArenaGame, withTurn, viewerParams } from './arena-game.js';
 
 const RELAY = (window.BATTLE_LAB_RELAY || '').replace(/\/$/, '');
 const q = new URLSearchParams(location.search);
-if (!q.get('id') && !q.get('game') && !q.get('arena')) document.getElementById('nav-custom')?.setAttribute('aria-current', 'page');   // the Custom page (?awbw= or nothing)
+if (!q.get('id') && !q.get('game') && !q.get('arena')) document.getElementById('nav-spectate')?.setAttribute('aria-current', 'page');   // the Spectate page (?awbw= or nothing)
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter((k) => k != null && k !== '')); return e; };
 const BARRED = new RegExp('\\bfl' + 'ak', 'i');   // a CO Battle Lab never names
@@ -287,7 +287,7 @@ async function recap() {
 let RESULT = null;
 function card(r) {
   const arena = r.kind === 'arena', aw = r.kind === 'awbw';
-  $(aw ? 'nav-custom' : arena ? 'nav-arena' : 'nav-bg').setAttribute('aria-current', 'page');
+  $(aw ? 'nav-spectate' : arena ? 'nav-arena' : 'nav-bg').setAttribute('aria-current', 'page');
   $('r-kind').textContent = aw ? `AWBW${r.fog ? ' · fog of war' : ''}` : arena ? '🤖 Arena' : 'Battleground';
   const title = r.players?.length ? matchup(r) : arena ? 'Arena game' : `AWBW game ${r.game}`;
   $('r-title').textContent = title;
@@ -336,7 +336,7 @@ if (q.has('awbw')) {
   else start(R);
 }
 
-// No game asked for (the Custom page on its own): no board, a big box to paste a game into and
+// No game asked for (the Spectate page on its own): no board, a big box to paste a game into and
 // every recap below it, newest first. No results shown: the list stays spoiler-free.
 function landing() {
   $('stage').closest('main').classList.add('nogame');
