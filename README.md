@@ -81,13 +81,14 @@ plays fine without it.
   finished or live, never fog): the turn at the moment the viewer shows, with the exact state, in
   libaw's planner (engine in the browser): the player to move acts, the others pass or libaw's
   greedy bot replies; undo/redo, reset, luck, end turn, a copyable summary. Nothing is sent to AWBW.
-- **Practice** (`/practice`, or `/custom?practice=1`; by address only): a short game for new
-  players, libaw's practice map: Orange Star (two Infantry, two bases, 15,000 G, a loaded silo on
-  each flank) against Sturm's Black Hole megabase, played by libaw's greedy bot in the page. Field
-  Orders explain it; take the megabase or rout Black Hole. After each turn an instant replay plays
-  under the orders (Andy's lines on yours, Sturm's on Black Hole's). Sound and music follow the
-  speaker and Settings as on the other pages (off until turned on): Andy's or Sturm's theme, and
-  the game's effects for moves, attacks, builds, captures and the silo. `?map=editor` plays the map editor's map.
+- **Practice** (`/practice`, or `/custom?practice=1`; by address only): one escalating game for new
+  players on libaw's practice map (libaw::practice's campaign): Black Hole's outposts idle on days
+  1-2, fight from day 3, then its megabase builds (Infantry, then armor) until Sturm takes command.
+  The Field Orders (a pouch when folded) list objectives that wire funds and unlock builds; Sturm
+  has a word after his turn. Black Hole is **Search AI** through the relay (`POST
+  /practice/bot/search-ai`, which holds its token), libaw's greedy bot when it's down (with a
+  note). Sound and music follow the speaker and Settings as on the other pages (off until turned
+  on). `?map=editor` plays the map editor's map. Plan this turn asks Search AI only for finished games.
 - **Map editor** (`/editor`, Map editor in the header): make AWBW maps in the browser, on libaw's
   board in AWBW's art or libaw's, light or dark. Nothing is stored anywhere but your browser: the map
   you're editing is kept there (one draft, so a reload loses nothing; New map clears it), and

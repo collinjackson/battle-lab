@@ -2,7 +2,7 @@
 // libaw's practice page with Battle Lab's theme scheme and tileset, and only CO names passed on.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { practiceSrc, PRACTICE_PAGE } from '../web/practice-frame.js';
+import { practiceSrc, searchAiRoute, PRACTICE_PAGE } from '../web/practice-frame.js';
 
 const params = (src) => { assert.ok(src.startsWith(`${PRACTICE_PAGE}?`)); return new URL(src, 'https://x').searchParams; };
 
@@ -31,4 +31,15 @@ test('the editor map and the animation setting reach the frame', async () => {
   const u = new URL(practiceSrc({ search: '?practice=1&map=editor', anim: false }), 'https://x');
   assert.equal(u.searchParams.get('map'), 'editor');
   assert.equal(u.searchParams.get('anim'), '0');
+});
+
+test('Black Hole is Search AI through the relay route, named only Search AI', () => {
+  const route = searchAiRoute('https://relay.example.run.app/', 'https://battle-lab-pi.vercel.app');
+  assert.equal(route, 'https://relay.example.run.app/practice/bot/search-ai');
+  assert.equal(searchAiRoute('', 'https://x.test'), 'https://x.test/practice/bot/search-ai');
+  const p = params(practiceSrc({ bot: route }));
+  assert.equal(p.get('bot'), route);
+  assert.equal(p.get('botname'), 'Search AI');
+  assert.ok(!/flak/i.test(practiceSrc({ bot: route })));
+  assert.equal(params(practiceSrc()).get('bot'), null);
 });

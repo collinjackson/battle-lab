@@ -3,6 +3,7 @@
 // acts, the others pass or libaw's greedy bot replies. A what-if: nothing is sent to AWBW.
 import { mountControls, initTheme, setTheme, initLook, initMenu } from './controls.js';
 import { planSrc, PLAN_KEY } from './plan-core.js';
+import { searchAiRoute } from './practice-frame.js';
 
 const $ = (id) => document.getElementById(id);
 mountControls();
@@ -22,7 +23,9 @@ if (!plan?.start) {
   try { theme = localStorage.getItem('battle-lab-theme') || 'auto'; } catch { /* private mode */ }
   frame = document.createElement('iframe');
   frame.title = 'Plan board';
-  frame.src = planSrc({ theme, art: look.art, water: `${location.origin}/awbw-water.json` });
+  // Search AI replies only in finished games (a live game's plan never asks a bot that could help).
+  frame.src = planSrc({ theme, art: look.art, water: `${location.origin}/awbw-water.json`,
+    bot: plan.live ? '' : searchAiRoute(window.BATTLE_LAB_RELAY, location.origin) });
   // The planner asks for its turn once it's ready.
   addEventListener('message', (e) => {
     if (e.origin === location.origin && e.source === frame.contentWindow && e.data?.type === 'libaw-plan-ready') {

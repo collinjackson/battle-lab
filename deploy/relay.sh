@@ -56,6 +56,20 @@ if [[ -n $REEL_URL ]] && gcloud secrets describe $REEL_SECRET --project $P >/dev
   SECRETS+=("REEL_TOKEN=${REEL_SECRET}:latest")
   ENVS+=("SHORTS_URL=$REEL_URL/short" "SHORT_NARRATOR=${SHORT_NARRATOR:-booth}")
 fi
+# Search AI for the practice page (server/hosted_bot.py, POST /practice/bot/search-ai): its act-v1
+# endpoint from deploy/hosted-bots.env (not committed) or SEARCH_AI_URL, and its bearer token from
+# Secret Manager in the bot's project, read by this relay only (never in the page, git or a log).
+SAI_P=${SEARCH_AI_PROJECT:-awbw-eval-1162} SAI_SECRET=search-ai-act-token
+SAI_URL=${SEARCH_AI_URL:-$( [[ -f $HERE/deploy/hosted-bots.env ]] && sed -n 's/^search-ai=//p' $HERE/deploy/hosted-bots.env || true)}
+SAI_REF=$(gcloud secrets describe $SAI_SECRET --project $SAI_P --format 'value(name)' 2>/dev/null || true)
+if [[ $SAI_URL == https://* && -n $SAI_REF ]]; then
+  gcloud secrets add-iam-policy-binding $SAI_SECRET --project $SAI_P --member serviceAccount:$SA \
+    --role roles/secretmanager.secretAccessor >/dev/null
+  SECRETS+=("SEARCH_AI_TOKEN=${SAI_REF}:latest")
+  ENVS+=("SEARCH_AI_URL=$SAI_URL")
+else
+  echo "relay.sh: no Search AI (endpoint or secret missing): practice plays the greedy bot" >&2
+fi
 if (( ${#SECRETS[@]} )); then SECRETS=(--set-secrets "${(j:,:)SECRETS}"); fi
 # Build with BuildKit + a registry layer cache (cloudbuild.yaml), then deploy the image.
 REPO=$R-docker.pkg.dev/$P/cloud-run-source-deploy

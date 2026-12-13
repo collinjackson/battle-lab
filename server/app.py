@@ -45,6 +45,8 @@ STORE (a local dir, default ./var; or gs://bucket/prefix), LIBAW_WEB (vendored l
 EXHIBITION_ONLY=1 (follow that feed only: no Battleground, no AWBW), EXHIBITION_FEED (an external game feed: Server-Sent Events, each event {"type": "board", "board":
 <libaw storyboard of the turn so far>}; the relay follows it and rebroadcasts it as "exhibition"),
 EXHIBITION_TOKEN (a secret: turns on POST /exhibition/ingest, the push form of the same feed).
+SEARCH_AI_URL and SEARCH_AI_TOKEN (a secret): POST /practice/bot/search-ai, the practice page's Black Hole
+(server/hosted_bot.py); GET /practice/bot/stats counts its requests and latency.
 TURN_CARDS (the turn-card service's POST URL) and TURN_CARD_TOKEN (its bearer token): live
 commentary on the stream game; boards then go out BOARD_DELAY (15) s late, so each line is ready
 before the board reaches its move. Never for a fog game.
@@ -64,6 +66,7 @@ import awbw_games  # noqa: E402
 import live_games  # noqa: E402
 import suggest  # noqa: E402
 import lobby  # noqa: E402
+import hosted_bot  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / "web"
@@ -1048,8 +1051,11 @@ async def config_js(r):
 async def cors(request, handler):
     """The page is served from elsewhere (Vercel): let it read the board and the season."""
     resp = await handler(request)
-    if request.path.endswith(".json") or request.path == "/health":
+    if request.path.endswith(".json") or request.path == "/health" or request.path.startswith("/practice/bot/"):
         resp.headers["Access-Control-Allow-Origin"] = "*"
+        if request.method == "OPTIONS":
+            resp.headers["Access-Control-Allow-Methods"] = "POST, GET, OPTIONS"
+            resp.headers["Access-Control-Allow-Headers"] = "Content-Type"
     return resp
 
 
@@ -1083,6 +1089,7 @@ def make_app(store=None, background=True):
     app.router.add_get("/exhibition-reels.json", exhibition_reels_json)
     app.router.add_get("/exhibition-reel.json", exhibition_reel_json)
     app.router.add_post("/exhibition/ingest", exhibition_ingest)
+    hosted_bot.routes(app)
     app.router.add_get("/health", healthz)
     app.router.add_get("/", index)
     app.router.add_get("/config.js", config_js)
