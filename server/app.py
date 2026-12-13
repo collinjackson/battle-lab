@@ -15,7 +15,8 @@
   GET  /exhibition-reel.json?turn=N  one turn's reel: its storyboard with the picked moments and captions
   GET  /exhibition-leaderboard.json  the exhibition bots' leaderboard
   GET  /arena-season/SEASON/NAME     a rated arena season's public files: results.json, standings.json,
-                      games/GID.json (replays), transcripts/GID-SEAT.json and GID.jwks.json
+                      games/GID.json (replays), transcripts/GID-SEAT.json and GID.jwks.json,
+                      records/GID.json (referee records, for libaw-arena's `arena rerun`)
   GET  /exhibition-game.json  the exhibition game so far as a libaw game storyboard ({"format":
                       "libaw-game", "turns": [each turn's last board], "meta": {game, map, players,
                       day, over}}), gzipped: the replay page's ?arena=live, which then follows /ws
@@ -1089,9 +1090,10 @@ async def cors(request, handler):
 # A rated arena season's public files (libaw-arena docs/seasons.md), kept in the store under
 # arena-season/SEASON/ by the season runner: results.json and standings.json, each game's replay
 # (games/GID.json: a libaw game storyboard, stored gzipped) and each sealed seat's signed transcript
-# with the attestation keys it was checked against (transcripts/GID-SEAT.json, GID.jwks.json).
+# with the attestation keys it was checked against (transcripts/GID-SEAT.json, GID.jwks.json), and
+# each such game's referee record (records/GID.json), which libaw-arena's `arena rerun` replays.
 SEASON_ID = re.compile(r"^[0-9a-z-]{1,16}$")
-SEASON_FILE = re.compile(r"^(?:games/[0-9]{1,12}\.json|transcripts/[0-9]{1,12}(?:-[0-9]{1,2}|\.jwks)\.json|(?:results|standings)\.json)$")
+SEASON_FILE = re.compile(r"^(?:(?:games|records)/[0-9]{1,12}\.json|transcripts/[0-9]{1,12}(?:-[0-9]{1,2}|\.jwks)\.json|(?:results|standings)\.json)$")
 
 
 async def arena_season(r):

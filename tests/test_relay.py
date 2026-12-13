@@ -443,6 +443,7 @@ def test_app_serves_arena_season_files(tmp_path):
     store.write_bytes("arena-season/0/standings.json", b'{"rows": []}')
     store.write_bytes("arena-season/0/games/9000000011.json", gzip.compress(b'{"format": "libaw-game", "turns": []}'))
     store.write_bytes("arena-season/0/transcripts/9000000011-1.json", b'{"entries": []}')
+    store.write_bytes("arena-season/0/records/9000000011.json", b'{"format": "libaw-arena-referee-record"}')
 
     async def run():
         a = appmod.make_app(store=store, background=False)
@@ -453,7 +454,9 @@ def test_app_serves_arena_season_files(tmp_path):
             r = await c.get("/arena-season/0/games/9000000011.json")
             assert r.status == 200 and (await r.json())["format"] == "libaw-game"   # sent gzipped, read plain
             assert (await c.get("/arena-season/0/transcripts/9000000011-1.json")).status == 200
+            assert (await c.get("/arena-season/0/records/9000000011.json")).status == 200
             for bad in ("/arena-season/0/../secret.json", "/arena-season/0/games/x.json", "/arena-season/0/other.json",
-                        "/arena-season/0/transcripts/9000000011-2.json", "/arena-season/A_B/standings.json"):
+                        "/arena-season/0/transcripts/9000000011-2.json", "/arena-season/A_B/standings.json",
+                        "/arena-season/0/records/x.json"):
                 assert (await c.get(bad)).status == 404, bad
     asyncio.run(run())
