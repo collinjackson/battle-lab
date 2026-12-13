@@ -69,7 +69,8 @@ count('load');
 const counted = new Set();   // once a game: started, days, the result (Undo and Redo don't count twice)
 addEventListener('message', (e) => {
   if (e.origin !== location.origin || e.source !== frame.contentWindow || e.data?.type !== 'libaw-play') return;
-  const m = e.data, once = (k) => { const key = `${m.game}:${k}`; if (counted.has(key)) return; counted.add(key); count(k); };
+  // The bonus mission's starts and results are counted apart ("bonus-start", "bonus-win", "bonus-loss"); the rest as always.
+  const bonus = m.mission === 'takeover', once = (k) => { const key = `${m.game}:${k}`; if (counted.has(key)) return; counted.add(key); count(bonus && ['start', 'win', 'loss'].includes(k) ? `bonus-${k}` : k); };
   if (m.event === 'start') once('start');
   if (m.event === 'day' && [3, 6, 10].includes(m.day)) once(`day${m.day}`);
   if (m.event === 'over') {

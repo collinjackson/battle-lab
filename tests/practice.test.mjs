@@ -43,3 +43,10 @@ test('Black Hole is Search AI through the relay route, named only Search AI', ()
   assert.ok(!/flak/i.test(practiceSrc({ bot: route })));
   assert.equal(params(practiceSrc()).get('bot'), null);
 });
+
+test('the bonus mission is asked for by name, nothing else', () => {
+  assert.equal(params(practiceSrc({ search: '?mission=takeover' })).get('mission'), 'takeover');
+  assert.equal(params(practiceSrc({ search: '?mission=../../x' })).get('mission'), null);
+  assert.equal(params(practiceSrc({ search: '?mission=hard-rain' })).get('mission'), null);
+  assert.equal(params(practiceSrc()).get('mission'), null);
+});

@@ -33,7 +33,7 @@
 <script type="module">
   import { boardHTML, fetchBoard, BOARD_CSS } from '/board.js';
   document.getElementById('lbstyle').textContent = BOARD_CSS;
-  const MISSIONS = [['hard-rain', 'Operation Hard Rain']];
+  const MISSIONS = [['hard-rain', 'Operation Hard Rain'], ['takeover', 'Bonus mission']];
   const q = new URLSearchParams(location.search).get('mission');
   let mission = MISSIONS.some(([id]) => id === q) ? q : MISSIONS[0][0];
   const tabs = document.getElementById('tabs'), list = document.getElementById('list');

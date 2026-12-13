@@ -23,7 +23,7 @@ The page lists the top TOP of the board; the store is read at most every few sec
 import asyncio, codecs, hashlib, json, re, time, unicodedata
 from datetime import datetime, timezone
 
-MISSIONS = {"hard-rain"}
+MISSIONS = {"hard-rain", "takeover"}
 NAME_MAX = 20
 TOP = 20
 MAX_BODY = 1024 * 1024

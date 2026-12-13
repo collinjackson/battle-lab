@@ -113,7 +113,7 @@ def test_the_real_campaign_maps(tmp_path, monkeypatch):
     monkeypatch.setattr(hosted_bot, "MAPS_FILE", out)
     monkeypatch.setattr(hosted_bot, "_ALLOWED", None)
     maps = json.loads(out.read_text())["maps"]
-    assert len(hosted_bot.allowed()) == 3
+    assert len(hosted_bot.allowed()) == 4   # Hard Rain (area in play, whole map), the free game, the bonus mission
     assert all(hosted_bot.campaign_map(m) for m in maps)
     assert not hosted_bot.campaign_map(AWBW)
 

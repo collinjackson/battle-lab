@@ -17,6 +17,8 @@ export function practiceSrc({ theme = 'auto', art = 'awbw', search = '', water =
     const v = q.get(k);
     if (v && /^[A-Za-z .'-]{1,24}$/.test(v)) p.set(k, v);
   }
+  // ?mission=takeover: the bonus mission (the frame plays it only once Operation Hard Rain is won in this browser).
+  if (q.get('mission') === 'takeover') p.set('mission', 'takeover');
   // ?map=editor: the frame waits for the map editor's map (practice.js posts it).
   if (q.get('map') === 'editor') p.set('map', 'editor');
   return `${PRACTICE_PAGE}?${p}`;

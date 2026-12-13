@@ -15,7 +15,7 @@ dropped, not queued), and at most DAY_CAP per counter a day.
 import json, re, time
 from datetime import datetime, timezone
 
-EVENTS = {"load", "start", "day3", "day6", "day10", "win", "loss", "turn-search-ai", "turn-greedy"}
+EVENTS = {"load", "start", "day3", "day6", "day10", "win", "loss", "turn-search-ai", "turn-greedy", "bonus-start", "bonus-win", "bonus-loss"}
 REF = re.compile(r"^[a-z0-9-]{1,20}$")
 MAX_BODY = 256
 RATE = 600
