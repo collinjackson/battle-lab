@@ -84,7 +84,10 @@ plays fine without it.
 - **Practice** (`/practice`, or `/custom?practice=1`; by address only): a short game for new
   players, libaw's practice map: Orange Star (two Infantry, two bases, 15,000 G, a loaded silo on
   each flank) against Sturm's Black Hole megabase, played by libaw's greedy bot in the page. Field
-  Orders explain it; take the megabase or rout Black Hole. `?map=editor` plays the map editor's map.
+  Orders explain it; take the megabase or rout Black Hole. After each turn an instant replay plays
+  under the orders (Andy's lines on yours, Sturm's on Black Hole's). Sound and music follow the
+  speaker and Settings as on the other pages (off until turned on): Andy's or Sturm's theme, and
+  the game's effects for moves, attacks, builds, captures and the silo. `?map=editor` plays the map editor's map.
 - **Map editor** (`/editor`, Map editor in the header): make AWBW maps in the browser, on libaw's
   board in AWBW's art or libaw's, light or dark. Nothing is stored anywhere but your browser: the map
   you're editing is kept there (one draft, so a reload loses nothing; New map clears it), and

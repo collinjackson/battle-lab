@@ -2,7 +2,8 @@
 // (web/practice.html in libaw, vendored at /libaw/): Orange Star against Sturm's Black Hole
 // megabase, Black Hole played by libaw's greedy bot. The engine runs in the frame; this page adds
 // Battle Lab's header and Settings (theme, tileset, dim).
-import { mountControls, initTheme, setTheme, initLook, initMenu } from './controls.js';
+import { mountControls, initTheme, setTheme, initLook, initMenu, initSound } from './controls.js';
+import { themeURL, stepSounds } from './sound.js';
 import { practiceSrc } from './practice-frame.js';
 
 mountControls();
@@ -33,6 +34,20 @@ if (new URLSearchParams(location.search).get('map') === 'editor') {
     }
   });
 }
+// Sound (Settings and the speaker, off until turned on, as on the other pages): Andy's theme on
+// Orange Star's turn, Sturm's on Black Hole's, and the game's effects for each action the frame
+// reports (libaw-turn, libaw-sfx).
+let co = 'Andy';
+const { sound, hearBoard } = initSound({ boardTheme: (force) => sound.playTheme(themeURL(co, null, sound.game), force) });
+hearBoard(frame);
+addEventListener('message', (e) => {
+  if (e.origin !== location.origin || e.source !== frame.contentWindow) return;
+  if (e.data?.type === 'libaw-turn' && e.data.co) { co = e.data.co; if (sound.enabled) sound.playTheme(themeURL(co, null, sound.game)); }
+  if (e.data?.type === 'libaw-sfx' && sound.enabled) {
+    for (const s of e.data.steps ?? []) for (const fx of stepSounds(s.step, { kind: s.kind, seconds: s.seconds ?? 0 }))
+      setTimeout(() => sound.play(fx.name, fx.stop), fx.at * 1000);
+  }
+});
 frame.addEventListener('load', () => frame.contentDocument?.addEventListener('pointerdown', closeMenu));
 document.querySelector('main.pr').append(frame);
 // The theme changed on another Battle Lab page: follow it (setTheme passes it on to the frame).
