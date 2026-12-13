@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Battle Lab · AWBW map editor</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<meta name="description" content="Make AWBW maps in your browser: paint terrain with roads, rivers and seas that join themselves, mirror or rotate for fair maps, place units, turn a picture into a map, and export it for AWBW's map designer.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Battle Lab">
+<meta property="og:title" content="AWBW map editor">
+<meta property="og:description" content="Paint AWBW maps in your browser, with symmetry, units and image to map. Exports AWBW's map text format.">
+<meta property="og:url" content="https://battle-lab-pi.vercel.app/editor">
+<meta name="twitter:card" content="summary">
+<link rel="stylesheet" href="/lab.css">
+<script>try { const t = localStorage.getItem('battle-lab-theme'), r = document.documentElement, P = { os: 'light', yc: 'light', bm: 'dark', ge: 'dark', bh: 'dark', nord: 'dark', tokyo: 'dark' }; if (t === 'light' || t === 'dark') r.dataset.theme = t; else if (P[t]) { r.dataset.theme = P[t]; r.dataset.palette = t; } if (JSON.parse(localStorage.getItem('battle-lab-look') || '{}').dim) r.dataset.dim = '1'; } catch {}</script>
+<script src="/config.js"></script>
+<style>
+  /* The map editor: the board with its tools on the left, the palette and the map's panes on the right
+     (under the board on a phone). */
+  header .gh { margin-left: auto; }
+  @media (max-width: 520px) { header .controls { margin-left: auto; } }
+  #speaker, .mtabs [data-pane="moves"], .mtabs [data-pane="sound"], #s-hp, #s-camera, #s-cloud, #s-render { display: none; }
+  label.row:has(#s-hp), label.row:has(#s-camera), label.row:has(#s-cloud), label.row:has(#s-render) { display: none; }
+  main.ed { grid-template-columns: minmax(0, 1fr) 360px; }
+  #stage { overflow: hidden; }
+  .tbar { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; padding: 6px 8px; background: var(--panel); border-bottom: 1px solid var(--line); border-radius: 11px 11px 0 0; }
+  .tbar .sep { width: 1px; align-self: stretch; background: var(--line); margin: 0 3px; }
+  .tbar button, .tbar select, .ed-side button, .ed-side select, .ed-side input:not([type=checkbox]):not([type=radio]):not([type=file]), dialog button, dialog select, dialog input[type=number] {
+    font: inherit; font-size: 13px; color: var(--ink); background-color: var(--bg); border: 1px solid var(--line); border-radius: 8px; height: 30px; padding: 0 8px; }
+  .tbar button, .ed-side button, dialog button { cursor: pointer; min-width: 30px; }
+  .tbar button:hover, .ed-side button:hover, dialog button:hover { border-color: var(--muted); }
+  .tbar button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  .tbar button[disabled] { opacity: .4; cursor: default; }
+  .tbar .tool { display: inline-flex; align-items: center; gap: 4px; }
+  .tbar .tool svg { width: 16px; height: 16px; }
+  .tbar .lbl { font-size: 12px; color: var(--muted); }
+  @media (max-width: 720px) { .tbar .tool .t { display: none; } }
+  #wrap { position: relative; flex: 1; min-height: 0; overflow: auto; background: var(--board); overscroll-behavior: contain; }
+  #wrap .inner { width: max-content; padding: 0 12px 12px 0; }
+  #board { display: block; flex: none; touch-action: none; user-select: none; -webkit-user-select: none; --ink: #1f2430; }
+  #board.pan { cursor: grab; }
+  #board.panning { cursor: grabbing; }
+  #board .mark.pick { fill: rgba(255, 196, 0, .5); stroke: #ffcf3a; stroke-width: 2; }
+  #board .mark.sel { fill: rgba(79, 179, 134, .35); stroke: #4fb386; stroke-width: 2; }
+  #board .hpbg, #board .capbg { fill: #1f2430; opacity: .85; }
+  #board .hp { fill: #fff; font: 700 12px system-ui, sans-serif; text-anchor: middle; }
+  #board .cursor use { pointer-events: none; }
+  .status { display: flex; gap: 10px; align-items: center; font-size: 12px; color: var(--muted); padding: 5px 10px; background: var(--panel); border-top: 1px solid var(--line); border-radius: 0 0 11px 11px; min-height: 18px; }
+  .status .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .status kbd { font: 11px ui-monospace, Menlo, monospace; }
+  .ed-side { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+  .ed-side .card { display: flex; flex-direction: column; min-height: 0; flex: 1; padding: 10px 12px; }
+  .ed-side .seg { display: grid; grid-template-columns: repeat(4, 1fr); flex: none; }
+  .ed-side .pane { overflow: auto; min-height: 0; flex: 1; padding-right: 2px; }
+  .ed-side .pane[hidden] { display: none; }
+  .ed-side h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 12px 0 6px; }
+  .ed-side h3:first-child { margin-top: 2px; }
+  .ed-side .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 6px 0; font-size: 13px; }
+  .ed-side .row input[type=number] { width: 64px; }
+  .ed-side .row input[type=text] { flex: 1; min-width: 0; }
+  .ed-side .hint, dialog .hint { font-size: 12px; color: var(--muted); margin: 4px 0; }
+  .ed-side .note { font-size: 12.5px; background: var(--chip); border-radius: 8px; padding: 7px 9px; margin: 6px 0; }
+  .ed-side textarea { width: 100%; box-sizing: border-box; min-height: 70px; font: 12px ui-monospace, Menlo, monospace; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 6px; }
+  .ed-side button.primary, dialog button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+  .sw { display: grid; grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)); gap: 4px; }
+  .sw button { height: auto !important; padding: 3px 2px 2px !important; display: flex; flex-direction: column; align-items: center; gap: 1px; font-size: 10.5px !important; line-height: 1.15; min-width: 0; }
+  .sw button[aria-pressed="true"] { border-color: var(--accent) !important; box-shadow: 0 0 0 2px var(--accent); }
+  .sw button svg, .sw button img { width: 32px; height: 48px; image-rendering: pixelated; object-fit: contain; object-position: bottom; }
+  .sw button.u svg, .sw button.u img { height: 32px; }
+  .sw button span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sw button[disabled] { opacity: .35; }
+  .cdot { display: inline-block; width: .8em; height: .8em; border-radius: 50%; box-shadow: 0 0 0 1px rgba(0,0,0,.3); vertical-align: -1px; }
+  table.counts { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  table.counts th, table.counts td { text-align: right; padding: 3px 4px; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+  table.counts th:first-child, table.counts td:first-child { text-align: left; }
+  table.counts th { color: var(--muted); font-weight: 600; font-size: 11px; }
+  .anchor { display: inline-grid; grid-template-columns: repeat(3, 22px); gap: 2px; }
+  .anchor label { width: 22px; height: 22px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 5px; cursor: pointer; }
+  .anchor input { margin: 0; }
+  ul.hints { list-style: none; padding: 0; margin: 0; display: grid; gap: 5px; }
+  ul.hints li { font-size: 13px; padding: 6px 8px; border-radius: 8px; background: var(--chip); border-left: 4px solid var(--muted); }
+  ul.hints li.warn { border-left-color: #e5a50a; }
+  ul.hints li.ok { border-left-color: var(--up); }
+  ul.hints li.has { cursor: pointer; }
+  ul.hints li.has:hover { outline: 1px solid var(--muted); }
+  ul.hints li.on { outline: 2px solid #ffcf3a; }
+  .keys { font-size: 12px; color: var(--muted); columns: 2; margin: 4px 0; padding-left: 0; list-style: none; }
+  .keys kbd { font: 11px ui-monospace, Menlo, monospace; background: var(--chip); border-radius: 4px; padding: 0 4px; }
+  .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 8px 14px; border-radius: 10px; font-size: 13px; z-index: 50; max-width: 90vw; }
+  .toast[hidden] { display: none; }
+  dialog { background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; width: min(760px, 94vw); max-height: 92vh; }
+  dialog::backdrop { background: rgba(0, 0, 0, .45); }
+  dialog h2 { margin: 0 0 8px; font-size: 17px; }
+  .imgdlg { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  @media (max-width: 640px) { .imgdlg { grid-template-columns: 1fr; } }
+  .imgdlg .pv { display: grid; gap: 6px; align-content: start; }
+  .imgdlg canvas, .imgdlg img { max-width: 100%; max-height: 300px; image-rendering: pixelated; border: 1px solid var(--line); border-radius: 6px; background: repeating-conic-gradient(#8884 0 25%, transparent 0 50%) 0 0 / 12px 12px; justify-self: start; }
+  .imgdlg .opts label { display: flex; gap: 6px; align-items: center; font-size: 13px; margin: 4px 0; }
+  .imgdlg .terr { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
+  .imgdlg .terr label { font-size: 12.5px; margin: 2px 0; }
+  .imgdlg .sw0 { display: inline-block; width: 12px; height: 12px; border-radius: 3px; box-shadow: 0 0 0 1px rgba(0,0,0,.3); }
+  .dlgbar { display: flex; gap: 8px; justify-content: flex-end; margin-top: 10px; }
+  @media (max-width: 900px) {
+    body { height: auto; min-height: 100%; }
+    main.ed { display: flex; flex-direction: column; padding: 8px; gap: 8px; }
+    #stage { height: 68vh; height: 68dvh; flex: none; }
+    .ed-side .card { flex: none; }
+    .ed-side .pane { overflow: visible; }
+  }
+</style>
+</head>
+<body data-page="editor">
+<header>
+  <h1><a href="/" style="color:inherit;text-decoration:none">Battle Lab</a></h1>
+  <nav class="pages" aria-label="Pages"><a href="/" id="nav-bg">Battleground</a><a href="/arena" id="nav-arena" title="Bot games played off AWBW, live"><span aria-hidden="true">🤖 </span>Arena</a><a id="nav-custom" href="/custom" title="Replay any AWBW game, finished or live">Custom</a><a href="/editor" aria-current="page" title="Make AWBW maps">Editor</a></nav>
+  <a class="gh" href="https://github.com/collinjackson/battle-lab" title="Source on GitHub" aria-label="Source on GitHub"><svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span class="ghtext">GitHub</span></a>
+  <div class="controls" id="controls"></div>
+</header>
+<main class="ed">
+  <section id="stage" aria-label="Map">
+    <div class="tbar" role="toolbar" aria-label="Tools">
+      <button class="tool" data-tool="brush" title="Brush (B)" aria-pressed="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 2l4 4-11 11-4-4z"/><path d="M7 13c-3 0-4 2-4 4 0 1-1 2-2 2 2 2 6 2 8 0 1-1 1-3-2-6z"/></svg><span class="t">Brush</span></button>
+      <button class="tool" data-tool="fill" title="Fill (F)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 11l-8-8-8.5 8.5a2 2 0 000 3L7 19a2 2 0 003 0z"/><path d="M5 2l5 5"/><path d="M2 13h15"/><path d="M22 20a2 2 0 11-4 0c0-1.6 2-4 2-4s2 2.4 2 4z"/></svg><span class="t">Fill</span></button>
+      <button class="tool" data-tool="rect" title="Rectangle (R)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="1"/></svg><span class="t">Rect</span></button>
+      <button class="tool" data-tool="pick" title="Eyedropper (I, or Alt+click)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 22l1-1h3l9-9"/><path d="M3 21v-3l9-9"/><path d="M15 6l3.4-3.4a2.1 2.1 0 013 3L18 9l.4.4a2.1 2.1 0 01-3 3l-3.8-3.8a2.1 2.1 0 013-3z"/></svg><span class="t">Pick</span></button>
+      <button class="tool" data-tool="erase" title="Remove units (E)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20H7L3 16a2 2 0 010-3L13 3a2 2 0 013 0l5 5a2 2 0 010 3l-9 9"/><path d="M6 11l7 7"/></svg><span class="t">Erase units</span></button>
+      <span class="sep"></span>
+      <label class="lbl" title="Brush size ([ and ])">Size <select id="size"><option>1</option><option>2</option><option>3</option><option>5</option><option>7</option></select></label>
+      <label class="lbl" title="Symmetry (M): paint every mirrored or rotated copy at once">Sym <select id="sym"></select></label>
+      <span class="sep"></span>
+      <button id="undo" title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
+      <button id="redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo">↷</button>
+      <span class="sep"></span>
+      <button id="zout" title="Zoom out (-)" aria-label="Zoom out">−</button>
+      <button id="zin" title="Zoom in (+)" aria-label="Zoom in">+</button>
+      <button id="zfit" title="Fit the map (0)">Fit</button>
+    </div>
+    <div id="wrap"><div class="inner"><svg id="board" aria-label="The map being edited"></svg></div></div>
+    <div class="status"><span class="grow" id="status">Loading the editor…</span><span id="dims"></span></div>
+  </section>
+  <aside class="ed-side" id="side">
+    <div class="card">
+      <div class="seg" role="tablist" aria-label="Panes">
+        <button data-pane="terrain" aria-pressed="true">Terrain</button><button data-pane="units" aria-pressed="false">Units</button><button data-pane="map" aria-pressed="false">Map</button><button data-pane="check" aria-pressed="false">Check <span id="warn-n"></span></button>
+      </div>
+      <div class="pane" data-pane="terrain">
+        <div class="row"><label title="Roads, rivers, pipes, shoals and bridges join their neighbors (J)"><input type="checkbox" id="join" checked> Join roads, rivers, pipes and shoals</label></div>
+        <h3>Terrain</h3>
+        <div class="sw" id="sw-terrain"></div>
+        <h3>Buildings</h3>
+        <div class="row"><label>Army <select id="bcountry"></select></label><span class="cdot" id="bdot"></span></div>
+        <div class="sw" id="sw-buildings"></div>
+        <h3>Symmetry armies</h3>
+        <p class="hint">With symmetry on, a building or unit's copies go to the next army: Orange Star's HQ mirrored becomes Blue Moon's.</p>
+        <div class="row" id="sides"></div>
+        <div class="row"><label><input type="checkbox" id="swap" checked> Swap armies in copies</label></div>
+      </div>
+      <div class="pane" data-pane="units" hidden>
+        <div class="row"><label>Army <select id="ucountry"></select></label><span class="cdot" id="udot"></span></div>
+        <div class="sw" id="sw-units"></div>
+        <p class="hint">Tap a tile to place the unit (it replaces any there). Erase units (E) removes them. AWBW's map import takes terrain only, so the Map pane exports a list of these to place on AWBW by hand.</p>
+        <h3>Armies</h3>
+        <table class="counts" id="counts"></table>
+      </div>
+      <div class="pane" data-pane="map" hidden>
+        <div class="row"><label style="flex:1;display:flex;gap:6px;align-items:center">Name <input type="text" id="name" maxlength="80" placeholder="Untitled map"></label></div>
+        <p class="note">Maps stay in this browser only (the one you're editing is kept if you reload). Export to keep one, or upload it to AWBW.</p>
+        <h3>Export</h3>
+        <div class="row"><button id="x-csv-copy" class="primary">Copy AWBW map text</button><button id="x-csv">Download .txt</button></div>
+        <div class="row"><button id="x-units-copy">Copy units list</button><button id="x-units">Download units</button></div>
+        <div class="row"><button id="x-json">Download JSON (everything)</button><button id="x-png">Download PNG</button></div>
+        <p class="hint">The map text is AWBW's import format: one line per row, terrain ids separated by commas. AWBW's map designer imports terrain only; place the listed units there by hand.</p>
+        <h3>Play</h3>
+        <div class="row"><button id="play">Play this map in Practice</button></div>
+        <h3>New map</h3>
+        <div class="row"><input type="number" id="new-w" min="1" max="100" value="20" aria-label="Width"> × <input type="number" id="new-h" min="1" max="100" value="15" aria-label="Height"><select id="new-fill"><option value="1">Plains</option><option value="28">Sea</option><option value="3">Woods</option></select><button id="new">New map</button></div>
+        <h3>Resize or crop</h3>
+        <div class="row"><input type="number" id="rs-w" min="1" max="100" aria-label="New width"> × <input type="number" id="rs-h" min="1" max="100" aria-label="New height"><select id="rs-fill"><option value="1">Plains</option><option value="28">Sea</option></select></div>
+        <div class="row"><span class="hint">Keep the map at</span><span class="anchor" id="anchor"></span><button id="resize">Resize</button></div>
+        <h3>Import</h3>
+        <div class="row"><input type="file" id="i-file" accept=".txt,.csv,.json,text/plain,application/json" aria-label="Map file"></div>
+        <textarea id="i-text" placeholder="Or paste AWBW map text (rows of terrain ids), a units list, or the editor's JSON"></textarea>
+        <div class="row"><button id="i-go">Import pasted text</button><span class="hint">A units list adds units to the map you have.</span></div>
+        <div class="row"><input type="text" id="i-game" placeholder="AWBW game link or number" inputmode="url" autocomplete="off" spellcheck="false" aria-label="AWBW game"><button id="i-game-go">Open game's map</button></div>
+        <p class="hint">Opens the map of a finished AWBW game (from the awbw.mooo.com replay mirror, as Custom does), with its starting units.</p>
+        <h3>Image to map</h3>
+        <div class="row"><button id="img-open">Turn an image into a map…</button></div>
+        <p class="hint">Each tile becomes the terrain closest in color: blue sea, green plains, black teleporters. The image stays on your device.</p>
+      </div>
+      <div class="pane" data-pane="check" hidden>
+        <ul class="hints" id="hints"></ul>
+        <p class="hint">Hints, not rules: AWBW decides what it accepts. Tap a hint to show its tiles.</p>
+        <h3>Keys</h3>
+        <ul class="keys">
+          <li><kbd>B</kbd> brush</li><li><kbd>F</kbd> fill</li><li><kbd>R</kbd> rectangle</li><li><kbd>I</kbd> eyedropper</li><li><kbd>E</kbd> erase units</li>
+          <li><kbd>[</kbd> <kbd>]</kbd> brush size</li><li><kbd>M</kbd> symmetry</li><li><kbd>J</kbd> join</li><li><kbd>Ctrl Z</kbd> undo</li><li><kbd>Ctrl ⇧ Z</kbd> redo</li>
+          <li><kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd> zoom</li><li><kbd>Space</kbd>+drag pan</li><li><kbd>Alt</kbd>+click pick</li>
+        </ul>
+      </div>
+    </div>
+  </aside>
+</main>
+<dialog id="img-dlg" aria-label="Image to map">
+  <h2>Image to map</h2>
+  <div class="imgdlg">
+    <div class="pv">
+      <input type="file" id="img-file" accept="image/*" aria-label="Image">
+      <img id="img-src" alt="The image" hidden>
+      <canvas id="img-pv" aria-label="Preview of the map" hidden></canvas>
+      <span class="hint" id="img-size"></span>
+    </div>
+    <div class="opts">
+      <label>Longest side <input type="number" id="img-max" min="2" max="100" value="50"> tiles</label>
+      <label>Each tile <select id="img-sample"><option value="majority">Most common color</option><option value="average">Average color (photos)</option></select></label>
+      <label><input type="checkbox" id="img-dither"> Dither (mix tiles for shades; uses averages)</label>
+      <label title="Every army's buildings, pipes, silos and bridges too"><input type="checkbox" id="img-funny"> Funny mode: anything goes</label>
+      <div class="hint">Terrain to use:</div>
+      <div class="terr" id="img-terr"></div>
+      <p class="hint">Your image is read in this page only; it's never uploaded.</p>
+    </div>
+  </div>
+  <div class="dlgbar"><button id="img-cancel">Cancel</button><button id="img-apply" class="primary" disabled>Use this map</button></div>
+</dialog>
+<div class="toast" id="toast" role="status" hidden></div>
+<div id="sprites" hidden></div>
+<script type="module" src="/editor.js"></script>
+</body>
+</html>
