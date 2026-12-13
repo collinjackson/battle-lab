@@ -93,6 +93,7 @@ plays fine without it.
   anything else, so it can't be used to get moves for an AWBW game. Sound and music follow the
   speaker and Settings as on the other pages (off until turned on). `?map=editor` plays the map
   editor's map against libaw's greedy bot, as Plan this turn does.
+  Winning it opens a bonus mission in the same page (not announced anywhere else; kept in the browser, `?mission=takeover` plays it once unlocked), with its own board; the route allows its map for Search AI too.
   **Leaderboard** (`/campaign/leaderboard`, unlisted like the campaign; also the top 20 on the win
   card): the fewest days to win, then the earlier win. On a win the page offers the run (every action of
   the game, both sides', with each action's luck seed, from libaw's `LocalConn.runRecord()`) and an
