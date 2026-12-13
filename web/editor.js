@@ -378,7 +378,9 @@ function setTool(t) {
 for (const b of document.querySelectorAll('.tbar .tool')) b.onclick = () => setTool(b.dataset.tool);
 $('size').value = String(ui.size);
 $('size').onchange = () => { ui.size = Number($('size').value); save(); };
-$('sym').innerHTML = Object.entries(M.SYMMETRY).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
+// Short names in the toolbar's select (its tooltip and the hints use the long ones).
+const SYM_SHORT = { none: 'No symmetry', x: 'Mirror ↔', y: 'Mirror ↕', rot180: 'Rotate 180°', xy: 'Mirror 4-way', rot90: 'Rotate 90°' };
+$('sym').innerHTML = Object.entries(M.SYMMETRY).map(([k, v]) => `<option value="${k}" title="${v}">${SYM_SHORT[k] ?? v}</option>`).join('');
 $('sym').value = ui.mode;
 $('sym').onchange = () => { ui.mode = $('sym').value; drawSides(); changed({ quiet: true }); save(); };
 $('undo').onclick = doUndo;

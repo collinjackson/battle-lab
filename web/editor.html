@@ -24,18 +24,31 @@
   label.row:has(#s-hp), label.row:has(#s-camera), label.row:has(#s-cloud), label.row:has(#s-render) { display: none; }
   main.ed { grid-template-columns: minmax(0, 1fr) 360px; }
   #stage { overflow: hidden; }
-  .tbar { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; padding: 6px 8px; background: var(--panel); border-bottom: 1px solid var(--line); border-radius: 11px 11px 0 0; }
-  .tbar .sep { width: 1px; align-self: stretch; background: var(--line); margin: 0 3px; }
+  /* One row of tools: icons for the less common ones, compact selects, undo/redo and zoom grouped;
+     where even that doesn't fit (a phone), the row scrolls sideways instead of wrapping. */
+  .tbar { display: flex; flex-wrap: nowrap; gap: 3px; align-items: center; padding: 6px 8px; background: var(--panel); border-bottom: 1px solid var(--line); border-radius: 11px 11px 0 0;
+    overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; -webkit-overflow-scrolling: touch; }
+  .tbar > * { flex: none; }
+  .tbar .sep { width: 1px; height: 22px; background: var(--line); margin: 0 3px; }
   .tbar button, .tbar select, .ed-side button, .ed-side select, .ed-side input:not([type=checkbox]):not([type=radio]):not([type=file]), dialog button, dialog select, dialog input[type=number] {
     font: inherit; font-size: 13px; color: var(--ink); background-color: var(--bg); border: 1px solid var(--line); border-radius: 8px; height: 30px; padding: 0 8px; }
   .tbar button, .ed-side button, dialog button { cursor: pointer; min-width: 30px; }
   .tbar button:hover, .ed-side button:hover, dialog button:hover { border-color: var(--muted); }
   .tbar button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
   .tbar button[disabled] { opacity: .4; cursor: default; }
-  .tbar .tool { display: inline-flex; align-items: center; gap: 4px; }
-  .tbar .tool svg { width: 16px; height: 16px; }
-  .tbar .lbl { font-size: 12px; color: var(--muted); }
-  @media (max-width: 720px) { .tbar .tool .t { display: none; } }
+  .tbar .tool { display: inline-flex; align-items: center; justify-content: center; gap: 4px; padding: 0 7px; }
+  .tbar .tool svg { width: 16px; height: 16px; flex: none; }
+  .tbar select { padding: 0 4px; }
+  .tbar #size { width: 46px; }
+  .tbar #sym { width: 112px; }
+  .tbar .lbl { display: inline-flex; align-items: center; gap: 3px; font-size: 12px; color: var(--muted); }
+  .tbar .lbl svg { width: 15px; height: 15px; }
+  .tbar .grp { display: inline-flex; }
+  .tbar .grp > button { border-radius: 0; margin-left: -1px; }
+  .tbar .grp > button:first-child { border-radius: 8px 0 0 8px; margin-left: 0; }
+  .tbar .grp > button:last-child { border-radius: 0 8px 8px 0; }
+  .tbar .grp > button:hover { position: relative; z-index: 1; }
+  @media (max-width: 1100px) { .tbar .tool .t { display: none; } }
   #wrap { position: relative; flex: 1; min-height: 0; overflow: auto; background: var(--board); overscroll-behavior: contain; }
   #wrap .inner { width: max-content; padding: 0 12px 12px 0; }
   #board { display: block; flex: none; touch-action: none; user-select: none; -webkit-user-select: none; --ink: #1f2430; }
@@ -120,21 +133,18 @@
 <main class="ed">
   <section id="stage" aria-label="Map">
     <div class="tbar" role="toolbar" aria-label="Tools">
-      <button class="tool" data-tool="brush" title="Brush (B)" aria-pressed="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 2l4 4-11 11-4-4z"/><path d="M7 13c-3 0-4 2-4 4 0 1-1 2-2 2 2 2 6 2 8 0 1-1 1-3-2-6z"/></svg><span class="t">Brush</span></button>
-      <button class="tool" data-tool="fill" title="Fill (F)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 11l-8-8-8.5 8.5a2 2 0 000 3L7 19a2 2 0 003 0z"/><path d="M5 2l5 5"/><path d="M2 13h15"/><path d="M22 20a2 2 0 11-4 0c0-1.6 2-4 2-4s2 2.4 2 4z"/></svg><span class="t">Fill</span></button>
-      <button class="tool" data-tool="rect" title="Rectangle (R)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="1"/></svg><span class="t">Rect</span></button>
-      <button class="tool" data-tool="pick" title="Eyedropper (I, or Alt+click)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 22l1-1h3l9-9"/><path d="M3 21v-3l9-9"/><path d="M15 6l3.4-3.4a2.1 2.1 0 013 3L18 9l.4.4a2.1 2.1 0 01-3 3l-3.8-3.8a2.1 2.1 0 013-3z"/></svg><span class="t">Pick</span></button>
-      <button class="tool" data-tool="erase" title="Remove units (E)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20H7L3 16a2 2 0 010-3L13 3a2 2 0 013 0l5 5a2 2 0 010 3l-9 9"/><path d="M6 11l7 7"/></svg><span class="t">Erase units</span></button>
+      <button class="tool" data-tool="brush" title="Brush (B)" aria-label="Brush" aria-pressed="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 2l4 4-11 11-4-4z"/><path d="M7 13c-3 0-4 2-4 4 0 1-1 2-2 2 2 2 6 2 8 0 1-1 1-3-2-6z"/></svg><span class="t">Brush</span></button>
+      <button class="tool" data-tool="fill" title="Fill (F)" aria-label="Fill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 11l-8-8-8.5 8.5a2 2 0 000 3L7 19a2 2 0 003 0z"/><path d="M5 2l5 5"/><path d="M2 13h15"/><path d="M22 20a2 2 0 11-4 0c0-1.6 2-4 2-4s2 2.4 2 4z"/></svg><span class="t">Fill</span></button>
+      <button class="tool" data-tool="rect" title="Rectangle (R)" aria-label="Rectangle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="1"/></svg></button>
+      <button class="tool" data-tool="pick" title="Eyedropper (I, or Alt+click)" aria-label="Eyedropper"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 22l1-1h3l9-9"/><path d="M3 21v-3l9-9"/><path d="M15 6l3.4-3.4a2.1 2.1 0 013 3L18 9l.4.4a2.1 2.1 0 01-3 3l-3.8-3.8a2.1 2.1 0 013-3z"/></svg></button>
+      <button class="tool" data-tool="erase" title="Erase units (E)" aria-label="Erase units"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20H7L3 16a2 2 0 010-3L13 3a2 2 0 013 0l5 5a2 2 0 010 3l-9 9"/><path d="M6 11l7 7"/></svg></button>
       <span class="sep"></span>
-      <label class="lbl" title="Brush size ([ and ])">Size <select id="size"><option>1</option><option>2</option><option>3</option><option>5</option><option>7</option></select></label>
-      <label class="lbl" title="Symmetry (M): paint every mirrored or rotated copy at once">Sym <select id="sym"></select></label>
+      <label class="lbl" title="Brush size ([ and ])"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2" stroke-dasharray="3 3"/><rect x="9" y="9" width="6" height="6" fill="currentColor" stroke="none"/></svg><select id="size" aria-label="Brush size"><option>1</option><option>2</option><option>3</option><option>5</option><option>7</option></select></label>
+      <label class="lbl" title="Symmetry (M): paint every mirrored or rotated copy at once"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 3v18" stroke-dasharray="2 3"/><path d="M9 7 4 12l5 5z"/><path d="m15 7 5 5-5 5z"/></svg><select id="sym" aria-label="Symmetry"></select></label>
       <span class="sep"></span>
-      <button id="undo" title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
-      <button id="redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo">↷</button>
+      <span class="grp" role="group" aria-label="History"><button id="undo" title="Undo (Ctrl+Z)" aria-label="Undo">↶</button><button id="redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo">↷</button></span>
       <span class="sep"></span>
-      <button id="zout" title="Zoom out (-)" aria-label="Zoom out">−</button>
-      <button id="zin" title="Zoom in (+)" aria-label="Zoom in">+</button>
-      <button id="zfit" title="Fit the map (0)">Fit</button>
+      <span class="grp" role="group" aria-label="Zoom"><button id="zout" title="Zoom out (-)" aria-label="Zoom out">−</button><button id="zin" title="Zoom in (+)" aria-label="Zoom in">+</button><button id="zfit" title="Fit the map (0)" aria-label="Fit the map">Fit</button></span>
     </div>
     <div id="wrap"><div class="inner"><svg id="board" aria-label="The map being edited"></svg></div></div>
     <div class="status"><span class="grow" id="status">Loading the editor…</span><span id="dims"></span></div>
