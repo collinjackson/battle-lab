@@ -12,4 +12,7 @@ test('names are escaped and the player’s row marked', () => {
 
 test('an empty board invites the first win', () => {
   assert.match(boardHTML([]), /Be the first/);
+  // Rank and day are escaped too, whatever the relay sends.
+  const odd = boardHTML([{ rank: '<i>', name: 'x', day: '<b>', id: 'c' }]);
+  assert.ok(!/<i>|<b>/.test(odd));
 });

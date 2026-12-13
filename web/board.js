@@ -11,7 +11,7 @@ const base = (relay, origin) => (relay || origin || '').replace(/\/$/, '');
 /** The table of `entries` ([{rank, name, day, id}]); `you`: the id of the player's own row. */
 export function boardHTML(entries, { you = null } = {}) {
   if (!entries?.length) return '<p class="lb-empty">No verified wins yet. Be the first.</p>';
-  const rows = entries.map((e) => `<tr${e.id === you ? ' class="you"' : ''}><td class="rk">${e.rank}</td><td class="nm">${esc(e.name)}</td><td class="dy">day ${e.day}</td></tr>`).join('');
+  const rows = entries.map((e) => `<tr${e.id === you ? ' class="you"' : ''}><td class="rk">${esc(e.rank)}</td><td class="nm">${esc(e.name)}</td><td class="dy">day ${esc(e.day)}</td></tr>`).join('');
   return `<table class="lb"><thead><tr><th>#</th><th>Commander</th><th>Won</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 
