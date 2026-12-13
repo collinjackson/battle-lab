@@ -49,7 +49,8 @@ EXHIBITION_ONLY=1 (follow that feed only: no Battleground, no AWBW), EXHIBITION_
 <libaw storyboard of the turn so far>}; the relay follows it and rebroadcasts it as "exhibition"),
 EXHIBITION_TOKEN (a secret: turns on POST /exhibition/ingest, the push form of the same feed).
 SEARCH_AI_URL and SEARCH_AI_TOKEN (a secret): POST /practice/bot/search-ai, the practice page's Black Hole
-(server/hosted_bot.py); GET /practice/bot/stats counts its requests and latency.
+(server/hosted_bot.py); GET /practice/bot/stats counts its requests and latency. POST /practice/count:
+the Campaign page's anonymous daily play counts (server/campaign_stats.py), kept in STORE.
 TURN_CARDS (the turn-card service's POST URL) and TURN_CARD_TOKEN (its bearer token): live
 commentary on the stream game; boards then go out BOARD_DELAY (15) s late, so each line is ready
 before the board reaches its move. Never for a fog game.
@@ -70,6 +71,7 @@ import live_games  # noqa: E402
 import suggest  # noqa: E402
 import lobby  # noqa: E402
 import hosted_bot  # noqa: E402
+import campaign_stats  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / "web"
@@ -816,6 +818,28 @@ async def stop_background(app):
     await app["http"].close()
 
 
+async def practice_count(r):
+    """The Campaign page's anonymous play counts: one event a request (server/campaign_stats.py)."""
+    if (r.content_length or 0) > campaign_stats.MAX_BODY:
+        return web.Response(status=413)
+    body = await r.content.read(campaign_stats.MAX_BODY + 1)
+    ok = r.app["cstats"].count(body.decode("utf-8", "replace"))
+    return web.Response(status=204 if ok else 400)
+
+
+async def start_stats(app):
+    async def loop():
+        while True:
+            await asyncio.sleep(campaign_stats.FLUSH_S)
+            await asyncio.get_running_loop().run_in_executor(None, app["cstats"].flush)
+    app["stats_task"] = asyncio.create_task(loop())
+
+
+async def stop_stats(app):
+    app["stats_task"].cancel()
+    await asyncio.get_running_loop().run_in_executor(None, app["cstats"].flush)
+
+
 async def board_json(r):
     hub = r.app["hub"]
     return json_resp({**hub.shown, "age": hub.board_age(), "clock": hub.clock(), "awbw": hub.awbw()})
@@ -1054,7 +1078,7 @@ async def config_js(r):
 async def cors(request, handler):
     """The page is served from elsewhere (Vercel): let it read the board and the season."""
     resp = await handler(request)
-    if request.path.endswith(".json") or request.path == "/health" or request.path.startswith("/practice/bot/"):
+    if request.path.endswith(".json") or request.path == "/health" or request.path.startswith(("/practice/bot/", "/practice/count")):
         resp.headers["Access-Control-Allow-Origin"] = "*"
         if request.method == "OPTIONS":
             resp.headers["Access-Control-Allow-Methods"] = "POST, GET, OPTIONS"
@@ -1121,6 +1145,11 @@ def make_app(store=None, background=True):
     app.router.add_post("/exhibition/ingest", exhibition_ingest)
     app.router.add_get("/arena-season/{season}/{name:.+}", arena_season)
     hosted_bot.routes(app)
+    app["cstats"] = campaign_stats.CampaignStats(app["hub"].store, log=log)
+    app.router.add_post("/practice/count", practice_count)
+    app.router.add_route("OPTIONS", "/practice/count", lambda r: web.Response(status=204))
+    app.on_startup.append(start_stats)
+    app.on_cleanup.append(stop_stats)
     app.router.add_get("/health", healthz)
     app.router.add_get("/", index)
     app.router.add_get("/config.js", config_js)

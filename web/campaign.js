@@ -52,6 +52,28 @@ addEventListener('message', (e) => {
       setTimeout(() => sound.play(fx.name, fx.stop), fx.at * 1000);
   }
 });
+// Anonymous play counts (server/campaign_stats.py): daily totals of page loads, games started,
+// days reached, wins and losses, and Black Hole's turns by Search AI or greedy, with the link's
+// ?ref= source. No cookies, nothing about the visitor. Not for editor maps.
+const countURL = `${(window.BATTLE_LAB_RELAY || location.origin).replace(/\/$/, '')}/practice/count`;
+const refParam = (new URLSearchParams(location.search).get('ref') || '').toLowerCase();
+const ref = /^[a-z0-9-]{1,20}$/.test(refParam) ? refParam : refParam ? 'other' : '';
+function count(e) {
+  if (editorMap) return;
+  const body = JSON.stringify(ref ? { e, ref } : { e });
+  try { if (navigator.sendBeacon?.(countURL, new Blob([body], { type: 'text/plain' }))) return; } catch { /* fall through */ }
+  fetch(countURL, { method: 'POST', body, headers: { 'Content-Type': 'text/plain' }, keepalive: true, mode: 'no-cors' }).catch(() => {});
+}
+count('load');
+const counted = new Set();   // once a game: started, days, the result (Undo and Redo don't count twice)
+addEventListener('message', (e) => {
+  if (e.origin !== location.origin || e.source !== frame.contentWindow || e.data?.type !== 'libaw-play') return;
+  const m = e.data, once = (k) => { const key = `${m.game}:${k}`; if (counted.has(key)) return; counted.add(key); count(k); };
+  if (m.event === 'start') once('start');
+  if (m.event === 'day' && [3, 6, 10].includes(m.day)) once(`day${m.day}`);
+  if (m.event === 'over') once(m.won ? 'win' : 'loss');
+  if (m.event === 'turn') count(m.bot === 'search-ai' ? 'turn-search-ai' : 'turn-greedy');
+});
 frame.addEventListener('load', () => frame.contentDocument?.addEventListener('pointerdown', closeMenu));
 document.querySelector('main.pr').append(frame);
 // The theme changed on another Battle Lab page: follow it (setTheme passes it on to the frame).

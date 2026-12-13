@@ -93,6 +93,12 @@ plays fine without it.
   anything else, so it can't be used to get moves for an AWBW game. Sound and music follow the
   speaker and Settings as on the other pages (off until turned on). `?map=editor` plays the map
   editor's map against libaw's greedy bot, as Plan this turn does.
+  **Anonymous play counts:** the page counts, as daily totals only, page loads, games started,
+  days 3, 6 and 10 reached, wins and losses, and Black Hole's turns by Search AI or the greedy bot,
+  with the link's `?ref=` source (a short lowercase token, else `other`). No cookies; the counter
+  keeps no IP addresses or ids, only totals (`POST /practice/count`, `server/campaign_stats.py`; one
+  JSON a day in the store, `campaign-stats/YYYY-MM-DD.json`, and a `campaign stats` log line). The
+  hosting platform's own request logs apply to it as to every request to the relay.
 - **Map editor** (`/editor`, Map editor in the header): make AWBW maps in the browser, on libaw's
   board in AWBW's art or libaw's, light or dark. Nothing is stored anywhere but your browser: the map
   you're editing is kept there (one draft, so a reload loses nothing; New map clears it), and
