@@ -47,6 +47,7 @@ FINISHED_FOR = 1800    # s a finished game is refused here (its replay comes fro
 FOG_FOR = 7 * 86400
 RECENT_DAYS = 1        # a game over by at most this many days (AWBW's date) is loaded from AWBW once
 AWBW_TZ = datetime.timezone(datetime.timedelta(hours=-5))   # AWBW's dates are US Eastern
+NOT_STARTED_FOR = 60   # s a game with no turn played yet is refused before AWBW is asked again
 FAILED_FOR = 300
 LIVE_TRIES = 5         # live-feed connections in a row that fail before following stops
 UA = awbw_games.UA
@@ -121,7 +122,9 @@ MSG = {
                 "only games that ended in the last day from AWBW; older ones come from the mirror. Its replay will "
                 "be here once the mirror has it, so try again soon.",
     "slow": "AWBW asked Battle Lab to slow down, so live games are paused for a while. Try again later.",
-    "not_found": "AWBW doesn’t have a game with that number (or won’t show it to spectators).",
+    "not_found": "AWBW has no turns for a game with that number. If it’s waiting for players, it hasn’t started yet: it "
+                 "will appear here once the first turn is played. Otherwise, check the number.",
+    "not_started": "This game hasn’t started yet; it will appear here once the first turn is played.",
     "failed": "Battle Lab couldn’t follow this game live. Try again later.",
     "lost": "Battle Lab lost its connection to AWBW for this game.",
 }
@@ -233,6 +236,8 @@ class Follow:
             if not isinstance(first, dict) or not isinstance(first.get("gameState"), dict):
                 raise Refused("not_found", MSG["not_found"], FAILED_FOR)
             listed = turns_listed(first)
+            if not listed and not first.get("actions"):
+                raise Refused("not_started", MSG["not_started"], NOT_STARTED_FOR)   # no turn played yet
             if listed:
                 have_already[0] = (listed[0][0], listed[0][1], first)
             # Before walking a whole game: is it over? (The last turn listed, one request.)

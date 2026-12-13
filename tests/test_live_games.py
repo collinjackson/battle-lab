@@ -244,3 +244,21 @@ def test_a_live_game_that_ends_makes_its_replay_before_saying_so():
 def test_refusals_say_what_kind():
     assert live_games.refusal(Refused("fog", "f")) == {"type": "not_live", "reason": "fog", "message": "f"}
     assert live_games.refusal(Refused("busy", "b")) == {"type": "error", "code": "busy", "message": "b"}
+
+
+def test_a_game_with_no_turn_yet_says_it_has_not_started():
+    async def go():
+        lg = LiveGames(store=None, replays=FakeReplays())
+        calls = []
+        f = live_games.Follow(lg, "5")
+        async def fetch(payload):
+            calls.append(payload["turn"])
+            return {"gameState": {"fog_array": "", "players": {}}, "actions": [], "daySelector": []}
+        f.fetch = fetch
+        try:
+            await f.load(); assert False
+        except Refused as e:
+            assert e.code == "not_started" and "hasn’t started yet" in e.message
+            assert live_games.refusal(e)["type"] == "error"
+        assert calls == [0], "one request"
+    asyncio.run(go())
