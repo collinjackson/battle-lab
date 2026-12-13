@@ -178,3 +178,14 @@ def test_unconfigured_is_503(monkeypatch):
 
     status, s = run(go())
     assert status == 503 and s["configured"] is False and s["unconfigured"] >= 1
+
+
+def test_walls_beside_a_pipe_go_as_mountain():
+    """A Piperunner on the campaign's pipe can't ride into the megabase in Search AI's view: the
+    walls beside a pipe go as mountain, the rest as pipe; doors as bases."""
+    cell = lambda x, y, t: {"tiles_x": x, "tiles_y": y, "terrain_id": t}  # noqa: E731
+    gs = {"terrain": {"0": {"0": cell(0, 0, hosted_bot.WALL), "1": cell(0, 1, hosted_bot.WALL), "2": cell(0, 2, hosted_bot.DOOR)},
+                      "1": {"0": cell(1, 0, 114), "1": cell(1, 1, 1), "2": cell(1, 2, 1)}}, "buildings": {}}
+    out = hosted_bot.for_awbw({"gameState": gs})["gameState"]["terrain"]
+    assert [out["0"][k]["terrain_id"] for k in "012"] == [2, 102, 92]
+    assert gs["terrain"]["0"]["0"]["terrain_id"] == hosted_bot.WALL, "the request's own state is untouched"

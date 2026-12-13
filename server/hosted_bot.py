@@ -102,13 +102,21 @@ def campaign_map(gs):
 
 def for_awbw(state):
     """The state with the megabase as AWBW terrain: walls as horizontal pipe (nothing but a
-    Piperunner, banned here, crosses them), doors as bases (Black Hole's while held)."""
+    Piperunner crosses them; Black Hole can't build one), except walls beside a real pipe, which
+    go as mountain so a Piperunner on that pipe can't ride into the megabase (no ground unit can
+    reach them); doors as bases (Black Hole's while held)."""
     st = copy.deepcopy(state)
     gs = st["gameState"]
-    for col in _items(gs.get("terrain")):
-        for c in _items(col):
-            if isinstance(c, dict) and int(c.get("terrain_id", 0)) in (WALL, DOOR):
-                c["terrain_id"] = 102 if int(c["terrain_id"]) == WALL else 92
+    cells = [c for col in _items(gs.get("terrain")) for c in _items(col) if isinstance(c, dict)]
+    pipes = {(int(c["tiles_x"]), int(c["tiles_y"])) for c in cells if 101 <= int(c.get("terrain_id", 0)) <= 114}
+    for c in cells:
+        t = int(c.get("terrain_id", 0))
+        if t == WALL:
+            x, y = int(c["tiles_x"]), int(c["tiles_y"])
+            beside = any((x + dx, y + dy) in pipes for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)))
+            c["terrain_id"] = 2 if beside else 102
+        elif t == DOOR:
+            c["terrain_id"] = 92
     for col in _items(gs.get("buildings")):
         for b in _items(col):
             if isinstance(b, dict) and int(b.get("terrain_id", 0)) == DOOR:
