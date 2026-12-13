@@ -1,7 +1,7 @@
-// The Practice page (/practice, and /custom?practice=1): a shooting gallery for learning AWBW's
-// units, from libaw (web/practice.html in libaw, vendored at /libaw/): your units and factories,
-// targets in reach that never move, End turn straight back to you. The engine runs in the frame;
-// this page adds Battle Lab's header and Settings (theme and tileset).
+// The Practice page (/practice, and /custom?practice=1): a short game for learning AWBW, from libaw
+// (web/practice.html in libaw, vendored at /libaw/): Orange Star against Sturm's Black Hole
+// megabase, Black Hole played by libaw's greedy bot. The engine runs in the frame; this page adds
+// Battle Lab's header and Settings (theme, tileset, dim).
 import { mountControls, initTheme, setTheme, initLook, initMenu } from './controls.js';
 import { practiceSrc } from './practice-frame.js';
 

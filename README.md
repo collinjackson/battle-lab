@@ -81,17 +81,10 @@ plays fine without it.
   finished or live, never fog): the turn at the moment the viewer shows, with the exact state, in
   libaw's planner (engine in the browser): the player to move acts, the others pass or libaw's
   greedy bot replies; undo/redo, reset, luck, end turn, a copyable summary. Nothing is sent to AWBW.
-- **Practice** (`/practice`, or `/custom?practice=1`; linked from nowhere, by address only): a shooting
-  gallery for learning the units. Your units, a base, airport and port and 50,000 G on a small map
-  of libaw's own, with enemy targets (ground, air, a Lander) standing in reach. Tap a unit for its
-  movement and attack range, a red tile for the damage forecast (with the luck range) and Fire, a
-  factory to build anything. End turn: the targets pass, and it's your turn again; targets come back
-  when they're all down (or every turn) and funds top up, both optional. Undo and Reset; pick your
-  CO and theirs; tap a target for its ranges; the Units card gives any unit's stats and the damage it
-  deals and takes against every unit. It's libaw's practice page (`/libaw/web/practice.html`) in a
-  frame: every rule, from movement to damage and luck, is libaw's engine running in your browser
-  (WebAssembly), with nothing sent anywhere. `web/practice.js` adds the header and Settings (theme,
-  tileset).
+- **Practice** (`/practice`, or `/custom?practice=1`; by address only): a short game for new
+  players, libaw's practice map: Orange Star (two Infantry, two bases, 15,000 G, a loaded silo on
+  each flank) against Sturm's Black Hole megabase, played by libaw's greedy bot in the page. Field
+  Orders explain it; take the megabase or rout Black Hole. `?map=editor` plays the map editor's map.
 - **Map editor** (`/editor`, Map editor in the header): make AWBW maps in the browser, on libaw's
   board in AWBW's art or libaw's, light or dark. Nothing is stored anywhere but your browser: the map
   you're editing is kept there (one draft, so a reload loses nothing; New map clears it), and

@@ -379,7 +379,7 @@ th.num.sortable { padding-left: 10px; }
 @media (prefers-reduced-motion: reduce) { :root.army-follow body, :root.army-follow .card, :root.army-follow header, :root.army-follow .menu { transition: none; } }
 /* Dim map (GBA tone): the board a little darker and softer, like the GBA's screen. CSS filters run
    on the GPU (an SVG gamma filter over an animated iframe redraws on the CPU every frame). */
-:root[data-dim="1"] #view-board iframe, :root[data-dim="1"] #rview iframe, :root[data-dim="1"] .bb-hist iframe { filter: brightness(.82) contrast(.96) saturate(.9); }
+:root[data-dim="1"] #view-board iframe, :root[data-dim="1"] #rview iframe, :root[data-dim="1"] .bb-hist iframe, :root[data-dim="1"] main.pr iframe { filter: brightness(.82) contrast(.96) saturate(.9); }
 /* The bar under the board (boardbar.js): zoom, and on the Arena a rewind. Never on the board. */
 #stage.with-bar > #view-board { border-radius: 11px 11px 0 0; }
 .bbar { flex: none; display: flex; align-items: center; gap: 4px; height: 36px; padding: 0 6px; background: var(--panel); border-top: 1px solid var(--line); border-radius: 0 0 11px 11px; font-size: 12px; color: var(--muted); }
