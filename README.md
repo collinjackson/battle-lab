@@ -82,18 +82,16 @@ plays fine without it.
   libaw's planner (engine in the browser): the player to move acts, the others pass or libaw's
   greedy bot replies; undo/redo, reset, luck, end turn, a copyable summary. Nothing is sent to AWBW.
 - **Campaign** (`/campaign`; `/practice` and `/custom?practice=1` redirect there; by address only):
-  "Operation Hard Rain", one escalating game for new players against Sturm's Black Hole on
-  libaw's practice map (libaw::practice's campaign). Black Hole's outposts start quiet, then
-  fight, then its megabase builds until Sturm takes command; expect a mid-game map event. The
-  Field Orders (a pouch when folded) list objectives that wire funds and unlock builds; Sturm has
-  a word after his turn. Black Hole is **Search AI** through the relay (`POST
+  a single-player mission for new players on libaw's practice map (libaw::practice's campaign),
+  with Field Orders (a pouch when folded) that list objectives. No spoilers here: play it. The
+  opponent, Black Hole, is **Search AI** through the relay (`POST
   /practice/bot/search-ai`, which holds its token), libaw's greedy bot when it's down (with a
   note). The route accepts only the campaign's own maps (their terrain hashes, made at deploy by
   `tools/campaign_maps.mjs`, and libaw's megabase tiles, which no AWBW map has) and refuses
   anything else, so it can't be used to get moves for an AWBW game. Sound and music follow the
   speaker and Settings as on the other pages (off until turned on). `?map=editor` plays the map
   editor's map against libaw's greedy bot, as Plan this turn does.
-  Winning it opens a bonus mission in the same page (not announced anywhere else; kept in the browser, `?mission=takeover` plays it once unlocked), with its own board; the route allows its map for Search AI too.
+  Each mission has its own board, and the route allows each mission's map for Search AI.
   **Leaderboard** (`/campaign/leaderboard`, unlisted like the campaign; also the top 20 on the win
   card): the fewest days to win, then the earlier win. On a win the page offers the run (every action of
   the game, both sides', with each action's luck seed, from libaw's `LocalConn.runRecord()`) and an
