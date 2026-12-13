@@ -403,3 +403,16 @@ th.num.sortable { padding-left: 10px; }
   .bbar .bb-rew span, .bb-tl .bb-at { display: none; }
   .bb-tl:not([hidden]) ~ .bb-zoom #bb-zin, .bb-tl:not([hidden]) ~ .bb-zoom #bb-zout { display: none; }   /* rewound on a phone: pinch zooms, Fit stays */
 }
+/* The Arena's Season tab (web/season.js). */
+#xst { table-layout: fixed; font-size: 13px; }
+#xst .rank { width: 26px; } #xst .num { width: 74px; } #xst .narrow { width: 48px; }
+#xst td.who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#xst small.pm { color: var(--muted); font-size: 10.5px; }
+.pilot { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; border-radius: 999px; padding: 0 6px; color: var(--muted); border: 1px solid var(--line); }
+#xseason details { margin-top: 8px; font-size: 12.5px; }
+#xseason summary { cursor: pointer; color: var(--muted); font-weight: 600; }
+.xsgames { list-style: none; padding: 0; margin: 6px 0 0; }
+.xsgames li { padding: 3px 0; border-bottom: 1px solid var(--line); }
+.xsgames small.co, .xsgames .vs { color: var(--muted); }
+.xsgames .gmap { color: var(--muted); }
+.xsgames .void { color: #b45309; font-weight: 600; }

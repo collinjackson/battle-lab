@@ -14,6 +14,8 @@
   GET  /exhibition-reels.json  that game's turn reels' cards so far ({"game", "cards": [...]}, newest last)
   GET  /exhibition-reel.json?turn=N  one turn's reel: its storyboard with the picked moments and captions
   GET  /exhibition-leaderboard.json  the exhibition bots' leaderboard
+  GET  /arena-season/SEASON/NAME     a rated arena season's public files: results.json, standings.json,
+                      games/GID.json (replays), transcripts/GID-SEAT.json and GID.jwks.json
   GET  /exhibition-game.json  the exhibition game so far as a libaw game storyboard ({"format":
                       "libaw-game", "turns": [each turn's last board], "meta": {game, map, players,
                       day, over}}), gzipped: the replay page's ?arena=live, which then follows /ws
@@ -1060,6 +1062,28 @@ async def cors(request, handler):
     return resp
 
 
+# A rated arena season's public files (libaw-arena docs/seasons.md), kept in the store under
+# arena-season/SEASON/ by the season runner: results.json and standings.json, each game's replay
+# (games/GID.json: a libaw game storyboard, stored gzipped) and each sealed seat's signed transcript
+# with the attestation keys it was checked against (transcripts/GID-SEAT.json, GID.jwks.json).
+SEASON_ID = re.compile(r"^[0-9a-z-]{1,16}$")
+SEASON_FILE = re.compile(r"^(?:games/[0-9]{1,12}\.json|transcripts/[0-9]{1,12}(?:-[0-9]{1,2}|\.jwks)\.json|(?:results|standings)\.json)$")
+
+
+async def arena_season(r):
+    season, name = r.match_info["season"], r.match_info["name"]
+    if not SEASON_ID.match(season) or not SEASON_FILE.match(name):
+        raise web.HTTPNotFound()
+    store = r.app["hub"].store
+    data = await asyncio.get_running_loop().run_in_executor(None, store.read_bytes, f"arena-season/{season}/{name}")
+    if data is None:
+        raise web.HTTPNotFound()
+    headers = {"Cache-Control": "public, max-age=60" if name in ("results.json", "standings.json") else "public, max-age=86400"}
+    if data[:2] == b"\x1f\x8b":
+        headers["Content-Encoding"] = "gzip"
+    return web.Response(body=data, content_type="application/json", headers=headers)
+
+
 async def to_campaign(r):
     """The old Practice address: the Campaign page, with the query kept (e.g. map=editor)."""
     raise web.HTTPFound("/campaign" + (f"?{r.query_string}" if r.query_string else ""))
@@ -1095,6 +1119,7 @@ def make_app(store=None, background=True):
     app.router.add_get("/exhibition-reels.json", exhibition_reels_json)
     app.router.add_get("/exhibition-reel.json", exhibition_reel_json)
     app.router.add_post("/exhibition/ingest", exhibition_ingest)
+    app.router.add_get("/arena-season/{season}/{name:.+}", arena_season)
     hosted_bot.routes(app)
     app.router.add_get("/health", healthz)
     app.router.add_get("/", index)
@@ -1112,6 +1137,7 @@ def make_app(store=None, background=True):
     app.router.add_get("/controls.js", page_file("controls.js"))
     app.router.add_get("/boardbar.js", page_file("boardbar.js"))
     app.router.add_get("/arena-game.js", page_file("arena-game.js"))
+    app.router.add_get("/season.js", page_file("season.js"))
     app.router.add_get("/replay.js", page_file("replay.js"))
     app.router.add_get("/recap-text.js", page_file("recap-text.js"))
     app.router.add_get("/tab-memory.js", page_file("tab-memory.js"))

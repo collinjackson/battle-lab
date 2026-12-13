@@ -433,3 +433,27 @@ def test_commentary_chunks_a_live_turn_and_ends_it_with_a_headline(tmp_path, mon
         await hub.set_board({"game": 9, "fog": True})     # fog: no commentary
         assert len(asked) == 3
     asyncio.run(run())
+
+
+def test_app_serves_arena_season_files(tmp_path):
+    import gzip
+    from aiohttp.test_utils import TestClient, TestServer
+
+    store = appmod.LocalStore(tmp_path)
+    store.write_bytes("arena-season/0/standings.json", b'{"rows": []}')
+    store.write_bytes("arena-season/0/games/9000000011.json", gzip.compress(b'{"format": "libaw-game", "turns": []}'))
+    store.write_bytes("arena-season/0/transcripts/9000000011-1.json", b'{"entries": []}')
+
+    async def run():
+        a = appmod.make_app(store=store, background=False)
+        async with TestClient(TestServer(a)) as c:
+            r = await c.get("/arena-season/0/standings.json")
+            assert r.status == 200 and (await r.json()) == {"rows": []}
+            assert r.headers["Access-Control-Allow-Origin"] == "*"
+            r = await c.get("/arena-season/0/games/9000000011.json")
+            assert r.status == 200 and (await r.json())["format"] == "libaw-game"   # sent gzipped, read plain
+            assert (await c.get("/arena-season/0/transcripts/9000000011-1.json")).status == 200
+            for bad in ("/arena-season/0/../secret.json", "/arena-season/0/games/x.json", "/arena-season/0/other.json",
+                        "/arena-season/0/transcripts/9000000011-2.json", "/arena-season/A_B/standings.json"):
+                assert (await c.get(bad)).status == 404, bad
+    asyncio.run(run())

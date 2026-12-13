@@ -6,6 +6,7 @@ import { hooks, ARMY, COS, esc, gold, codeOf, barBtn, RELAY } from './lab.js';
 import { commentary, linesFrom } from './commentary.js';
 import { brainTeamNames, brainTag, brainInfo, brainLabel, brainRegistry } from './recap-text.js';
 import { loadRegistry, regTag, regBadge, regInfo } from './registry.js';
+import { seasonFetch } from './season.js';
 
 const $ = (id) => document.getElementById(id);
 const X = { seats: {}, at: { game: null, turn: 0, done: 0 } };
@@ -160,17 +161,19 @@ const th = (key, label, cls = '') => {
 };
 try { const v = localStorage.getItem('battle-lab-xlb'); if (['bots', 'cos', 'brains'].includes(v)) LBX.view = v; } catch {}
 function xpane(which) {
-  for (const [t, id] of [['commentary', 'xreels'], ['board', 'xboard']]) {
+  for (const [t, id] of [['commentary', 'xreels'], ['board', 'xboard'], ['season', 'xseason']]) {
     $('xt-' + t).setAttribute('aria-selected', String(t === which));
     $(id).hidden = t !== which;
   }
   if (which === 'board') lbxFetch();
+  if (which === 'season') seasonFetch(RELAY);
   cast.wake();
   try { localStorage.setItem('battle-lab-xpane', which); } catch {}
 }
 $('xt-commentary').onclick = () => xpane('commentary');
 $('xt-board').onclick = () => xpane('board');
-try { if (localStorage.getItem('battle-lab-xpane') === 'board') xpane('board'); } catch {}
+$('xt-season').onclick = () => xpane('season');
+try { const v = localStorage.getItem('battle-lab-xpane'); if (v === 'board' || v === 'season') xpane(v); } catch {}
 const pct = (w, g) => (g ? `${Math.round((100 * w) / g)}%` : '');
 function lbxDraw() {
   for (const b of $('xlb-views').children) b.setAttribute('aria-pressed', String(b.dataset.v === LBX.view));
@@ -225,5 +228,5 @@ for (const b of $('xlb-views').children) b.onclick = () => { LBX.view = b.datase
 function lbxFetch() {
   fetch(RELAY + '/exhibition-leaderboard.json', { cache: 'no-store' }).then((r) => r.json()).then((d) => { LBX.doc = d; lbxDraw(); }).catch(() => lbxDraw());
 }
-setInterval(() => { if (!$('xboard').hidden) lbxFetch(); }, 60000);
+setInterval(() => { if (!$('xboard').hidden) lbxFetch(); if (!$('xseason').hidden) seasonFetch(RELAY); }, 60000);
 lbxDraw();

@@ -269,7 +269,16 @@ function arenaFollow(game) {
 
 async function recap() {
   const id = q.get('id');
-  if (!id) return q.get('game') ? { id: null, kind: q.get('kind') || 'arena', replay: q.get('game'), players: [] } : null;
+  if (!id) {
+    if (!q.get('game')) return null;
+    const r = { id: null, kind: q.get('kind') || 'arena', replay: q.get('game'), players: [] };
+    // A season game's storyboard names its seats and map in its meta (libaw-arena docs/seasons.md).
+    try {
+      const m = (await fetch(new URL(r.replay, location.href).href).then((x) => x.json())).meta;
+      if (m) Object.assign(r, { players: (m.players ?? []).map((p) => ({ name: p.name, co: p.co, team: p.team ?? String(p.id ?? '') })), map: m.map, days: m.day });
+    } catch {}
+    return r;
+  }
   const doc = await fetch(`${RELAY}/recaps.json`, { cache: 'no-store' }).then((r) => r.json());
   return (doc.recaps ?? []).find((r) => r.id === id) ?? null;
 }

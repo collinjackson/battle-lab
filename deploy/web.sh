@@ -14,7 +14,7 @@ WATER=$HERE/web/awbw-water.json   # AWBW sprite-sheet coordinates: made locally,
 OUT=$HERE/deploy/out/battle-lab          # kept between runs: it holds the .vercel link
 mkdir -p $OUT; find $OUT -mindepth 1 -maxdepth 1 ! -name .vercel -exec rm -rf {} +
 cp $HERE/web/index.html $HERE/web/exhibition.html $HERE/web/lab.js $HERE/web/lab.css $HERE/web/exhibition.js $HERE/web/commentary.js $HERE/web/battleground.js $HERE/web/recaps.js $HERE/web/recap-text.js $HERE/web/registry.js $HERE/web/replay.html $HERE/web/replay.js $HERE/web/tab-memory.js \
-   $HERE/web/awbw-water.json $HERE/web/sound.js $HERE/web/controls.js $HERE/web/boardbar.js $HERE/web/arena-game.js $HERE/web/favicon.svg \
+   $HERE/web/awbw-water.json $HERE/web/sound.js $HERE/web/controls.js $HERE/web/boardbar.js $HERE/web/arena-game.js $HERE/web/season.js $HERE/web/favicon.svg \
    $HERE/web/campaign.html $HERE/web/campaign.js $HERE/web/practice-frame.js \
    $HERE/web/plan.html $HERE/web/plan.js $HERE/web/plan-core.js $HERE/web/plan-button.js $OUT/
 cp -R $HERE/vendor/libaw $OUT/libaw
