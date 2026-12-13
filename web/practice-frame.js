@@ -7,8 +7,9 @@ const SCHEMES = { light: 'light', dark: 'dark', os: 'light', yc: 'light', bm: 'd
 
 /** theme: Battle Lab's theme choice ('auto', 'light', 'dark', a palette, 'army'); art: 'awbw' | 'libaw';
  *  search: the page's location.search. */
-export function practiceSrc({ theme = 'auto', art = 'awbw', search = '' } = {}) {
+export function practiceSrc({ theme = 'auto', art = 'awbw', search = '', water = '' } = {}) {
   const p = new URLSearchParams({ host: '1', theme: SCHEMES[theme] ?? 'auto', art: art === 'libaw' ? 'libaw' : 'awbw' });
+  if (water) p.set('water', water);   // AWBW's sea and shoal tiles (awbw-water.json): seas joined as on AWBW
   const q = new URLSearchParams(search);
   for (const k of ['co', 'target_co']) {
     const v = q.get(k);

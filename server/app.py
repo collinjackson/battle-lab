@@ -18,6 +18,7 @@
                       "libaw-game", "turns": [each turn's last board], "meta": {game, map, players,
                       day, over}}), gzipped: the replay page's ?arena=live, which then follows /ws
   GET  /arena         the Arena page (web/exhibition.html): bot games played off AWBW; /exhibition redirects here
+  GET  /plan          Plan this turn (web/plan.html): a turn of an AWBW game from the Custom page, in libaw's planner
   GET  /practice      the Practice page (web/practice.html): libaw's practice sandbox, the engine in the page
   POST /exhibition/ingest  an external game feed pushed to the relay (EXHIBITION_TOKEN): the same
                       events as EXHIBITION_FEED's, one JSON object per line, with
@@ -1106,6 +1107,11 @@ def make_app(store=None, background=True):
     app.router.add_get("/practice.html", page_file("practice.html"))
     app.router.add_get("/practice.js", page_file("practice.js"))
     app.router.add_get("/practice-frame.js", page_file("practice-frame.js"))
+    app.router.add_get("/plan", page_file("plan.html"))
+    app.router.add_get("/plan.html", page_file("plan.html"))
+    app.router.add_get("/plan.js", page_file("plan.js"))
+    app.router.add_get("/plan-core.js", page_file("plan-core.js"))
+    app.router.add_get("/plan-button.js", page_file("plan-button.js"))
     app.router.add_get("/replay.html", page_file("replay.html"))
     app.router.add_get("/arena", page_file("exhibition.html"))
     app.router.add_get("/exhibition", arena_redirect)   # the page's first address, kept for shared links

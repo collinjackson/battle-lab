@@ -77,7 +77,11 @@ plays fine without it.
   −, + and Fit, the wheel or a pinch, and drag to look around. A Battleground game's replay is made
   from the relay's own copies of its turns (`server/replays.py`: it keeps each turn as it's played,
   and asks AWBW for nothing more); turns it never saw are skipped, with a note where they were.
-- **Practice** (`/practice`, or `/custom?practice=1`; the card on the Custom page): a shooting
+- **Plan this turn** (`/plan`, from the button under the Custom page's board for an AWBW game,
+  finished or live, never fog): the turn at the moment the viewer shows, with the exact state, in
+  libaw's planner (engine in the browser): the player to move acts, the others pass or libaw's
+  greedy bot replies; undo/redo, reset, luck, end turn, a copyable summary. Nothing is sent to AWBW.
+- **Practice** (`/practice`, or `/custom?practice=1`; linked from nowhere, by address only): a shooting
   gallery for learning the units. Your units, a base, airport and port and 50,000 G on a small map
   of libaw's own, with enemy targets (ground, air, a Lander) standing in reach. Tap a unit for its
   movement and attack range, a red tile for the damage forecast (with the luck range) and Fire, a

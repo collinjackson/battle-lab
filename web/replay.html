@@ -53,6 +53,8 @@
   .ctl button, .ctl select { font: inherit; font-size: 13px; color: var(--ink); background-color: var(--bg); border: 1px solid var(--line); border-radius: 8px; height: 30px; padding: 0 9px; cursor: pointer; }
   .ctl button { min-width: 34px; }
   .ctl button:hover, .ctl select:hover { border-color: var(--muted); }
+  .ctl #r-plan { font-weight: 600; border-color: var(--accent); color: var(--accent); }
+  .ctl #r-plan[hidden] { display: none; }
   .ctl #r-play { min-width: 64px; background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
   .ctl .grow { flex: 1; }
   .ctl label { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); white-space: nowrap; }
@@ -119,13 +121,6 @@
   #landing .hint { margin: 10px 2px 0; color: var(--muted); font-size: 13px; }
   #landing .err { margin: 10px 2px 0; color: var(--down); font-size: 14px; font-weight: 600; }
   #landing .err[hidden] { display: none; }
-  .practice-cta { display: grid; gap: 3px; margin: 16px 0 0; padding: 14px 16px; background: var(--panel); border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--line)); border-radius: 12px; text-decoration: none; }
-  a.practice-cta, a.practice-cta:visited { color: var(--ink); text-decoration: none; }
-  .practice-cta:hover { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
-  .practice-cta .k { font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
-  .practice-cta b { font-size: 16px; font-weight: 650; }
-  .practice-cta small { color: var(--muted); font-size: 13px; }
-  .practice-cta .cta { margin-top: 4px; font-size: 13px; font-weight: 700; color: var(--accent); }
   #l-live { display: flow-root; }
   #l-live[hidden] { display: none; }
   .lcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
@@ -205,7 +200,6 @@
       <button type="submit">Load</button>
     </form>
     <p class="err" id="l-err" role="alert" hidden></p>
-    <a class="practice-cta" id="l-practice" href="/practice"><span class="k">New to AWBW?</span><b>Practice: build any unit and fire at targets</b><small>They never fire back. See each unit’s movement, ranges and damage (with the luck range), and end your turn to go again. All in your browser.</small><span class="cta">Start practicing →</span></a>
         <div id="l-live" hidden>
       <div class="lhead"><h3>Live now <small>being played right now, on AWBW and in the Arena</small></h3></div>
       <div class="lcards" id="l-cards"></div>
@@ -239,6 +233,7 @@
         <select id="r-speed" title="Speed" aria-label="Speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option></select>
         <span class="grow"></span>
         <span class="zoom" id="zoom" hidden><button id="z-out" title="Zoom out (−)" aria-label="Zoom out">−</button><button id="z-in" title="Zoom in (+)" aria-label="Zoom in">+</button><button id="z-fit" title="Whole board (0)">Fit</button></span>
+        <button id="r-plan" type="button" hidden title="Try your turn from this moment with the rules enforced: a what-if, nothing is sent to AWBW">Plan this turn</button>
         <label><span>View as</span> <select id="r-view" aria-label="View as"></select></label>
       </div>
     </div>
@@ -251,7 +246,7 @@
         <button id="r-load-go" type="submit">Load</button>
       </form>
       <p class="err" id="r-load-err" role="alert" hidden></p>
-      <p class="hint" id="r-load-hint">Any game: its number (games_id) or its address on AWBW. Games still being played are followed live (not fog games). New to AWBW? <a href="/practice">Practice</a>.</p>
+      <p class="hint" id="r-load-hint">Any game: its number (games_id) or its address on AWBW. Games still being played are followed live (not fog games).</p>
     </section>
     <section class="card" id="rcard" aria-label="The game">
       <span class="k" id="r-kind"></span> <span class="live-badge" id="r-live" data-state="live" hidden>Live</span>
@@ -274,5 +269,6 @@
 </main>
 <script src="/config.js"></script>
 <script type="module" src="/replay.js"></script>
+<script type="module" src="/plan-button.js"></script>
 </body>
 </html>
