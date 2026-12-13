@@ -13,6 +13,7 @@ def test_parse_keeps_known_events_and_short_refs():
     assert cs.parse('{"e": "win"}') == ("win", "")
     assert cs.parse('{"e": "load", "ref": "Discord!"}') == ("load", "other")
     assert cs.parse('{"e": "load", "ref": "x' + "y" * 30 + '"}') == ("load", "other")
+    assert cs.parse('{"e": "bonus-win"}') == ("bonus-win", "")   # the bonus mission's own counts
     assert cs.parse('{"e": "steal"}') is None
     assert cs.parse("nope") is None
     assert cs.parse('{"e": "load", "pad": "' + "x" * 300 + '"}') is None
