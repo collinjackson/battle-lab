@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Battle Lab · Campaign leaderboard</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/lab.css">
+<script>try { const t = localStorage.getItem('battle-lab-theme'), r = document.documentElement, P = { os: 'light', yc: 'light', bm: 'dark', ge: 'dark', bh: 'dark', nord: 'dark', tokyo: 'dark' }; if (t === 'light' || t === 'dark') r.dataset.theme = t; else if (P[t]) { r.dataset.theme = P[t]; r.dataset.palette = t; } } catch {}</script>
+<style>
+  main.lbp { display: block; max-width: 520px; margin: 0 auto; padding: 18px 16px 40px; }
+  main.lbp h2 { margin: 0 0 4px; } main.lbp p { color: var(--muted); font-size: 13.5px; }
+  .tabs { display: flex; gap: 6px; margin: 10px 0; flex-wrap: wrap; }
+  .tabs button { padding: 5px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel); color: inherit; font: inherit; cursor: pointer; }
+  .tabs button[aria-pressed="true"] { background: var(--accent, #3b6fd4); color: #fff; border-color: transparent; }
+</style>
+</head>
+<body data-page="campaign-leaderboard">
+<header>
+  <h1><a href="/" style="color:inherit;text-decoration:none">Battle Lab</a></h1>
+  <nav class="pages" aria-label="Pages"><a href="/campaign">Campaign</a></nav>
+</header>
+<main class="lbp">
+  <h2>Campaign leaderboard</h2>
+  <p>The fewest days to win. Every run is replayed by the engine before it counts; ties go to the earlier win. Names are whatever the player typed (anonymous if none).</p>
+  <div class="tabs" id="tabs"></div>
+  <div id="list">Loading&hellip;</div>
+  <p><a href="/campaign">Play the campaign</a></p>
+</main>
+<style id="lbstyle"></style>
+<script src="/config.js"></script>
+<script type="module">
+  import { boardHTML, fetchBoard, BOARD_CSS } from '/board.js';
+  document.getElementById('lbstyle').textContent = BOARD_CSS;
+  const MISSIONS = [['hard-rain', 'Operation Hard Rain']];
+  const q = new URLSearchParams(location.search).get('mission');
+  let mission = MISSIONS.some(([id]) => id === q) ? q : MISSIONS[0][0];
+  const tabs = document.getElementById('tabs'), list = document.getElementById('list');
+  async function show() {
+    tabs.replaceChildren(...MISSIONS.map(([id, title]) => Object.assign(document.createElement('button'), { textContent: title, onclick: () => { mission = id; show(); } }))
+      .map((b, i) => { b.setAttribute('aria-pressed', String(MISSIONS[i][0] === mission)); return b; }));
+    tabs.hidden = MISSIONS.length < 2;
+    const top = await fetchBoard(window.BATTLE_LAB_RELAY, location.origin, mission);
+    list.innerHTML = top ? boardHTML(top) : '<p>The leaderboard can’t be reached right now.</p>';
+  }
+  show();
+</script>
+</body>
+</html>

@@ -53,6 +53,8 @@ EXHIBITION_TOKEN (a secret: turns on POST /exhibition/ingest, the push form of t
 SEARCH_AI_URL and SEARCH_AI_TOKEN (a secret): POST /practice/bot/search-ai, the practice page's Black Hole
 (server/hosted_bot.py); GET /practice/bot/stats counts its requests and latency. POST /practice/count:
 the Campaign page's anonymous daily play counts (server/campaign_stats.py), kept in STORE.
+POST /campaign/run and GET /campaign/board.json: the campaign's verified day-count leaderboard
+(server/campaign_board.py; a run is replayed by libaw, `awbw-replay --verify-run`); /campaign/leaderboard its page.
 TURN_CARDS (the turn-card service's POST URL) and TURN_CARD_TOKEN (its bearer token): live
 commentary on the stream game; boards then go out BOARD_DELAY (15) s late, so each line is ready
 before the board reaches its move. Never for a fog game.
@@ -75,6 +77,7 @@ import suggest  # noqa: E402
 import lobby  # noqa: E402
 import hosted_bot  # noqa: E402
 import campaign_stats  # noqa: E402
+import campaign_board  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / "web"
@@ -746,8 +749,8 @@ async def ws_handler(req):
     return ws
 
 
-def json_resp(doc):
-    return web.json_response(doc, headers={"Cache-Control": "no-store"})
+def json_resp(doc, status=200, headers=None):
+    return web.json_response(doc, status=status, headers={"Cache-Control": "no-store", **(headers or {})})
 
 
 async def supervise(name, make):
@@ -828,6 +831,23 @@ async def practice_count(r):
     body = await r.content.read(campaign_stats.MAX_BODY + 1)
     ok = r.app["cstats"].count(body.decode("utf-8", "replace"))
     return web.Response(status=204 if ok else 400)
+
+
+async def campaign_run(r):
+    """A won campaign run to the leaderboard: replayed by libaw, kept only if it is a win on the
+    claimed day (server/campaign_board.py)."""
+    if (r.content_length or 0) > campaign_board.MAX_BODY:
+        return web.Response(status=413)
+    body = await r.content.read(campaign_board.MAX_BODY + 1)
+    status, reply = await r.app["board"].submit(body)
+    return json_resp(reply, status=status)
+
+
+async def campaign_board_json(r):
+    top = await r.app["board"].top(r.query.get("mission", "hard-rain"))
+    if top is None:
+        raise web.HTTPNotFound()
+    return json_resp({"mission": r.query.get("mission", "hard-rain"), "entries": top}, headers={"Cache-Control": "public, max-age=5"})
 
 
 async def start_stats(app):
@@ -1090,7 +1110,7 @@ async def config_js(r):
 async def cors(request, handler):
     """The page is served from elsewhere (Vercel): let it read the board and the season."""
     resp = await handler(request)
-    if request.path.endswith(".json") or request.path == "/health" or request.path.startswith(("/practice/bot/", "/practice/count")):
+    if request.path.endswith(".json") or request.path == "/health" or request.path.startswith(("/practice/bot/", "/practice/count", "/campaign/run")):
         resp.headers["Access-Control-Allow-Origin"] = "*"
         if request.method == "OPTIONS":
             resp.headers["Access-Control-Allow-Methods"] = "POST, GET, OPTIONS"
@@ -1163,6 +1183,12 @@ def make_app(store=None, background=True):
     app["cstats"] = campaign_stats.CampaignStats(app["hub"].store, log=log)
     app.router.add_post("/practice/count", practice_count)
     app.router.add_route("OPTIONS", "/practice/count", lambda r: web.Response(status=204))
+    app["board"] = campaign_board.Board(app["hub"].store, campaign_board.replay_verifier(BIN), log=log)
+    app.router.add_post("/campaign/run", campaign_run)
+    app.router.add_route("OPTIONS", "/campaign/run", lambda r: web.Response(status=204))
+    app.router.add_get("/campaign/board.json", campaign_board_json)
+    app.router.add_get("/campaign/leaderboard", page_file("leaderboard.html"))
+    app.router.add_get("/board.js", page_file("board.js"))
     app.on_startup.append(start_stats)
     app.on_cleanup.append(stop_stats)
     app.router.add_get("/health", healthz)

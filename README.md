@@ -93,6 +93,17 @@ plays fine without it.
   anything else, so it can't be used to get moves for an AWBW game. Sound and music follow the
   speaker and Settings as on the other pages (off until turned on). `?map=editor` plays the map
   editor's map against libaw's greedy bot, as Plan this turn does.
+  **Leaderboard** (`/campaign/leaderboard`, unlisted like the campaign; also the top 20 on the win
+  card): the fewest days to win, then the earlier win. On a win the page offers the run (every action of
+  the game, both sides', with each action's luck seed, from libaw's `LocalConn.runRecord()`) and an
+  optional nickname; the relay replays it with libaw (`awbw-replay --verify-run`, libaw's `runcheck`) and
+  keeps it only if the replay is a win on the claimed day (`POST /campaign/run`, `GET
+  /campaign/board.json?mission=`; `server/campaign_board.py`). What a replay proves is that the game was
+  played by the rules: Black Hole's moves are checked to be legal, not to be Search AI's. Nicknames: at most
+  20 characters (letters, digits, spaces, - _ '), "anonymous" by default and when a name holds a slur or a
+  sexual term (filter in the module, rot13). No accounts, emails, IP addresses or cookies; per entry only an
+  id (a hash of the run), the nickname, the day and the time, in the store (`campaign-board/MISSION.json`).
+  To hide an entry, put its id in `campaign-board/hidden.json` (a JSON list; the entry stays in the file).
   **Anonymous play counts:** the page counts, as daily totals only, page loads, games started,
   days 3, 6 and 10 reached, wins and losses, and Black Hole's turns by Search AI or the greedy bot,
   with the link's `?ref=` source (a short lowercase token, else `other`). No cookies; the counter
