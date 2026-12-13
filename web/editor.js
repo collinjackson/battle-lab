@@ -16,7 +16,7 @@ const $ = (id) => document.getElementById(id);
 const SVGNS = 'http://www.w3.org/2000/svg';
 const RELAY = (window.BATTLE_LAB_RELAY || '').replace(/\/$/, '');
 const STORE = 'battle-lab-editor';
-export const PLAY_KEY = 'battle-lab-play-map';   // sessionStorage: the map for the Practice sandbox (see playMap)
+export const PLAY_KEY = 'battle-lab-play-map';   // sessionStorage: the map for the Campaign page (see playMap)
 const NEUTRAL = { team: '#c9ccd3', dark: '#7c818d', light: '#eef0f3' };
 
 mountControls();
@@ -679,7 +679,7 @@ $('x-png').onclick = () => {
   mapCanvas(map, tile).toBlob((b) => b && download(fileName('.png'), b), 'image/png');
 };
 
-// "Play this map": the map goes to the Practice sandbox (Custom's ?practice=1) in sessionStorage,
+// "Play this map": the map goes to the Campaign page (/campaign?map=editor) in sessionStorage,
 // under PLAY_KEY: {format: 'battle-lab-play', map: <the editor's JSON>, turnFile: <an AWBW turn
 // file of day 1, which libaw's engine starts from: wasm start / start_with>}. The sandbox reads it
 // when the address has map=editor.
@@ -688,8 +688,8 @@ function playMap() {
   if (A.length < 2) { toast('Give the map at least two armies (an HQ each) to play it.'); return; }
   try {
     sessionStorage.setItem(PLAY_KEY, JSON.stringify({ format: 'battle-lab-play', version: 1, map: M.toJson(map), turnFile: M.toTurnFile(cat, map, { units: unitT }) }));
-  } catch { toast('This browser won’t hold the map for Practice (storage full?).'); return; }
-  location.assign('/custom?practice=1&map=editor');
+  } catch { toast('This browser won’t hold the map for the Campaign page (storage full?).'); return; }
+  location.assign('/campaign?map=editor');
 }
 $('play').onclick = playMap;
 

@@ -1,6 +1,7 @@
-// The Practice page (/practice, and /custom?practice=1): a short game for learning AWBW, from libaw
-// (web/practice.html in libaw, vendored at /libaw/): Orange Star against Sturm's Black Hole
-// megabase, Black Hole played by libaw's greedy bot. The engine runs in the frame; this page adds
+// The Campaign page (/campaign; /practice and /custom?practice=1 redirect here): one escalating
+// game for learning AWBW, from libaw (web/practice.html in libaw, vendored at /libaw/): Orange Star
+// against Sturm's Black Hole, Black Hole played by Search AI through the relay (libaw's greedy bot
+// when it's down). The engine runs in the frame; this page adds
 // Battle Lab's header and Settings (theme, tileset, dim).
 import { mountControls, initTheme, setTheme, initLook, initMenu, initSound } from './controls.js';
 import { themeURL, stepSounds } from './sound.js';
@@ -31,7 +32,7 @@ if (new URLSearchParams(location.search).get('map') === 'editor') {
     if (doc?.format === 'battle-lab-play' && doc.turnFile) {
       frame.contentWindow.postMessage({ type: 'libaw-map', map: { turnFile: doc.turnFile, name: doc.map?.name ?? doc.name ?? '' } }, location.origin);
     } else {
-      location.replace('/practice');   // nothing to play: the sandbox
+      location.replace('/campaign');   // nothing to play: the sandbox
     }
   });
 }

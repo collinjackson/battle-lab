@@ -1,5 +1,5 @@
 // node --test tests/practice.test.mjs: the Practice page's frame address (web/practice-frame.js):
-// libaw's practice page with Battle Lab's theme scheme and tileset, and only CO names passed on.
+// (the Campaign page's frame) libaw's practice page with Battle Lab's theme scheme and tileset, and only CO names passed on.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { practiceSrc, searchAiRoute, PRACTICE_PAGE } from '../web/practice-frame.js';

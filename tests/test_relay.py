@@ -127,6 +127,9 @@ def test_app_serves_board_season_and_ws(tmp_path):
             h = await (await c.get("/health")).json()
             assert h["ok"] and h["season_markets"] == 1 and h["heard_s"] is not None
             assert "BATTLE_LAB_RELAY" in await (await c.get("/config.js")).text()
+            assert (await c.get("/campaign")).status == 200
+            r = await c.get("/practice?map=editor", allow_redirects=False)
+            assert r.status == 302 and r.headers["Location"] == "/campaign?map=editor"
     asyncio.run(run())
 
 

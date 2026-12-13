@@ -19,7 +19,8 @@
                       day, over}}), gzipped: the replay page's ?arena=live, which then follows /ws
   GET  /arena         the Arena page (web/exhibition.html): bot games played off AWBW; /exhibition redirects here
   GET  /plan          Plan this turn (web/plan.html): a turn of an AWBW game from the Custom page, in libaw's planner
-  GET  /practice      the Practice page (web/practice.html): libaw's practice sandbox, the engine in the page
+  GET  /campaign      the Campaign page (web/campaign.html): libaw's practice page, the engine in the page
+                      (/practice, and /custom?practice=1, redirect here with the query kept)
   POST /exhibition/ingest  an external game feed pushed to the relay (EXHIBITION_TOKEN): the same
                       events as EXHIBITION_FEED's, one JSON object per line, with
                       "Authorization: Bearer <EXHIBITION_TOKEN>". For a feed source with no public
@@ -1059,6 +1060,11 @@ async def cors(request, handler):
     return resp
 
 
+async def to_campaign(r):
+    """The old Practice address: the Campaign page, with the query kept (e.g. map=editor)."""
+    raise web.HTTPFound("/campaign" + (f"?{r.query_string}" if r.query_string else ""))
+
+
 async def index(r):
     return web.FileResponse(WEB / "index.html", headers={"Cache-Control": "no-cache"})
 
@@ -1110,9 +1116,10 @@ def make_app(store=None, background=True):
     app.router.add_get("/recap-text.js", page_file("recap-text.js"))
     app.router.add_get("/tab-memory.js", page_file("tab-memory.js"))
     app.router.add_get("/replay", page_file("replay.html"))
-    app.router.add_get("/practice", page_file("practice.html"))
-    app.router.add_get("/practice.html", page_file("practice.html"))
-    app.router.add_get("/practice.js", page_file("practice.js"))
+    app.router.add_get("/campaign", page_file("campaign.html"))
+    app.router.add_get("/campaign.html", page_file("campaign.html"))
+    app.router.add_get("/campaign.js", page_file("campaign.js"))
+    app.router.add_get("/practice", to_campaign)
     app.router.add_get("/practice-frame.js", page_file("practice-frame.js"))
     app.router.add_get("/plan", page_file("plan.html"))
     app.router.add_get("/plan.html", page_file("plan.html"))

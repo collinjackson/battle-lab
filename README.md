@@ -81,11 +81,12 @@ plays fine without it.
   finished or live, never fog): the turn at the moment the viewer shows, with the exact state, in
   libaw's planner (engine in the browser): the player to move acts, the others pass or libaw's
   greedy bot replies; undo/redo, reset, luck, end turn, a copyable summary. Nothing is sent to AWBW.
-- **Practice** (`/practice`, or `/custom?practice=1`; by address only): one escalating game for new
-  players on libaw's practice map (libaw::practice's campaign): Black Hole's outposts idle on days
-  1-2, fight from day 3, then its megabase builds (Infantry, then armor) until Sturm takes command.
-  The Field Orders (a pouch when folded) list objectives that wire funds and unlock builds; Sturm
-  has a word after his turn. Black Hole is **Search AI** through the relay (`POST
+- **Campaign** (`/campaign`; `/practice` and `/custom?practice=1` redirect there; by address only):
+  "Operation Hard Rain", one escalating game for new players against Sturm's Black Hole on
+  libaw's practice map (libaw::practice's campaign). Black Hole's outposts start quiet, then
+  fight, then its megabase builds until Sturm takes command; expect a mid-game map event. The
+  Field Orders (a pouch when folded) list objectives that wire funds and unlock builds; Sturm has
+  a word after his turn. Black Hole is **Search AI** through the relay (`POST
   /practice/bot/search-ai`, which holds its token), libaw's greedy bot when it's down (with a
   note). Sound and music follow the speaker and Settings as on the other pages (off until turned
   on). `?map=editor` plays the map editor's map. Plan this turn asks Search AI only for finished games.
@@ -116,11 +117,11 @@ plays fine without it.
     M symmetry, J join, Ctrl+Z / Ctrl+Shift+Z, + − 0 zoom, Space+drag pan. On a phone: drag to paint,
     two fingers to pinch and pan.
   - **Play this map** puts the map in `sessionStorage` under `battle-lab-play-map` and opens
-    `/custom?practice=1&map=editor`: `{format: "battle-lab-play", version: 1, map: <the JSON below>,
+    `/campaign?map=editor`: `{format: "battle-lab-play", version: 1, map: <the JSON below>,
     turnFile: <an AWBW turn file of day 1>}`. The turn file is what libaw's engine starts a game
     from (wasm `start` / `start_with`): one player per army in AWBW's country order (players_id
-    1, 2, ...), every building and unit (`tests/map-engine.test.mjs` starts one). The Practice
-    sandbox doesn't read it yet; that's the hook.
+    1, 2, ...), every building and unit (`tests/map-engine.test.mjs` starts one). The Campaign
+    page doesn't read it yet; that's the hook.
   - The code: `web/editor.js` (the page), and its pure modules with node tests
     (`tests/map-editor.test.mjs`): `web/map-core.js` (the map, joining, symmetry, resizing, the
     formats), `web/map-image.js`, `web/map-check.js`, `web/map-png.js`. Terrain ids and what each
