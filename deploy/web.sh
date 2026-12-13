@@ -42,7 +42,7 @@ cat > $OUT/vercel.json <<JSON
     { "source": "/custom", "has": [{ "type": "query", "key": "practice" }], "destination": "/campaign", "permanent": false },
     { "source": "/practice", "destination": "/campaign", "permanent": false }],
   "headers": [
-  { "source": "/(index.html|arena|arena.html|exhibition|exhibition.html|lab.js|lab.css|exhibition.js|recaps.js|recap-text.js|registry.js|replay|replay.html|custom|custom.html|replay.js|campaign|campaign.html|campaign.js|practice-frame.js|plan|plan.html|plan.js|plan-core.js|plan-button.js|controls.js|boardbar.js|arena-game.js|sound.js|tab-memory.js|commentary.js|battleground.js|config.js)?", "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }] }
+  { "source": "/(index.html|arena|arena.html|exhibition|exhibition.html|lab.js|lab.css|exhibition.js|recaps.js|recap-text.js|registry.js|replay|replay.html|custom|custom.html|replay.js|campaign|campaign.html|campaign.js|practice-frame.js|plan|plan.html|plan.js|plan-core.js|plan-button.js|controls.js|boardbar.js|arena-game.js|season.js|sound.js|tab-memory.js|commentary.js|battleground.js|config.js)?", "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }] }
   ,{ "source": "/(editor|editor.html|editor.js|map-core.js|map-image.js|map-check.js|map-png.js)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }] }
 ] }
 JSON
