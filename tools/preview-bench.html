@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Map preview bench</title>
+<!-- tools/preview_bench.mjs drives this: ?mode=canvas|svg|divs|img&n=N. A list of N rows like the
+     Custom page's recaps, each with a map preview drawn one of four ways from the same data. -->
+<style>
+  body { margin: 0; font: 14px system-ui, sans-serif; background: #f4f5f8; color: #1d2230; }
+  ul { list-style: none; margin: 0; padding: 8px; }
+  li { display: flex; gap: 12px; align-items: center; padding: 8px; border-bottom: 1px solid #e2e5ec; }
+  .pv { flex: none; width: 96px; height: 96px; display: grid; place-items: center; }
+  .pv > * { image-rendering: pixelated; display: block; }
+  .tiles { display: grid; }
+  .tiles span { display: block; }
+</style>
+</head>
+<body>
+<ul id="list"></ul>
+<script type="module">
+import { pixels } from './previews.js';
+const q = new URLSearchParams(location.search), mode = q.get('mode') ?? 'img', n = Number(q.get('n') ?? 20);
+const SVGNS = 'http://www.w3.org/2000/svg';
+const fit = (p) => { const k = 96 / Math.max(p.w, p.h); return [p.w * k, p.h * k]; };
+const rgb = (c) => `rgb(${c[0] | 0},${c[1] | 0},${c[2] | 0})`;
+// One draw per mode, all from the same preview data (pixels()).
+const draw = {
+  canvas(p) {
+    const c = document.createElement('canvas'); c.width = p.w; c.height = p.h;
+    const [w, h] = fit(p); c.style.width = `${w}px`; c.style.height = `${h}px`;
+    c.getContext('2d').putImageData(new ImageData(pixels(p), p.w, p.h), 0, 0);
+    return c;
+  },
+  svg(p) {
+    const s = document.createElementNS(SVGNS, 'svg'), [w, h] = fit(p), px = pixels(p);
+    s.setAttribute('viewBox', `0 0 ${p.w} ${p.h}`); s.setAttribute('width', w); s.setAttribute('height', h); s.setAttribute('shape-rendering', 'crispEdges');
+    for (let i = 0; i < p.w * p.h; i++) {
+      const r = document.createElementNS(SVGNS, 'rect');
+      r.setAttribute('x', i % p.w); r.setAttribute('y', (i / p.w) | 0); r.setAttribute('width', 1); r.setAttribute('height', 1);
+      r.setAttribute('fill', rgb(px.subarray(i * 4, i * 4 + 3))); s.appendChild(r);
+    }
+    return s;
+  },
+  divs(p) {
+    const d = document.createElement('div'), [w, h] = fit(p), px = pixels(p);
+    d.className = 'tiles'; d.style.width = `${w}px`; d.style.height = `${h}px`;
+    d.style.gridTemplateColumns = `repeat(${p.w}, 1fr)`; d.style.gridTemplateRows = `repeat(${p.h}, 1fr)`;
+    for (let i = 0; i < p.w * p.h; i++) { const s = document.createElement('span'); s.style.background = rgb(px.subarray(i * 4, i * 4 + 3)); d.appendChild(s); }
+    return d;
+  },
+  img(p) {
+    const im = new Image(); const [w, h] = fit(p);
+    im.width = w; im.height = h; im.alt = `Map preview: ${p.w} by ${p.h} tiles`; im.decoding = 'async';
+    im.src = p.png;   // pre-rendered, one pixel a tile (the relay's PNG; here a data URL)
+    return im;
+  },
+};
+const t0 = performance.now();
+const doc = await fetch(`/previews.json?n=${n}`).then((r) => r.json());
+const list = document.getElementById('list');
+for (const [k, p] of doc.previews.entries()) {
+  const li = document.createElement('li'), pv = document.createElement('div');
+  pv.className = 'pv'; pv.appendChild(draw[mode](p));
+  const who = document.createElement('div'); who.innerHTML = `<b>Player ${k} (Andy) vs Player ${k + 1} (Max)</b><br><small>${p.w}x${p.h} · ${10 + (k % 20)} days</small>`;
+  li.append(pv, who); list.appendChild(li);
+}
+if (mode === 'img') await Promise.all([...document.images].map((i) => i.decode().catch(() => null)));
+await new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
+window.__shown = performance.now();
+window.__built = performance.now() - t0;
+</script>
+</body>
+</html>

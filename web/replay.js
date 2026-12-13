@@ -350,13 +350,25 @@ function landing() {
   const segs = [...$('landing').querySelectorAll('.seg button')];
   for (const b of segs) b.onclick = () => { kind = b.dataset.k; shown = PAGE; for (const x of segs) x.setAttribute('aria-pressed', String(x === b)); render(); };
   $('l-more').onclick = () => { shown += PAGE; render(); };
+  // The map as the game started (day 1, so no spoilers): a box of colored tiles, as AWBW's own game
+  // lists show a map, drawn by the relay as a small PNG (server/previews.py) for the games whose
+  // replay it keeps. An <img> matched a canvas and beat SVG or tiles per preview (tools/preview_bench.mjs).
+  function mapPreview(r) {
+    const rid = /^\/replay\.json\?id=(battleground-\d+)$/.exec(r.replay ?? '')?.[1];
+    if (!rid) return el('span', { className: 'map none', ariaHidden: 'true' });
+    const im = el('img', { className: 'map', src: `${RELAY}/recap-preview/${rid}.png`, loading: 'lazy', decoding: 'async', width: 64, height: 64,
+      alt: `Map${r.map ? ` of ${r.map}` : ''} at the start of the game` });
+    im.onerror = () => im.replaceWith(el('span', { className: 'map none', ariaHidden: 'true' }));
+    return im;
+  }
   function row(r) {
     const arena = r.kind === 'arena', title = matchup(r) || (arena ? 'Arena game' : `AWBW game ${r.game}`);
     const href = r.replay ? replayHref(r) : null;
     const links = [];
     if (href) links.push(el('a', { className: 'play', href, textContent: 'Replay', title: 'Every turn of the game: scrub to any moment' }));
     if (r.url) links.push(el('a', { href: r.url, target: '_blank', rel: 'noopener', textContent: 'Short ↗', title: 'The recap Short' }));
-    return el('li', {},
+    return el('li', { className: 'pv' },
+      mapPreview(r),
       el('span', { className: 'k', textContent: arena ? '🤖 Arena' : 'Battleground' }),
       el('div', { className: 'who' },
         el('b', { title: roster(r) }, href ? el('a', { className: 'm', href, textContent: title }) : title),
