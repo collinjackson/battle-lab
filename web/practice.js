@@ -42,7 +42,7 @@ const { sound, hearBoard } = initSound({ boardTheme: (force) => sound.playTheme(
 hearBoard(frame);
 addEventListener('message', (e) => {
   if (e.origin !== location.origin || e.source !== frame.contentWindow) return;
-  if (e.data?.type === 'libaw-turn' && e.data.co) { co = e.data.co; if (sound.enabled) sound.playTheme(themeURL(co, null, sound.game)); }
+  if (e.data?.type === 'libaw-turn' && e.data.co) { co = e.data.co; if (sound.enabled) sound.playTheme(themeURL(co, null, sound.game), true); }   // a new turn: its CO's theme at once (as AWBW)
   if (e.data?.type === 'libaw-sfx' && sound.enabled) {
     for (const s of e.data.steps ?? []) for (const fx of stepSounds(s.step, { kind: s.kind, seconds: s.seconds ?? 0 }))
       setTimeout(() => sound.play(fx.name, fx.stop), fx.at * 1000);
