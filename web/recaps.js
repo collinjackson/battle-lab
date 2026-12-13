@@ -3,6 +3,7 @@
 // Each plays inline and links to the game (AWBW for Battleground). A play is counted once, the
 // first time a video starts on this page view: no cookies, nothing stored about the viewer.
 import { matchup, roster, replayHref } from './recap-text.js';
+import { hydrateMaps } from './map-credit.js';
 const RELAY = window.BATTLE_LAB_RELAY ?? '';
 const $ = (id) => document.getElementById(id);
 const page = document.body.dataset.page === 'exhibition' ? 'arena' : 'battleground';
@@ -53,6 +54,7 @@ tab.onclick = () => {
 };
 
 const fmtDay = (iso) => { try { return new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); } catch { return ''; } };
+const mapSpan = (name, id) => { const s = document.createElement('span'); s.dataset.map = name; if (id) s.dataset.mapId = id; s.textContent = name; return s; };
 function el(tag, props = {}, ...kids) { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(Boolean)); return e; }
 
 function render() {
@@ -74,14 +76,15 @@ function render() {
     const awbw = r.kind === 'battleground'
       ? el('a', { href: r.link ?? `https://awbw.amarriner.com/game.php?games_id=${r.game}`, target: '_blank', rel: 'noopener', textContent: 'Game on AWBW ↗' }) : null;
     const link = replay && awbw ? el('span', {}, replay, ' · ', awbw) : replay ?? awbw;
-    const meta = [r.map, r.days ? `day ${r.days}` : '', fmtDay(r.finished)].filter(Boolean).join(' · ');
+    const rest = [r.days ? `day ${r.days}` : '', fmtDay(r.finished)].filter(Boolean).join(' · ');
     list.append(el('article', { className: 'rc' }, v,
       el('span', { className: 'k', textContent: r.kind === 'arena' ? '🤖 Arena' : 'Battleground' }),
       el('b', { textContent: matchup(r), title: roster(r) }),
       // No result here: it would spoil the recap (Collin, 2026-12-02). The video and the replay's last turn show it.
-      el('small', { textContent: meta }),
+      el('small', {}, ...(r.map ? [mapSpan(r.map), rest ? ' · ' : ''] : []), rest),
       el('small', {}, link, r.plays ? `${link ? ' · ' : ''}▶ ${r.plays}` : '')));
   }
+  hydrateMaps(RELAY, list);
 }
 
 async function load() {

@@ -1,0 +1,49 @@
+// Credit for the AWBW map a board was made from: its name, its author and a link to its page on
+// AWBW. The relay knows them (GET /map-credit.json?id=N or ?name=X, server/map_credit.py); this asks
+// once a map and remembers. A map that isn't AWBW's (libaw's skirmish) comes back empty: nothing shown.
+const memo = new Map();
+
+export function mapKey(ref) { return ref?.id ? `i${ref.id}` : ref?.name ? `n${ref.name}` : ''; }
+
+/** {id, name, author, url} for {id, name} (an id when the game has one), or null. */
+export async function lookup(relay, ref) {
+  const key = mapKey(ref);
+  if (!key) return null;
+  if (!memo.has(key)) {
+    memo.set(key, fetch(`${relay}/map-credit.json?${ref.id ? `id=${encodeURIComponent(ref.id)}` : `name=${encodeURIComponent(ref.name)}`}`, { credentials: 'omit' })
+      .then((r) => (r.ok ? r.json() : null)).then((c) => (c?.url ? c : null)).catch(() => null)
+      .then((c) => { if (!c) memo.delete(key); return c; }));
+  }
+  return memo.get(key);
+}
+
+const link = (c, text, title) => {
+  const a = document.createElement('a');
+  a.href = c.url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = text; if (title) a.title = title;
+  return a;
+};
+
+/** Fill host (a <p class="map-credit">) with "Map: NAME by AUTHOR · view on AWBW"; hide it with no credit. */
+export async function showCredit(relay, host, ref) {
+  if (!host) return;
+  const key = mapKey(ref);
+  if (host.dataset.key === key) return;
+  host.dataset.key = key;
+  const c = await lookup(relay, ref);
+  if (host.dataset.key !== key) return;   // the game changed meanwhile
+  if (!c) { host.hidden = true; host.replaceChildren(); return; }
+  host.replaceChildren('Map: ', link(c, c.name), ...(c.author ? [` by ${c.author}`] : []), ' · ', link(c, 'view on AWBW'));
+  host.hidden = false;
+}
+
+/** In root, each [data-map] (a map's name, with data-map-id when known) becomes "NAME by AUTHOR", the name a link. */
+export function hydrateMaps(relay, root) {
+  for (const el of root?.querySelectorAll?.('[data-map]') ?? []) {
+    const ref = { id: el.dataset.mapId, name: el.dataset.map };
+    lookup(relay, ref).then((c) => {
+      if (!c || el.dataset.done) return;
+      el.dataset.done = '1';
+      el.replaceChildren(link(c, c.name, 'View on AWBW'), ...(c.author ? [` by ${c.author}`] : []));
+    });
+  }
+}

@@ -13,6 +13,7 @@
 import { matchup, roster, outcome, teamsOf, teamName, brainTeamNames, brainTag, isTeamGame, replayHref } from './recap-text.js';
 import { mountControls, initTheme, setTheme, initSound, initLook, initMenu, followArmy } from './controls.js';
 import { themeURL, stepSounds } from './sound.js';
+import { showCredit, hydrateMaps } from './map-credit.js';
 import { fetchArenaGame, withTurn, viewerParams } from './arena-game.js';
 
 const RELAY = (window.BATTLE_LAB_RELAY || '').replace(/\/$/, '');
@@ -314,9 +315,11 @@ function card(r) {
   if (!arena && r.game) links.push(el('a', { href: r.link ?? `https://awbw.amarriner.com/game.php?games_id=${r.game}`, target: '_blank', rel: 'noopener', textContent: 'Game on AWBW ↗' }));
   $('r-links').replaceChildren(...links.flatMap((a, i) => (i ? [' · ', a] : [a])));
 }
+const mapSpan = (name) => { const s = document.createElement('span'); s.dataset.map = name; s.textContent = name; return s; };
 let size = '';
 function meta(r) {
   $('r-meta').textContent = [r.kind === 'awbw' ? r.title : '', r.map, size, r.days ? (r.live ? `Day ${r.days}` : `${r.days} days`) : '', fmtDay(r.finished)].filter(Boolean).join(' · ');
+  showCredit(RELAY, $('r-credit'), { id: r.maps_id, name: r.map });
 }
 
 if (q.has('awbw')) {
@@ -381,12 +384,14 @@ function landing() {
       el('span', { className: 'k', textContent: arena ? '🤖 Arena' : 'Battleground' }),
       el('div', { className: 'who' },
         el('b', { title: roster(r) }, href ? el('a', { className: 'm', href, textContent: title }) : title),
-        el('small', { textContent: [r.map, r.days ? `${r.days} day${r.days === 1 ? '' : 's'}` : '', fmtDay(r.finished)].filter(Boolean).join(' · ') })),
+        el('small', {}, ...(r.map ? [mapSpan(r.map), ' · '] : []),
+          [r.days ? `${r.days} day${r.days === 1 ? '' : 's'}` : '', fmtDay(r.finished)].filter(Boolean).join(' · '))),
       el('div', { className: 'go' }, ...links));
   }
   function render(msg) {
     const rows = all.filter((r) => !kind || r.kind === kind);
     $('l-list').replaceChildren(...rows.slice(0, shown).map(row));
+    hydrateMaps(RELAY, $('l-list'));
     $('l-list').hidden = !rows.length;
     $('l-empty').hidden = !!rows.length;
     $('l-empty').textContent = msg || 'No recaps yet: the first comes when the next game ends.';

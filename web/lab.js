@@ -4,6 +4,7 @@
 import { themeURL, stepSounds } from './sound.js';
 import { mountControls, initTheme, initSound, initLook, initMenu, isDark, followArmy } from './controls.js';
 import { initBoardBar } from './boardbar.js';
+import { showCredit } from './map-credit.js';
 export const RELAY = (window.BATTLE_LAB_RELAY || '').replace(/\/$/, '');   // the relay (Cloud Run); '' = this server
 const $ = (id) => document.getElementById(id);
 // What a page adds: hooks.players(players, stats) draws the seat panel itself.
@@ -347,6 +348,9 @@ function render() {
     : b ? [b.day ? `Day ${b.day}` : null, b.over ? 'game over' : null].filter(Boolean).join(' · ')
     : state?.last_result ? `Last: ${state.last_result.title} → ${state.last_result.winning_outcome?.name ?? 'cancelled'}` : state ? 'Between games.' : '';
   rulesButton();
+  // The map's credit: the game's AWBW map id when the feed gives one, else its name (the relay knows the Arena's maps).
+  const bd = BOARD.doc && !BOARD.doc.none ? BOARD.doc : null;
+  showCredit(RELAY, $('map-credit'), { id: bd?.exhibition?.maps_id ?? bd?.maps_id ?? m?.metadata?.maps_id, name: bd?.exhibition?.map ?? m?.metadata?.map_name });
   starN = 0;
   if (hooks.players) { hooks.players(players, s); return; }   // the exhibition page draws its own seats
   $('players').innerHTML = players.map((p) => {

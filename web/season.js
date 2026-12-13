@@ -5,6 +5,7 @@
 // (sealed by the author, sandboxed by the arena, signed transcripts). Under it, every game with its
 // replay and, for sealed seats, its signed transcript. The pilot season is labeled as one.
 import { loadRegistry, regBadge } from './registry.js';
+import { hydrateMaps } from './map-credit.js';
 
 export const SEASON = '0';
 const REPO = 'https://github.com/collinjackson/libaw-arena';
@@ -41,11 +42,11 @@ export function gameLine(g, titles) {
   for (const [seat, u] of Object.entries(g.transcripts ?? {})) {
     if (https(u)) links.push(`<a href="${esc(u)}" target="_blank" rel="noopener" title="Seat ${esc(seat)}'s signed transcript: check it with libaw-arena's sealed/verify">transcript</a>`);
   }
-  return `<li><span class="gmap">${esc(safe(g.map))}</span> ${name('1')}${co('1')} <span class="vs">vs</span> ${name('2')}${co('2')}: ` +
+  return `<li><span class="gmap"${safe(g.map) ? ` data-map="${esc(safe(g.map))}"` : ''}>${esc(safe(g.map))}</span> ${name('1')}${co('1')} <span class="vs">vs</span> ${name('2')}${co('2')}: ` +
     `${res}${extra ? ` <small class="meta">(${esc(extra)})</small>` : ''}${links.length ? ` · ${links.join(' · ')}` : ''}</li>`;
 }
 
-let REG = new Map(), DOC = null;
+let REG = new Map(), DOC = null, RELAY_AT = '';
 const $ = (id) => document.getElementById(id);
 
 function draw() {
@@ -58,11 +59,13 @@ function draw() {
   $('xst').tBodies[0].innerHTML = d ? standingsRows(d, REG) : '<tr><td colspan="5" class="empty">Loading…</td></tr>';
   const games = (d?.games ?? []).slice().reverse();
   $('xsgames').innerHTML = games.map((g) => gameLine(g, titles)).join('') || '<li class="empty">No games yet.</li>';
+  hydrateMaps(RELAY_AT, $('xsgames'));
   $('xsgn').textContent = `Games (${games.length})`;
 }
 
 let regAsked = false;
 export function seasonFetch(relay) {
+  RELAY_AT = relay;
   if (!regAsked) { regAsked = true; loadRegistry().then((m) => { REG = m; draw(); }); }
   return fetch(`${relay}/arena-season/${SEASON}/standings.json`, { cache: 'no-store' })
     .then((r) => (r.ok ? r.json() : null)).then((d) => { if (d) DOC = d; draw(); }).catch(() => draw());

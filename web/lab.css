@@ -418,3 +418,6 @@ th.num.sortable { padding-left: 10px; }
 .xsgames small.co, .xsgames .vs { color: var(--muted); }
 .xsgames .gmap { color: var(--muted); }
 .xsgames .void { color: #b45309; font-weight: 600; }
+.map-credit { color: var(--muted); font-size: 12px; margin: 2px 0 6px; }
+.map-credit a { color: inherit; text-decoration: underline dotted; }
+.map-credit a:hover { text-decoration: underline; }

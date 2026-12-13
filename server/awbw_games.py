@@ -384,6 +384,15 @@ class AwbwGames:
                 return r.status, await r.read(), r.headers.get("Content-Type", "")
         return await self.pacer.run(host, go, note)
 
+    async def fetch_map_info(self, mid):
+        """AWBW's map_info for map mid (the pacer's turn; its caller keeps the answer), or None."""
+        http = await self._session()
+        async def go():
+            async with http.get(AWBW_MAP.format(mid=mid), headers={"User-Agent": UA}) as r:
+                return r.status, await r.read()
+        st, body = await self.pacer.run("awbw.amarriner.com", go)
+        return json.loads(body) if st == 200 else None
+
     async def _make(self, gid):
         loop = asyncio.get_running_loop()
         run = lambda f, *a: loop.run_in_executor(None, f, *a)

@@ -13,7 +13,7 @@ WATER=$HERE/web/awbw-water.json   # AWBW sprite-sheet coordinates: made locally,
 [[ -f $WATER ]] || python3 -I $HERE/tools/awbw_water.py
 OUT=$HERE/deploy/out/battle-lab          # kept between runs: it holds the .vercel link
 mkdir -p $OUT; find $OUT -mindepth 1 -maxdepth 1 ! -name .vercel -exec rm -rf {} +
-cp $HERE/web/index.html $HERE/web/exhibition.html $HERE/web/lab.js $HERE/web/lab.css $HERE/web/exhibition.js $HERE/web/commentary.js $HERE/web/battleground.js $HERE/web/recaps.js $HERE/web/recap-text.js $HERE/web/registry.js $HERE/web/replay.html $HERE/web/replay.js $HERE/web/tab-memory.js \
+cp $HERE/web/index.html $HERE/web/exhibition.html $HERE/web/lab.js $HERE/web/lab.css $HERE/web/exhibition.js $HERE/web/commentary.js $HERE/web/battleground.js $HERE/web/recaps.js $HERE/web/map-credit.js $HERE/web/recap-text.js $HERE/web/registry.js $HERE/web/replay.html $HERE/web/replay.js $HERE/web/tab-memory.js \
    $HERE/web/awbw-water.json $HERE/web/sound.js $HERE/web/controls.js $HERE/web/boardbar.js $HERE/web/arena-game.js $HERE/web/season.js $HERE/web/favicon.svg \
    $HERE/web/campaign.html $HERE/web/campaign.js $HERE/web/practice-frame.js \
    $HERE/web/plan.html $HERE/web/plan.js $HERE/web/plan-core.js $HERE/web/plan-button.js $OUT/
@@ -43,7 +43,7 @@ cat > $OUT/vercel.json <<JSON
     { "source": "/practice", "destination": "/campaign", "permanent": false },
     { "source": "/custom", "destination": "/spectate", "permanent": true }],
   "headers": [
-  { "source": "/(index.html|arena|arena.html|exhibition|exhibition.html|lab.js|lab.css|exhibition.js|recaps.js|recap-text.js|registry.js|replay|replay.html|spectate|spectate.html|replay.js|campaign|campaign.html|campaign.js|practice-frame.js|plan|plan.html|plan.js|plan-core.js|plan-button.js|controls.js|boardbar.js|arena-game.js|season.js|sound.js|tab-memory.js|commentary.js|battleground.js|config.js)?", "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }] }
+  { "source": "/(index.html|arena|arena.html|exhibition|exhibition.html|lab.js|lab.css|exhibition.js|recaps.js|map-credit.js|recap-text.js|registry.js|replay|replay.html|spectate|spectate.html|replay.js|campaign|campaign.html|campaign.js|practice-frame.js|plan|plan.html|plan.js|plan-core.js|plan-button.js|controls.js|boardbar.js|arena-game.js|season.js|sound.js|tab-memory.js|commentary.js|battleground.js|config.js)?", "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }] }
   ,{ "source": "/(editor|editor.html|editor.js|map-core.js|map-image.js|map-check.js|map-png.js)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }] }
 ] }
 JSON

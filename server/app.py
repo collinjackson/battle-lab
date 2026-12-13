@@ -29,6 +29,7 @@
                       "Authorization: Bearer <EXHIBITION_TOKEN>". For a feed source with no public
                       address (it pushes; the relay never connects to it)
   GET  /ws            websocket: {"type": "board"|"season"|"exhibition", ...} on connect and on every change
+  GET  /map-credit.json?id=N | ?name=X  a map's name, author and AWBW page (server/map_credit.py), {} if not AWBW's
   GET  /live-suggestions.json  games being played now for the Spectate page to suggest ({"games": [card]}):
                       the stream game, AWBW's current standard and high-funds games (fetched only on demand,
                       at most every 2-3 min; server/lobby.py), and the Arena game (server/suggest.py)
@@ -68,6 +69,7 @@ import recaps  # noqa: E402
 import replays  # noqa: E402
 import previews  # noqa: E402
 import awbw_games  # noqa: E402
+import map_credit  # noqa: E402
 import live_games  # noqa: E402
 import suggest  # noqa: E402
 import lobby  # noqa: E402
@@ -865,10 +867,19 @@ async def live_suggestions_json(r):
     """Games being played now that the Spectate page suggests (server/suggest.py, server/lobby.py)."""
     hub, lb = r.app["hub"], r.app["lobby"]
     games = await lb.current()
+    for g in games:
+        r.app["maps"].learn(g.get("map"), g.get("map_id"))
     skip = [hub.board.get("game")] if hub.board.get("game") else []
     d = suggest.doc(hub.board, hub.bg_meta, hub.exhibition, hub.exhibition_age(), [lobby.card(g) for g in lobby.pick(games, 8, skip)])
     d["listed_at"] = int(lb.at) or None
     return web.json_response(d, headers={"Cache-Control": "public, max-age=30"})
+
+
+async def map_credit_json(r):
+    """A map's credit ({"id", "name", "author", "url"}, or {} for a map that isn't AWBW's): ?id=N or ?name=X."""
+    mid = r.query.get("id", "")
+    c = await r.app["maps"].credit(int(mid) if mid.isdigit() else None, r.query.get("name"))
+    return web.json_response(c or {}, headers={"Cache-Control": f"public, max-age={86400 if c else 300}"})
 
 
 async def recaps_json(r):
@@ -1123,6 +1134,7 @@ def make_app(store=None, background=True):
     app = web.Application(middlewares=[cors], client_max_size=INGEST_MAX)
     app["hub"] = Hub(store or make_store(os.environ.get("STORE", str(ROOT / "var"))))
     app["awbw"] = awbw_games.AwbwGames(app["hub"].store, BIN, replays=app["hub"].replays)
+    app["maps"] = map_credit.MapCredit(app["hub"].store, app["awbw"].fetch_map_info)
     app["live"] = live_games.LiveGames(app["hub"].store, app["hub"].replays, BIN, on_finished=app["awbw"].ended)
     app.on_cleanup.append(lambda a: a["live"].close())
     app["lobby"] = lobby.Lobby(fetch=None if EXHIBITION_ONLY_ENV() else lobby_fetch(app))
@@ -1132,6 +1144,7 @@ def make_app(store=None, background=True):
     app.router.add_get("/season.json", season_json)
     app.router.add_get("/commentary.json", commentary_json)
     app.router.add_get("/recaps.json", recaps_json)
+    app.router.add_get("/map-credit.json", map_credit_json)
     app.router.add_get("/live-suggestions.json", live_suggestions_json)
     app.router.add_post("/recap-play.json", recap_play)
     app.router.add_get("/replay.json", replay_json)
@@ -1165,6 +1178,7 @@ def make_app(store=None, background=True):
     app.router.add_get("/commentary.js", page_file("commentary.js"))
     app.router.add_get("/battleground.js", page_file("battleground.js"))
     app.router.add_get("/recaps.js", page_file("recaps.js"))
+    app.router.add_get("/map-credit.js", page_file("map-credit.js"))
     app.router.add_get("/controls.js", page_file("controls.js"))
     app.router.add_get("/boardbar.js", page_file("boardbar.js"))
     app.router.add_get("/arena-game.js", page_file("arena-game.js"))

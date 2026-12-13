@@ -1,0 +1,57 @@
+{
+ "_note": "Public facts from AWBW's map pages (id, name, author); no map data. names: what the Arena feed calls them.",
+ "maps": {
+  "36927": {
+   "name": "Caustic Finale",
+   "author": "Hellraider"
+  },
+  "77060": {
+   "name": "A Hope Forlorn",
+   "author": "Voice of Akasha"
+  },
+  "61748": {
+   "name": "Amber Valley",
+   "author": "Bamboozle"
+  },
+  "56354": {
+   "name": "Brush With Death",
+   "author": "Walker Boh"
+  },
+  "80184": {
+   "name": "Celeste",
+   "author": "PikachuDX"
+  },
+  "142155": {
+   "name": "Divergences by Web",
+   "author": "FunnyManInAClownWorld"
+  },
+  "182230": {
+   "name": "Golden Eye 4p",
+   "author": "orange_star"
+  },
+  "176974": {
+   "name": "Nexus Wars",
+   "author": "ridiculotron"
+  },
+  "191077": {
+   "name": "What if: AIRPORTS",
+   "author": "アクマ"
+  },
+  "152051": {
+   "name": "Chasing Light v5.0",
+   "author": "UrBooksROverdue"
+  }
+ },
+ "names": {
+  "Caustic Finale": 36927,
+  "A Hope Forlorn": 77060,
+  "Amber Valley": 61748,
+  "Brush With Death": 56354,
+  "Celeste": 80184,
+  "Divergences by Web": 142155,
+  "Golden Eye 4p": 182230,
+  "Nexus Wars": 176974,
+  "What if: AIRPORTS": 191077,
+  "Chasing Light": 152051
+ }
+}
