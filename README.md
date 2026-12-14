@@ -96,6 +96,12 @@ plays fine without it.
   Each mission has its own board, and the route allows each mission's map for Search AI.
   The run is kept in the browser (localStorage, one a mission): a reload brings it back by
   replaying its actions in the engine; Reset clears it.
+  A pinch zooms the map only (libaw's page does it); the page never zooms, so the header, the top bar and
+  the menus' bottom sheet stay put, and their text follows the device's text size.
+  **Playtest** (`/campaign/playtest`, unlisted, noindex, linked from nowhere): every mission libaw's
+  campaign has, each opened with `/campaign?mission=ID&playtest=1` whatever is unlocked. A playtest run
+  is saved apart from the player's own, is not counted and is never offered the leaderboard. The list is
+  built from a `SOURCES` array in `web/playtest.html`, so other missions can be listed there later.
   **Leaderboard** (`/campaign/leaderboard`, unlisted like the campaign; also the top 20 on the win
   card): the fewest days to win, then the earlier win. On a win the page offers the run (every action of
   the game, both sides', with each action's luck seed, from libaw's `LocalConn.runRecord()`) and an

@@ -22,6 +22,12 @@ const frame = document.createElement('iframe');
 frame.title = 'Practice board';
 // Search AI plays the campaign only (the relay accepts nothing else); an editor map gets libaw's greedy bot.
 const editorMap = new URLSearchParams(location.search).get('map') === 'editor';
+// ?playtest=1 (from /campaign/playtest): a playtest run. Not counted, never offered the leaderboard, and said on the page.
+const playtest = new URLSearchParams(location.search).get('playtest') === '1';
+if (playtest) {
+  const foot = document.querySelector('footer.pr-foot');
+  if (foot) foot.innerHTML = 'Playtest view: saved apart from your own run, not counted, not on the leaderboard. <a href="/campaign/playtest">All missions</a>';
+}
 frame.src = practiceSrc({ theme, art: look.art, anim: look.anim, search: location.search, water: `${location.origin}/awbw-water.json`,
   bot: editorMap ? '' : searchAiRoute(window.BATTLE_LAB_RELAY, location.origin) });
 // The map editor's Play this map (?map=editor): its map, kept in this tab's sessionStorage, goes to
@@ -62,7 +68,7 @@ const countURL = `${(window.BATTLE_LAB_RELAY || location.origin).replace(/\/$/, 
 const refParam = (new URLSearchParams(location.search).get('ref') || '').toLowerCase();
 const ref = /^[a-z0-9-]{1,20}$/.test(refParam) ? refParam : refParam ? 'other' : '';
 function count(e) {
-  if (editorMap) return;
+  if (editorMap || playtest) return;
   const body = JSON.stringify(ref ? { e, ref } : { e });
   try { if (navigator.sendBeacon?.(countURL, new Blob([body], { type: 'text/plain' }))) return; } catch { /* fall through */ }
   fetch(countURL, { method: 'POST', body, headers: { 'Content-Type': 'text/plain' }, keepalive: true, mode: 'no-cors' }).catch(() => {});
@@ -80,7 +86,7 @@ addEventListener('message', (e) => {
   if (m.event === 'over') {
     if (!m.restored) once(m.won ? 'win' : 'loss');   // restored: an end counted before a reload, shown again from the saved run
     // A verified win may go on the leaderboard (the relay replays the run; nothing is sent until the player submits).
-    if (m.won && m.run && !editorMap) offerBoard(frame.contentDocument, { relay: window.BATTLE_LAB_RELAY, origin: location.origin, run: m.run, day: m.day, mission: m.run.mission });
+    if (m.won && m.run && !editorMap && !playtest && !m.playtest) offerBoard(frame.contentDocument, { relay: window.BATTLE_LAB_RELAY, origin: location.origin, run: m.run, day: m.day, mission: m.run.mission });
   }
   if (m.event === 'turn') count(m.bot === 'search-ai' ? 'turn-search-ai' : 'turn-greedy');
 });

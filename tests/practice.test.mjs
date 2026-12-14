@@ -49,4 +49,10 @@ test('the bonus mission is asked for by name, nothing else', () => {
   assert.equal(params(practiceSrc({ search: '?mission=../../x' })).get('mission'), null);
   assert.equal(params(practiceSrc({ search: '?mission=hard-rain' })).get('mission'), null);
   assert.equal(params(practiceSrc()).get('mission'), null);
+  // the hidden playtest list: any well-formed mission id goes through with playtest=1 (the frame checks it is one it has)
+  const pt = params(practiceSrc({ search: '?mission=hard-rain&playtest=1' }));
+  assert.equal(pt.get('mission'), 'hard-rain'); assert.equal(pt.get('playtest'), '1');
+  assert.equal(params(practiceSrc({ search: '?mission=takeover&playtest=1' })).get('mission'), 'takeover');
+  assert.equal(params(practiceSrc({ search: '?mission=../../x&playtest=1' })).get('mission'), null);
+  assert.equal(params(practiceSrc({ search: '?mission=takeover&playtest=yes' })).get('playtest'), null);
 });

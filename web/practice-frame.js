@@ -19,6 +19,12 @@ export function practiceSrc({ theme = 'auto', art = 'awbw', search = '', water =
   }
   // ?mission=takeover: the bonus mission (the frame plays it only once Operation Hard Rain is won in this browser).
   if (q.get('mission') === 'takeover') p.set('mission', 'takeover');
+  // ?playtest=1 (the hidden mission list, /campaign/playtest): any mission the frame knows, whatever is unlocked;
+  // the frame saves such a run apart from the player's own and says "playtest" in its messages.
+  if (q.get('playtest') === '1') {
+    p.set('playtest', '1');
+    if (/^[a-z0-9-]{1,40}$/.test(q.get('mission') ?? '')) p.set('mission', q.get('mission'));
+  }
   // ?map=editor: the frame waits for the map editor's map (practice.js posts it).
   if (q.get('map') === 'editor') p.set('map', 'editor');
   return `${PRACTICE_PAGE}?${p}`;
