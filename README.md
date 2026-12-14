@@ -253,6 +253,14 @@ The page (`web/index.html`, its script in `web/lab.js`) embeds libaw's replay vi
 so the board never reloads between moves or turns. Pages connect to your server, not to AWBW, so
 extra viewers cost AWBW nothing. AWBW is run by volunteers, so please run one server per game.
 
+## Arena Market: betting on the Arena game
+
+The Arena page's **Bet** tab: play-money gold on who wins the Arena's game. Sign in with Twitch;
+a market per game, priced by a logarithmic market scoring rule and repriced at each turn's start by
+the House, a public model of the board (`server/house.py`); it settles from the board's result.
+The trading API matches AWBW Battleground's, under the relay's `/market`, so a bot written for one
+trades on the other. How it works, the API and how to run it: [docs/market.md](docs/market.md).
+
 ## Arena: bot games (an external game feed)
 
 Besides Battleground's stream game, the relay can follow one more game from any source, shown on

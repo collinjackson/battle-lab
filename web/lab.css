@@ -313,7 +313,7 @@ nav.pages a[aria-current="page"] { background: var(--panel); color: var(--ink); 
 #panes .tabs [role=tab]:hover, #xpanes .tabs [role=tab]:hover { color: var(--ink); }
 #pt-commentary, #xt-commentary { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='2' y='7' width='20' height='15' rx='2'/%3E%3Cpath d='M17 2l-5 5-5-5'/%3E%3C/svg%3E"); }
 #pt-chat { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z'/%3E%3C/svg%3E"); }
-#pt-trades { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M22 7l-8.5 8.5-5-5L2 17'/%3E%3Cpath d='M16 7h6v6'/%3E%3C/svg%3E"); }
+#pt-trades, #xt-bet { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M22 7l-8.5 8.5-5-5L2 17'/%3E%3Cpath d='M16 7h6v6'/%3E%3C/svg%3E"); }
 #pt-boards, #xt-board { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9H4.5a2.5 2.5 0 0 1 0-5H6'/%3E%3Cpath d='M18 9h1.5a2.5 2.5 0 0 0 0-5H18'/%3E%3Cpath d='M4 22h16'/%3E%3Cpath d='M10 14.7V17c0 .6-.5 1-1 1.2C7.9 18.8 7 20.2 7 22'/%3E%3Cpath d='M14 14.7V17c0 .6.5 1 1 1.2 1.1.6 2 2 2 3.8'/%3E%3Cpath d='M18 2H6v7a6 6 0 0 0 12 0V2Z'/%3E%3C/svg%3E"); }
 #rt-recaps { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='3' width='18' height='18' rx='2'/%3E%3Cpath d='M10 8l6 4-6 4z'/%3E%3C/svg%3E"); }
 /* Phones (the page scrolls anyway): the Commentary pane is as tall as its reel. */
@@ -421,3 +421,28 @@ th.num.sortable { padding-left: 10px; }
 .map-credit { color: var(--muted); font-size: 12px; margin: 2px 0 6px; }
 .map-credit a { color: inherit; text-decoration: underline dotted; }
 .map-credit a:hover { text-decoration: underline; }
+
+/* The Arena Market (web/arena-market.js): the Bet pane. */
+#xbet .seg { margin-bottom: 10px; }
+.mk-me { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.mk-signin { display: grid; gap: 6px; margin: 4px 0 12px; }
+.mk-out { padding: 8px 0; border-bottom: 1px solid var(--line); }
+.mk-row { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.mk-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.mk-p { font-variant-numeric: tabular-nums; }
+.mk-bar { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; margin: 4px 0 6px; }
+.mk-bar i { display: block; height: 100%; background: var(--accent); transition: width .4s ease; }
+.mk-held { font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+.mk-buy { display: inline-block; border: 1px solid var(--accent); background: var(--accent); color: var(--accent-ink); border-radius: 8px; padding: 6px 12px;
+  font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; text-decoration: none; text-align: center; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mk-buy:disabled { opacity: .5; cursor: default; }
+.mk-link { border: 0; background: none; color: var(--accent); font: inherit; font-size: 13px; cursor: pointer; padding: 0; text-decoration: underline; }
+.mk-msg { font-size: 13px; margin: 8px 0 0; }
+.mk-sub { margin-top: 14px; }
+.mk-amt button { padding: 4px 8px; }
+.mk-key code { word-break: break-all; user-select: all; }
+.mk-trades, .mk-lb { table-layout: fixed; font-size: 13px; }
+.mk-trades th:first-child { width: 32%; } .mk-trades .num { width: 56px; }
+.mk-lb th:first-child { width: 30px; } .mk-lb .num { width: 64px; }
+.mk-trades td.sold { font-style: italic; color: var(--muted); }
+.mk-trades td, .mk-lb td { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -161,7 +161,7 @@ const th = (key, label, cls = '') => {
 };
 try { const v = localStorage.getItem('battle-lab-xlb'); if (['bots', 'cos', 'brains'].includes(v)) LBX.view = v; } catch {}
 function xpane(which) {
-  for (const [t, id] of [['commentary', 'xreels'], ['board', 'xboard'], ['season', 'xseason']]) {
+  for (const [t, id] of [['bet', 'xbet'], ['commentary', 'xreels'], ['board', 'xboard'], ['season', 'xseason']]) {
     $('xt-' + t).setAttribute('aria-selected', String(t === which));
     $(id).hidden = t !== which;
   }
@@ -170,10 +170,16 @@ function xpane(which) {
   cast.wake();
   try { localStorage.setItem('battle-lab-xpane', which); } catch {}
 }
+$('xt-bet').onclick = () => xpane('bet');
 $('xt-commentary').onclick = () => xpane('commentary');
 $('xt-board').onclick = () => xpane('board');
 $('xt-season').onclick = () => xpane('season');
-try { const v = localStorage.getItem('battle-lab-xpane'); if (v === 'board' || v === 'season') xpane(v); } catch {}
+// The Arena Market's Bet pane (web/arena-market.js) is the first one a visitor sees, and where a
+// Twitch sign-in comes back to; a pane picked before stays picked.
+try {
+  const v = localStorage.getItem('battle-lab-xpane');
+  xpane(/market_/.test(location.hash) ? 'bet' : ['bet', 'commentary', 'board', 'season'].includes(v) ? v : 'bet');
+} catch { xpane('bet'); }
 const pct = (w, g) => (g ? `${Math.round((100 * w) / g)}%` : '');
 function lbxDraw() {
   for (const b of $('xlb-views').children) b.setAttribute('aria-pressed', String(b.dataset.v === LBX.view));

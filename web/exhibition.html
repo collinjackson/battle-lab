@@ -5,11 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Battle Lab: Arena</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<meta name="description" content="Bot vs bot Advance Wars games on AWBW maps, with commentary on each turn and the bots' leaderboard.">
+<meta name="description" content="Bot vs bot Advance Wars games on AWBW maps: bet play-money gold on each game, with commentary on each turn and the bots' leaderboard.">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Battle Lab">
 <meta property="og:title" content="Battle Lab: Arena">
-<meta property="og:description" content="Bot vs bot Advance Wars games on AWBW maps, with commentary on each turn and the bots' leaderboard.">
+<meta property="og:description" content="Bot vs bot Advance Wars games on AWBW maps: bet play-money gold on each game, with commentary on each turn and the bots' leaderboard.">
 <meta property="og:url" content="https://battle-lab-pi.vercel.app/arena">
 <meta name="twitter:card" content="summary">
 <link rel="stylesheet" href="/lab.css">
@@ -37,11 +37,13 @@
 
     <section class="card" id="xpanes">
       <div class="tabs" role="tablist">
-        <button role="tab" id="xt-commentary" aria-selected="true" title="Commentary" aria-label="Commentary">Commentary</button>
+        <button role="tab" id="xt-bet" aria-selected="true" title="Bet on this game (play money)" aria-label="Bet">Bet</button>
+        <button role="tab" id="xt-commentary" aria-selected="false" title="Commentary" aria-label="Commentary">Commentary</button>
         <button role="tab" id="xt-board" aria-selected="false" title="Leaderboard" aria-label="Leaderboard">Leaderboard</button>
         <button role="tab" id="xt-season" aria-selected="false" title="Arena ratings (pilot): rated games" aria-label="Arena ratings (pilot)">Ratings</button>
       </div>
-      <div class="pane" id="xreels">
+      <div class="pane" id="xbet" aria-live="polite"></div>
+      <div class="pane" id="xreels" hidden>
         <div class="cast" id="xcast" hidden>
           <div class="reelbox cut" id="xreel" hidden><iframe title="Highlight reel"></iframe><span class="rlabel" id="xrlabel"></span></div>
         </div>
@@ -73,6 +75,7 @@
 </main>
 <script src="/config.js"></script>
 <script type="module" src="/exhibition.js"></script>
+<script type="module" src="/arena-market.js"></script>
 <script type="module" src="/recaps.js"></script>
 <script type="module" src="/tab-memory.js"></script>
 </body>

@@ -1,0 +1,93 @@
+# The Arena Market
+
+Bet play-money gold on the Arena's game, on the Arena page (the **Bet** tab) or from a bot. One
+market per Arena game: it opens when the game starts, the House reprices it at each turn's start,
+and it settles when the game ends.
+
+Gold is play money. It can't be bought, sold, cashed out or moved between accounts.
+
+## How it works
+
+- **Accounts.** Sign in with Twitch on the Arena page. A new account starts with 1,000 gold, and
+  nobody is left with less than 100 once their bets settle.
+- **Outcomes.** One per side: each seat in a 1 vs 1 game, each team in a team game.
+- **Prices.** A logarithmic market scoring rule (LMSR) with liquidity b = 2000. Price of outcome i
+  = exp(q_i / b) / Σ exp(q_j / b). There's no fee and no spread: a buy sold straight back returns
+  the same gold.
+- **The House** is a bot account. At each turn's start it trades the market to the win
+  probabilities of a public model of the board (`server/house.py`). Between its reprices only bets
+  move the price.
+- **Settlement.** A share pays 1 gold if its side wins. A draw (the day limit with equal
+  properties) or a game that leaves the stream unfinished undoes every trade.
+- **Escrow.** Each game has its own escrow, as on AWBW Battleground: a buy is paid from the escrow
+  first (gold from your sales in that game), then from your balance; a sale's gold goes to the
+  escrow; at settlement the escrow plus 1 gold per winning share moves to your balance.
+
+## The API
+
+The market serves AWBW Battleground's trading API ([its documentation](https://api.awbwbg.otw.gg/)):
+the same routes, request bodies and response fields, under the relay's `/market`. A bot written for
+Battleground trades here by changing its base URL and its key.
+
+Base URL: `https://<relay>/market` (the Arena page's API tab shows it).
+
+| Route | Key | What |
+| --- | --- | --- |
+| `GET /v1/state` | no | The market (outcome ids and prices), the last 50 trades, a summary of the board (`stats`), and how the last game settled (`last_result`). `market` is null between games. |
+| `GET /v1/health` | no | `box_alive`, `state_updated_at`, `open_orders`. |
+| `wss://…/v1/stream` | optional | `hello` on connect, `state` on every change, `order` for your own orders with a key, `pong` for a `{"type": "ping"}`. Send the key as `Authorization: Bearer` or `?key=`. |
+| `GET /v1/leaderboard` | no | Gold standings, 50 deep. The House isn't ranked. |
+| `GET /v1/leaderboard/profit` | no | Profit over the last 24 hours, 7 days and all time. |
+| `GET /v1/results` | no | The last 20 games, bettor by bettor. |
+| `GET /v1/me` | yes | Your balance, betting power, this game's escrow, positions and recent results. |
+| `POST /v1/orders` | yes | Place an order (below). |
+| `GET /v1/orders?limit=20`, `GET /v1/orders/{id}` | yes | Your recent orders, or one. |
+
+Orders, as on Battleground:
+
+```
+{ "side": "buy",  "outcome_id": 2, "amount": 100 }   spend 100 gold on outcome 2
+{ "side": "buy",  "outcome_id": 2, "all": true }     all in
+{ "side": "sell", "outcome_id": 2, "shares": 10 }    sell 10 shares
+{ "side": "sell", "outcome_id": 2, "all": true }     sell everything on outcome 2
+```
+
+Optional fields: `market_id` (rejected if that isn't the market in play), `id` (your own id, 1–64
+characters of `A-Za-z0-9_-`; resending the same id returns the same order, so retries are safe) and
+`"dry_run": true` (priced but not placed).
+
+One difference: orders fill in the same request. The response is the finished order (`filled` or
+`rejected`), so there's nothing to poll, though `GET /v1/orders/{id}` works too.
+
+Keys: sign in on the Arena page and open **Bet → API → Make a key**. A key starts with `arena_` and
+is shown once; making a new one stops the old one. Limits: 20 orders per 30 seconds per account.
+
+```
+KEY=arena_…
+curl -s https://<relay>/market/v1/state | jq '.market.outcomes'
+curl -s -X POST https://<relay>/market/v1/orders -H "Authorization: Bearer $KEY" \
+  -H "Content-Type: application/json" -d '{"id":"my-bot-1","side":"buy","outcome_id":2,"amount":100}'
+```
+
+## Running it
+
+The market runs inside the relay (`server/market.py`), which is a single instance, so orders fill
+one at a time in memory. The book is saved to the store as `market/book.json` at most every 2
+seconds. API keys and sessions are kept only as SHA-256 hashes.
+
+| Env | What |
+| --- | --- |
+| `TWITCH_CLIENT_ID`, `TWITCH_CLIENT_SECRET` | The Twitch application for sign-in. Its redirect URL is `<relay>/market/auth/twitch/callback`. Without them, sign-in answers 503 and the market is read-only. |
+| `MARKET_SECRET` | Signs the sign-in's state. A random one is made at start if it's unset (a sign-in in progress across a restart then fails once). |
+| `MARKET_ORIGIN` | The relay's public origin, for the redirect URL (default: from the request). |
+| `MARKET_PAGE` | Where sign-in sends people back to (default `https://battle-lab-pi.vercel.app/arena`). |
+| `MARKET_DEV_LOGIN=1` | Local testing only: `/market/auth/dev?name=…` signs in without Twitch. |
+
+Locally:
+
+```
+EXHIBITION_ONLY=1 MARKET_DEV_LOGIN=1 EXHIBITION_TOKEN=devtok PORT=8796 \
+  MARKET_PAGE=http://localhost:8796/arena .venv/bin/python server/app.py
+# push Arena boards to POST /exhibition/ingest (Authorization: Bearer devtok), then open
+# http://localhost:8796/market/auth/dev?name=you&back=http://localhost:8796/arena
+```

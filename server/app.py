@@ -72,6 +72,7 @@ import replays  # noqa: E402
 import previews  # noqa: E402
 import awbw_games  # noqa: E402
 import map_credit  # noqa: E402
+import market  # noqa: E402
 import live_games  # noqa: E402
 import suggest  # noqa: E402
 import lobby  # noqa: E402
@@ -330,6 +331,7 @@ class Hub:
         except Exception as e:
             log("exhibition leaderboard: saved one unreadable:", e)
         self.exhibition_turns = {}         # that game's last board of each turn (its recap Short, at the end)
+        self.market = None                 # the Arena Market (server/market.py): follows the exhibition boards
         self.recaps = recaps.Recaps(store)
         self.replays = replays.Replays(store, BIN)
         self.previews = previews.Previews(store, self.replays, LIBAW_WEB)
@@ -496,6 +498,11 @@ class Hub:
             for b in done + ([doc] if doc.get("over") else []):
                 if b and b.get("game") is not None and isinstance(b.get("turn"), int):
                     loop.run_in_executor(None, self._ex_turn_write, b)
+        if self.market:
+            try:
+                await self.market.on_board(doc)
+            except Exception as e:
+                log("market:", type(e).__name__, e)
         if doc.get("over") and doc.get("game"):   # the game is over: its recap Short
             self.recaps.enqueue("arena", doc["game"], [self.exhibition_turns[t] for t in sorted(self.exhibition_turns)])
         await self.send(json.dumps({"type": "exhibition", "board": doc, "age": 0}))
@@ -797,6 +804,7 @@ async def start_background(app):
             await asyncio.sleep(60)
     extra = [asyncio.create_task(supervise("exhibition", lambda: hub.exhibition_loop(http)))] if EXHIBITION_FEED else []
     extra.append(asyncio.create_task(supervise("recaps", hub.recaps.run)))
+    extra.append(asyncio.create_task(supervise("market", app["market"].save_loop)))
     if os.environ.get("EXHIBITION_ONLY"):
         # Only the exhibition feed: nothing from Battleground or AWBW (a local run, or a relay of its own).
         log("exhibition only: not following Battleground or AWBW")
@@ -1113,11 +1121,11 @@ async def config_js(r):
 async def cors(request, handler):
     """The page is served from elsewhere (Vercel): let it read the board and the season."""
     resp = await handler(request)
-    if request.path.endswith(".json") or request.path == "/health" or request.path.startswith(("/practice/bot/", "/practice/count", "/campaign/run")):
+    if request.path.endswith(".json") or request.path == "/health" or request.path.startswith(("/practice/bot/", "/practice/count", "/campaign/run", "/market/v1/")):
         resp.headers["Access-Control-Allow-Origin"] = "*"
         if request.method == "OPTIONS":
             resp.headers["Access-Control-Allow-Methods"] = "POST, GET, OPTIONS"
-            resp.headers["Access-Control-Allow-Headers"] = "Content-Type"
+            resp.headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization"
     return resp
 
 
@@ -1153,6 +1161,18 @@ async def index(r):
     return web.FileResponse(WEB / "index.html", headers={"Cache-Control": "no-cache"})
 
 
+def house_model():
+    """The House's win probabilities for an Arena board (server/house.py), or None if it isn't there."""
+    try:
+        import house
+        units = json.loads((LIBAW_WEB / "data/units.json").read_text())
+        terrain = json.loads((LIBAW_WEB / "data/terrain.json").read_text())
+    except Exception as e:
+        log("market: no House model:", type(e).__name__, e)
+        return None
+    return lambda board: house.win_probs(board, units, terrain)
+
+
 def make_app(store=None, background=True):
     app = web.Application(middlewares=[cors], client_max_size=INGEST_MAX)
     app["hub"] = Hub(store or make_store(os.environ.get("STORE", str(ROOT / "var"))))
@@ -1182,6 +1202,9 @@ def make_app(store=None, background=True):
     app.router.add_get("/exhibition-reel.json", exhibition_reel_json)
     app.router.add_post("/exhibition/ingest", exhibition_ingest)
     app.router.add_get("/arena-season/{season}/{name:.+}", arena_season)
+    # The Arena Market (server/market.py): play-money bets on the Arena game, Battleground's API under /market.
+    app["hub"].market = market.Market(app["hub"].store, house=house_model(), log=log)
+    market.routes(app, app["hub"].market, log=log)
     hosted_bot.routes(app)
     app["cstats"] = campaign_stats.CampaignStats(app["hub"].store, log=log)
     app.router.add_post("/practice/count", practice_count)
@@ -1204,6 +1227,8 @@ def make_app(store=None, background=True):
     app.router.add_get("/lab.js", page_file("lab.js"))
     app.router.add_get("/lab.css", page_file("lab.css"))
     app.router.add_get("/exhibition.js", page_file("exhibition.js"))
+    app.router.add_get("/arena-market.js", page_file("arena-market.js"))
+    app.router.add_get("/registry.js", page_file("registry.js"))
     app.router.add_get("/commentary.js", page_file("commentary.js"))
     app.router.add_get("/battleground.js", page_file("battleground.js"))
     app.router.add_get("/recaps.js", page_file("recaps.js"))
