@@ -27,6 +27,10 @@ MISSIONS = {"hard-rain", "takeover"}
 NAME_MAX = 20
 TOP = 20
 MAX_BODY = 1024 * 1024
+# A run played on a page loaded before the mission's rules last changed: it can't be replayed under
+# the rules the board now checks with, so it is refused, and the player is told why.
+STALE = ("This mission's rules changed while your page was open, so this run can't be checked for the "
+         "leaderboard. The win is still yours on this device. Reload the page to play the current version.")
 MAX_ENTRIES = 5000          # kept per mission (the fastest)
 RATE = 30                   # verifications a minute per instance
 VERIFY_S = 20
@@ -135,13 +139,19 @@ class Board:
             return 429, {"ok": False, "error": "busy, try again in a minute"}
         self.used += 1
         mission = run["mission"]
+        # The revision of the mission's rules the page played under (libaw's missions carry one; a
+        # page from before they did sends none, which the engine reads as 1). The engine decides.
+        rev = run.get("revision")
         run = {"mission": mission, "log": run["log"]}
+        check = dict(run, revision=rev) if isinstance(rev, int) and not isinstance(rev, bool) else run
         try:
-            res = await asyncio.wait_for(self.verify(run), VERIFY_S)
+            res = await asyncio.wait_for(self.verify(check), VERIFY_S)
         except Exception as e:  # noqa: BLE001 - a verifier that fails is not a verdict on the run
             self.log("campaign board: verifier failed:", type(e).__name__)
             return 503, {"ok": False, "error": "the verifier is down, try again later"}
         if not res.get("ok"):
+            if res.get("stale"):
+                return 422, {"ok": False, "stale": True, "error": STALE}
             return 422, {"ok": False, "error": "the run didn't replay"}
         if not res.get("won") or res.get("day") != claimed:
             return 422, {"ok": False, "error": "the replay is not a win on that day"}

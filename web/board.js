@@ -78,7 +78,8 @@ export async function offerBoard(doc, { relay, origin, run, day, mission = 'hard
       await show(r.id);
     } else {
       note.textContent = r.error ?? 'Not accepted.';
-      if (!/already/.test(r.error ?? '')) btn.disabled = false; else form.remove();
+      // A run that can never be accepted (already there, or played before the rules changed): no retry.
+      if (r.stale || /already/.test(r.error ?? '')) form.remove(); else btn.disabled = false;
     }
   });
 }

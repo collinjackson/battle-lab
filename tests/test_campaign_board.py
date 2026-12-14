@@ -44,6 +44,30 @@ def test_the_page_is_never_trusted(tmp_path):
     assert asyncio.run(b.submit(body(run())))[0] == 503
 
 
+def test_the_rules_revision_goes_to_the_verifier_and_a_stale_run_is_told_why(tmp_path):
+    # The page's revision is passed on (only a whole number; nothing else of the run but mission and log).
+    seen = []
+    b, _ = board(tmp_path, lambda r: (seen.append(r), {"ok": True, "won": True, "day": 13})[1])
+    asyncio.run(b.submit(body(dict(run(), revision=2, extra="x"))))
+    asyncio.run(b.submit(body(run(4))))
+    asyncio.run(b.submit(body(dict(run(5), revision="2"))))
+    asyncio.run(b.submit(body(dict(run(6), revision=True))))
+    assert [sorted(r) for r in seen] == [["log", "mission", "revision"], ["log", "mission"], ["log", "mission"], ["log", "mission"]]
+    assert seen[0]["revision"] == 2
+    # The same game has the same id with or without it (no second entry for one run).
+    st, rep = asyncio.run(b.submit(body(run())))
+    assert st == 409
+    # A run from before the rules changed: refused, with the reason, and nothing kept.
+    b, _ = board(tmp_path / "s", lambda r: {"ok": False, "stale": True, "error": "played under another revision of the mission's rules"})
+    st, rep = asyncio.run(b.submit(body(run())))
+    assert (st, rep["ok"], rep["stale"]) == (422, False, True)
+    assert "rules changed" in rep["error"] and "Reload" in rep["error"] and "still yours" in rep["error"]
+    assert asyncio.run(b.top("hard-rain")) == []
+    # Any other failure to replay stays the plain refusal.
+    b, _ = board(tmp_path / "t", lambda r: {"ok": False, "error": "x"})
+    assert asyncio.run(b.submit(body(run())))[1] == {"ok": False, "error": "the run didn't replay"}
+
+
 def test_fewest_days_then_earliest_and_no_repeats(tmp_path):
     days = {1: 13, 2: 12, 3: 12, 4: 14}   # the replayed day, by the record's length
     b, t = board(tmp_path, lambda r: {"ok": True, "won": True, "day": days[len(r["log"])]})
