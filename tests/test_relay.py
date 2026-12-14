@@ -460,3 +460,11 @@ def test_app_serves_arena_season_files(tmp_path):
                         "/arena-season/0/records/x.json"):
                 assert (await c.get(bad)).status == 404, bad
     asyncio.run(run())
+
+
+def test_a_card_keeps_the_co_with_the_barred_name_and_drops_the_word_elsewhere():
+    word = "Fl" "ak"
+    card = {"co": word, "headline": "Push", "lines": {"1": "Tanks roll east.", "2": word + "Bot thinks."}, "speakers": {"1": "Ann", "2": "Bo"}}
+    pub = appmod.Cast._public(card)
+    assert pub["co"] == word and pub["lines"] == {"1": "Tanks roll east."} and pub["speakers"] == {"1": "Ann"}
+    assert appmod.Cast._public({**card, "co": word + "Bot"})["co"] is None

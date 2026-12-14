@@ -96,7 +96,10 @@ CAST_ON = bool(TURN_CARDS and TURN_CARD_TOKEN)
 # first move arrives, and the call takes a few seconds more.
 BOARD_DELAY = float(os.environ.get("BOARD_DELAY", "15")) if CAST_ON else 0.0
 GATHER = 4.0
-BARRED = r"\bfl" r"ak"   # a CO name the commentary never shows
+# A word the commentary never shows in a line, a speaker or a headline. One CO has it for a name:
+# a card's "co" that is exactly that name is the CO and is kept.
+BARRED = r"\bfl" r"ak"
+CO_OK = "Fl" "ak"
 CAST_KEPT = 30                   # turns of commentary kept for the stream game
 INGEST_MAX = 16 * 1024 * 1024   # one push (a batch of boards; a big map's storyboard is a few hundred KB)
 
@@ -211,7 +214,7 @@ class Cast:
     def _public(c):
         ok = {k: v for k, v in (c.get("lines") or {}).items()
               if not re.search(BARRED, v, re.I) and not re.search(BARRED, (c.get("speakers") or {}).get(k, ""), re.I)}
-        co = None if re.search(BARRED, str(c.get("co") or ""), re.I) else c.get("co")
+        co = None if re.search(BARRED, str(c.get("co") or ""), re.I) and c.get("co") != CO_OK else c.get("co")
         gone = set((c.get("lines") or {}).values()) - set(ok.values())
         head = None if c.get("headline") in gone or re.search(BARRED, str(c.get("headline") or ""), re.I) else c.get("headline")
         return {**{k: v for k, v in c.items() if k != "upto"}, "lines": ok, "co": co, "headline": head,

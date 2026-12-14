@@ -71,11 +71,12 @@ def test_battleground_results_since_the_backfill_window():
     assert [j["game"] for j in r.queue] == [1] and r.payloads["battleground-1"]() == {"0": {}}
 
 
-def test_the_page_never_sees_a_co_named_flak():
+def test_the_co_with_the_barred_name_is_shown_and_longer_values_are_not():
     r = recaps.Recaps(Mem())
-    r.index = [{"id": "battleground-1", "result": "Ann win.", "players": [{"name": "Ann", "co": "Jake"}, {"name": "Bo", "co": "Flak"}]}]
+    r.index = [{"id": "battleground-1", "result": "Ann win.", "players": [{"name": "Ann", "co": "Jake"}, {"name": "Bo", "co": "Fl" "ak"},
+                                                                              {"name": "Cy", "co": "Fl" "akBot"}]}]
     e = r.doc()["recaps"][0]
-    assert [p["co"] for p in e["players"]] == ["Jake", None] and e["result"] == "Ann wins."
+    assert [p["co"] for p in e["players"]] == ["Jake", "Fl" "ak", None] and e["result"] == "Ann wins."
 
 
 def test_arena_players_get_their_brain_from_the_boards_seats():

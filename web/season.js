@@ -11,6 +11,8 @@ export const SEASON = '0';
 const REPO = 'https://github.com/collinjackson/libaw-arena';
 const BARRED = new RegExp('\\bfl' + 'ak', 'i');   // never shown
 const safe = (s) => (BARRED.test(String(s ?? '')) ? '' : String(s ?? ''));
+// One CO has the word for a name: a seat's CO that is exactly that name is shown.
+const safeCo = (s) => (s === 'Fl' + 'ak' ? s : safe(s));
 const esc = (x) => String(x ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const https = (u) => (/^https:\/\/[^\s"'<>]+$/.test(String(u ?? '')) ? String(u) : null);
 
@@ -31,7 +33,7 @@ export function standingsRows(doc, reg = new Map()) {
 /** One game's line: map, seats with COs, result, replay and transcript links (pure). */
 export function gameLine(g, titles) {
   const name = (k) => esc(safe(titles[g.seats?.[k]?.bot] ?? g.seats?.[k]?.bot));
-  const co = (k) => (safe(g.seats?.[k]?.co) ? ` <small class="co">${esc(safe(g.seats[k].co))}</small>` : '');
+  const co = (k) => (safeCo(g.seats?.[k]?.co) ? ` <small class="co">${esc(safeCo(g.seats[k].co))}</small>` : '');
   let res;
   if (g.status === 'void') res = `<span class="void" title="${esc(g.reason ?? '')}">void</span>`;
   else if (!g.winner) res = 'draw';

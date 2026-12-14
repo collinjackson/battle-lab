@@ -21,8 +21,10 @@ const q = new URLSearchParams(location.search);
 if (!q.get('id') && !q.get('game') && !q.get('arena')) document.getElementById('nav-spectate')?.setAttribute('aria-current', 'page');   // the Spectate page (?awbw= or nothing)
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter((k) => k != null && k !== '')); return e; };
-const BARRED = new RegExp('\\bfl' + 'ak', 'i');   // a CO Battle Lab never names
-const coName = (c) => (c && !BARRED.test(String(c)) ? c : null);
+// A word Battle Lab never shows. One CO has it for a name: exactly that name is the CO and is shown.
+const BARRED = new RegExp('\\bfl' + 'ak', 'i');
+const CO_OK = 'Fl' + 'ak';
+const coName = (c) => (c && (c === CO_OK || !BARRED.test(String(c))) ? c : null);
 const fmtDay = (iso) => { try {
   if (/^\d{4}-\d\d-\d\d$/.test(iso ?? '')) return new Date(`${iso}T12:00:00Z`).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
   return iso ? new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : ''; } catch { return ''; } };

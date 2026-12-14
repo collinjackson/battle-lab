@@ -6,14 +6,17 @@ import suggest  # noqa: E402
 
 BOARD = {"game": 7, "day": 3, "names": {"1": "Ann", "2": "Bo"},
          "start": {"width": 18, "height": 15, "fog": False,
-                   "players": [{"id": 1, "co": "Max", "team": "1"}, {"id": 2, "co": "Fl" "ak", "team": "2"}]}}
+                   "players": [{"id": 1, "co": "Max", "team": "1"}, {"id": 2, "co": "Fl" "akBot", "team": "2"}]}}
 
 
 def test_battleground_card():
     d = suggest.doc(BOARD, {"game_id": "7", "map_name": "Finagled", "game_type": "standard"}, {"none": True}, None)
     [c] = d["games"]
     assert c["href"] == "/spectate?awbw=7" and c["map"] == "Finagled" and c["day"] == 3 and c["size"] == "18×15"
-    assert [p["co"] for p in c["players"]] == ["Max", None]   # a barred CO is never named
+    assert [p["co"] for p in c["players"]] == ["Max", None]   # the barred word in a "co" that isn't the CO's name
+    named = {**BOARD, "start": {**BOARD["start"], "players": [{"id": 1, "co": "Max", "team": "1"}, {"id": 2, "co": "Fl" "ak", "team": "2"}]}}
+    [c] = suggest.doc(named, {"game_id": "7", "map_name": "Finagled", "game_type": "standard"}, {"none": True}, None)["games"]
+    assert [p["co"] for p in c["players"]] == ["Max", "Fl" "ak"]   # the CO of that name is a CO like any other
     assert "result" not in c
 
 

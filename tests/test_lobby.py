@@ -31,9 +31,10 @@ def test_parse_synthetic():
     assert not a["fog"] and b["fog"]
 
 
-def test_barred_co_dropped():
+def test_the_co_with_the_barred_name_is_named_and_longer_values_are_not():
     [g] = lobby.parse(game(1, 1, players=(("A", "fl" "ak", "os"), ("B", "max", "bm"))))
-    assert g["players"][0]["co"] is None
+    assert g["players"][0]["co"] == "Fl" "ak"
+    assert lobby._co("fl" "akbot") is None and lobby._co("fl" "akintelligence") is None
 
 
 def test_pick_skips_fog_and_stream_and_interleaves():

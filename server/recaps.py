@@ -48,9 +48,10 @@ def parse_time(s):
 
 
 def tidy(r):
-    """An index entry as the page shows it: a CO named Flak goes unnamed (Battle Lab never names it),
-    and one winner "wins"."""
-    r = {**r, "players": [{**p, "co": None if re.search(r"flak", str(p.get("co") or ""), re.I) else p.get("co")}
+    """An index entry as the page shows it: a "co" that is not a CO's name but carries the word
+    Battle Lab never shows goes unnamed (the CO of that name, exactly, is shown), and one winner "wins"."""
+    barred = lambda c: bool(re.search(r"fl" r"ak", str(c or ""), re.I)) and c != "Fl" "ak"
+    r = {**r, "players": [{**p, "co": None if barred(p.get("co")) else p.get("co")}
                           for p in r.get("players") or []]}
     res = str(r.get("result") or "")
     if res.endswith(" win.") and " and " not in res and "," not in res:

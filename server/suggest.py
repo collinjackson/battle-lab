@@ -8,12 +8,15 @@ fog game (it can't be followed live), never a result (the page is spoiler-free).
 """
 import re
 
-BARRED = re.compile(r"\bfl" r"ak", re.I)   # a CO Battle Lab never names
+# A word Battle Lab never shows. One CO has it for a name: a "co" field that is exactly that name
+# is the CO and is shown; any longer value, and the word in any other field, is not.
+BARRED = re.compile(r"\bfl" r"ak", re.I)
+CO_OK = "Fl" "ak"
 ARENA_STALE = 15 * 60                      # s without an Arena board before that game counts as gone
 
 
 def _co(c):
-    return None if not c or BARRED.search(str(c)) else str(c)
+    return None if not c or (BARRED.search(str(c)) and str(c) != CO_OK) else str(c)
 
 
 def _players(board):

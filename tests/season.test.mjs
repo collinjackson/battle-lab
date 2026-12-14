@@ -33,3 +33,11 @@ test('game lines: result, replay and transcript links, voids with their reason',
   assert.match(gameLine({ ...g, winner: null }, titles), /: draw/);
   assert.match(gameLine({ ...g, status: 'forfeit', winner: '2' }, titles), /Random won \(forfeit\)/);
 });
+
+test('a seat\'s CO with the barred name is shown; the word anywhere else is not', () => {
+  const word = 'Fl' + 'ak';
+  const g = { map: 'Celeste', status: 'played', winner: '1', days: 14, seats: { 1: { bot: 'a', co: word }, 2: { bot: 'b', co: word + 'Bot' } } };
+  const h = gameLine(g, { a: 'Alpha', b: word + ' Beta' });
+  assert.match(h, new RegExp(`<small class="co">${word}</small>`));
+  assert.equal((h.match(new RegExp(word, 'gi')) || []).length, 1);
+});

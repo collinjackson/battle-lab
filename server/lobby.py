@@ -27,7 +27,10 @@ END_GAP = 120.0
 DEBOUNCE = 5.0
 BACKOFF = (180.0, 1800.0)
 PAUSE = 2.0          # s between the two pages of one refresh
-BARRED = re.compile(r"\bfl" r"ak", re.I)   # a CO Battle Lab never names
+# A word Battle Lab never shows. One CO has it for a name: a "co" field that is exactly that name
+# is the CO and is shown; any longer value, and the word in any other field, is not.
+BARRED = re.compile(r"\bfl" r"ak", re.I)
+CO_OK = "Fl" "ak"
 CO_NAMES = {"vonbolt": "Von Bolt"}
 
 
@@ -41,7 +44,7 @@ def _text(s):
 
 def _co(slug):
     name = CO_NAMES.get(slug) or slug.capitalize()
-    return None if BARRED.search(name) else name
+    return None if BARRED.search(name) and name != CO_OK else name
 
 
 def parse(page, kind="std"):
