@@ -113,7 +113,7 @@ export function stepSounds(st, { kind = null, seconds = 0 } = {}) {
  *  while the music played on.) If decoding fails (a browser without Ogg in Web Audio), effects
  *  fall back to a few reused <audio> elements. */
 export class Sound {
-  constructor({ music = 0.35, sfx = 0.5, game = 'DS', effects = 'game' } = {}) {
+  constructor({ music = 0.35, sfx = 0.5, game = 'cc0-endless', effects = 'game' } = {}) {
     this.enabled = false; this.vol = { music, sfx }; this.game = game;
     this.effects = effects === 'cc0' ? 'cc0' : 'game';   // which effects: the game's, or CC0 stand-ins
     this.track = null; this.trackURL = null;

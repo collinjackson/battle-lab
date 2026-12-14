@@ -41,7 +41,7 @@ export const CONTROLS = `      <button id="speaker" class="icon speaker" aria-pr
           <label class="row">Sound <input type="checkbox" id="s-sound"></label>
           <label class="row">Music volume <input type="range" id="s-music" min="0" max="1" step="0.05"></label>
           <label class="row">Effects volume <input type="range" id="s-sfx" min="0" max="1" step="0.05"></label>
-          <label class="row">Music <select id="s-game"><option value="DS">Dual Strike</option><option value="AW2">Advance Wars 2</option><option value="cc0-march">CC0: March</option><option value="cc0-retro">CC0: Retro</option><option value="cc0-endless">CC0: Endless</option></select></label>
+          <label class="row">Music <select id="s-game"><option value="cc0-endless">CC0: Endless</option><option value="cc0-march">CC0: March</option><option value="cc0-retro">CC0: Retro</option><option value="DS">Dual Strike</option><option value="AW2">Advance Wars 2</option></select></label>
           <label class="row">Effects <select id="s-effects"><option value="game">AWBW Music Player</option><option value="cc0">CC0</option></select></label>
           <p class="hint">Dual Strike, Advance Wars 2 and the Music Player's effects are as in <a href="https://greasyfork.org/en/scripts/518170-improved-awbw-music-player">Improved AWBW Music Player</a> by DeveloperJose and _twiggy; that audio loads from its author's site. The CC0 music (Zane Little, Juhani Junkala, Wolfgang, via OpenGameArt) and effects (<a href="https://kenney.nl">Kenney</a>) are this page's own. Volume at 0 turns either off.</p>
           </div>
@@ -113,12 +113,19 @@ export function initSound({ boardTheme = () => {} } = {}) {
   // are remembered; whether it's on is not, so a reload never starts playing by itself.
   const SPK_ON = '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5z" fill="currentColor"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/></svg>';
   const SPK_OFF = '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5z" fill="currentColor"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>';
-  const SOUND_DEFAULT = { music: 0.35, sfx: 0.5, game: 'DS', effects: 'game' };
+  // Music defaults to the page's own CC0: Endless soundtrack (2026-12-13; it was Dual Strike). Settings saved
+  // before then (no v) stored 'DS' whenever a volume changed, chosen or not, so an old 'DS' counts as the old
+  // default and gives way to the new one; any other old choice, and every choice saved since (v: 2), is kept.
+  const SOUND_DEFAULT = { music: 0.35, sfx: 0.5, game: 'cc0-endless', effects: 'game' };
   let soundPrefs = { ...SOUND_DEFAULT };
-  try { Object.assign(soundPrefs, JSON.parse(localStorage.getItem('battle-lab-sound') || '{}')); } catch {}
+  try {
+    const saved = JSON.parse(localStorage.getItem('battle-lab-sound') || '{}');
+    if (!saved.v && saved.game === 'DS') delete saved.game;
+    Object.assign(soundPrefs, saved);
+  } catch {}
   const sound = new Sound(soundPrefs);
   window.__sound = sound;   // for checking from the console
-  const saveSound = () => { try { localStorage.setItem('battle-lab-sound', JSON.stringify({ music: sound.vol.music, sfx: sound.vol.sfx, game: sound.game, effects: sound.effects })); } catch {} };
+  const saveSound = () => { try { localStorage.setItem('battle-lab-sound', JSON.stringify({ v: 2, music: sound.vol.music, sfx: sound.vol.sfx, game: sound.game, effects: sound.effects })); } catch {} };
   function setSound(on) {
     if (on) sound.on(); else sound.off();
     $('speaker').setAttribute('aria-pressed', String(on)); $('speaker').title = on ? 'Sound on' : 'Sound off';

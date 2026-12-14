@@ -51,16 +51,17 @@ plays fine without it.
 
 ## Using the page
 
-- **Sound** (the speaker over the board): CO themes and unit sound effects, in step with the
-  board, from the author of the Improved AWBW Music Player. Browsers need one click on the page
+- **Sound** (the speaker over the board): a theme per CO and unit sound effects, in step with the
+  board. The music is the page's own CC0: Endless soundtrack unless you pick another; the effects,
+  and the Dual Strike and Advance Wars 2 themes, come from the author of the Improved AWBW Music Player. Browsers need one click on the page
   before they allow sound. Each theme plays through at least once before the next player's
   takes over (a CO power's theme cuts in at once), so short turns don't flip the music every few
   seconds.
 - **Settings** (the gear):
   - Board: AWBW's art or libaw's, animated sprites, HP bars, the camera following the action.
   - Moves: Ghost Input-style arrows and cursor.
-  - Sound: volumes, and the soundtrack: Dual Strike, Advance Wars 2, or one of the page's own
-    CC0 soundtracks (March, Retro, or Endless, which gives each CO their own original theme).
+  - Sound: volumes, and the soundtrack: the page's own CC0 soundtracks (Endless, the default,
+    which gives each CO their own original theme; March; Retro), or Dual Strike or Advance Wars 2.
   - Theme: System, Light or Dark; the five army themes (Orange Star, Blue Moon, Green Earth,
     Yellow Comet, Black Hole) or Auto (army to move), which follows the army whose turn it is; Nord
     and Tokyo Night. Alt+T switches between yours and System. Army themes and Dim map adapted from
