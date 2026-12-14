@@ -41,13 +41,15 @@ if (new URLSearchParams(location.search).get('map') === 'editor') {
 }
 // Sound (Settings and the speaker, off until turned on, as on the other pages): Andy's theme on
 // Orange Star's turn, Sturm's on Black Hole's, and the game's effects for each action the frame
-// reports (libaw-turn, libaw-sfx).
+// reports (libaw-turn, libaw-sfx). Music never changes mid-track here: a new turn's theme waits
+// for the end of the track playing (turns are short); only a change in Settings cuts in.
 let co = 'Andy';
 const { sound, hearBoard } = initSound({ boardTheme: (force) => sound.playTheme(themeURL(co, null, sound.game), force) });
+sound.wholeTracks = true;
 hearBoard(frame);
 addEventListener('message', (e) => {
   if (e.origin !== location.origin || e.source !== frame.contentWindow) return;
-  if (e.data?.type === 'libaw-turn' && e.data.co) { co = e.data.co; if (sound.enabled) sound.playTheme(themeURL(co, null, sound.game), true); }   // a new turn: its CO's theme at once (as AWBW)
+  if (e.data?.type === 'libaw-turn' && e.data.co) { co = e.data.co; if (sound.enabled) sound.playTheme(themeURL(co, null, sound.game)); }   // a new turn: its CO's theme once the track playing ends
   if (e.data?.type === 'libaw-sfx' && sound.enabled) {
     for (const s of e.data.steps ?? []) for (const fx of stepSounds(s.step, { kind: s.kind, seconds: s.seconds ?? 0 }))
       setTimeout(() => sound.play(fx.name, fx.stop), fx.at * 1000);

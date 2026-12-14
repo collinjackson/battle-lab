@@ -99,6 +99,7 @@ export class Sound {
     this.effects = effects === 'cc0' ? 'cc0' : 'game';   // which effects: the game's, or CC0 stand-ins
     this.track = null; this.trackURL = null;
     this.pending = null;   // the theme to play once the one playing has played through (playTheme)
+    this.wholeTracks = false;   // true: a new theme (not forced) always waits for the end of the track playing, never cutting in mid-track
     this.ctx = null; this.gain = null; this.buffers = new Map(); this.live = new Set();
     this.pool = []; this.useElements = false;
     this.recent = new Map();   // effect name -> when it last started (play: no pile-ups)
@@ -144,7 +145,7 @@ export class Sound {
    *  seat's CO theme came on for a few seconds, 2026-12-05). */
   playTheme(url, force = false) {
     if (url && url === this.trackURL && this.pending) { this.pending = null; if (this.track) this.track.loop = true; }   // back to the one playing: it carries on
-    if (url && url !== this.trackURL && !force && this.enabled && this.track && !this.track.paused && !isPowerTheme(url) && this.firstPlayLeft() > 0) {
+    if (url && url !== this.trackURL && !force && this.enabled && this.track && !this.track.paused && !isPowerTheme(url) && (this.wholeTracks || this.firstPlayLeft() > 0)) {
       this.pending = url; this.track.loop = false;   // 'ended' (below) plays it
       return;
     }
