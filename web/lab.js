@@ -11,7 +11,11 @@ const $ = (id) => document.getElementById(id);
 export const hooks = { players: null };
 export const PAGE = document.body.dataset.page || 'battleground';
 const EXHIB = PAGE === 'exhibition';
-const ARENA_SPEED = 1.5;   // the Arena's playback speed (bot games: the runner paces its feed to it)
+const ARENA_SPEED = 1.5;   // the Arena's playback speed when the board doesn't say
+// The Arena's runner releases moves at its own animation speed and says which on each board
+// (exhibition.anim_speed: 1.5 for 1v1s, 5 for 4+ seats). The page plays at that speed, so it
+// keeps up instead of falling a turn behind and skipping to the newest (turns went unseen at 1.5).
+const arenaSpeed = (doc) => { const v = Number(doc?.exhibition?.anim_speed); return v >= 1 && v <= 8 ? v : ARENA_SPEED; };
 // Fast turns: a player's moves run nearly at once, overlapped (libaw's &overlap), as the fast-paced
 // videos of a turn show them, at 2x, with no Ghost Input (its cursor acts each move out one at a
 // time). Attacks and captures stay one at a time. Settings > Input > Fast turns: Auto (on for Arena
@@ -706,7 +710,7 @@ function showBoard(doc, age = doc?.age ?? null) {
           if (r.ghostPace && pace !== (BOARD.pace ?? 1)) { BOARD.pace = pace; pos = r.ghostPace(pace, pos); }
           // Arena: one steady, slightly brisk speed (the runner releases moves at this pace:
           // awbw-bot exhibit anim_speed), never a rush to catch up.
-          if (last) pos += ((now - last) / 1000) * (BOARD.fast ? Math.max(BOARD.fast, BOARD.next && !EXHIB ? 3 : 0) : EXHIB ? ARENA_SPEED : BOARD.next ? 3 : 1);
+          if (last) pos += ((now - last) / 1000) * (BOARD.fast ? Math.max(BOARD.fast, BOARD.next && !EXHIB ? 3 : 0) : EXHIB ? arenaSpeed(BOARD.doc) : BOARD.next ? 3 : 1);
           last = now;
           const at = Math.min(pos, r.duration);
           r.renderAt(at);
