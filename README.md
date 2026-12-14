@@ -94,6 +94,8 @@ plays fine without it.
   speaker and Settings as on the other pages (off until turned on). `?map=editor` plays the map
   editor's map against libaw's greedy bot, as Plan this turn does.
   Each mission has its own board, and the route allows each mission's map for Search AI.
+  The run is kept in the browser (localStorage, one a mission): a reload brings it back by
+  replaying its actions in the engine; Reset clears it.
   **Leaderboard** (`/campaign/leaderboard`, unlisted like the campaign; also the top 20 on the win
   card): the fewest days to win, then the earlier win. On a win the page offers the run (every action of
   the game, both sides', with each action's luck seed, from libaw's `LocalConn.runRecord()`) and an

@@ -45,6 +45,12 @@ export const BOARD_CSS = `
 .lb-form { display: flex; gap: 6px; margin: 8px 0 4px; }
 .lb-form input { flex: 1; min-width: 0; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: inherit; font: inherit; }
 .lb-note { font-size: 12px; color: var(--muted); margin: 4px 0; }
+/* Fingers: a field that doesn't make iOS zoom in (16 px), and 40 px to tap. */
+@media (pointer: coarse) {
+  .lb-form input { font-size: 16px; min-height: 40px; }
+  .lb-form button { min-height: 40px; }
+  .lb-note a { display: inline-block; padding: 12px 10px; margin: -6px -10px; }
+}
 `;
 
 /** Puts the leaderboard panel into the campaign's end card (`doc`: the game frame's document):

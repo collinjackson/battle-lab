@@ -78,7 +78,7 @@ addEventListener('message', (e) => {
   if (m.event === 'start') once('start');
   if (m.event === 'day' && [3, 6, 10].includes(m.day)) once(`day${m.day}`);
   if (m.event === 'over') {
-    once(m.won ? 'win' : 'loss');
+    if (!m.restored) once(m.won ? 'win' : 'loss');   // restored: an end counted before a reload, shown again from the saved run
     // A verified win may go on the leaderboard (the relay replays the run; nothing is sent until the player submits).
     if (m.won && m.run && !editorMap) offerBoard(frame.contentDocument, { relay: window.BATTLE_LAB_RELAY, origin: location.origin, run: m.run, day: m.day, mission: m.run.mission });
   }
