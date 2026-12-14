@@ -41,7 +41,7 @@ export const CONTROLS = `      <button id="speaker" class="icon speaker" aria-pr
           <label class="row">Sound <input type="checkbox" id="s-sound"></label>
           <label class="row">Music volume <input type="range" id="s-music" min="0" max="1" step="0.05"></label>
           <label class="row">Effects volume <input type="range" id="s-sfx" min="0" max="1" step="0.05"></label>
-          <label class="row">Music <select id="s-game"><option value="DS">Dual Strike</option><option value="AW2">Advance Wars 2</option><option value="cc0-march">CC0: March</option><option value="cc0-retro">CC0: Retro</option></select></label>
+          <label class="row">Music <select id="s-game"><option value="DS">Dual Strike</option><option value="AW2">Advance Wars 2</option><option value="cc0-march">CC0: March</option><option value="cc0-retro">CC0: Retro</option><option value="cc0-endless">CC0: Endless</option></select></label>
           <label class="row">Effects <select id="s-effects"><option value="game">AWBW Music Player</option><option value="cc0">CC0</option></select></label>
           <p class="hint">Dual Strike, Advance Wars 2 and the Music Player's effects are as in <a href="https://greasyfork.org/en/scripts/518170-improved-awbw-music-player">Improved AWBW Music Player</a> by DeveloperJose and _twiggy; that audio loads from its author's site. The CC0 music (Zane Little, Juhani Junkala, Wolfgang, via OpenGameArt) and effects (<a href="https://kenney.nl">Kenney</a>) are this page's own. Volume at 0 turns either off.</p>
           </div>

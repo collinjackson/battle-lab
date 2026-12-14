@@ -33,11 +33,30 @@ const coKey = (co) => String(co ?? '').toLowerCase().replace(/[^a-z]/g, '');
 const CC0_MUSIC = { 'cc0-march': 'toy-soldiers', 'cc0-retro': 'retro-level-1' };
 const CC0_POWER = 'battle-loop';
 
+// The Endless soundtrack (synth-only tracks made for this page, CC0; see web/music/cc0's README):
+// each CO gets one of eight themes, picked to suit them, plus one theme per kind of power.
+const ENDLESS = ['march', 'front-line', 'iron-will', 'air-command', 'naval-tide', 'night-recon', 'desert-ops', 'supply-lines'];
+const ENDLESS_CO = {
+  andy: 0, kanbei: 0, olaf: 0, jake: 1, sami: 1, grit: 1, jess: 1, max: 2, grimm: 2, sturm: 2, jugger: 2,
+  vonbolt: 2, flak: 2, eagle: 3, sensei: 3, rachel: 3, drake: 4, javier: 4, sonja: 5, adder: 5, kindle: 5,
+  lash: 6, koal: 6, hawke: 6, colin: 7, hachi: 7, nell: 7, sasha: 7,
+};
+function endlessTheme(c) {
+  let i = ENDLESS_CO[c];
+  if (i === undefined) { i = 0; for (const ch of c) i = (i * 31 + ch.charCodeAt(0)) % ENDLESS.length; }   // a CO not listed
+  return `endless-${ENDLESS[i]}`;
+}
+
 /** The theme's URL for a CO (power: null | 'cop' | 'scop'), on soundtrack 'DS' or 'AW2' (the
- *  Music Player's), or 'cc0-march' / 'cc0-retro' (the page's own: the same for every CO). */
+ *  Music Player's), 'cc0-march' / 'cc0-retro' (the same for every CO), or 'cc0-endless' (a
+ *  theme per CO, and one per kind of power). */
 export function themeURL(co, power = null, game = 'DS') {
   const c = coKey(co);
   if (!c) return null;
+  if (game === 'cc0-endless') {
+    const f = power === 'scop' ? 'endless-super-co-power' : power ? 'endless-co-power' : endlessTheme(c);
+    return new URL(`music/cc0/${f}.mp3`, import.meta.url).href;
+  }
   if (CC0_MUSIC[game]) return new URL(`music/cc0/${power ? CC0_POWER : CC0_MUSIC[game]}.mp3`, import.meta.url).href;
   let dir = game === 'AW2' && !DS_ONLY.has(c) ? 'aw2' : 'aw-ds';
   if (c === 'sturm') dir = 'aw2';

@@ -59,7 +59,8 @@ plays fine without it.
 - **Settings** (the gear):
   - Board: AWBW's art or libaw's, animated sprites, HP bars, the camera following the action.
   - Moves: Ghost Input-style arrows and cursor.
-  - Sound: volumes, and the Dual Strike or Advance Wars 2 soundtrack.
+  - Sound: volumes, and the soundtrack: Dual Strike, Advance Wars 2, or one of the page's own
+    CC0 soundtracks (March, Retro, or Endless, which gives each CO their own original theme).
   - Theme: System, Light or Dark; the five army themes (Orange Star, Blue Moon, Green Earth,
     Yellow Comet, Black Hole) or Auto (army to move), which follows the army whose turn it is; Nord
     and Tokyo Night. Alt+T switches between yours and System. Army themes and Dim map adapted from
