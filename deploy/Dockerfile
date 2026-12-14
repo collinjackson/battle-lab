@@ -5,6 +5,7 @@ WORKDIR /src
 COPY libaw/Cargo.toml libaw/Cargo.lock ./
 COPY libaw/crates crates
 COPY libaw/data data
+COPY libaw/metrics metrics
 RUN cargo build --release -p libaw-replay
 
 FROM python:3.13-slim-bookworm

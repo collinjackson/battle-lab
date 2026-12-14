@@ -19,6 +19,8 @@ CTX=$(mktemp -d)
 mkdir -p $CTX/libaw $CTX/app
 cp $LIBAW/Cargo.toml $LIBAW/Cargo.lock $CTX/libaw/
 rsync -a --exclude target $LIBAW/crates $LIBAW/data $CTX/libaw/
+# libaw compiles some lists in from metrics/ (e.g. map-edited-games.txt): copy it too (empty if absent).
+mkdir -p $CTX/libaw/metrics; [[ -d $LIBAW/metrics ]] && rsync -a $LIBAW/metrics/ $CTX/libaw/metrics/
 rsync -a --exclude __pycache__ $HERE/server $HERE/web $HERE/vendor $HERE/requirements.txt $CTX/app/
 cp ${0:A:h}/Dockerfile $CTX/
 if [[ -n ${BUILD_ONLY:-} ]]; then docker build -t $SVC $CTX; rm -rf $CTX; exit; fi
