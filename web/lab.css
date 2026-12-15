@@ -299,6 +299,12 @@ nav.pages a[aria-current="page"] { background: var(--panel); color: var(--ink); 
   nav.pages a > span[aria-hidden] { display: none; }   /* the Arena's 🤖 */
   header:has(nav.pages) h1 { font-size: 15px; }
 }
+/* Narrower than the header (360 and 390 px): the title steps aside (still read out), as on the
+   Campaign page, so the pages, the status dot, the speaker and the gear fit with no sideways scroll
+   (they ran up to 73 px past a 360 px screen, and the page zoomed out to fit). */
+@media (max-width: 413px) {
+  header:has(nav.pages) h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
 #arena-link { color: var(--muted); font-size: 12px; margin: 4px 0 8px; }
 #arena-link a { color: inherit; }
 @media (min-width: 901px) and (max-height: 800px) { #arena-link { display: none; } #market .meta { margin-bottom: 4px; } .xside #market .seats { min-height: 96px; } }

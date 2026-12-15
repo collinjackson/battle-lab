@@ -1,4 +1,4 @@
-// The order-book preview's page flow in a headless browser (phone and desktop): /arena?market=preview
+// The order-book preview's page flow in a headless browser (desktop, and phones at 360 and 390 px, tapping): /arena?market=preview
 // shows the Trade tab's ladder (the House labeled); another account offers 15 shares through the API;
 // a limit buy placed from the page's form takes the market maker up to that price, then the
 // 15 (book to book), and the rest waits in the book (a partial fill); it's cancelled from the page. The plain /arena page has no Trade tab and shows percentages, as before.
@@ -30,18 +30,12 @@ assert.ok(state.market?.status === 'open', 'an open market');
 assert.ok(state.book && ['prematch', 'live'].includes(state.phase));
 
 const browser = await chromium.launch({ headless: true });
-for (const [label, ctxOpts] of [['desktop', { viewport: { width: 1300, height: 900 } }], ['phone', { viewport: { width: 360, height: 800 }, hasTouch: true, isMobile: true }]]) {
+for (const [label, ctxOpts] of [['desktop', { viewport: { width: 1300, height: 900 } }], ['phone', { viewport: { width: 360, height: 800 }, hasTouch: true, isMobile: true }], ['phone390', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }]]) {
   const buyer = await signIn(`pb${label}${tag}`), seller = await signIn(`ps${label}${tag}`);
   const ctx = await browser.newContext(ctxOpts);
   const page = await ctx.newPage();
   const errors = [];
-  // On a phone, /arena's header overflows 360 px (an older layout issue), the page is zoomed out to fit,
-  // and Playwright's tap point can land off the button below the fold; there the click is sent directly.
-  const press = async (loc) => {
-    if (label !== 'phone') return loc.click();
-    await loc.evaluate((e) => e.scrollIntoView({ block: 'center' }));
-    return loc.dispatchEvent('click');
-  };
+  const press = (loc) => (label.startsWith('phone') ? loc.tap() : loc.click());   // a phone taps
   page.on('pageerror', (e) => errors.push(e.message));
   // The plain page first: unchanged (no Trade tab, odds in %).
   await page.goto(`${pageBase}/arena`);
@@ -88,8 +82,9 @@ for (const [label, ctxOpts] of [['desktop', { viewport: { width: 1300, height: 9
   const mine = me.account.open_orders.find((o) => o.price === px && o.outcome_id === out.id);
   assert.ok(mine && mine.filled >= 15 && mine.status === 'partial', JSON.stringify(me.account.open_orders));
   await page.locator('#mk-mine tr', { hasText: `${px}¢` }).waitFor({ timeout: 10000 });
-  // Nothing in the Bet pane sticks out of it, on a phone too. (The page's header overflows at 360 px
-  // on /arena already; that's not this pane's.)
+  // Nothing in the Bet pane sticks out of it, and the page doesn't scroll sideways (a phone too).
+  const side = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  assert.ok(side <= 0, `the page scrolls sideways by ${side}px`);
   const wide = await page.evaluate(() => { const box = document.getElementById('xbet').getBoundingClientRect();
     return [...document.querySelectorAll('#xbet *')].map((e) => e.getBoundingClientRect().right - box.right).reduce((a, b) => Math.max(a, b), 0); });
   assert.ok(wide <= 1, `the Bet pane overflows by ${wide}px`);
