@@ -449,7 +449,9 @@ th.num.sortable { padding-left: 10px; }
 /* The order-book preview (?market=preview): the Trade tab's ladder and form. */
 .mk-preview { font-size: 12px; color: var(--muted); border: 1px dashed var(--line); border-radius: 8px; padding: 4px 8px; margin: 0 0 8px; }
 .mk-outs { display: flex; flex-wrap: wrap; width: 100%; }
-.mk-outs button { flex: 1 1 40%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mk-outs button { flex: 1 1 40%; min-width: 0; display: flex; justify-content: center; gap: 4px; white-space: nowrap; }
+.mk-outs button span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.mk-outs button b { flex: none; }
 .mk-ladder { width: 100%; table-layout: fixed; font-size: 13px; font-variant-numeric: tabular-nums; border-collapse: collapse; }
 .mk-ladder th:nth-child(1), .mk-ladder td:nth-child(1) { width: 56px; } .mk-ladder th:nth-child(2) { width: 64px; } .mk-ladder th:nth-child(4) { width: 72px; }
 .mk-ladder tr[data-px] { cursor: pointer; } .mk-ladder tr[data-px]:hover { background: var(--chip); }

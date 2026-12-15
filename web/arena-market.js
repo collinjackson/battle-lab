@@ -161,7 +161,7 @@ function tradeParts() {
   const ob = books.find((o) => o.id === M.out);
   const names = new Map((m?.outcomes || []).map((o) => [o.id, o.name]));
   const outs = `<div class="seg mk-outs" role="group" aria-label="Side">${books.map((o) =>
-    `<button data-out="${o.id}" aria-pressed="${o.id === M.out}" title="${esc(o.name)}">${esc(o.name)} <b>${o.curve.toFixed(0)}¢</b></button>`).join('')}</div>`;
+    `<button data-out="${o.id}" aria-pressed="${o.id === M.out}" title="${esc(o.name)}"><span>${esc(o.name)}</span> <b>${o.curve.toFixed(0)}¢</b></button>`).join('')}</div>`;
   const open = a?.open_orders || [];
   const mine = !a ? '' : open.length ? `<table class="mk-trades mk-open"><thead><tr><th>Order</th><th class="num">Price</th><th class="num">Filled</th><th></th></tr></thead><tbody>` +
     open.map((o) => `<tr><td class="cut" title="${esc(names.get(o.outcome_id))}">${o.side === 'buy' ? 'Buy' : 'Sell'} ${esc(names.get(o.outcome_id) ?? '')}</td><td class="num">${o.price}¢</td>` +
