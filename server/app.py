@@ -332,6 +332,7 @@ class Hub:
             log("exhibition leaderboard: saved one unreadable:", e)
         self.exhibition_turns = {}         # that game's last board of each turn (its recap Short, at the end)
         self.market = None                 # the Arena Market (server/market.py): follows the exhibition boards
+        self.market_preview = None         # its order-book preview (docs/market-orderbook.md), if on
         self.recaps = recaps.Recaps(store)
         self.replays = replays.Replays(store, BIN)
         self.previews = previews.Previews(store, self.replays, LIBAW_WEB)
@@ -498,11 +499,13 @@ class Hub:
             for b in done + ([doc] if doc.get("over") else []):
                 if b and b.get("game") is not None and isinstance(b.get("turn"), int):
                     loop.run_in_executor(None, self._ex_turn_write, b)
-        if self.market:
+        for mkt in (self.market, self.market_preview):
+            if not mkt:
+                continue
             try:
-                await self.market.on_board(doc)
+                await mkt.on_board(doc)
             except Exception as e:
-                log("market:", type(e).__name__, e)
+                log(f"{mkt.name}:", type(e).__name__, e)
         if doc.get("over") and doc.get("game"):   # the game is over: its recap Short
             self.recaps.enqueue("arena", doc["game"], [self.exhibition_turns[t] for t in sorted(self.exhibition_turns)])
         await self.send(json.dumps({"type": "exhibition", "board": doc, "age": 0}))
@@ -805,6 +808,8 @@ async def start_background(app):
     extra = [asyncio.create_task(supervise("exhibition", lambda: hub.exhibition_loop(http)))] if EXHIBITION_FEED else []
     extra.append(asyncio.create_task(supervise("recaps", hub.recaps.run)))
     extra.append(asyncio.create_task(supervise("market", app["market"].save_loop)))
+    if hub.market_preview:
+        extra.append(asyncio.create_task(supervise("market-preview", hub.market_preview.save_loop)))
     if os.environ.get("EXHIBITION_ONLY"):
         # Only the exhibition feed: nothing from Battleground or AWBW (a local run, or a relay of its own).
         log("exhibition only: not following Battleground or AWBW")
@@ -1121,10 +1126,10 @@ async def config_js(r):
 async def cors(request, handler):
     """The page is served from elsewhere (Vercel): let it read the board and the season."""
     resp = await handler(request)
-    if request.path.endswith(".json") or request.path == "/health" or request.path.startswith(("/practice/bot/", "/practice/count", "/campaign/run", "/market/v1/")):
+    if request.path.endswith(".json") or request.path == "/health" or request.path.startswith(("/practice/bot/", "/practice/count", "/campaign/run", "/market/v1/", "/market/preview/v1/")):
         resp.headers["Access-Control-Allow-Origin"] = "*"
         if request.method == "OPTIONS":
-            resp.headers["Access-Control-Allow-Methods"] = "POST, GET, OPTIONS"
+            resp.headers["Access-Control-Allow-Methods"] = "POST, GET, DELETE, OPTIONS"
             resp.headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization"
     return resp
 
@@ -1205,6 +1210,11 @@ def make_app(store=None, background=True):
     # The Arena Market (server/market.py): play-money bets on the Arena game, Battleground's API under /market.
     app["hub"].market = market.Market(app["hub"].store, house=house_model(), log=log)
     market.routes(app, app["hub"].market, log=log)
+    # Its order-book preview (docs/market-orderbook.md): the same games, its own accounts and gold, at
+    # /market/preview/v1 and /arena?market=preview (unlisted). MARKET_PREVIEW=0 turns it off.
+    if os.environ.get("MARKET_PREVIEW", "1") != "0":
+        app["hub"].market_preview = market.Market(app["hub"].store, house=house_model(), log=log, name="market-preview", book_on=True)
+        market.routes(app, app["hub"].market_preview, log=log, prefix="/market/preview", target="preview")
     hosted_bot.routes(app)
     app["cstats"] = campaign_stats.CampaignStats(app["hub"].store, log=log)
     app.router.add_post("/practice/count", practice_count)

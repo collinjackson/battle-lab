@@ -29,6 +29,14 @@ RECENT_KEPT = 20
 ORDERS_KEPT = 50          # per account
 RATE_ORDERS, RATE_WINDOW = 20, 30.0   # 20 orders per 30 s per account, as Battleground
 WEEK = 7 * 86400
+# The order book (docs/market-orderbook.md), on a Book made with book_on=True.
+MIN_SHARES, MAX_SHARES = 1.0, 10000.0   # per limit order
+MAX_OPEN = 20                           # open limit orders per account per game
+SWEEP_STEPS = 500                       # the most curve-vs-resting-order fills after one change
+HOUSE_QUOTE = 500.0                     # shares in each House quote
+HOUSE_CAP = 2000.0                      # per game and side: the most the House buys via bids, and sells via asks
+HOUSE_HALF_SPREAD = 3                   # cents either side of the House's win chance
+TINY = 1e-9
 
 
 def now_iso(t=None):
@@ -65,6 +73,12 @@ def lmsr_sell_proceeds(q, b, k, shares):
     return lmsr_cost(q, b) - lmsr_cost(after, b)
 
 
+def lmsr_q_at_price(q, b, k, p):
+    """The q_k at which outcome k's price is p (the others held)."""
+    others = [x / b for i, x in enumerate(q) if i != k]
+    return b * (math.log(p / (1 - p)) + _lse(others))
+
+
 class OrderError(Exception):
     pass
 
@@ -76,8 +90,9 @@ def hash_token(tok):
 class Book:
     """Accounts, markets, positions, orders and results: everything the market counts."""
 
-    def __init__(self, data=None, clock=time.time):
+    def __init__(self, data=None, clock=time.time, book_on=False):
         self.clock = clock
+        self.book_on = book_on                          # limit orders and the House's quotes (docs/market-orderbook.md)
         d = data or {}
         self.next_user = d.get("next_user", 2)
         self.next_market = d.get("next_market", 1)
@@ -180,8 +195,11 @@ class Book:
         return lmsr_prices([o["q"] for o in m["outcomes"]], m["liquidity_b"]) if m else []
 
     def _led(self, uid):
-        return self.ledger.setdefault(uid, {"deposited": 0.0, "available": 0.0, "shares": {}, "cost": {},
-                                            "net_cost": 0.0, "staked": 0.0, "via_api": False})
+        led = self.ledger.setdefault(uid, {"deposited": 0.0, "available": 0.0, "shares": {}, "cost": {},
+                                           "net_cost": 0.0, "staked": 0.0, "via_api": False})
+        if self.book_on:
+            led.setdefault("locked", 0.0); led.setdefault("reserved", {})   # set aside by open bids and asks
+        return led
 
     def betting_power(self, uid):
         a = self.accounts[uid]
@@ -195,12 +213,15 @@ class Book:
             raise OrderError("rate limit: 20 orders per 30 s")
         r.append(t); self.rate[uid] = r
 
-    def trade(self, uid, side, outcome_id, amount=None, shares=None, all_=False, source=None, dry_run=False):
+    def trade(self, uid, side, outcome_id, amount=None, shares=None, all_=False, source=None, dry_run=False, curve_only=False):
         """Buy (by amount, or all) or sell (by shares, or all) for an account. Returns the fill as
-        Battleground's order result reads it. dry_run prices it and changes nothing."""
+        Battleground's order result reads it. dry_run prices it and changes nothing. With the book
+        on, it walks the book and the curve (_trade_routed) unless curve_only."""
         m = self.market
         if not m or m["status"] != "open":
             raise OrderError("market closed")
+        if self.book_on and not curve_only:
+            return self._trade_routed(uid, side, outcome_id, amount, shares, all_, source, dry_run)
         i, o = self._out(outcome_id)
         q = [x["q"] for x in m["outcomes"]]
         b = m["liquidity_b"]
@@ -287,12 +308,16 @@ class Book:
                 after = list(q); after[i] = want
                 cost = lmsr_cost(after, b) - lmsr_cost(q, b)
                 if cost >= 0.01:
-                    fills.append(self.trade(HOUSE_ID, "buy", o["id"], amount=cost))
+                    fills.append(self.trade(HOUSE_ID, "buy", o["id"], amount=cost, curve_only=True))
+        if self.book_on:
+            self._sweep()
         return fills
 
     def _settle(self, status, winner_key=None, reason=None):
         m = self.market
         t = self.clock()
+        for o in list(m.get("resting") or []):   # open orders first: their gold and shares come back
+            self._cancel_resting(o, "the game ended")
         win = next((o for o in m["outcomes"] if o["key"] == str(winner_key)), None) if status == "resolved" else None
         results = []
         for uid, led in self.ledger.items():
@@ -371,6 +396,9 @@ class Book:
                 "betting_power": self.betting_power(uid),
                 "market": {"market_id": m["id"], "deposited": led["deposited"], "available": led["available"]} if live and led else None,
                 "positions": positions, "recent_results": a.get("recent_results", [])}
+        if self.book_on:
+            acct["open_orders"] = [self._public_order(o) for o in (m.get("resting") or []) if o["user"] == uid] if live else []
+            acct["locked"] = led.get("locked", 0.0) if live and led else 0.0
         return {"account": acct, "key": self.key_info(uid), "account_updated_at": now_iso(self.clock())}
 
     def gold_board(self):
@@ -380,7 +408,8 @@ class Book:
                 continue
             led = self.ledger.get(uid)
             in_bets = sum(led["cost"].values()) if led else 0.0
-            rows.append({"user_id": uid, "username": a["username"], "gold": self.betting_power(uid), "in_bets": in_bets})
+            locked = led.get("locked", 0.0) if led and self.market and self.market["status"] == "open" else 0.0
+            rows.append({"user_id": uid, "username": a["username"], "gold": self.betting_power(uid) + locked, "in_bets": in_bets})
         rows.sort(key=lambda r: -r["gold"])
         rows = rows[:50]
         for i, r in enumerate(rows):
@@ -423,6 +452,8 @@ class Book:
             for o in self.orders.get(uid, []):
                 if o.get("client_id") == own_id:
                     return o, 200
+        if body.get("type") == "limit":
+            return self._place_limit_order(uid, body, own_id, source)
         side = body.get("side")
         order = {"id": own_id or f"o{self.next_order}", "client_id": own_id, "side": side,
                  "outcome_id": body.get("outcome_id"), "amount": body.get("amount"), "shares": body.get("shares"),
@@ -450,6 +481,454 @@ class Book:
             if o["id"] == oid:
                 return o
         return None
+
+    # ---------- the order book (docs/market-orderbook.md) ----------
+
+    def _place_limit_order(self, uid, body, own_id, source):
+        """POST /v1/orders with "type": "limit". Returns (order record, http status)."""
+        order = {"id": own_id or f"o{self.next_order}", "client_id": own_id, "type": "limit", "side": body.get("side"),
+                 "outcome_id": body.get("outcome_id"), "price": body.get("price"), "shares": body.get("shares"),
+                 "market_id": body.get("market_id"), "filled": 0.0, "remaining": 0.0, "status": "pending", "error": None,
+                 "created_at": now_iso(self.clock())}
+        self.next_order += 1
+        try:
+            if not self.book_on:
+                raise OrderError("limit orders aren't open on this market")
+            self._check_rate(uid)
+            if body.get("market_id") is not None and (not self.market or body["market_id"] != self.market["id"]):
+                raise OrderError("wrong market")
+            if not isinstance(order["outcome_id"], int):
+                raise OrderError("unknown outcome")
+            rest = self.place_limit(uid, order["outcome_id"], order["side"], order["price"], order["shares"], source, oid=order["id"])
+            order.update(self._public_order(rest))
+        except OrderError as e:
+            order["status"], order["error"] = "rejected", str(e)
+        order["updated_at"] = now_iso(self.clock())
+        lst = self.orders.setdefault(uid, [])
+        lst.insert(0, order); del lst[ORDERS_KEPT:]
+        return order, 200
+
+    def _public_order(self, o):
+        return {"id": o["id"], "type": "limit", "side": o["side"], "outcome_id": o["outcome_id"], "price": o["price"],
+                "shares": o["shares"], "filled": o["filled"], "remaining": o["shares"] - o["filled"],
+                "avg_price": (100 * o["paid"] / o["filled"]) if o["filled"] > TINY else None,
+                "status": o["status"], "house": o["user"] == HOUSE_ID, "created_at": o["created_at"]}
+
+    def _sync(self, o):
+        """Copy a resting order's progress to its owner's order record (GET /v1/orders)."""
+        for rec in self.orders.get(o["user"], []):
+            if rec["id"] == o["id"]:
+                rec.update(self._public_order(o)); rec["updated_at"] = now_iso(self.clock())
+                return
+
+    def _pay(self, uid, led, g):
+        """Gold out of an account for this game: the escrow first, then the balance (as a bet)."""
+        a = self.accounts[uid]
+        fe = min(led["available"], g)
+        led["available"] -= fe
+        a["balance"] -= g - fe
+        led["deposited"] += g - fe
+
+    @staticmethod
+    def _gain(led, key, n, cost):
+        led["shares"][key] = led["shares"].get(key, 0.0) + n
+        led["cost"][key] = led["cost"].get(key, 0.0) + cost
+        led["net_cost"] += cost; led["staked"] += cost
+
+    @staticmethod
+    def _lose(led, key, n, proceeds):
+        held = led["shares"].get(key, 0.0)
+        frac = min(1.0, n / held) if held > 0 else 1.0
+        led["cost"][key] = led["cost"].get(key, 0.0) * (1 - frac)
+        led["shares"][key] = held - n
+        if led["shares"][key] < TINY:
+            led["shares"].pop(key, None); led["cost"].pop(key, None)
+        led["available"] += proceeds
+        led["net_cost"] -= proceeds
+
+    @staticmethod
+    def _tidy(led, key=None):
+        """Float dust (1e-14) left after fills and cancels reads as zero."""
+        if abs(led.get("locked", 0.0)) < 1e-7:
+            led["locked"] = 0.0
+        if key is not None and abs(led.get("reserved", {}).get(key, 0.0)) < 1e-7:
+            led.get("reserved", {}).pop(key, None)
+
+    def _free_shares(self, led, key):
+        return led["shares"].get(key, 0.0) - led.setdefault("reserved", {}).get(key, 0.0)
+
+    def _plan(self, i, side, limit, shares=None, budget=None, skip=None):
+        """How a taker on outcome i fills, better price first: [("book", order, n, price) or
+        ("curve", n, gold)], and the curve's q after. side "buy": limit is the most it pays (0-1),
+        capped by shares or by budget (gold); "sell": the least it takes, capped by shares."""
+        m = self.market; b = m["liquidity_b"]
+        q = [o["q"] for o in m["outcomes"]]
+        oid = m["outcomes"][i]["id"]
+        other = "sell" if side == "buy" else "buy"
+        book = [o for o in m.get("resting") or [] if o["outcome_id"] == oid and o["side"] == other and o is not skip]
+        book.sort(key=(lambda o: (o["price"], o["seq"])) if side == "buy" else (lambda o: (-o["price"], o["seq"])))
+        left_sh = math.inf if shares is None else shares
+        left_g = math.inf if budget is None else budget
+        fills, k, used = [], 0, {}
+        for _ in range(10000):
+            if left_sh <= TINY or left_g <= 1e-7:
+                break
+            while k < len(book) and book[k]["shares"] - book[k]["filled"] - used.get(id(book[k]), 0.0) <= TINY:
+                k += 1
+            top = book[k] if k < len(book) else None
+            pc = lmsr_prices(q, b)[i]
+            if side == "buy":
+                if top and top["price"] / 100 <= pc + 1e-9 and top["price"] / 100 <= limit + 1e-9:
+                    px = top["price"] / 100
+                    n = min(top["shares"] - top["filled"] - used.get(id(top), 0.0), left_sh, left_g / px)
+                    fills.append(("book", top, n, px)); used[id(top)] = used.get(id(top), 0.0) + n
+                    left_sh -= n; left_g -= n * px
+                    continue
+                stop = min(limit, top["price"] / 100 if top else 1.0)
+                if pc >= stop - 1e-9:
+                    break
+                if stop >= 1.0:
+                    if budget is not None:
+                        n, cost = lmsr_buy_shares(q, b, i, left_g), left_g
+                    else:
+                        after = list(q); after[i] += left_sh
+                        n, cost = left_sh, lmsr_cost(after, b) - lmsr_cost(q, b)
+                else:
+                    after = list(q); after[i] = lmsr_q_at_price(q, b, i, stop)
+                    nmax, cmax = after[i] - q[i], lmsr_cost(after, b) - lmsr_cost(q, b)
+                    if budget is not None and cmax >= left_g:
+                        n, cost = lmsr_buy_shares(q, b, i, left_g), left_g
+                    elif nmax <= left_sh:
+                        n, cost = nmax, cmax
+                    else:
+                        after[i] = q[i] + left_sh
+                        n, cost = left_sh, lmsr_cost(after, b) - lmsr_cost(q, b)
+                if n <= TINY:
+                    break
+                fills.append(("curve", n, cost)); q[i] += n; left_sh -= n; left_g -= cost
+            else:
+                if top and top["price"] / 100 >= pc - 1e-9 and top["price"] / 100 >= limit - 1e-9:
+                    px = top["price"] / 100
+                    n = min(top["shares"] - top["filled"] - used.get(id(top), 0.0), left_sh)
+                    fills.append(("book", top, n, px)); used[id(top)] = used.get(id(top), 0.0) + n
+                    left_sh -= n
+                    continue
+                stop = max(limit, top["price"] / 100 if top else 0.0)
+                if pc <= stop + 1e-9:
+                    break
+                n = left_sh if stop <= 0 else min(left_sh, q[i] - lmsr_q_at_price(q, b, i, stop))
+                if n <= TINY:
+                    break
+                after = list(q); after[i] -= n
+                fills.append(("curve", n, lmsr_cost(q, b) - lmsr_cost(after, b))); q[i] -= n; left_sh -= n
+        return fills, q
+
+    def _fill_count(self, o, n, gold):
+        """A resting order filled by n shares for `gold` (the House's inventory counted too)."""
+        o["filled"] += n; o["paid"] += gold
+        if o["user"] == HOUSE_ID:
+            hq = self.market.setdefault("house_q", {"bought": {}, "sold": {}})
+            d = hq["bought" if o["side"] == "buy" else "sold"]
+            d[str(o["outcome_id"])] = d.get(str(o["outcome_id"]), 0.0) + n
+
+    def _apply(self, uid, i, side, fills, q_after):
+        """Carry out a plan for a taker: makers' sides, the curve's q. Returns (shares, gold) for the
+        taker, whose own gold and shares the caller moves."""
+        m = self.market
+        key = str(m["outcomes"][i]["id"])
+        tot_n = tot_g = 0.0
+        for f in fills:
+            if f[0] == "book":
+                _, o, n, px = f
+                mled = self._led(o["user"])
+                if o["side"] == "sell":      # the maker sells its set-aside shares
+                    mled["reserved"][key] = mled["reserved"].get(key, 0.0) - n
+                    self._lose(mled, key, n, n * px)
+                else:                        # the maker's set-aside gold buys
+                    mled["locked"] = mled.get("locked", 0.0) - n * px
+                    self._gain(mled, key, n, n * px)
+                self._tidy(mled, key)
+                self._fill_count(o, n, n * px)
+                if o["shares"] - o["filled"] <= TINY:
+                    o["status"] = "filled"; m["resting"].remove(o)
+                else:
+                    o["status"] = "partial"
+                self._sync(o)
+                tot_n += n; tot_g += n * px
+            else:
+                tot_n += f[1]; tot_g += f[2]
+        m["outcomes"][i]["q"] = q_after[i]
+        return tot_n, tot_g
+
+    def _log_trade(self, uid, i, shares, cost, before, source, via):
+        m = self.market; a = self.accounts[uid]; o = m["outcomes"][i]
+        t = {"id": self.next_trade, "user_id": uid, "username": a["username"], "is_bot": a.get("is_bot", False),
+             "source": source, "outcome_id": o["id"], "outcome_name": o["name"], "shares": shares, "cost": cost,
+             "price_at_trade": before, "via": via, "created_at": now_iso(self.clock())}
+        self.next_trade += 1
+        self.trades.insert(0, t); del self.trades[TRADES_KEPT:]
+
+    @staticmethod
+    def _via(fills):
+        kinds = {f[0] for f in fills}
+        return "book+curve" if len(kinds) > 1 else (kinds.pop() if kinds else "curve")
+
+    @staticmethod
+    def _fills_out(fills):
+        return [{"via": f[0], "shares": f[2] if f[0] == "book" else f[1],
+                 "price": f[3] if f[0] == "book" else (f[2] / f[1] if f[1] > TINY else None)} for f in fills]
+
+    def _trade_routed(self, uid, side, outcome_id, amount, shares, all_, source, dry_run):
+        """A market order with the book on: the same checks and answer as trade(), filled better
+        price first from the book and the curve."""
+        m = self.market
+        i, o = self._out(outcome_id)
+        key = str(outcome_id)
+        a = self.accounts[uid]
+        led = self._led(uid) if not dry_run else json.loads(json.dumps(self._led(uid)))
+        led.setdefault("reserved", {}); led.setdefault("locked", 0.0)
+        before = self.prices()[i]
+        if side == "buy":
+            power = a["balance"] + led["available"]
+            spend = power if all_ else amount
+            if not isinstance(spend, (int, float)) or not math.isfinite(spend) or spend <= 0:
+                raise OrderError("amount must be a positive number")
+            if spend > power + 1e-9:
+                raise OrderError("not enough gold")
+            spend = min(spend, power)
+            if spend < 0.01:
+                raise OrderError("not enough gold")
+            fills, q2 = self._plan(i, "buy", 1.0, budget=spend)
+        elif side == "sell":
+            held = self._free_shares(led, key)
+            if all_ and held <= TINY:
+                raise OrderError("not enough shares" + (" (they're in your open asks)" if led["reserved"].get(key, 0) > TINY else ""))
+            n = held if all_ else shares
+            if not isinstance(n, (int, float)) or not math.isfinite(n) or n <= 0:
+                raise OrderError("shares must be a positive number")
+            if n > held + 1e-9 or held <= 0:
+                raise OrderError("not enough shares" + (" (some are in your open asks)" if led["reserved"].get(key, 0) > TINY else ""))
+            fills, q2 = self._plan(i, "sell", 0.0, shares=min(n, held))
+        else:
+            raise OrderError("side must be buy or sell")
+        sh = sum(f[2] if f[0] == "book" else f[1] for f in fills)
+        g = sum(f[2] * f[3] if f[0] == "book" else f[2] for f in fills)
+        if dry_run:
+            if side == "buy":
+                fe = min(led["available"], g)
+                nb, led["available"], led["deposited"] = a["balance"] - (g - fe), led["available"] - fe, led["deposited"] + g - fe
+                self._gain(led, key, sh, g)
+            else:
+                nb = a["balance"]; self._lose(led, key, sh, g)
+            after = lmsr_prices(q2, m["liquidity_b"])
+        else:
+            self._apply(uid, i, side, fills, q2)
+            if side == "buy":
+                self._pay(uid, led, g); self._gain(led, key, sh, g)
+            else:
+                self._lose(led, key, sh, g)
+            if source == "api":
+                led["via_api"] = True
+            nb = a["balance"]
+            self._log_trade(uid, i, sh if side == "buy" else -sh, g if side == "buy" else -g, before, source, self._via(fills))
+            self._sweep()
+            after = self.prices()
+        result = {"trade": {"shares": sh if side == "buy" else -sh, "cost": g if side == "buy" else -g, "price_at_trade": before},
+                  "new_balance": nb, "new_market_balance": {"deposited": led["deposited"], "available": led["available"]},
+                  "new_position": {"outcome_id": outcome_id, "shares": led["shares"].get(key, 0.0)},
+                  "prices": {str(x["id"]): p for x, p in zip(m["outcomes"], after)}, "fills": self._fills_out(fills)}
+        if dry_run:
+            result["dry_run"] = True
+        return result
+
+    def place_limit(self, uid, outcome_id, side, price, shares, source=None, oid=None):
+        """A limit order: it fills what it can now (better price first), and the rest rests in the
+        book at `price` (whole cents). Returns the resting order's record (filled or not)."""
+        m = self.market
+        if not self.book_on:
+            raise OrderError("limit orders aren't open on this market")
+        if not m or m["status"] != "open":
+            raise OrderError("market closed")
+        i, o = self._out(outcome_id)
+        key = str(outcome_id)
+        if side not in ("buy", "sell"):
+            raise OrderError("side must be buy or sell")
+        if isinstance(price, bool) or not isinstance(price, (int, float)) or price != int(price) or not 1 <= price <= 99:
+            raise OrderError("price: whole cents from 1 to 99")
+        price = int(price)
+        if isinstance(shares, bool) or not isinstance(shares, (int, float)) or not math.isfinite(shares) or not MIN_SHARES <= shares <= MAX_SHARES:
+            raise OrderError(f"shares: from {MIN_SHARES:g} to {MAX_SHARES:,.0f}")
+        rest = m.setdefault("resting", [])
+        if uid != HOUSE_ID and sum(1 for x in rest if x["user"] == uid) >= MAX_OPEN:
+            raise OrderError(f"at most {MAX_OPEN} open orders per game")
+        a = self.accounts[uid]
+        led = self._led(uid)
+        led.setdefault("reserved", {}); led.setdefault("locked", 0.0)
+        px = price / 100
+        if side == "buy":
+            need = shares * px
+            if need > a["balance"] + led["available"] + 1e-9:
+                raise OrderError("not enough gold")
+            self._pay(uid, led, need); led["locked"] += need
+        else:
+            if shares > self._free_shares(led, key) + 1e-9:
+                raise OrderError("not enough shares")
+            led["reserved"][key] = led["reserved"].get(key, 0.0) + shares
+        m["seq"] = m.get("seq", 0) + 1
+        order = {"id": oid or f"L{m['seq']}", "user": uid, "outcome_id": outcome_id, "side": side, "price": price,
+                 "shares": float(shares), "filled": 0.0, "paid": 0.0, "seq": m["seq"], "status": "open",
+                 "source": source, "created_at": now_iso(self.clock())}
+        if source == "api":
+            led["via_api"] = True
+        self._take(order, i)
+        if order["shares"] - order["filled"] > TINY:
+            rest.append(order)
+        else:
+            order["status"] = "filled"
+        self._sweep()
+        return order
+
+    def _take(self, order, i):
+        """A limit order (new, or resting and crossed by the curve) trades as a taker up to its price."""
+        m = self.market
+        uid, key, side = order["user"], str(order["outcome_id"]), order["side"]
+        left = order["shares"] - order["filled"]
+        before = self.prices()[i]
+        fills, q2 = self._plan(i, side, order["price"] / 100, shares=left, skip=order)
+        if not fills:
+            return 0.0
+        led = self._led(uid)
+        n, g = self._apply(uid, i, side, fills, q2)
+        px = order["price"] / 100
+        if side == "buy":                 # paid from its set-aside gold; a better price gives the rest back
+            led["locked"] -= n * px
+            led["available"] += n * px - g
+            self._gain(led, key, n, g)
+        else:
+            led["reserved"][key] = led["reserved"].get(key, 0.0) - n
+            self._lose(led, key, n, g)
+        self._tidy(led, key)
+        self._fill_count(order, n, g)
+        order["status"] = "filled" if order["shares"] - order["filled"] <= TINY else "partial"
+        self._log_trade(uid, i, n if side == "buy" else -n, g if side == "buy" else -g, before, order.get("source"), self._via(fills))
+        self._sync(order)
+        return n
+
+    def _sweep(self):
+        """The curve never passes a resting order: a bid above the curve's price (or an ask below
+        it) trades with the curve, best price first, until nothing crosses."""
+        m = self.market
+        if not m or m["status"] != "open":
+            return
+        for _ in range(SWEEP_STEPS):
+            ps = self.prices()
+            idx = {o["id"]: i for i, o in enumerate(m["outcomes"])}
+            crossed = [o for o in m.get("resting") or []
+                       if (o["side"] == "buy" and o["price"] / 100 > ps[idx[o["outcome_id"]]] + 1e-9)
+                       or (o["side"] == "sell" and o["price"] / 100 < ps[idx[o["outcome_id"]]] - 1e-9)]
+            if not crossed:
+                return
+            o = min(crossed, key=lambda o: (-o["price"] if o["side"] == "buy" else o["price"], o["seq"]))
+            if self._take(o, idx[o["outcome_id"]]) <= TINY:
+                return
+            if o["shares"] - o["filled"] <= TINY and o in m["resting"]:
+                m["resting"].remove(o)
+
+    def _cancel_resting(self, o, why="cancelled"):
+        m = self.market
+        led = self._led(o["user"])
+        left = o["shares"] - o["filled"]
+        key = str(o["outcome_id"])
+        if o["side"] == "buy":
+            g = left * o["price"] / 100
+            led["locked"] = led.get("locked", 0.0) - g
+            led["available"] += g
+        else:
+            led.setdefault("reserved", {})[key] = led["reserved"].get(key, 0.0) - left
+        self._tidy(led, key)
+        o["status"] = "cancelled"; o["cancel_reason"] = why
+        if o in m.get("resting", []):
+            m["resting"].remove(o)
+        self._sync(o)
+
+    def cancel_order(self, uid, oid):
+        """Cancel what's left of an open order. Returns its record, or raises."""
+        m = self.market
+        self._check_rate(uid)
+        for o in (m.get("resting") or []) if m else []:
+            if o["id"] == oid and o["user"] == uid:
+                self._cancel_resting(o)
+                return self._public_order(o)
+        raise OrderError("no open order with that id")
+
+    def house_quote(self, probs):
+        """The House's quotes: a bid and an ask on every side around its win chances, within its
+        inventory limits for this game. Its old quotes are cancelled first."""
+        m = self.market
+        if not self.book_on or not m or m["status"] != "open":
+            return
+        for o in [o for o in m.get("resting") or [] if o["user"] == HOUSE_ID]:
+            self._cancel_resting(o, "requoted")
+        ps = [max(1e-6, float(probs.get(o["key"], 0.0))) for o in m["outcomes"]]
+        s = sum(ps); ps = [p / s for p in ps]
+        hq = m.setdefault("house_q", {"bought": {}, "sold": {}})
+        led = self._led(HOUSE_ID); led.setdefault("reserved", {}); led.setdefault("locked", 0.0)
+        for o, p in zip(m["outcomes"], ps):
+            if not m["status"] == "open":
+                return
+            key = str(o["id"])
+            bid, ask = math.floor(100 * p) - HOUSE_HALF_SPREAD, math.ceil(100 * p) + HOUSE_HALF_SPREAD
+            size = min(HOUSE_QUOTE, HOUSE_CAP - hq["bought"].get(key, 0.0))
+            if bid >= 1 and size >= MIN_SHARES:
+                self.place_limit(HOUSE_ID, o["id"], "buy", bid, size, "house")
+            size = min(HOUSE_QUOTE, HOUSE_CAP - hq["sold"].get(key, 0.0))
+            if ask <= 99 and size >= MIN_SHARES:
+                short = size - self._free_shares(led, key)
+                if short > TINY:
+                    self._mint_sets(HOUSE_ID, short)
+                self.place_limit(HOUSE_ID, o["id"], "sell", ask, size, "house")
+
+    def house_turn(self, probs):
+        """A turn's start: the House pulls its quotes, trades the curve to its read, quotes again."""
+        m = self.market
+        if self.book_on and m and m["status"] == "open":
+            for o in [o for o in m.get("resting") or [] if o["user"] == HOUSE_ID]:
+                self._cancel_resting(o, "requoted")
+        self.house_reprice(probs)
+        self.house_quote(probs)
+
+    def _mint_sets(self, uid, n):
+        """n complete sets: a share of every side for 1 gold each set (exactly one side pays)."""
+        m = self.market
+        led = self._led(uid)
+        self._pay(uid, led, n)
+        k = len(m["outcomes"])
+        for o in m["outcomes"]:
+            self._gain(led, str(o["id"]), n, n / k)
+        led["staked"] -= n   # a set is no bet
+
+    def public_book(self):
+        """Per side: the curve's price and the book's levels, in cents."""
+        m = self.market
+        if not m or not self.book_on:
+            return None
+        ps = self.prices()
+        out = []
+        for o, p in zip(m["outcomes"], ps):
+            sides = {}
+            for side in ("buy", "sell"):
+                lv = {}
+                for r in m.get("resting") or []:
+                    if r["outcome_id"] == o["id"] and r["side"] == side:
+                        x = lv.setdefault(r["price"], {"price": r["price"], "shares": 0.0, "orders": 0, "house": False})
+                        x["shares"] += r["shares"] - r["filled"]; x["orders"] += 1; x["house"] = x["house"] or r["user"] == HOUSE_ID
+                sides[side] = sorted(lv.values(), key=lambda x: -x["price"] if side == "buy" else x["price"])
+            out.append({"id": o["id"], "name": o["name"], "curve": 100 * p, "bids": sides["buy"], "asks": sides["sell"]})
+        return {"market_id": m["id"], "status": m["status"], "outcomes": out}
+
+    def open_orders(self):
+        m = self.market
+        return len(m.get("resting") or []) if m and m["status"] == "open" else 0
 
 
 # ---------- the Arena board: teams, outcomes and the House's input ----------
@@ -508,14 +987,17 @@ def stats(board):
 class Market:
     """The book, kept in the store and fed by the relay's Arena boards; serves /market/..."""
 
-    def __init__(self, store, house=None, log=print, page="https://battle-lab-pi.vercel.app/arena"):
+    def __init__(self, store, house=None, log=print, page="https://battle-lab-pi.vercel.app/arena", name="market", book_on=False):
+        """name: where it's saved (NAME/book.json). book_on: limit orders and the House's quotes
+        (the preview market, docs/market-orderbook.md)."""
         self.store, self.log, self.page = store, log, os.environ.get("MARKET_PAGE", page)
+        self.name, self.file = name, f"{name}/book.json"
         self.house = house               # board -> {team key: probability}, or None (no House)
         try:
-            data = json.loads(store.read("market/book.json") or "null")
+            data = json.loads(store.read(self.file) or "null")
         except Exception as e:
-            log("market: saved book unreadable:", e); data = None
-        self.book = Book(data)
+            log(f"{name}: saved book unreadable:", e); data = None
+        self.book = Book(data, book_on=book_on)
         self.board = None                # the newest Arena board
         self.turn = None                 # (game, turn) the House last priced
         self.dirty = False
@@ -547,14 +1029,14 @@ class Market:
                                                            "rules": ex.get("rules"), "teams": len(outs)})
                 self.turn = None
                 changed = True
-                self.log(f"market {b.market['id']}: opened for Arena game {game} ({len(outs)} outcomes)")
+                self.log(f"{self.name} {b.market['id']}: opened for Arena game {game} ({len(outs)} outcomes)")
             m = b.market
             self.board = doc
             if m["status"] == "open":
                 if doc.get("over"):
                     wk = winner_key(doc)
                     res = b.resolve(wk) if wk is not None else b.cancel("a draw")
-                    self.log(f"market {m['id']}: {res['status']}, winner {res['winning_outcome']}")
+                    self.log(f"{self.name} {m['id']}: {res['status']}, winner {res['winning_outcome']}")
                     changed = True
                 elif self.house and (game, doc.get("turn")) != self.turn:
                     # A new turn (or a new market): the House prices the board as the turn starts.
@@ -564,7 +1046,7 @@ class Market:
                     except Exception as e:
                         self.log("market: house model failed:", e); probs = None
                     if probs:
-                        b.house_reprice(probs)
+                        b.house_turn(probs)
                         changed = True
         if changed:
             await self.changed()
@@ -583,17 +1065,27 @@ class Market:
                 self.dirty = False
                 text = json.dumps(self.book.to_json(), separators=(",", ":"))
                 try:
-                    await loop.run_in_executor(None, self.store.write, "market/book.json", text)
+                    await loop.run_in_executor(None, self.store.write, self.file, text)
                 except Exception as e:
-                    self.dirty = True; self.log("market: book not saved:", e)
+                    self.dirty = True; self.log(f"{self.name}: book not saved:", e)
 
     # ---------- documents ----------
+
+    def phase(self):
+        """"prematch" until day 2 starts (or before a game's first move), then "live"; None when
+        no market is open. The page's simple bets close after pre-match; the API never does."""
+        m = self.book.market
+        if not m or m["status"] != "open":
+            return None
+        bd = self.board or {}
+        return "prematch" if (bd.get("day") or 1) <= 1 and not bd.get("over") else "live"
 
     def state(self):
         b = self.book
         m = b.market
         game = m and m.get("game")
-        return {"spectate_state": "MONITORING_GAME" if m and m["status"] == "open" else "WAITING",
+        extra = {"book": b.public_book(), "phase": self.phase()} if b.book_on else {}
+        return {**extra, "spectate_state": "MONITORING_GAME" if m and m["status"] == "open" else "WAITING",
                 "game": {"game_id": str(game), "game_url": self.page} if game is not None else None,
                 "market": b.public_market() if m and (m["status"] == "open" or m.get("resolved_at")) else None,
                 "trades": b.trades, "stats": stats(self.board) if self.board else None,
@@ -629,11 +1121,18 @@ def _sign(secret, text):
     return hmac.new(secret.encode(), text.encode(), hashlib.sha256).hexdigest()[:32]
 
 
-def routes(app, market, log=print):
-    """/market/v1/... (Battleground's routes) and /market/auth/... (Twitch sign-in)."""
-    app["market"] = market
-    P = "/market/v1"
-    secret = os.environ.get("MARKET_SECRET") or secrets.token_hex(16)
+def routes(app, market, log=print, prefix="/market", target=None):
+    """PREFIX/v1/... (Battleground's routes). The main market (target None) also serves
+    /market/auth/... (Twitch sign-in), which signs in to app["markets"][to] for ?to=NAME; another
+    market (target, e.g. "preview") is reached that way, with its own accounts and gold."""
+    markets = app.setdefault("markets", {})
+    markets[target or "main"] = market
+    if target is None:
+        app["market"] = market
+    P = prefix + "/v1"
+    secret_set = bool(os.environ.get("MARKET_SECRET"))
+    secret = os.environ.get("MARKET_SECRET") or app.get("market_secret") or secrets.token_hex(16)
+    app["market_secret"] = secret   # one signing key for every market's sign-in
     tw_id, tw_secret = os.environ.get("TWITCH_CLIENT_ID"), os.environ.get("TWITCH_CLIENT_SECRET")
     dev_login = os.environ.get("MARKET_DEV_LOGIN") == "1"
 
@@ -644,7 +1143,7 @@ def routes(app, market, log=print):
         return _json(market.state())
 
     async def health(r):
-        return _json({"box_alive": True, "state_updated_at": market.updated_at, "open_orders": 0})
+        return _json({"box_alive": True, "state_updated_at": market.updated_at, "open_orders": market.book.open_orders()})
 
     async def leaderboard(r):
         return _json(market.book.gold_board())
@@ -674,10 +1173,26 @@ def routes(app, market, log=print):
         async with market.lock:
             order, status = market.book.place(w[0], body, "api" if w[1] == "key" else "web")
         if status == 200:
-            if order.get("status") == "filled" and not order.get("dry_run"):
+            if order.get("status") in ("filled", "open", "partial") and not order.get("dry_run"):
                 await market.changed()
             await market.broadcast({"type": "order", "order": order}, only=w[0])
         return _json(order, status)
+
+    async def cancel_order(r):
+        w = auth(r)
+        if not w:
+            return _json({"error": "a key or a session is needed"}, 401)
+        async with market.lock:
+            try:
+                o = market.book.cancel_order(w[0], r.match_info["oid"])
+            except OrderError as e:
+                return _json({"error": str(e)}, 404 if "no open order" in str(e) else 429)
+        await market.changed()
+        await market.broadcast({"type": "order", "order": o}, only=w[0])
+        return _json(o)
+
+    async def book(r):
+        return _json({**(market.book.public_book() or {"market_id": None, "outcomes": []}), "updated_at": market.updated_at})
 
     async def list_orders(r):
         w = auth(r)
@@ -715,8 +1230,9 @@ def routes(app, market, log=print):
         await ws.prepare(r)
         w = auth(r)
         market.clients[ws] = w[0] if w else None
+        mine = [market.book._public_order(o) for o in (market.book.market or {}).get("resting") or [] if w and o["user"] == w[0]]
         await ws.send_str(json.dumps({"type": "hello", "state": market.state(), "state_updated_at": market.updated_at,
-                                      "box_alive": True, "keyed": bool(w), "open_orders": []}))
+                                      "box_alive": True, "keyed": bool(w), "open_orders": mine}))
         try:
             async for msg in ws:
                 if msg.type == WSMsgType.TEXT:
@@ -741,7 +1257,8 @@ def routes(app, market, log=print):
     async def twitch_start(r):
         if not (tw_id and tw_secret):
             return web.Response(status=503, text="Twitch sign-in isn't set up on this server.")
-        nonce = f"{int(time.time())}.{secrets.token_hex(8)}"
+        to = r.query.get("to") if r.query.get("to") in markets else "main"
+        nonce = f"{int(time.time())}.{secrets.token_hex(8)}.{to}"
         state_ = f"{nonce}.{_sign(secret, nonce)}"
         q = urllib.parse.urlencode({"client_id": tw_id, "redirect_uri": origin(r) + "/market/auth/twitch/callback",
                                     "response_type": "code", "scope": "", "state": state_})
@@ -755,35 +1272,39 @@ def routes(app, market, log=print):
             ok = ok and time.time() - int(parts[0].split(".")[0]) < 600
         except ValueError:
             ok = False
+        to = parts[0].split(".")[-1] if ok and parts[0].count(".") == 2 else "main"
+        mk = markets.get(to, market)
+        back = market.page + ("" if to == "main" else f"?market={to}")
         if not ok or not r.query.get("code"):
-            raise web.HTTPFound(market.page + "#market_error=signin")
+            raise web.HTTPFound(back + "#market_error=signin")
         async with ClientSession(timeout=ClientTimeout(total=15)) as http:
             async with http.post("https://id.twitch.tv/oauth2/token", data={
                     "client_id": tw_id, "client_secret": tw_secret, "code": r.query["code"],
                     "grant_type": "authorization_code", "redirect_uri": origin(r) + "/market/auth/twitch/callback"}) as resp:
                 tok = await resp.json() if resp.status == 200 else None
             if not tok or "access_token" not in tok:
-                raise web.HTTPFound(market.page + "#market_error=signin")
+                raise web.HTTPFound(back + "#market_error=signin")
             async with http.get("https://api.twitch.tv/helix/users", headers={
                     "Authorization": f"Bearer {tok['access_token']}", "Client-Id": tw_id}) as resp:
                 users = (await resp.json()).get("data") if resp.status == 200 else None
         if not users:
-            raise web.HTTPFound(market.page + "#market_error=signin")
+            raise web.HTTPFound(back + "#market_error=signin")
         u = users[0]
-        async with market.lock:
-            uid = market.book.account_for_twitch(u["id"], u.get("display_name") or u.get("login"))
-            sess = market.book.new_token(uid, "session")
-        await market.changed()
-        log(f"market: {u.get('login')} signed in (account {uid})")
-        raise web.HTTPFound(market.page + "#market_session=" + sess)
+        async with mk.lock:
+            uid = mk.book.account_for_twitch(u["id"], u.get("display_name") or u.get("login"))
+            sess = mk.book.new_token(uid, "session")
+        await mk.changed()
+        log(f"{mk.name}: {u.get('login')} signed in (account {uid})")
+        raise web.HTTPFound(back + "#market_session=" + sess)
 
     async def dev_signin(r):
         """Local testing only (MARKET_DEV_LOGIN=1): sign in as ?name=..."""
         name = (r.query.get("name") or "tester")[:25]
-        async with market.lock:
-            uid = market.book.account_for_twitch("dev:" + name, name)
-            sess = market.book.new_token(uid, "session")
-        await market.changed()
+        mk = markets.get(r.query.get("to") or "main", market)
+        async with mk.lock:
+            uid = mk.book.account_for_twitch("dev:" + name, name)
+            sess = mk.book.new_token(uid, "session")
+        await mk.changed()
         back = r.query.get("back") or market.page
         raise web.HTTPFound(back + "#market_session=" + sess)
 
@@ -801,6 +1322,28 @@ def routes(app, market, log=print):
     app.router.add_get(P + "/stream", stream)
     for path in (P + "/orders", P + "/key", P + "/logout", P + "/me"):
         app.router.add_route("OPTIONS", path, lambda r: web.Response(status=204))
+    if market.book.book_on:
+        app.router.add_get(P + "/book", book)
+        app.router.add_delete(P + "/orders/{oid}", cancel_order)
+        app.router.add_post(P + "/orders/{oid}/cancel", cancel_order)
+        app.router.add_route("OPTIONS", P + "/orders/{oid}", lambda r: web.Response(status=204))
+        app.router.add_route("OPTIONS", P + "/orders/{oid}/cancel", lambda r: web.Response(status=204))
+    if target is not None and secret_set:
+        # Testing the preview without Twitch: a session for "qa-NAME", for a bearer token derived
+        # from MARKET_SECRET (only the deployer can make it). Preview accounts only.
+        async def test_signin(r):
+            want = _sign(secret, "preview-test-signin")
+            if not hmac.compare_digest(_token(r) or "", want):
+                return _json({"error": "no"}, 403)
+            name = "qa-" + "".join(ch for ch in (r.query.get("name") or "tester") if ch.isalnum())[:20]
+            async with market.lock:
+                uid = market.book.account_for_twitch("qa:" + name, name)
+                sess = market.book.new_token(uid, "session")
+            await market.changed()
+            return _json({"session": sess, "user_id": uid})
+        app.router.add_post(prefix + "/auth/test", test_signin)
+    if target is not None:
+        return
     app.router.add_get("/market/auth/twitch", twitch_start)
     app.router.add_get("/market/auth/twitch/callback", twitch_callback)
     if dev_login:

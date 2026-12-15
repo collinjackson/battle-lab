@@ -446,3 +446,23 @@ th.num.sortable { padding-left: 10px; }
 .mk-lb th:first-child { width: 30px; } .mk-lb .num { width: 64px; }
 .mk-trades td.sold { font-style: italic; color: var(--muted); }
 .mk-trades td, .mk-lb td { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The order-book preview (?market=preview): the Trade tab's ladder and form. */
+.mk-preview { font-size: 12px; color: var(--muted); border: 1px dashed var(--line); border-radius: 8px; padding: 4px 8px; margin: 0 0 8px; }
+.mk-outs { display: flex; flex-wrap: wrap; width: 100%; }
+.mk-outs button { flex: 1 1 40%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mk-ladder { width: 100%; table-layout: fixed; font-size: 13px; font-variant-numeric: tabular-nums; border-collapse: collapse; }
+.mk-ladder th:nth-child(1), .mk-ladder td:nth-child(1) { width: 56px; } .mk-ladder th:nth-child(2) { width: 64px; } .mk-ladder th:nth-child(4) { width: 72px; }
+.mk-ladder tr[data-px] { cursor: pointer; } .mk-ladder tr[data-px]:hover { background: var(--chip); }
+.mk-ladder tr.ask td:first-child { color: var(--down); } .mk-ladder tr.bid td:first-child { color: var(--up); }
+.mk-ladder tr.mid td { border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); color: var(--muted); font-size: 12px; padding: 3px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mk-ladder tr.mid td:first-child { color: var(--ink); font-weight: 600; padding-right: 8px; }
+.mk-ladder td.num { padding-right: 8px; }
+.mk-depth i { display: block; height: 8px; border-radius: 3px; opacity: .45; }
+.mk-ladder tr.ask .mk-depth i { background: var(--down); } .mk-ladder tr.bid .mk-depth i { background: var(--up); }
+.mk-tag { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mk-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0 4px; }
+.mk-form .seg { margin: 0; }
+.mk-form label { font-size: 13px; display: inline-flex; gap: 4px; align-items: center; }
+.mk-form input { width: 72px; font: inherit; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); }
+.mk-form .credit { flex-basis: 100%; margin: 0; }
+.mk-open .num:last-child { width: 64px; }

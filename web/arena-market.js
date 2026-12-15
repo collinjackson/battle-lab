@@ -2,12 +2,16 @@
 // game on the board. The odds, your gold and positions, buy and sell, recent trades, the last
 // result, the leaderboards and your API key. Signing in goes through Twitch on the relay, which
 // sends you back here with a session in the address's #fragment; the page keeps it in this browser.
+// ?market=preview (unlisted): the order-book preview (docs/market-orderbook.md), its own accounts and
+// gold, with prices in cents, a Trade tab (limit orders on a price ladder) and pre-match bets.
 import { esc, gold, RELAY } from './lab.js';
 
 const $ = (id) => document.getElementById(id);
-const API = RELAY + '/market/v1';
-const KEY = 'battle-lab-market-session';
-const M = { state: null, me: null, session: null, view: 'bet', lb: 'gold', amount: 50, busy: false, msg: '', ws: null, key: null };
+const PREVIEW = new URLSearchParams(location.search).get('market') === 'preview';
+const API = RELAY + (PREVIEW ? '/market/preview/v1' : '/market/v1');
+const KEY = PREVIEW ? 'battle-lab-market-preview-session' : 'battle-lab-market-session';
+const M = { state: null, me: null, session: null, view: 'bet', lb: 'gold', amount: 50, busy: false, msg: '', ws: null, key: null,
+  out: null, side: 'buy', price: '', shares: 100 };
 
 // A session handed back by the sign-in (or its error), then out of the address bar.
 {
@@ -18,7 +22,7 @@ const M = { state: null, me: null, session: null, view: 'bet', lb: 'gold', amoun
   try { M.session = localStorage.getItem(KEY); } catch {}
 }
 
-const pct = (p) => `${(100 * p).toFixed(1)}%`;
+const pct = (p) => PREVIEW ? `${(100 * p).toFixed(0)}¢` : `${(100 * p).toFixed(1)}%`;
 const signed = (n) => (n >= 0 ? '+' : '−') + gold(Math.abs(n));
 const authed = (opts = {}) => ({ ...opts, headers: { ...(opts.headers || {}), Authorization: `Bearer ${M.session}`, 'Content-Type': 'application/json' } });
 
@@ -44,13 +48,27 @@ async function order(body) {
   try {
     const r = await fetch(API + '/orders', authed({ method: 'POST', body: JSON.stringify({ ...body, market_id: M.state?.market?.id }) }));
     const o = await r.json();
-    if (o.status === 'filled') {
+    if (o.type === 'limit' && o.status !== 'rejected') {
+      M.msg = o.status === 'filled' ? `Filled: ${gold(o.filled)} shares at ${o.avg_price.toFixed(1)}¢ on average.`
+        : o.filled > 0 ? `Partly filled: ${gold(o.filled)} shares now; ${gold(o.remaining)} wait in the book at ${o.price}¢.`
+        : `Your order waits in the book: ${gold(o.remaining)} shares at ${o.price}¢.`;
+    } else if (o.status === 'filled') {
       const t = o.result.trade;
       M.msg = t.shares > 0 ? `Bought ${gold(t.shares)} shares for ${gold(t.cost)} gold.` : `Sold ${gold(-t.shares)} shares for ${gold(-t.cost)} gold.`;
+      if (PREVIEW && t.shares) M.msg += ` Average ${(100 * Math.abs(t.cost / t.shares)).toFixed(1)}¢ a share.`;
     } else M.msg = `Not done: ${o.error || 'try again'}.`;
   } catch { M.msg = 'Not done: the market didn’t answer.'; }
   M.busy = false;
-  await getMe(); draw();
+  await getMe(); draw(true);
+}
+
+async function cancelOrder(id) {
+  try {
+    const r = await fetch(API + '/orders/' + encodeURIComponent(id), authed({ method: 'DELETE' }));
+    const d = await r.json();
+    M.msg = r.ok ? `Cancelled: ${gold(d.remaining)} shares at ${d.price}¢.` : `Not cancelled: ${d.error || 'try again'}.`;
+  } catch { M.msg = 'Not cancelled: the market didn’t answer.'; }
+  await getMe(); draw(true);
 }
 
 async function newKey() {
@@ -81,7 +99,7 @@ function oddsHtml(m, mine) {
       <div class="mk-bar" role="img" aria-label="${esc(o.name)} ${pct(o.price)}"><i style="width:${(100 * o.price).toFixed(1)}%"></i></div>
       ${held ? `<div class="mk-held">You hold ${gold(held.shares)} shares, worth ${gold(held.current_value)} now (${signed(held.pnl)}).` +
         (open && M.session ? ` <button class="mk-link" data-sell="${o.id}">Sell all</button>` : '') + `</div>` : ''}
-      ${open && M.session ? `<button class="mk-buy" data-buy="${o.id}" ${M.busy ? 'disabled' : ''}>Bet ${M.amount === 'all' ? 'all' : gold(M.amount)} on ${esc(o.name)}</button>` : ''}
+      ${open && M.session && !(PREVIEW && M.state?.phase === 'live') ? `<button class="mk-buy" data-buy="${o.id}" ${M.busy ? 'disabled' : ''}>Bet ${M.amount === 'all' ? 'all' : gold(M.amount)} on ${esc(o.name)}</button>` : ''}
     </div>`;
   }).join('');
 }
@@ -113,24 +131,101 @@ function boardHtml() {
       `<td class="num">${gold_ ? gold(e.gold) : signed(e.pnl)}</td><td class="num">${gold_ ? gold(e.in_bets) : e.games}</td></tr>`).join('') + '</tbody></table>';
 }
 
-function draw() {
+// ---------- the order book (preview) ----------
+
+const VIA = { book: 'book', curve: 'market maker', 'book+curve': 'book + market maker' };
+
+function ladderHtml(ob) {
+  if (!ob) return '<p class="credit">No book right now.</p>';
+  const asks = ob.asks.slice(0, 8).reverse(), bids = ob.bids.slice(0, 8);
+  const most = Math.max(1, ...asks.map((x) => x.shares), ...bids.map((x) => x.shares));
+  const row = (x, cls) => `<tr class="${cls}" data-px="${x.price}" title="Use ${x.price}¢"><td class="num">${x.price}¢</td><td class="num">${gold(x.shares)}</td>` +
+    `<td class="mk-depth"><i style="width:${(100 * x.shares / most).toFixed(0)}%"></i></td><td class="mk-tag">${x.house ? 'House' : x.orders > 1 ? `${x.orders} orders` : ''}</td></tr>`;
+  return `<table class="mk-ladder"><thead><tr><th class="num">Price</th><th class="num">Shares</th><th></th><th></th></tr></thead><tbody>` +
+    (asks.length ? asks.map((x) => row(x, 'ask')).join('') : '<tr class="ask"><td colspan="4" class="credit">No one selling yet</td></tr>') +
+    `<tr class="mid"><td class="num">${ob.curve.toFixed(1)}¢</td><td colspan="3">market maker’s price (always trades)</td></tr>` +
+    (bids.length ? bids.map((x) => row(x, 'bid')).join('') : '<tr class="bid"><td colspan="4" class="credit">No one buying yet</td></tr>') + '</tbody></table>';
+}
+
+function costLine() {
+  const px = +M.price, n = +M.shares;
+  if (!(px >= 1 && px <= 99 && n >= 1)) return 'Price: whole cents, 1 to 99. Shares: at least 1.';
+  return M.side === 'buy' ? `Costs at most ${gold(px * n / 100)} gold (less if it fills at a better price); pays ${gold(n)} gold if this side wins.`
+    : `Gets at least ${gold(px * n / 100)} gold for ${gold(n)} of your shares.`;
+}
+
+function tradeParts() {
+  const st = M.state, m = st?.market, a = M.me?.account;
+  const books = st?.book?.outcomes || [];
+  if (!books.find((o) => o.id === M.out)) M.out = books[0]?.id ?? null;
+  const ob = books.find((o) => o.id === M.out);
+  const names = new Map((m?.outcomes || []).map((o) => [o.id, o.name]));
+  const outs = `<div class="seg mk-outs" role="group" aria-label="Side">${books.map((o) =>
+    `<button data-out="${o.id}" aria-pressed="${o.id === M.out}" title="${esc(o.name)}">${esc(o.name)} <b>${o.curve.toFixed(0)}¢</b></button>`).join('')}</div>`;
+  const open = a?.open_orders || [];
+  const mine = !a ? '' : open.length ? `<table class="mk-trades mk-open"><thead><tr><th>Order</th><th class="num">Price</th><th class="num">Filled</th><th></th></tr></thead><tbody>` +
+    open.map((o) => `<tr><td class="cut" title="${esc(names.get(o.outcome_id))}">${o.side === 'buy' ? 'Buy' : 'Sell'} ${esc(names.get(o.outcome_id) ?? '')}</td><td class="num">${o.price}¢</td>` +
+      `<td class="num">${gold(o.filled)}/${gold(o.shares)}</td><td class="num"><button class="mk-link" data-cancel="${esc(o.id)}">Cancel</button></td></tr>`).join('') + '</tbody></table>'
+    : '<p class="credit">No open orders.</p>';
+  const tape = (st?.trades || []).filter((t) => t.outcome_id === M.out).slice(0, 10);
+  const tapeHtml = tape.length ? `<table class="mk-trades"><thead><tr><th>Who</th><th class="num">Shares</th><th class="num">Price</th><th>With</th></tr></thead><tbody>` +
+    tape.map((t) => `<tr><td class="who" title="${esc(t.username)}">${esc(t.username)}</td><td class="num${t.shares < 0 ? ' sold' : ''}">${t.shares < 0 ? '−' : '+'}${gold(Math.abs(t.shares))}</td>` +
+      `<td class="num">${t.shares ? (100 * Math.abs(t.cost / t.shares)).toFixed(1) : '–'}¢</td><td class="cut">${esc(VIA[t.via] || 'market maker')}</td></tr>`).join('') + '</tbody></table>'
+    : '<p class="credit">No trades on this side yet.</p>';
+  return { outs, ladder: ladderHtml(ob), mine, tape: tapeHtml, ob, live: m?.status === 'open' };
+}
+
+function tradeHtml() {
+  const a = M.me?.account, p = tradeParts();
+  if (!p.live) return '<p class="meta">No market right now: trading opens when the next game starts.</p>';
+  const form = a ? `<form id="mk-form" class="mk-form" autocomplete="off">
+      <div class="seg" role="group" aria-label="Buy or sell"><button type="button" data-side="buy" aria-pressed="${M.side === 'buy'}">Buy</button><button type="button" data-side="sell" aria-pressed="${M.side === 'sell'}">Sell</button></div>
+      <label>Price <input name="price" type="number" inputmode="numeric" min="1" max="99" step="1" value="${esc(M.price)}" placeholder="¢"> ¢</label>
+      <label>Shares <input name="shares" type="number" inputmode="numeric" min="1" max="10000" step="1" value="${esc(M.shares)}"></label>
+      <button type="submit" class="mk-buy" ${M.busy ? 'disabled' : ''}>Place order</button>
+      <p class="credit" id="mk-cost">${costLine()}</p></form>`
+    : `<p class="mk-signin"><a class="mk-buy" href="${esc(RELAY)}/market/auth/twitch?to=preview">Sign in with Twitch to trade</a></p>`;
+  return `<div id="mk-outs">${p.outs}</div><div id="mk-ladder">${p.ladder}</div>${form}` +
+    (M.msg ? `<p class="mk-msg" role="status">${esc(M.msg)}</p>` : '') +
+    (a ? `<p class="meta mk-sub">Your open orders</p><div id="mk-mine">${p.mine}</div>` : '') +
+    `<p class="meta mk-sub">Last trades on this side</p><div id="mk-tape">${p.tape}</div>` +
+    '<p class="credit">A limit order fills at your price or better, from other people’s orders and the market maker, whichever is cheaper; what’s left waits in the book until it fills, you cancel it, or the game ends. Rows marked House are the House’s quotes, a few cents either side of its model’s odds. Tap a price to use it.</p>';
+}
+
+// A state push while you type: refresh the ladder, orders and trades, not the form.
+function drawTradeParts() {
+  const p = tradeParts();
+  if (!p.live || !$('mk-ladder')) return false;
+  $('mk-outs').innerHTML = p.outs; $('mk-ladder').innerHTML = p.ladder;
+  if ($('mk-mine')) $('mk-mine').innerHTML = p.mine;
+  $('mk-tape').innerHTML = p.tape;
+  return true;
+}
+
+function draw(full = false) {
   const box = $('xbet');
   if (!box) return;
+  if (PREVIEW && M.view === 'trade' && !full && box.contains(document.activeElement) && document.activeElement.tagName === 'INPUT' && drawTradeParts()) return;
   const st = M.state, m = st?.market, a = M.me?.account;
   const mine = new Map((a?.positions || []).map((p) => [p.outcome_id, p]));
-  const tabs = `<div class="seg" role="group" aria-label="Market">${[['bet', 'Bet'], ['boards', 'Leaderboard'], ['api', 'API']]
+  const tabs = `<div class="seg" role="group" aria-label="Market">${(PREVIEW ? [['bet', 'Bet'], ['trade', 'Trade'], ['boards', 'Leaderboard'], ['api', 'API']] : [['bet', 'Bet'], ['boards', 'Leaderboard'], ['api', 'API']])
     .map(([v, l]) => `<button data-view="${v}" aria-pressed="${M.view === v}">${l}</button>`).join('')}</div>`;
   let body = '';
   if (M.view === 'bet') {
     const who = a ? `<p class="meta mk-me"><span>${esc(a.username)}: <b>${gold(a.betting_power)}</b> gold to bet</span><button class="mk-link" id="mk-out">Sign out</button></p>`
-                  : `<p class="mk-signin"><a class="mk-buy" href="${esc(RELAY)}/market/auth/twitch">Sign in with Twitch to bet</a><span class="credit">Play money: you start with 1,000 gold and never drop below 100.</span></p>`;
-    const amounts = a && m?.status === 'open' ? `<div class="seg mk-amt" role="group" aria-label="How much">${[10, 50, 100, 250, 'all']
+                  : `<p class="mk-signin"><a class="mk-buy" href="${esc(RELAY)}/market/auth/twitch${PREVIEW ? '?to=preview' : ''}">Sign in with Twitch to bet</a><span class="credit">Play money: you start with 1,000 gold and never drop below 100.</span></p>`;
+    const amounts = a && m?.status === 'open' && !(PREVIEW && st.phase === 'live') ? `<div class="seg mk-amt" role="group" aria-label="How much">${[10, 50, 100, 250, 'all']
       .map((v) => `<button data-amt="${v}" aria-pressed="${M.amount === v}">${v === 'all' ? 'All in' : gold(v)}</button>`).join('')}</div>` : '';
-    const head = m ? `<p class="meta">${m.status === 'open' ? 'Who wins this game? Betting is open until it ends.' : m.status === 'resolved' ? 'This game is over.' : 'This game was cancelled: bets refunded.'}</p>`
+    const pre = PREVIEW && m?.status === 'open' ? (st.phase === 'prematch' ? 'Pre-match: bet before the fighting starts. These buttons close when day 2 starts; the Trade tab stays open all game.'
+      : 'Pre-match bets are closed for this game. You can still trade on the Trade tab until it ends.') : '';
+    const head = pre ? `<p class="meta">${pre}</p>` : m ? `<p class="meta">${m.status === 'open' ? 'Who wins this game? Betting is open until it ends.' : m.status === 'resolved' ? 'This game is over.' : 'This game was cancelled: bets refunded.'}</p>`
                    : '<p class="meta">No market right now: betting opens when the next game starts.</p>';
     body = who + head + (m ? amounts + oddsHtml(m, mine) : '') + (M.msg ? `<p class="mk-msg" role="status">${esc(M.msg)}</p>` : '') +
       '<p class="meta mk-sub">Recent bets</p>' + tradesHtml(st?.trades) + lastHtml(st?.last_result) +
+      (PREVIEW ? '<p class="credit">Prices are in cents: a share at 62¢ costs 0.62 gold and pays 100¢ (1 gold) if its side wins.</p>' : '') +
       '<p class="credit">A share pays 1 gold if its side wins. The House reprices the odds at each turn’s start from a public model of the board; between turns, only bets move them. Gold is play money: it can’t be bought, sold or cashed out.</p>';
+  } else if (M.view === 'trade') {
+    body = tradeHtml();
   } else if (M.view === 'boards') {
     body = boardHtml();
   } else {
@@ -141,12 +236,18 @@ function draw() {
         `<button class="mk-buy" id="mk-key">${k ? 'Make a new key (the old one stops working)' : 'Make a key'}</button>`
         : '<p class="credit">Sign in with Twitch (on Bet) to make a key.</p>');
   }
-  box.innerHTML = tabs + body;
+  const banner = PREVIEW ? '<p class="mk-preview">Preview: the order book. Its own play money, apart from the live market.</p>' : '';
+  box.innerHTML = banner + tabs + body;
 }
 
 $('xbet')?.addEventListener('click', (e) => {
+  const px = e.target.closest('tr[data-px]');
+  if (px) { M.price = px.dataset.px; M.side = px.classList.contains('ask') ? 'buy' : 'sell'; draw(true); return; }
   const t = e.target.closest('button'); if (!t) return;
-  if (t.dataset.view) { M.view = t.dataset.view; if (M.view === 'boards') boards(); draw(); return; }
+  if (t.dataset.view) { M.view = t.dataset.view; M.msg = ''; if (M.view === 'boards') boards(); draw(true); return; }
+  if (t.dataset.out) { M.out = +t.dataset.out; draw(true); return; }
+  if (t.dataset.side) { M.side = t.dataset.side; draw(true); return; }
+  if (t.dataset.cancel) { cancelOrder(t.dataset.cancel); return; }
   if (t.dataset.lb) { M.lb = t.dataset.lb; draw(); return; }
   if (t.dataset.amt) { M.amount = t.dataset.amt === 'all' ? 'all' : +t.dataset.amt; draw(); return; }
   if (t.dataset.buy) { const id = +t.dataset.buy; order(M.amount === 'all' ? { side: 'buy', outcome_id: id, all: true } : { side: 'buy', outcome_id: id, amount: M.amount }); return; }
@@ -154,13 +255,26 @@ $('xbet')?.addEventListener('click', (e) => {
   if (t.id === 'mk-out') { signOut(); return; }
   if (t.id === 'mk-key') { newKey(); return; }
 });
+$('xbet')?.addEventListener('input', (e) => {
+  if (e.target.name === 'price') M.price = e.target.value;
+  else if (e.target.name === 'shares') M.shares = e.target.value;
+  else return;
+  if ($('mk-cost')) $('mk-cost').textContent = costLine();
+});
+$('xbet')?.addEventListener('submit', (e) => {
+  if (e.target.id !== 'mk-form') return;
+  e.preventDefault();
+  const price = Number(M.price), shares = Number(M.shares);
+  if (!(Number.isInteger(price) && price >= 1 && price <= 99 && shares >= 1)) { M.msg = 'Price: whole cents, 1 to 99. Shares: at least 1.'; draw(true); return; }
+  order({ type: 'limit', side: M.side, outcome_id: M.out, price, shares });
+});
 
 // Live: the market's own socket (state on every trade and turn; with a session, our orders too).
 function connect() {
   if (M.ws) { const o = M.ws; M.ws = null; o.onclose = null; try { o.close(); } catch {} }
   const base = RELAY ? RELAY.replace(/^http/, 'ws') : (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host;
   let ws;
-  try { ws = M.ws = new WebSocket(base + '/market/v1/stream' + (M.session ? '?key=' + encodeURIComponent(M.session) : '')); } catch { return; }
+  try { ws = M.ws = new WebSocket(base + (PREVIEW ? '/market/preview/v1/stream' : '/market/v1/stream') + (M.session ? '?key=' + encodeURIComponent(M.session) : '')); } catch { return; }
   ws.onmessage = (e) => {
     let d; try { d = JSON.parse(e.data); } catch { return; }
     if ((d.type === 'hello' || d.type === 'state') && d.state) {

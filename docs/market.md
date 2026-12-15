@@ -81,7 +81,19 @@ seconds. API keys and sessions are kept only as SHA-256 hashes.
 | `MARKET_SECRET` | Signs the sign-in's state. A random one is made at start if it's unset (a sign-in in progress across a restart then fails once). |
 | `MARKET_ORIGIN` | The relay's public origin, for the redirect URL (default: from the request). |
 | `MARKET_PAGE` | Where sign-in sends people back to (default `https://battle-lab-pi.vercel.app/arena`). |
-| `MARKET_DEV_LOGIN=1` | Local testing only: `/market/auth/dev?name=…` signs in without Twitch. |
+| `MARKET_DEV_LOGIN=1` | Local testing only: `/market/auth/dev?name=…` signs in without Twitch (`&to=preview` for the preview). |
+| `MARKET_PREVIEW=0` | Turns off the order-book preview (below). It's on by default. |
+
+## The order-book preview
+
+Limit orders, a price ladder per side and the House's quotes, on top of the market maker: the design is
+[market-orderbook.md](market-orderbook.md). Until it's switched on for the market above, it runs as a
+separate preview market that follows the same Arena games with its own accounts and play money: the
+same API under `/market/preview/v1`, plus `GET /book`, limit orders and `DELETE /orders/{id}`, and the
+page at `/arena?market=preview` (unlisted). Sign-in is the same Twitch sign-in (`/market/auth/twitch?to=preview`).
+Its book is saved as `market-preview/book.json`. For testing it without Twitch,
+`POST /market/preview/auth/test?name=…` with a bearer token made from `MARKET_SECRET` (an HMAC; see
+`server/market.py`) gives a session for a `qa-` account; it is off when `MARKET_SECRET` isn't set.
 
 Locally:
 
