@@ -2,8 +2,10 @@
 """Build web/awbw-water.json: where every AWBW tile sits on its terrain sprite sheet
 (terrain/terrain_spritesheet.png), per weather (clear, rain, snow), read from AWBW's
 terrain/tilesets.js as text (never run): the joined seas and custom shoals, and every tile's rain
-and snow version. libaw's viewer draws those as clipped regions of the sheet, loaded straight
-from AWBW. Two requests to AWBW; rerun only if AWBW changes its sheet. The deploy
+and snow version. Also "mouths": the river mouths (waterfalls), which are only on AWBW's animated
+atlas (terrain/atlas/tilesets_ani.js; the first frame of each). libaw's viewer draws those as
+clipped regions of the sheets, loaded straight from AWBW. Four requests to AWBW; rerun only if
+AWBW changes its sheets. The deploy
 scripts run it when the file is missing. The file is AWBW's data, so it is never committed.
 
   python3 -I tools/awbw_water.py
@@ -32,9 +34,39 @@ def main():
         a = s.index(f"{weather}:{{"); b = s.index("}},", a) + 1   # keep the last entry's closing brace
         out["tiles"][weather] = {n: [int(x), int(y), int(w), int(h)] for n, x, y, w, h in
                                  re.findall(r"([a-z0-9]+):\{x:(\d+),y:(\d+),w:(\d+),h:(\d+)\}", s[a:b])}
+    out["mouths"] = mouths()
     f = Path(__file__).resolve().parent.parent / "web/awbw-water.json"
     f.write_text(json.dumps(out, separators=(",", ":")))
     print(f, width, height, {w: len(t) for w, t in out["tiles"].items()})
+
+
+# AWBW's river-mouth tile ids on its animated atlas, by the way the water runs (libaw art.js names them).
+MOUTHS = {315: "seariver-n", 316: "seariver-e", 317: "seariver-s", 318: "seariver-w"}
+
+
+def mouths():
+    """The river mouths' first frames on AWBW's animated aw2 atlas, per weather, or None."""
+    try:
+        js = get("atlas/tilesets_ani.js").decode()
+        rects = [(int(x), int(y)) for x, y in re.findall(r"\{x:(\d+),y:(\d+),d:\d+,a:\d+\}", js[:js.index("];")])]
+        atlas = re.search(r'atlasSources=\["(terrain/atlas/atlas_aw2\.png[^"]*)"', js).group(1)
+        head = get(atlas.removeprefix("terrain/"), "bytes=0-23")
+        assert head[:8] == b"\x89PNG\r\n\x1a\n"
+        width, height = struct.unpack(">II", head[16:24])
+        t = js[js.index('"aw2":{atlas:0,tileMeta:{'):]
+        tiles = {}
+        for weather in ("clear", "rain", "snow"):
+            a = t.index(f"{weather}:{{"); blk = t[a:t.index("}}", a) + 1]
+            tiles[weather] = {}
+            for tid, name in MOUTHS.items():
+                m = re.search(r"\b%d:\{i:(\d+),n:\d+,d:\d+,s:(\d+)\}" % tid, blk)
+                if m:
+                    (x, y), size = rects[int(m.group(1))], int(m.group(2))
+                    tiles[weather][name] = [x, y, size >> 8, size & 255]
+        return {"sheet": SITE + atlas.removeprefix("terrain/"), "width": width, "height": height, "tiles": tiles}
+    except (OSError, ValueError, AttributeError, AssertionError) as e:
+        print("no river mouths:", e)
+        return None
 
 
 if __name__ == "__main__":
