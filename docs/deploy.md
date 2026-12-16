@@ -47,3 +47,11 @@ instead; `WIDTH`, `HEIGHT`, `FPS`, `VBITRATE`, `DISPLAY_NUM`, `PAGE_URL`, `MUSIC
 stdin) and starts the stream; `golive.sh stop` stops it. A second instance
 (`battlelab-stream@NAME`) reads `/etc/battlelab-stream-NAME.env` over it, so another view can run
 beside the first on its own display. ffmpeg's log (`journalctl -u battlelab-stream@main`) masks the key.
+
+Rebuilding the VM: on Hetzner Cloud (project battle-lab), make an Ubuntu 24.04 server labeled
+`app=battlelab-stream`. Give it the `battlelab-stream` SSH key (~/.ssh/battlelab_stream) and the
+`battlelab-stream-ssh` firewall, which lets in SSH only. Then run `deploy.sh` and `golive.sh` against its IP. The
+first one ran on a cx33 (4 vCPU, 8 GB; cpx21 is retired): at 30 fps and 2500k it used 57-61% CPU, with
+Chrome's software rendering taking about a core and ffmpeg another. If a smaller machine runs short, set `FPS=24` or
+`VBITRATE=2000k`. To check a change before going live, record to a file: set `OUTPUT` and `DURATION` in the env
+file, start the unit, copy the file back, and look at its frames and loudness (`ffmpeg -af ebur128`).
