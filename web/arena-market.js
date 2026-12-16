@@ -465,7 +465,7 @@ setInterval(async () => {
       connect();
     }
   } catch {}
-}, STREAM ? 15000 : 45000);
+}, document.documentElement.classList.contains('stream') ? 15000 : 45000);
 getMe().then(() => { draw(); agentLoad(); });
 // An agent's code waiting: open Bet, after any tab the page remembers (web/tab-memory.js) has opened.
 if (M.agent) { M.view = 'bet'; document.getElementById('xt-bet')?.click(); addEventListener('load', () => setTimeout(() => document.getElementById('xt-bet')?.click(), 200)); }
