@@ -249,32 +249,95 @@ def chat_result(lr, picks):
     chat_say(f"{name} won. Desk: " + ", ".join(parts) + ".")
 
 
+HOLD_MAX = int(os.environ.get("DESK_HOLD_MAX", "240"))   # seconds new picks wait for the last result
+
+
+def last_logged():
+    """The most recent game's picks from the log, so a restart neither bets nor posts again."""
+    try:
+        recs = [json.loads(l) for l in LOG.open()]
+    except (OSError, ValueError):
+        return None, []
+    if not recs:
+        return None, []
+    mid = recs[-1]["market_id"]
+    return mid, [r for r in recs if r["market_id"] == mid]
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--once", action="store_true", help="one round on the current game, then exit")
     ap.add_argument("--live", action="store_true", help="place real orders for seats with keys (default: dry run)")
     ap.add_argument("--chat", action="store_true", help="post picks and results in the channel's Twitch chat")
-    ap.add_argument("--poll", type=int, default=20, help="seconds between market checks")
+    ap.add_argument("--poll", type=int, default=8, help="seconds between market checks")
     a = ap.parse_args()
     api_key = os.environ.get("OPENROUTER_API_KEY") or keychain("openrouter-api-key")
     if not api_key:
         sys.exit("desk: no OpenRouter key (OPENROUTER_API_KEY or Keychain openrouter-api-key)")
-    budget, done, picked = Budget(), set(), {}
+    budget, done = Budget(), set()
+    # Chat order: a game's result always goes out before the next game's picks. unsettled holds the
+    # picks of games whose result hasn't been posted (in the order they opened); waiting holds picks
+    # placed but not yet posted, held until every earlier game's result is out (or HOLD_MAX passes).
+    unsettled, waiting = {}, {}
+    restore = last_logged()   # applied once the market is read: only if that game is still on
+    last_results_check = 0
     while True:
         status, state = http("GET", MARKET + "/v1/state", timeout=20)
-        m = (state or {}).get("market") if status == 200 else None
-        lr = (state or {}).get("last_result") or {}
-        if a.chat and lr.get("market_id") in picked:
-            chat_result(lr, picked.pop(lr["market_id"]))
+        if status != 200 or not state:
+            time.sleep(a.poll)
+            continue
+        m = state.get("market")
+        cur = m["id"] if m and m["status"] == "open" else None
+        lr = state.get("last_result") or {}
+        if restore:
+            rid, recs = restore
+            restore = None
+            if rid is not None and rid == cur:
+                done.add(rid)
+                unsettled[rid] = recs
+                print(f"desk: resuming market {rid} (already bet)")
+        # 1. Results: from last_result, or (for an older game it no longer shows) from /v1/results.
+        found = {}
+        if lr.get("market_id") in unsettled:
+            found[lr["market_id"]] = lr
+        stale = [k for k in unsettled if k != cur and k not in found]
+        if stale and time.time() - last_results_check > 30:
+            last_results_check = time.time()
+            _, res = http("GET", MARKET + "/v1/results", timeout=20)
+            for g in (res or {}).get("games", []):
+                if g.get("market_id") in stale:
+                    found[g["market_id"]] = g
+        for k in list(unsettled):
+            if k in found:
+                picks = unsettled.pop(k)
+                if k in waiting:   # never posted (the game ended first): skip both lines
+                    waiting.pop(k)
+                    print(f"desk: game {k} settled before its picks went out; skipping both")
+                elif a.chat:
+                    chat_result(found[k], picks)
+                    print(f"chat: result of market {k}")
+        # 2. A new game: bet now (the pre-match window is short), post later.
         if m and m["status"] == "open" and m["id"] not in done:
             _, res = http("GET", MARKET + "/v1/results", timeout=20)
             print(f"\n{m['title']} ({state.get('phase')})")
             picks = round_(api_key, state, (res or {}).get("games", []), budget, a.live)
             done.add(m["id"])
             if picks:
-                picked[m["id"]] = picks
-                if a.chat:
-                    chat_picks(m, picks)
+                unsettled[m["id"]] = picks
+                waiting[m["id"]] = (m, picks, time.time())
+        # 3. Post held picks once every earlier game's result is out.
+        for k in sorted(waiting):
+            wm, wpicks, since = waiting[k]
+            earlier = [e for e in unsettled if e < k and e not in waiting]
+            if earlier and time.time() - since < HOLD_MAX:
+                break
+            for e in earlier:   # its result never came in time: drop it rather than post it late
+                unsettled.pop(e, None)
+                print(f"desk: no result for market {e} after {HOLD_MAX}s; dropped")
+            waiting.pop(k)
+            if a.chat:
+                chat_picks(wm, wpicks)
+                print(f"chat: picks for market {k}")
         if a.once:
             return
         time.sleep(a.poll)
