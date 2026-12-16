@@ -107,6 +107,9 @@ def http(method, url, body=None, headers=None, timeout=60):
             return e.code, json.loads(e.read() or b"null")
         except ValueError:
             return e.code, None
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        print(f"http {method} {url}: {e}", flush=True)
+        return 0, None
 
 
 # ---------- what the models see ----------
