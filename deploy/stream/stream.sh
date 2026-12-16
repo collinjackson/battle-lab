@@ -13,7 +13,9 @@ PAGE=${PAGE_URL:-https://battlelab.tv/arena?stream=1}
 MUSIC=${MUSIC_DIR:-/opt/battlelab-stream/music}
 STATE=/var/lib/battlelab-stream/$INST
 mkdir -p "$STATE"
-MUSIC_GAIN=${MUSIC_GAIN:-1.0} SFX_GAIN=${SFX_GAIN:-1.0}   # the music is -20 LUFS, about 20 dB under the effects' peaks
+# The music is -20 LUFS; the effects run nearly all the time, so at full level (peaks near 0 dBFS, the mix
+# at -11 LUFS) they buried it. At 0.5 the effects peak around -6 dBFS and the mix sits near -15 LUFS.
+MUSIC_GAIN=${MUSIC_GAIN:-1.0} SFX_GAIN=${SFX_GAIN:-0.5}
 export DISPLAY=:$DISP
 # This instance's own PulseAudio, its default sink a null sink that ffmpeg records (SINK.monitor).
 SINK=bl_$INST
@@ -29,7 +31,7 @@ LIST=$STATE/playlist.txt
 : > "$LIST"
 for _ in $(seq 60); do ls "$MUSIC"/*.flac | shuf | sed "s/'/'\\\\''/g; s/.*/file '&'/" >> "$LIST"; done
 
-Xvfb ":$DISP" -screen 0 "${W}x${H}x24" -nocursor -nolisten tcp &
+Xvfb ":$DISP" -screen 0 "${W}x${H}x24" -nocursor -nolisten tcp 2>/dev/null &
 for _ in $(seq 50); do [[ -e /tmp/.X11-unix/X$DISP ]] && break; sleep 0.2; done
 pulseaudio -n --daemonize=no --exit-idle-time=-1 --disallow-exit --log-target=stderr --log-level=warning \
   -L "module-null-sink sink_name=$SINK rate=44100" -L "module-native-protocol-unix socket=${PULSE_SERVER#unix:}" &
