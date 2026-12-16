@@ -493,6 +493,17 @@ const cents = (p) => `${Math.round(100 * p)}¢`;
 const SIDE = ['#4f8cff', '#ff7a45', '#3fbf6a', '#d9b21c', '#a66bff', '#33b9ad'];
 // An outcome's colour: its first bot's army (exhibition.js publishes them), else a fixed palette.
 const sideColor = (o, i) => window.arenaArmies?.[String(o?.name ?? '').split(' + ')[0]] ?? SIDE[i % SIDE.length];
+// A team's colours, one per bot ("A + B" → both armies), for stripes; one colour for a 1v1 side.
+function sideColors(o, i) {
+  const cs = String(o?.name ?? '').split(' + ').map((n) => window.arenaArmies?.[n]).filter(Boolean);
+  return cs.length ? [...new Set(cs)] : [SIDE[i % SIDE.length]];
+}
+// Equal stripes of a team's colours, for a background or border-image.
+function sideStripes(o, i, dir = 'to bottom') {
+  const cs = sideColors(o, i);
+  if (cs.length === 1) return cs[0];
+  return `linear-gradient(${dir}, ${cs.map((c, k) => `${c} ${(100 * k / cs.length).toFixed(1)}% ${(100 * (k + 1) / cs.length).toFixed(1)}%`).join(', ')})`;
+}
 
 // A desk seat's name: the leaderboards' (the account as it is now) win over a past result's or trade's,
 // which keep the label the account had then (the desk bots were relabeled).
@@ -535,7 +546,7 @@ function qrSvg() {
 function oddsBar(label, outs, get) {
   const total = outs.reduce((n, o) => n + (get(o) ?? 0), 0) || 1;
   return `<div class="sx-bar"><small>${label}</small><div class="sx-track">` +
-    outs.map((o, i) => { const v = (get(o) ?? 0) / total; return `<i style="width:${(100 * v).toFixed(1)}%;background:${sideColor(o, i)}">${v >= 0.12 ? cents(v) : ''}</i>`; }).join('') +
+    outs.map((o, i) => { const v = (get(o) ?? 0) / total; return `<i style="width:${(100 * v).toFixed(1)}%;background:${sideStripes(o, i, 'to right')}">${v >= 0.12 ? cents(v) : ''}</i>`; }).join('') +
     '</div></div>';
 }
 
@@ -633,7 +644,9 @@ function streamDraw() {
     const what = !t ? '<span class="sx-muted">No pick yet</span>'
       : `<b>${esc(t.outcome_name)}</b> · ${t.shares < 0 ? 'sold ' : ''}${gold(Math.abs(t.cost))} gold at ${t.shares ? Math.round(100 * Math.abs(t.cost / t.shares)) : Math.round(100 * t.price_at_trade)}¢`;
     const side = t ? (M.state?.market?.outcomes || []).findIndex((o) => o.id === t.outcome_id) : -1;
-    return `<div class="sx-card"${side >= 0 ? ` style="border-color:${sideColor(M.state.market.outcomes[side], side)}"` : ''}><div class="sx-who"><b>${esc(s.label)}</b><small>${esc(s.username)}</small></div><div class="sx-pick">${what}</div>` +
+    const o = side >= 0 ? M.state.market.outcomes[side] : null;   // a team's pick shows every bot's colour
+    const edge = !o ? '' : sideColors(o, side).length > 1 ? `border-image:${sideStripes(o, side)} 1` : `border-color:${sideColor(o, side)}`;
+    return `<div class="sx-card"${edge ? ` style="${edge}"` : ''}><div class="sx-who"><b>${esc(s.label)}</b><small>${esc(s.username)}</small></div><div class="sx-pick">${what}</div>` +
       (t?.note ? `<div class="sx-note">“${esc(t.note)}”</div>` : '') + '</div>';
   }).join('');
   // Standings: gold and rank, profit over 24 h and 7 days.
