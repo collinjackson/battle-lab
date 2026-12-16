@@ -46,7 +46,7 @@ for (const [label, ctxOpts] of [['desktop', { viewport: { width: 1300, height: 9
   await page.locator('#xbet .mk-p').first().waitFor({ timeout: 20000 });
   assert.match(await page.locator('#xbet .mk-p').first().innerText(), /¢$/, 'prices in cents');
   assert.match(await page.locator('#xbet .mk-model').first().innerText(), /^Win model: \d+% to win$/, 'the model\'s odds, labeled');
-  await press(page.locator('#xbet button[data-view="trade"]'));
+  await press(page.locator('#xbet .seg button[data-view="trade"]'));
   await page.locator('#mk-ladder .mk-ladder').waitFor();
   assert.ok(await page.locator('#mk-ladder td.mk-tag', { hasText: 'House' }).count() >= 1, 'the House is labeled');
   // The seller buys a little of the first side and offers 15 shares just above the market maker.
@@ -86,16 +86,19 @@ for (const [label, ctxOpts] of [['desktop', { viewport: { width: 1300, height: 9
     return [...document.querySelectorAll('#xbet *')].map((e) => e.getBoundingClientRect().right - box.right).reduce((a, b) => Math.max(a, b), 0); });
   assert.ok(wide <= 1, `the Bet pane overflows by ${wide}px`);
   await page.screenshot({ path: `${process.env.SHOTS ?? '/tmp'}/market-book-${label}.png`, fullPage: false });
-  // Cancel from the page.
-  const cancel = page.locator(`#mk-mine button[data-cancel="${mine.id}"]`);
-  await cancel.evaluate((e) => e.scrollIntoView({ block: 'center' }));
-  await press(cancel);
-  await page.locator('#xbet .mk-msg', { hasText: 'Cancelled' }).waitFor({ timeout: 10000 });
+  // Cancel from the page (on a live game the curve can move through the order first and fill it: then there's nothing to cancel).
+  const still = (await call(buyer, '/me')).account.open_orders.some((o) => o.id === mine.id);
+  if (still) {
+    const cancel = page.locator(`#mk-mine button[data-cancel="${mine.id}"]`);
+    await cancel.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+    await press(cancel);
+    await page.locator('#xbet .mk-msg', { hasText: 'Cancelled' }).waitFor({ timeout: 10000 });
+  } else console.log(`market-book ${label}: the order filled (the market moved through it) before the cancel`);
   const after = await call(buyer, '/me');
   assert.equal(after.account.open_orders.length, 0);
   assert.equal(after.account.locked, 0);
   // Pre-match / live: the simple buttons follow the phase.
-  await press(page.locator('#xbet button[data-view="bet"]'));
+  await press(page.locator('#xbet .seg button[data-view="bet"]'));
   const phase = (await (await fetch(API + '/state')).json()).phase;
   assert.equal(await page.locator('#xbet button[data-buy]').count() > 0, phase === 'prematch', `buttons in phase ${phase}`);
   // Leave little behind: both sell what they hold.
