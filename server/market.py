@@ -104,6 +104,9 @@ def plain_text(x, most):
     return x or None
 
 
+HOUSE_PULL = 0.4   # each turn the House closes this share of the gap between the price and its win chances
+
+
 def hash_token(tok):
     return hashlib.sha256(tok.encode()).hexdigest()
 
@@ -525,7 +528,7 @@ class Book:
                         x = agg.setdefault(uid, {"games": 0, "won": 0, "staked": 0.0, "pnl": 0.0, "via_api": False})
                         x["games"] += 1; x["won"] += bool(won); x["staked"] += staked; x["pnl"] += pnl
                         x["via_api"] = x["via_api"] or bool(api)
-            rows = sorted(((u, x) for u, x in agg.items() if not self.accounts.get(u, {}).get("hidden")), key=lambda kv: -kv[1]["pnl"])
+            rows = sorted(((u, x) for u, x in agg.items() if u != HOUSE_ID and not self.accounts.get(u, {}).get("hidden")), key=lambda kv: -kv[1]["pnl"])   # the House is the market maker, not a bettor
             ents = []
             for i, (uid, x) in enumerate(rows[:500]):
                 a = self.accounts.get(uid, {})
@@ -1005,7 +1008,17 @@ class Book:
         if self.book_on and m and m["status"] == "open":
             for o in [o for o in m.get("resting") or [] if o["user"] == HOUSE_ID]:
                 self._cancel_resting(o, "requoted")
-        self.house_reprice(probs)
+        # Only part of the way to its read: bettors move the price too, so the market and the win model
+        # can disagree (Collin: "market and win model keep agreeing").
+        # The first turn opens the market at the House's read in full.
+        if m and m["status"] == "open" and m.get("house_turns", 0) > 0:
+            ps = self.prices()
+            part = {o["key"]: p + HOUSE_PULL * (float(probs.get(o["key"], p)) - p) for o, p in zip(m["outcomes"], ps)}
+        else:
+            part = probs
+        if m and m["status"] == "open":
+            m["house_turns"] = m.get("house_turns", 0) + 1
+        self.house_reprice(part)
         self.house_quote(probs)
 
     def _mint_sets(self, uid, n):

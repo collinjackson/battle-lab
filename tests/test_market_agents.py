@@ -301,3 +301,14 @@ def test_desk_picks_outlast_the_trades_list():
     assert all(t["user_id"] != bot for t in b.trades)
     desk = b.public_market()["desk"]
     assert [t["user_id"] for t in desk] == [bot] and desk[0]["outcome_id"] == b.market["outcomes"][0]["id"]
+
+
+def test_house_moves_part_way_after_the_first_turn():
+    b = mk.Book(clock=lambda: 1000.0)
+    b.open_market(1, "g", [("A", "Red"), ("B", "Blue")])
+    b.house_turn({"A": 0.6, "B": 0.4})
+    assert abs(b.prices()[0] - 0.6) < 1e-3                  # opens at the House's read
+    b.house_turn({"A": 0.9, "B": 0.1})
+    p = b.prices()[0]
+    assert abs(p - (0.6 + mk.HOUSE_PULL * 0.3)) < 0.02      # then closes only part of the gap
+    assert all(e["user_id"] != mk.HOUSE_ID for e in b.profit_board()["day"]["entries"])
