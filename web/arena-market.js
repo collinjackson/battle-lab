@@ -8,7 +8,7 @@
 // Agents: an agent signing in by code (docs/market.md "Agents") sends its person here with ?code=;
 // the code is kept across the Twitch sign-in, and Bet asks them to check it and approve. API lists
 // the agents approved, to revoke. Trades show "via <agent>" and the bettor's note, as text.
-import { esc, gold, RELAY } from './lab.js';
+import { esc, gold, RELAY, COS, meter, portrait } from './lab.js';
 
 const $ = (id) => document.getElementById(id);
 const API = RELAY + '/market/v1';
@@ -200,21 +200,45 @@ function oddsHtml(m, mine) {
   }).join('');
 }
 
+// An account's name: a labeled account (a desk bot: label "Sonnet 5.5", username "Claude") shows its
+// label as the title and its username small under it; any other, its username.
+const whoHtml = (x) => (x.label ? `<span class="mk-who2"><b>${esc(x.label)}</b><small>${esc(x.username)}</small></span>` : esc(x.username));
 function tradesHtml(trades) {
   if (!trades?.length) return '<p class="credit">No bets yet in this game.</p>';
   return `<table class="mk-trades"><thead><tr><th>Who</th><th>On</th><th class="num">Gold</th><th class="num">Odds</th></tr></thead><tbody>` +
-    trades.slice(0, 12).map((t) => `<tr><td class="who" title="${esc(t.username)}${t.label ? ` (${esc(t.label)})` : ''}">${esc(t.username)}` +
+    trades.slice(0, 12).map((t) => `<tr><td class="who" title="${esc(t.label ? `${t.label} (${t.username})` : t.username)}">${whoHtml(t)}` +
       `${t.via_agent ? ` <span class="mk-via">via ${esc(t.via_agent)}</span>` : t.source === 'api' ? ' <span title="Through the API">\u{1F916}</span>' : ''}</td>` +
       `<td class="cut" title="${esc(t.outcome_name)}">${esc(t.outcome_name)}</td><td class="num${t.shares < 0 ? ' sold' : ''}">${t.shares < 0 ? '−' : ''}${gold(Math.abs(t.cost))}</td>` +
       `<td class="num">${(100 * t.price_at_trade).toFixed(0)}%</td></tr>` +
       (t.note ? `<tr class="mk-note"><td colspan="4">“${esc(t.note)}”</td></tr>` : '')).join('') + '</tbody></table>';
 }
 
+// The game a result settled, and whether the board here has played it to its end yet: the market
+// settles when the runner's board says over, while this page's board is still playing that turn's
+// moves. lab.js says which game's end it has shown (window.arenaShownOver) and which game it's on.
+const resultGame = (r) => String(r?.title ?? '').match(/#(\d+)/)?.[1] ?? null;
+function resultShown(r) {
+  const g = resultGame(r), on = window.arenaBoardGame;
+  if (!g || window.arenaShownOver?.game === g) return true;
+  if (on && Number(on) > Number(g)) return true;   // the board has moved on to a later game
+  // No board yet, or one that never gets there (stuck, a tab in the background): not held for good.
+  return !on || Date.now() - Date.parse(r.resolved_at) > 180000;
+}
+// Why the game ended, from the result's reason (the board's over.message) and, for a properties
+// ending, its score (outcome name -> properties): {why: 'Day 20 limit', how: 'on properties, 29–20'}.
+function resultWhy(r) {
+  const reason = String(r?.reason ?? ''), day = reason.match(/^day limit \((\d+)\)/i)?.[1];
+  const sc = r?.score && typeof r.score === 'object' ? Object.entries(r.score).filter(([, n]) => Number.isFinite(n)) : [];
+  const w = r?.winning_outcome?.name;
+  sc.sort((a, b) => (b[0] === w) - (a[0] === w) || b[1] - a[1]);
+  return { why: day ? `Day ${day} limit` : reason, how: sc.length >= 2 ? `on properties, ${sc.map(([, n]) => n).join('–')}` : '' };
+}
 function lastHtml(r) {
   if (!r) return '';
-  const head = r.status === 'cancelled' ? 'Last game: a draw, every bet refunded.' : `Last game: ${esc(r.winning_outcome?.name ?? '?')} won.`;
-  const best = (r.results || []).filter((x) => x.user_id !== HOUSE).slice(0, 3).map((x) => `${esc(x.username)} ${signed(x.pnl)}`).join(', ');
-  return `<p class="credit">${head}${best ? ` ${best}.` : ''}</p>`;
+  const { why, how } = resultWhy(r);
+  const head = r.status === 'cancelled' ? `Last game: a draw${how ? ` ${how}` : ''}, every bet refunded.` : `Last game: ${esc(r.winning_outcome?.name ?? '?')} won${how ? ` ${how}` : ''}${why ? ` (${esc(why)})` : ''}.`;
+  const best = (r.results || []).filter((x) => x.user_id !== HOUSE).slice(0, 3).map((x) => `<span class="mk-res">${whoHtml(x)} <span class="${x.pnl >= 0 ? 'up' : 'down'}">${signed(x.pnl)}</span></span>`).join('');
+  return `<p class="credit">${head}</p>${best ? `<div class="mk-results">${best}</div>` : ''}`;
 }
 
 function boardHtml() {
@@ -225,7 +249,7 @@ function boardHtml() {
   if (!rows.length) return seg + '<p class="credit">Nobody yet.</p>';
   const gold_ = M.lb === 'gold';
   return seg + `<table class="mk-lb"><thead><tr><th class="num">#</th><th>Who</th><th class="num">${gold_ ? 'Gold' : 'Profit'}</th>${gold_ ? '<th class="num" title="What their bets on this game cost">In bets</th>' : '<th class="num">Games</th>'}</tr></thead><tbody>` +
-    rows.slice(0, 25).map((e, i) => `<tr><td class="num">${e.rank ?? i + 1}</td><td class="who" title="${esc(e.username)}">${esc(e.username)}${e.user_id === HOUSE ? ' <span title="The House">\u{1F3E6}</span>' : e.is_bot ? ` <span title="A bot${e.label ? `: ${esc(e.label)}` : ''}">\u{1F916}</span>` : e.via_api ? ' <span title="Trades through the API">\u{1F916}</span>' : ''}</td>` +
+    rows.slice(0, 25).map((e, i) => `<tr><td class="num">${e.rank ?? i + 1}</td><td class="who" title="${esc(e.label ? `${e.label} (${e.username})` : e.username)}">${whoHtml(e)}${e.user_id === HOUSE ? ' <span title="The House">\u{1F3E6}</span>' : e.is_bot ? ` <span title="A bot">\u{1F916}</span>` : e.via_api ? ' <span title="Trades through the API">\u{1F916}</span>' : ''}</td>` +
       `<td class="num">${gold_ ? gold(e.gold) : signed(e.pnl)}</td><td class="num">${gold_ ? gold(e.in_bets) : e.games}</td></tr>`).join('') + '</tbody></table>';
 }
 
@@ -318,10 +342,11 @@ function draw(full = false) {
       ? `<p class="mk-next"><b>Up next:</b> ${esc(m.title.replace(/^Arena game #\d+: /, ''))}<br>` +
         `<span id="mk-count">${countText()}</span></p><p class="meta">Pick a side before the first move: bets close when the game starts.</p>`
       : '<p class="meta">Pre-match betting closed at the first move. You can still trade on the <button class="mk-link" data-view="trade">Trade</button> tab until the game ends.</p>') : '';
-    const head = pre ? pre : m ? `<p class="meta">${m.status === 'open' ? 'Who wins this game? Betting is open until it ends.' : m.status === 'resolved' ? 'This game is over.' : 'This game was cancelled: bets refunded.'}</p>`
+    const held = m && m.status !== 'open' && st?.last_result?.market_id === m?.id && !resultShown(st.last_result);
+    const head = pre ? pre : m ? `<p class="meta">${m.status === 'open' ? 'Who wins this game? Betting is open until it ends.' : held ? 'The game is over: the board is playing its last moves.' : m.status === 'resolved' ? 'This game is over.' : 'This game was cancelled: bets refunded.'}</p>`
                    : '<p class="meta">No market right now: betting opens when the next game starts.</p>';
     body = agentHtml() + who + head + (m ? amounts + oddsHtml(m, mine) : '') + (M.msg ? `<p class="mk-msg" role="status">${esc(M.msg)}</p>` : '') +
-      '<p class="meta mk-sub">Recent bets</p>' + tradesHtml(st?.trades) + lastHtml(st?.last_result) +
+      '<p class="meta mk-sub">Recent bets</p>' + tradesHtml(st?.trades) + lastHtml(resultShown(st?.last_result) ? st?.last_result : null) +
       '<p class="credit">Prices are in cents: a share at 62¢ costs 0.62 gold and pays 100¢ (1 gold) if its side wins. “Win model” is the House’s public model of the board (it reads each turn’s start), not a price. The House trades the market toward it each turn; between turns, only bets move prices. Gold is play money: it can’t be bought, sold or cashed out.</p>';
   } else if (M.view === 'trade') {
     body = tradeHtml();
@@ -444,7 +469,12 @@ const SIDE = ['#4f8cff', '#ff7a45', '#3fbf6a', '#d9b21c', '#a66bff', '#33b9ad'];
 // An outcome's colour: its first bot's army (exhibition.js publishes them), else a fixed palette.
 const sideColor = (o, i) => window.arenaArmies?.[String(o?.name ?? '').split(' + ')[0]] ?? SIDE[i % SIDE.length];
 
-function seatSeen(x) { if (isSeat(x)) S.seats.set(x.user_id, { username: x.username, label: x.label }); }
+// A desk seat's name: the leaderboards' (the account as it is now) win over a past result's or trade's,
+// which keep the label the account had then (the desk bots were relabeled).
+function seatSeen(x, now = false) {
+  if (!isSeat(x) || (!now && S.seats.get(x.user_id)?.now)) return;
+  S.seats.set(x.user_id, { username: x.username, label: x.label, now });
+}
 
 function streamState() {
   const st = M.state, m = st?.market;
@@ -464,8 +494,8 @@ async function streamBoards() {
     const [g, p] = await Promise.all([fetch(API + '/leaderboard', { cache: 'no-store' }).then((r) => r.json()),
       fetch(API + '/leaderboard/profit', { cache: 'no-store' }).then((r) => r.json())]);
     S.gold = g.entries || []; S.profit = p;
-    for (const e of S.gold) seatSeen(e);
-    for (const w of ['day', 'week', 'all']) for (const e of p?.[w]?.entries || []) seatSeen(e);
+    for (const e of S.gold) seatSeen(e, true);
+    for (const w of ['day', 'week', 'all']) for (const e of p?.[w]?.entries || []) seatSeen(e, true);
   } catch {}
   streamDraw();
 }
@@ -484,18 +514,85 @@ function oddsBar(label, outs, get) {
     '</div></div>';
 }
 
+// The seats, as the board shows them (exhibition.js's window.arenaSeats, each step as it plays): one
+// row per bot with its army colour, CO portrait and meter, funds, income, units and army value, under
+// its team's line (team games) with the team's odds, the seat to move lit up.
+const PICS = new Map();   // CO -> portrait URL ('' while loading or none)
+function pic(co) {
+  if (!co) return '';
+  if (!PICS.has(co)) { PICS.set(co, ''); portrait(co).then((src) => { if (src) { PICS.set(co, src); streamSeats(); } }); }
+  return PICS.get(co);
+}
+const kGold = (n) => (Math.abs(n) >= 100000 ? `${Math.round(n / 1000)}k` : Math.abs(n) >= 10000 ? `${(n / 1000).toFixed(1).replace(/\.0$/, '')}k` : gold(n));
+function teamOdds(ps) {
+  const st = M.state, m = st?.market;
+  if (!m?.outcomes?.length || m.status !== 'open') return null;
+  const names = new Set(ps.map((p) => p.username));
+  const i = m.outcomes.findIndex((o) => String(o.name).split(' + ').some((n) => names.has(n)));
+  if (i < 0) return null;
+  const o = m.outcomes[i], model = (st.model || []).find((x) => x.outcome_id === o.id);
+  return { text: model ? `${Math.round(100 * model.p)}%` : cents(o.price), market: model ? cents(o.price) : '', color: sideColor(o, i) };
+}
+function streamSeats() {
+  const box = $('sx-seats'), A = window.arenaSeats;
+  if (!STREAM || !box) return false;
+  const teams = A?.teams?.filter((t) => t.players?.length) ?? [];
+  box.hidden = !teams.length;
+  if (!teams.length) return false;
+  const teamGame = teams.some((t) => t.players.length > 1);
+  // Once the board has played the game to its end, the winners are lit, not the seat that moved last.
+  const over = window.arenaShownOver && window.arenaShownOver.game === window.arenaBoardGame ? window.arenaShownOver : null;
+  const row = (p, odds) => {
+    const won = over?.winners?.map(String).includes(String(p.pid));
+    const on = over ? won : String(p.pid) === String(A.current), src = pic(COS[p.coId]);
+    const stats = [`+${kGold(p.income)}/day`, `${p.unitCount} unit${p.unitCount === 1 ? '' : 's'}`, `army ${kGold(p.armyValue ?? 0)}`,
+      p.properties != null ? `${p.properties} prop${p.properties === 1 ? '' : 's'}` : null].filter(Boolean).join(' · ');
+    return `<div class="sx-seat${on ? ' on' : ''}" style="--army:${p.army ?? 'var(--muted)'}">` +
+      `<span class="sx-pic">${src ? `<img src="${esc(src)}" alt="">` : ''}</span>` +
+      `<span class="sx-pn">${on && !over ? '<i class="sx-to" aria-label="To move">▶</i>' : ''}<b>${esc(p.username)}</b><small>${esc(COS[p.coId] ?? '')}</small>${won ? '<em class="sx-won">Wins</em>' : ''}</span>` +
+      `<span class="sx-funds">${gold(p.funds)}<small> G</small></span>` +
+      `<span class="sx-meter">${meter(p) || '<span class="sx-muted">No CO powers</span>'}</span>` +
+      (odds ? `<b class="sx-pct" style="color:${odds.color}" title="Win model">${odds.text}${odds.market ? `<small class="sx-mkt"> · ${odds.market}</small>` : ''}</b>` : '') +
+      `<span class="sx-st"><span class="sx-long">${stats}</span><span class="sx-short">+${kGold(p.income)}/day · ${p.unitCount} units</span></span></div>`;
+  };
+  box.innerHTML = teams.map((t, ti) => {
+    const odds = teamOdds(t.players);
+    if (!teamGame) return row(t.players[0], odds);
+    const sum = (f) => t.players.reduce((n, p) => n + (f(p) ?? 0), 0);
+    const props = t.players.every((p) => p.properties != null) ? ` · ${sum((p) => p.properties)} props` : '';
+    return `<div class="sx-team"><span>${t.players.map((p) => `<i style="background:${p.army ?? 'var(--muted)'}"></i>`).join('')}<b>Team ${esc(t.team ?? ti + 1)}</b>` +
+      `<small>${kGold(sum((p) => p.armyValue))} army · ${sum((p) => p.unitCount)} units${props}</small></span>` +
+      (odds ? `<b class="sx-pct" style="color:${odds.color}">${odds.text}${odds.market ? `<small class="sx-mkt"> · ${odds.market}</small>` : ''}</b>` : '') + '</div>' + t.players.map((p) => row(p, null)).join('');
+  }).join('');
+  return true;
+}
+// Shrink to fit 720 px (team games are tall), in this order: seat rows on two lines (each seat's army
+// value and properties are in its team's line), standings without the 7-day column and header, the
+// odds bars folded into the seat panel (model % and market price by each side), notes to one line,
+// then none, desk cards on one line, and last no standings. Desk cards and standings stay as long as they can.
+const FITS = ['fit1', 'fit2', 'fit3', 'fit4', 'fit5', 'fit6', 'fit7'];
+function streamFit() {
+  const sx = $('sx'); if (!sx) return;
+  sx.classList.remove(...FITS);
+  for (const c of FITS) { if (sx.scrollHeight <= sx.clientHeight + 1) break; sx.classList.add(c); }
+}
+
 function streamDraw() {
   if (!STREAM) return;
   const st = M.state, m = st?.market, stats = st?.stats;
   const open = m?.status === 'open';
+  const seated = streamSeats();
+  $('sx-title').hidden = seated;
   $('sx-title').textContent = m ? m.title.replace(/^Arena game #\d+: /, '') : 'Waiting for the next bot game…';
-  $('sx-day').textContent = open && st.phase !== 'prematch' && stats?.day ? `Day ${stats.day}${stats.maxDays ? ` of ${stats.maxDays}` : ''}` : open ? 'Up next' : '';
+  const day = open && st.phase !== 'prematch' && stats?.day ? `Day ${stats.day}${stats.maxDays ? ` of ${stats.maxDays}` : ''}` : open ? 'Up next' : '';
+  const map = seated ? window.arenaSeats?.map : null;   // with the seat panel up, the map goes by the day
+  $('sx-day').textContent = [day, map].filter(Boolean).join(' · ');
   // Odds: each side's name, then the win model's odds and the market's price as two stacked bars.
   if (m?.outcomes?.length) {
     const model = new Map((st.model || []).map((x) => [x.outcome_id, x.p]));
     const outs = m.outcomes;
-    $('sx-odds').innerHTML = `<div class="sx-names">${outs.map((o, i) => `<span style="--c:${sideColor(o, i)}"><i></i>${esc(o.name)}` +
-      `<b>${model.has(o.id) ? Math.round(100 * model.get(o.id)) + '%' : cents(o.price)}</b></span>`).join('')}</div>` +
+    $('sx-odds').innerHTML = (seated ? '' : `<div class="sx-names">${outs.map((o, i) => `<span style="--c:${sideColor(o, i)}"><i></i>${esc(o.name)}` +
+      `<b>${model.has(o.id) ? Math.round(100 * model.get(o.id)) + '%' : cents(o.price)}</b></span>`).join('')}</div>`) +
       (model.size ? oddsBar('Win model', outs, (o) => model.get(o.id)) : '') + oddsBar('Market', outs, (o) => o.price);
   } else $('sx-odds').innerHTML = '<p class="sx-muted">Odds open with the next game.</p>';
   // Desk cards: one per seat, its newest trade in this market.
@@ -517,11 +614,12 @@ function streamDraw() {
     const sp = (n) => (n == null ? '–' : `<span class="${n >= 0 ? 'up' : 'down'}">${signed(n)}</span>`);
     const rows = seats.map(([id, s]) => ({ s, e: g.get(id), d: pnl('day', id), w: pnl('week', id) }))
       .sort((a, b) => (a.e?.rank ?? 1e9) - (b.e?.rank ?? 1e9));
-    $('sx-stand').innerHTML = '<table><thead><tr><th>#</th><th>Desk</th><th class="num">Gold</th><th class="num">24 h</th><th class="num">7 days</th></tr></thead><tbody>' +
-      rows.map((r) => `<tr><td>${r.e?.rank ?? '–'}</td><td class="who">${esc(r.s.label)}</td><td class="num">${r.e ? gold(r.e.gold) : '–'}</td><td class="num">${sp(r.d)}</td><td class="num">${sp(r.w)}</td></tr>`).join('') +
+    $('sx-stand').innerHTML = '<table><thead><tr><th>#</th><th>Desk</th><th class="num">Gold</th><th class="num">24 h</th><th class="num wk">7 days</th></tr></thead><tbody>' +
+      rows.map((r) => `<tr><td>${r.e?.rank ?? '–'}</td><td class="who">${esc(r.s.label)}</td><td class="num">${r.e ? gold(r.e.gold) : '–'}</td><td class="num">${sp(r.d)}</td><td class="num wk">${sp(r.w)}</td></tr>`).join('') +
       '</tbody></table>';
   }
   streamStage();
+  streamFit();
 }
 
 // Over the board: the "betting open" banner (prematch) and the result card (just after a game).
@@ -536,21 +634,25 @@ function streamStage() {
     ban.innerHTML = `<div class="sx-qr">${qr}</div><div><small>Betting open</small><b>${left != null && left > 0 ? `Closes in ${clock(left)}` : 'Closes at the first move'}</b>` +
       `<span>Bet play gold at <b>battlelab.tv/arena</b></span></div>`;
   } else ban?.remove();
-  // Up to 150 s after a game, and never once the next game's first move is made.
+  // Once the board has played the game to its end, for 150 s, and never once the next game's first move is made.
   const nextLive = st?.market?.status === 'open' && st.market.id !== r?.market_id && !prematch();
-  const fresh = r?.resolved_at && Date.now() - Date.parse(r.resolved_at) < 150000 && !nextLive;
+  const since = window.arenaShownOver?.game === resultGame(r) ? Math.max(window.arenaShownOver.at, Date.parse(r?.resolved_at)) : Date.parse(r?.resolved_at);
+  const fresh = r?.resolved_at && resultShown(r) && Date.now() - since < 150000 && !nextLive;
   let card = $('sx-result');
   if (fresh) {
     if (!card) { card = document.createElement('div'); card.id = 'sx-result'; card.className = 'sx-result'; stage.appendChild(card); }
     const desk = (r.results || []).filter(isSeat);
     const next = st.market?.status === 'open' && st.market.id !== r.market_id ? st.market.title.replace(/^Arena game #\d+: /, '') : '';
-    card.innerHTML = `<small>Result</small><b>${r.status === 'cancelled' ? 'A draw: every bet refunded' : `${esc(r.winning_outcome?.name ?? '?')} win${/ \+ /.test(r.winning_outcome?.name ?? '') ? '' : 's'}`}</b>` +
-      (desk.length ? `<div class="sx-pnl">${desk.map((x) => `<span>${esc(x.label)} <span class="${x.pnl >= 0 ? 'up' : 'down'}">${signed(x.pnl)}</span></span>`).join('')}</div>` : '') +
+    const { why, how } = resultWhy(r);
+    card.innerHTML = `<small>Result${why ? ` · ${esc(why)}` : ''}</small><b>${r.status === 'cancelled' ? `A draw${how ? ` ${how}` : ''}` : `${esc(r.winning_outcome?.name ?? '?')} win${/ \+ /.test(r.winning_outcome?.name ?? '') ? '' : 's'}${how ? ` ${how}` : ''}`}</b>` +
+      (r.status === 'cancelled' ? '<p>Every bet refunded</p>' : '') +
+      (desk.length ? `<div class="sx-pnl">${desk.map((x) => `<span>${esc(S.seats.get(x.user_id)?.label ?? x.label)} <span class="${x.pnl >= 0 ? 'up' : 'down'}">${signed(x.pnl)}</span></span>`).join('')}</div>` : '') +
       (next ? `<p>Up next: ${esc(next)}</p>` : '');
   } else card?.remove();
   stage.classList.toggle('sx-has-result', !!fresh);
 }
 
+addEventListener('lab:shownover', () => draw());   // the last result waits for the board's end
 if (STREAM) {
   for (const id of ['sx', 'sx-foot']) $(id).hidden = false;
   const s = document.createElement('script');
@@ -560,6 +662,9 @@ if (STREAM) {
   document.head.appendChild(s);
   streamBoards();
   setInterval(streamBoards, 60000);
+  let seatsRaf = 0;   // the seats change with each step: redraw them (and refit) once a frame at most
+  addEventListener('arena:seats', () => { if (!seatsRaf) seatsRaf = requestAnimationFrame(() => { seatsRaf = 0; streamDraw(); }); });
+  addEventListener('lab:shownover', () => streamDraw());
   setInterval(streamStage, 1000);
   streamDraw();
 }

@@ -177,7 +177,7 @@ function star(size, frac, colour) {
     `<polygon points="${pts}" fill="none" stroke="rgba(0,0,0,.35)" stroke-width="1"/></svg>`;
 }
 // The CO meter as AWBW draws it: small stars up to the CO Power, big stars on to the Super.
-function meter(p) {
+export function meter(p) {
   const [cop, scop] = STARS[p.coId] ?? [0, 0];
   if (!cop || !p.coMaxPower) return '';
   const per = p.coMaxPower / cop, have = p.coPower ?? 0;
@@ -226,6 +226,7 @@ function ownCards(gs) {
       funds: p.funds, unitCount: mine.length, order: p.order,
       armyValue: mine.reduce((v, u) => v + ((UNITCOST[u.kind] ?? 0) * Math.ceil((u.hp?.hi ?? 100) / 10)) / 10, 0),
       income: blds.filter((b) => b && b.owner === p.id && !NOINCOME.has(b.terrain)).length * (gs.funds_per_property ?? 1000),
+      properties: blds.filter((b) => b && b.owner === p.id).length,
       coPower: p.meter, coMaxPower: p.cop_cost, coMaxSpower: p.scop_cost, coPowerOn: p.power,
       turnClock: CLOCK && String(CLOCK.pid) === String(p.id) ? CLOCK.left ?? null : null,
     };
@@ -470,7 +471,7 @@ const bgLater = (ms) => { clearTimeout(bgTimer); bgTimer = setTimeout(bgConnect,
 bgConnect();
 
 // Our relay: the board and the season.
-const BOARD = { key: '', raf: 0, t0: 0, doc: null, heard: -1, power: null, timers: [] };
+const BOARD = { key: '', raf: 0, t0: 0, doc: null, heard: -1, power: null, timers: [], movedAt: Date.now() };
 // What has played, by turn and step: a cut-in, sound or power theme plays once, however the board
 // is redrawn, extended or re-timed (better to skip ahead than to show something twice).
 const PLAYED = new Set();
@@ -513,7 +514,7 @@ function stepEffects(r, from, to) {
 // The portraits are AWBW's (aw2/ for AW2's COs, ds/ for Dual Strike's), linked, never copied.
 const AWBW_SITE = 'https://awbw.amarriner.com/';
 const portraits = new Map();
-function portrait(co) {
+export function portrait(co) {
   if (portraits.has(co)) return portraits.get(co);
   const file = String(co).toLowerCase().replace(/[^a-z]/g, '');
   const p = new Promise((ok) => {
@@ -597,11 +598,13 @@ function showBoard(doc, age = doc?.age ?? null) {
     return;
   }
   BOARD.next = null; BOARD.nextAt = null;
-  BOARD.doc = doc;
+  BOARD.doc = doc; BOARD.movedAt = Date.now();
   if (doc && !doc.none) followArmy(codeOf(doc.player, doc.countries?.[doc.player]));   // Theme: Auto (army to move)
   if (own) { BOARD.ownState = null; ownCards(); }
   else if (!state?.game) render();
   $('gameover').hidden = true;
+  window.arenaBoardGame = doc && !doc.none ? String(doc.game) : window.arenaBoardGame ?? null;   // the game the board is on
+  if (doc && !doc.none && String(doc.game) !== window.arenaShownOver?.game) shownOver(null);
   // Warm the cut-in's portraits: every CO in the game, so a power shows its face at once.
   for (const p of doc?.start?.players ?? []) if (p.co) portrait(p.co);
   for (const st of doc?.steps ?? []) if (st.type === 'power') portrait(st.co);
@@ -721,7 +724,7 @@ function showBoard(doc, age = doc?.age ?? null) {
           {   // the steps finished so far: the cards (own) and the commentary follow the board
             const done = r.segments.reduce((n, g) => (g.t1 <= at ? Math.max(n, g.step + 1) : n), 0);
             if (`${BOARD.key}:${done}` !== BOARD.prog) {
-              BOARD.prog = `${BOARD.key}:${done}`;
+              BOARD.prog = `${BOARD.key}:${done}`; BOARD.movedAt = Date.now();
               if (own) { BOARD.ownDone = done; const gs = r.stateBefore(done); if (gs) ownCards(gs); }
               // Where the board has got to: a page shows what goes with it (the commentary).
               dispatchEvent(new CustomEvent('lab:progress', { detail: { game: BOARD.doc?.game, turn: BOARD.doc?.turn, done } }));
@@ -758,9 +761,18 @@ function winners(d) {
   const names = (d.over?.winners ?? []).map((id) => d.names?.[id]).filter(Boolean);
   return names.length ? names.join(' & ') : null;
 }
+// window.arenaShownOver: the game whose end the board has actually played to (its last step shown),
+// for what waits on it (the stream's result card, the Bet pane's last result: the market settles
+// when the runner's board says over, while the board here is still playing that turn's moves).
+function shownOver(d) {
+  const was = window.arenaShownOver;
+  window.arenaShownOver = d ? { game: String(d.game), winners: d.over.winners ?? [], message: d.over.message ?? '', at: was && was.game === String(d.game) ? was.at : Date.now() } : null;
+  if ((was?.game ?? null) !== (window.arenaShownOver?.game ?? null)) dispatchEvent(new CustomEvent('lab:shownover', { detail: window.arenaShownOver }));
+}
 function gameOver() {
   const d = BOARD.doc, g = $('gameover');
-  if (!d?.over) { g.hidden = true; return; }
+  if (!d?.over) { g.hidden = true; if (d && !d.none && String(d.game) !== window.arenaShownOver?.game) shownOver(null); return; }
+  shownOver(d);
   const w = winners(d);
   g.querySelector('span').textContent = w ? `${w} win${d.over.winners.length > 1 ? '' : 's'}` : (d.over.message ?? '');
   g.style.setProperty('--army', ARMY[codeOf(d.over.winners?.[0], d.countries?.[d.over.winners?.[0]])] ?? '#f2b53a');
@@ -900,6 +912,22 @@ function arenaFetch(fresh = false) {
   }).catch(() => {});
 }
 if (EXHIB) setInterval(() => { if (!document.hidden) arenaFetch(); }, 30000);
+// ?stream=1, the 24/7 stream's kiosk: a self-check once a minute. If the relay's game or turn is ahead
+// of the board shown here and the board hasn't moved (a new board taken, or a step played) for 3
+// minutes, the page reloads. (Chrome once sat on an old game for many minutes, at ~1% CPU, while small
+// animations kept the screen-hash watchdog content; a queued newer board kept arenaFetch from stepping in.)
+if (EXHIB && document.documentElement.classList.contains('stream')) setInterval(() => {
+  fetch(RELAY + '/exhibition.json', { cache: 'no-store' }).then((r) => r.json()).then((d) => {
+    if (!d || d.none) return;
+    const b = BOARD.doc, idle = Date.now() - (BOARD.movedAt ?? 0);
+    const behind = !b || b.none || String(b.game) !== String(d.game) || Number(b.turn) < Number(d.turn);
+    if (behind && idle > 180000) {
+      console.warn(`battle-lab: stream self-check: the board shows ${b?.game ?? '-'} turn ${b?.turn ?? '-'}, the relay ${d.game} turn ${d.turn}, ` +
+        `and the board hasn't moved for ${Math.round(idle / 1000)} s: reloading`);
+      location.reload();
+    }
+  }).catch(() => {});
+}, 60000);
 // If the page still can't show the stream game's board after all that, start a fresh board first
 // (no reload: the sound, the commentary and the reader's place stay); only if that hasn't helped
 // within a few minutes, reload the page, at most once every 10 minutes (so a real outage doesn't

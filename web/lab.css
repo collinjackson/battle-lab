@@ -454,6 +454,13 @@ th.num.sortable { padding-left: 10px; }
 .mk-trades td, .mk-lb td { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mk-trades tr.mk-note td { white-space: normal; overflow-wrap: anywhere; color: var(--muted); font-style: italic; padding-top: 0; }
 .mk-via { font-size: 11px; color: var(--muted); }
+/* A labeled account (a desk bot): its label, its username small under it. */
+.mk-who2 { display: inline-flex; flex-direction: column; line-height: 1.2; vertical-align: middle; max-width: 100%; }
+.mk-who2 b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+.mk-who2 small { color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; }
+.mk-results { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; margin: -4px 0 8px; }
+.mk-res { display: inline-flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
+.mk-res .up { color: var(--up); } .mk-res .down { color: var(--down); }
 /* An agent's sign-in: the code to check, Approve and Deny. */
 .mk-agent { border: 1px solid var(--accent); border-radius: 10px; padding: 8px 12px; margin: 0 0 10px; }
 .mk-agent p { margin: 4px 0; overflow-wrap: anywhere; }
@@ -501,10 +508,12 @@ html.stream #stage.sx-has-result .gameover { display: none; }
 .sx { grid-area: side; min-height: 0; display: flex; flex-direction: column; gap: 9px; overflow: hidden; }
 .sx > section, .sx-title { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; margin: 0; }
 .sx-top { display: flex; align-items: baseline; justify-content: space-between; padding: 2px 2px 0; }
-.sx-brand { font-size: 20px; font-weight: 700; letter-spacing: -.01em; }
+.sx-brand { font-size: 22px; font-weight: 750; letter-spacing: -.01em; }
 .sx-brand b { color: var(--accent); }
-.sx-day { color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
-.sx-title { font-weight: 650; font-size: 16px; line-height: 1.3; }
+.sx-day { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-left: 12px; }
+.sx-brand { flex: none; }
+.sx-title { font-weight: 650; font-size: 16px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: none; }
+.sx-title[hidden] { display: none; }
 .sx-muted { color: var(--muted); margin: 0; }
 .sx-names { display: grid; gap: 3px; margin-bottom: 6px; }
 .sx-names > span { display: flex; align-items: center; gap: 7px; font-weight: 600; min-width: 0; }
@@ -543,3 +552,49 @@ html.stream #stage.sx-has-result .gameover { display: none; }
 .sx-result > b { display: block; font-size: 28px; line-height: 1.2; }
 .sx-pnl { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; margin-top: 6px; font-size: 14px; }
 .sx-result p { margin: 8px 0 0; color: #c8ccd6; font-size: 14px; }
+/* The stream's seat panel: one row per bot (army stripe, CO portrait, name and CO, funds; CO meter;
+   income, units, army value, properties), under its team's line in team games; the seat to move lit. */
+.sx-seats { display: grid; gap: 3px; padding: 6px 8px !important; }
+.sx-seats[hidden] { display: none; }
+.sx-team { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 3px 4px 0; font-size: 13px; }
+.sx-team > span { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.sx-team i { width: 9px; height: 9px; border-radius: 2px; align-self: center; margin-right: -4px; flex: none; }
+.sx-team b { margin-left: 4px; white-space: nowrap; }
+.sx-team small { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.sx-pct { font-size: 17px; font-variant-numeric: tabular-nums; }
+.sx-seat .sx-pct { grid-area: pct; text-align: right; font-size: 16px; line-height: 1.1; }
+.sx-seat { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; grid-template-areas: "pic pn funds" "pic meter pct" "pic st st";
+  column-gap: 8px; align-items: center; padding: 3px 7px 3px 5px; border-left: 4px solid var(--army); border-radius: 6px; line-height: 1.25; }
+.sx-seat.on { background: color-mix(in srgb, var(--army) 22%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--army) 60%, transparent); }
+.sx-pic { grid-area: pic; width: 40px; height: 40px; border-radius: 5px; background: color-mix(in srgb, var(--army) 35%, transparent); overflow: hidden; align-self: start; margin-top: 2px; }
+.sx-pic img { width: 100%; height: 100%; object-fit: cover; object-position: top; image-rendering: pixelated; display: block; }
+.sx-pn { grid-area: pn; display: flex; align-items: baseline; gap: 6px; min-width: 0; white-space: nowrap; }
+.sx-pn b { font-size: 15px; overflow: hidden; text-overflow: ellipsis; }
+.sx-pn small { color: var(--muted); font-size: 12px; }
+.sx-to { font-style: normal; color: var(--army); font-size: 11px; }
+.sx-won { font: 800 11px/1.4 system-ui, sans-serif; letter-spacing: .04em; text-transform: uppercase; color: #141821; background: #f2b53a; padding: 0 6px; border-radius: 4px; align-self: center; }
+.sx-funds { grid-area: funds; font-weight: 700; font-variant-numeric: tabular-nums; font-size: 15px; white-space: nowrap; }
+.sx-funds small { color: var(--muted); font-weight: 600; font-size: 11px; }
+.sx-meter { grid-area: meter; display: flex; align-items: center; gap: 6px; min-height: 19px; }
+.sx-meter .plabel { white-space: nowrap; font-size: 11px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; }
+.sx-meter .plabel.on { color: #fff; background: #d0452f; padding: 1px 6px; border-radius: 4px; }
+.sx-meter .sx-muted { font-size: 12px; }
+.sx-meter .stars svg[width="15"] { width: 12px; height: 12px; } .sx-meter .stars svg[width="20"] { width: 16px; height: 16px; }
+.sx-meter { min-height: 17px; }
+.sx-st { grid-area: st; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Too tall for 720 px (team games): arena-market.js streamFit adds these one at a time. */
+.sx-short { display: none; }
+.sx.fit1 .sx-seat { grid-template-columns: 30px minmax(0, 1fr) auto auto; grid-template-areas: "pic pn pn funds" "pic meter st pct"; column-gap: 6px; padding-top: 2px; padding-bottom: 2px; }
+.sx.fit1 .sx-pic { width: 30px; height: 30px; margin-top: 1px; }
+.sx.fit1 .sx-st { text-align: right; } .sx.fit1 .sx-long { display: none; } .sx.fit1 .sx-short { display: inline; }
+.sx.fit1 .sx-seat .sx-pct { margin-left: 6px; }
+.sx.fit2 .sx-stand { padding-top: 5px; padding-bottom: 5px; } .sx.fit2 .sx-stand thead, .sx.fit2 .sx-stand .wk { display: none; } .sx.fit2 .sx-stand td { padding: 0; }
+.sx-mkt { display: none; font-size: 12px; font-weight: 600; }
+.sx.fit3 .sx-odds { display: none; } .sx.fit3 .sx-mkt { display: inline; }
+.sx.fit4 .sx-note { -webkit-line-clamp: 1; }
+.sx.fit5 .sx-note { display: none; }
+.sx.fit6 .sx-desk { gap: 4px; }
+.sx.fit6 .sx-card { display: flex; gap: 8px; align-items: baseline; white-space: nowrap; }
+.sx.fit6 .sx-who { flex: none; } .sx.fit6 .sx-who small { display: none; }
+.sx.fit6 .sx-pick { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.sx.fit7 .sx-stand { display: none !important; }
