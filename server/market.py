@@ -431,6 +431,8 @@ class Book:
         self.last_result = {"market_id": m["id"], "title": m["title"], "status": status,
                             "winning_outcome": {"id": win["id"], "name": win["name"]} if win else None,
                             "resolved_at": now_iso(t), "results": [{k: r[k] for k in ("user_id", "username", "is_bot", "label", "via_api", "via_agent", "pnl")} for r in results]}
+        if status == "cancelled" and reason:   # "a draw", or why the game was cut short
+            self.last_result["cancelled"] = reason
         if end:   # why the game ended (end_summary): {"reason", "score"?}
             self.last_result.update(end)
         self.results.insert(0, {**self.last_result, "game_id": str(m["game"]), "results": results if status == "resolved" else []})

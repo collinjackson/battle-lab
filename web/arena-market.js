@@ -236,7 +236,7 @@ function resultWhy(r) {
 function lastHtml(r) {
   if (!r) return '';
   const { why, how } = resultWhy(r);
-  const head = r.status === 'cancelled' ? `Last game: a draw${how ? ` ${how}` : ''}, every bet refunded.` : `Last game: ${esc(r.winning_outcome?.name ?? '?')} won${how ? ` ${how}` : ''}${why ? ` (${esc(why)})` : ''}.`;
+  const head = r.status === 'cancelled' ? (r.cancelled && r.cancelled !== 'a draw' ? 'Last game: stopped before the end, every bet refunded.' : `Last game: a draw${how ? ` ${how}` : ''}, every bet refunded.`) : `Last game: ${esc(r.winning_outcome?.name ?? '?')} won${how ? ` ${how}` : ''}${why ? ` (${esc(why)})` : ''}.`;
   const best = (r.results || []).filter((x) => x.user_id !== HOUSE).slice(0, 3).map((x) => `<span class="mk-res">${whoHtml(x)} <span class="${x.pnl >= 0 ? 'up' : 'down'}">${signed(x.pnl)}</span></span>`).join('');
   return `<p class="credit">${head}</p>${best ? `<div class="mk-results">${best}</div>` : ''}`;
 }
@@ -644,7 +644,7 @@ function streamStage() {
     const desk = (r.results || []).filter(isSeat);
     const next = st.market?.status === 'open' && st.market.id !== r.market_id ? st.market.title.replace(/^Arena game #\d+: /, '') : '';
     const { why, how } = resultWhy(r);
-    card.innerHTML = `<small>Result${why ? ` · ${esc(why)}` : ''}</small><b>${r.status === 'cancelled' ? `A draw${how ? ` ${how}` : ''}` : `${esc(r.winning_outcome?.name ?? '?')} win${/ \+ /.test(r.winning_outcome?.name ?? '') ? '' : 's'}${how ? ` ${how}` : ''}`}</b>` +
+    card.innerHTML = `<small>Result${why ? ` · ${esc(why)}` : ''}</small><b>${r.status === 'cancelled' ? (r.cancelled && r.cancelled !== 'a draw' ? 'Game stopped early' : `A draw${how ? ` ${how}` : ''}`) : `${esc(r.winning_outcome?.name ?? '?')} win${/ \+ /.test(r.winning_outcome?.name ?? '') ? '' : 's'}${how ? ` ${how}` : ''}`}</b>` +
       (r.status === 'cancelled' ? '<p>Every bet refunded</p>' : '') +
       (desk.length ? `<div class="sx-pnl">${desk.map((x) => `<span>${esc(S.seats.get(x.user_id)?.label ?? x.label)} <span class="${x.pnl >= 0 ? 'up' : 'down'}">${signed(x.pnl)}</span></span>`).join('')}</div>` : '') +
       (next ? `<p>Up next: ${esc(next)}</p>` : '');
