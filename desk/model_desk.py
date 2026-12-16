@@ -246,7 +246,12 @@ def chat_result(lr, picks):
     for p in picks:
         pnl = p["gold"] / p["price"] - p["gold"] if p["outcome_id"] == win and p["price"] > 0 else -p["gold"]
         parts.append(f"{NAMES.get(p['seat'], p['seat'])} {'+' if pnl >= 0 else '-'}{abs(round(pnl))}")
-    chat_say(f"{name} won. Desk: " + ", ".join(parts) + ".")
+    why = ""
+    if lr.get("reason"):   # optional, e.g. "Day 20 limit: most properties", with a score per side
+        sc = lr.get("score") or {}
+        nums = "–".join(str(v) for v in sc.values()) if isinstance(sc, dict) and sc else ""
+        why = f" ({lr['reason']}{', ' + nums if nums else ''})"
+    chat_say(f"{name} won{why}. Desk: " + ", ".join(parts) + ".")
 
 
 HOLD_MAX = int(os.environ.get("DESK_HOLD_MAX", "240"))   # seconds new picks wait for the last result
