@@ -83,6 +83,10 @@ hooks.players = (seats, stats) => {
     }
   }
   panel.innerHTML = html.join('');
+  // Each bot's army colour by name, for the stream overlay's odds and desk cards (arena-market.js).
+  const armies = {};
+  for (const [, ps] of byTeam) for (const p of ps) armies[p.username] = ARMY[codeOf(p.pid, X.countries?.[p.pid])];
+  window.arenaArmies = armies;
   if (stats?.currentTurnPid !== follow.last) { follow.last = stats?.currentTurnPid; follow.moved = true; }
   keepInView();
 };

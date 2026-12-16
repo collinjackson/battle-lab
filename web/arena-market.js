@@ -441,6 +441,8 @@ const SITE = 'https://battlelab.tv/arena';
 const isSeat = (x) => x && x.is_bot && x.label && x.user_id !== HOUSE;
 const cents = (p) => `${Math.round(100 * p)}¢`;
 const SIDE = ['#4f8cff', '#ff7a45', '#3fbf6a', '#d9b21c', '#a66bff', '#33b9ad'];
+// An outcome's colour: its first bot's army (exhibition.js publishes them), else a fixed palette.
+const sideColor = (o, i) => window.arenaArmies?.[String(o?.name ?? '').split(' + ')[0]] ?? SIDE[i % SIDE.length];
 
 function seatSeen(x) { if (isSeat(x)) S.seats.set(x.user_id, { username: x.username, label: x.label }); }
 
@@ -478,7 +480,7 @@ function qrSvg() {
 function oddsBar(label, outs, get) {
   const total = outs.reduce((n, o) => n + (get(o) ?? 0), 0) || 1;
   return `<div class="sx-bar"><small>${label}</small><div class="sx-track">` +
-    outs.map((o, i) => { const v = (get(o) ?? 0) / total; return `<i style="width:${(100 * v).toFixed(1)}%;background:${SIDE[i % SIDE.length]}">${v >= 0.12 ? cents(v) : ''}</i>`; }).join('') +
+    outs.map((o, i) => { const v = (get(o) ?? 0) / total; return `<i style="width:${(100 * v).toFixed(1)}%;background:${sideColor(o, i)}">${v >= 0.12 ? cents(v) : ''}</i>`; }).join('') +
     '</div></div>';
 }
 
@@ -492,7 +494,7 @@ function streamDraw() {
   if (m?.outcomes?.length) {
     const model = new Map((st.model || []).map((x) => [x.outcome_id, x.p]));
     const outs = m.outcomes;
-    $('sx-odds').innerHTML = `<div class="sx-names">${outs.map((o, i) => `<span style="--c:${SIDE[i % SIDE.length]}"><i></i>${esc(o.name)}` +
+    $('sx-odds').innerHTML = `<div class="sx-names">${outs.map((o, i) => `<span style="--c:${sideColor(o, i)}"><i></i>${esc(o.name)}` +
       `<b>${model.has(o.id) ? Math.round(100 * model.get(o.id)) + '%' : cents(o.price)}</b></span>`).join('')}</div>` +
       (model.size ? oddsBar('Win model', outs, (o) => model.get(o.id)) : '') + oddsBar('Market', outs, (o) => o.price);
   } else $('sx-odds').innerHTML = '<p class="sx-muted">Odds open with the next game.</p>';
@@ -504,7 +506,7 @@ function streamDraw() {
     const what = !t ? '<span class="sx-muted">No pick yet</span>'
       : `<b>${esc(t.outcome_name)}</b> · ${t.shares < 0 ? 'sold ' : ''}${gold(Math.abs(t.cost))} gold at ${t.shares ? Math.round(100 * Math.abs(t.cost / t.shares)) : Math.round(100 * t.price_at_trade)}¢`;
     const side = t ? (M.state?.market?.outcomes || []).findIndex((o) => o.id === t.outcome_id) : -1;
-    return `<div class="sx-card"${side >= 0 ? ` style="border-color:${SIDE[side % SIDE.length]}"` : ''}><div class="sx-who"><b>${esc(s.label)}</b><small>${esc(s.username)}</small></div><div class="sx-pick">${what}</div>` +
+    return `<div class="sx-card"${side >= 0 ? ` style="border-color:${sideColor(M.state.market.outcomes[side], side)}"` : ''}><div class="sx-who"><b>${esc(s.label)}</b><small>${esc(s.username)}</small></div><div class="sx-pick">${what}</div>` +
       (t?.note ? `<div class="sx-note">“${esc(t.note)}”</div>` : '') + '</div>';
   }).join('');
   // Standings: gold and rank, profit over 24 h and 7 days.
