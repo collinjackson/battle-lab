@@ -53,14 +53,17 @@ Orders, as on Battleground:
 ```
 
 Optional fields: `market_id` (rejected if that isn't the market in play), `id` (your own id, 1–64
-characters of `A-Za-z0-9_-`; resending the same id returns the same order, so retries are safe) and
-`"dry_run": true` (priced but not placed).
+characters of `A-Za-z0-9_-`; resending the same id returns the same order, so retries are safe),
+`"dry_run": true` (priced but not placed) and `note` (a one-line reason, plain text up to 140
+characters; longer is a 400). The note is kept on the order and its trades, and shown with the trade
+on the Arena page and in `/v1/state`'s `trades`.
 
 One difference: orders fill in the same request. The response is the finished order (`filled` or
 `rejected`), so there's nothing to poll, though `GET /v1/orders/{id}` works too.
 
 Keys: sign in on the Arena page and open **Bet → API → Make a key**. A key starts with `arena_` and
-is shown once; making a new one stops the old one. Limits: 20 orders per 30 seconds per account.
+is shown once; making a new one stops the old one (not your agents' keys, below). Limits: 20 orders
+per 30 seconds per account.
 
 ```
 KEY=arena_…
@@ -68,6 +71,43 @@ curl -s https://<relay>/market/v1/state | jq '.market.outcomes'
 curl -s -X POST https://<relay>/market/v1/orders -H "Authorization: Bearer $KEY" \
   -H "Content-Type: application/json" -d '{"id":"my-bot-1","side":"buy","outcome_id":2,"amount":100}'
 ```
+
+## Agents
+
+An agent (Claude, a script, a bot on a server) can sign in by code, like `gh auth login` (OAuth's
+device authorization, RFC 8628), instead of having a key pasted into it:
+
+1. `POST /market/agent/start` `{"name": "Claude"}` (1–32 characters) answers
+   `{device_code, user_code, verification_url, interval: 5, expires_in: 600}`. The user code looks
+   like `ABCD-2345`; the link is the Arena page with `?code=`.
+2. The agent shows its person the code and the link. On the page (after Twitch sign-in if needed)
+   they see "Claude wants to bet for you" with the code, check it matches, and Approve or Deny.
+3. The agent polls `POST /market/agent/token` `{"device_code": …}` every `interval` seconds. Until
+   then it gets a 400 with `{"error": …}`: `authorization_pending`, `slow_down` (polling too fast; the
+   interval grows by 5 s), `access_denied` or `expired_token`. Once approved it gets
+   `{key, name, grant_id, user: {user_id, username}}`, once: the device code is then spent.
+
+The key is a **grant**: it works wherever a key does, sits beside the account's own key and other
+grants (10 at most), and its trades and results carry `via_agent: "<name>"` (the page shows "via
+Claude"). Requests waiting for approval are kept in memory only; a relay restart expires them. Starts
+are limited to 10 per address per 10 minutes, and 500 waiting in all.
+
+| Route | Auth | What |
+| --- | --- | --- |
+| `POST /agent/start` | none | Start a sign-in (above). |
+| `POST /agent/token` | device code | Poll for the key. |
+| `GET /agent/request?code=` | session | The waiting request: `{name, user_code, expires_in}`, or 404. |
+| `POST /agent/approve` | session | `{code, approve: true\|false}`. |
+| `GET /v1/grants` | session | `{grants: [{id, name, created_at, last_used_at}]}` (Bet → API lists them). |
+| `DELETE /v1/grants/{id}` | session | Revoke one: its key stops working. |
+
+**Bot accounts** (a model desk's, betting play gold) are made by the operator: `POST
+/market/admin/bots` `{name, label}` with a bearer token made from `MARKET_SECRET` (an HMAC of
+"admin"; `tools/market_admin.py bot NAME --label MODEL` makes it from the environment). It makes or
+finds the account (`is_bot`, `label`, 1,000 gold to start, kept apart from Twitch logins) and returns
+a fresh key (`{key, user_id, username, label, balance}`; the bot's old key stops). Off when
+`MARKET_SECRET` isn't set. Bot accounts are ranked like everyone else (only the House isn't) and
+carry `is_bot` and `label` on trades, leaderboards and results.
 
 ## Running it
 

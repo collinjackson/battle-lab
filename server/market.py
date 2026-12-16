@@ -37,6 +37,14 @@ HOUSE_QUOTE = 500.0                     # shares in each House quote
 HOUSE_CAP = 2000.0                      # per game and side: the most the House buys via bids, and sells via asks
 HOUSE_HALF_SPREAD = 3                   # cents either side of the House's win chance
 TINY = 1e-9
+# Agents (docs/market.md "Agents"): device-code sign-in, grants, notes, operator-made bots.
+NOTE_MAX = 140                          # characters in an order's note
+GRANTS_MAX = 10                         # agent grants per account
+AGENT_NAME_MAX = 32
+DEVICE_TTL, DEVICE_INTERVAL = 600, 5    # a device sign-in's life and polling interval, seconds
+DEVICE_PENDING_MAX = 500                # pending device sign-ins, all told
+DEVICE_STARTS, DEVICE_STARTS_WINDOW = 10, 600   # starts per address per 10 minutes
+USER_CODE_LETTERS, USER_CODE_DIGITS = "ABCDEFGHJKLMNPQRSTUVWXYZ", "23456789"   # no 0/O, 1/I
 
 
 def now_iso(t=None):
@@ -83,6 +91,19 @@ class OrderError(Exception):
     pass
 
 
+def plain_text(x, most):
+    """A name or note as plain one-line text: control characters to spaces, runs of space folded,
+    trimmed. Returns None for nothing, raises ValueError if it isn't a string or is too long."""
+    if x is None:
+        return None
+    if not isinstance(x, str):
+        raise ValueError("not text")
+    x = " ".join("".join(" " if (ord(ch) < 32 or 0x7f <= ord(ch) < 0xa0 or ch in "\u2028\u2029") else ch for ch in x).split())
+    if len(x) > most:
+        raise ValueError(f"at most {most} characters")
+    return x or None
+
+
 def hash_token(tok):
     return hashlib.sha256(tok.encode()).hexdigest()
 
@@ -101,7 +122,7 @@ class Book:
         self.next_order = d.get("next_order", 1)
         self.accounts = {int(k): v for k, v in (d.get("accounts") or {}).items()}
         self.twitch = dict(d.get("twitch") or {})       # twitch user id -> account id
-        self.keys = dict(d.get("keys") or {})           # sha256(token) -> {"user", "kind": "key" | "session", "created_at"}
+        self.keys = dict(d.get("keys") or {})           # sha256(token) -> {"user", "kind": "key" | "grant" | "session", "created_at", ...}
         self.market = d.get("market")                   # the market in play (open or just settled), or None
         self.ledger = {int(k): v for k, v in (d.get("ledger") or {}).items()}   # account -> this market's escrow, shares, costs
         self.trades = d.get("trades") or []             # the market's last trades, newest first
@@ -136,8 +157,8 @@ class Book:
         return uid
 
     def new_token(self, uid, kind):
-        """A session (sign-in on the page) or an API key. A new key replaces the account's old key;
-        sessions add up (one per browser)."""
+        """A session (sign-in on the page) or an API key. A new key replaces the account's old key
+        (not its agent grants); sessions add up (one per browser)."""
         prefix = "arena_" if kind == "key" else "sess_"
         if kind == "key":
             for h in [h for h, v in self.keys.items() if v["user"] == uid and v["kind"] == "key"]:
@@ -149,15 +170,67 @@ class Book:
     def drop_token(self, tok):
         self.keys.pop(hash_token(tok), None)
 
-    def who(self, tok):
-        """(account id, kind) for a session or key, or None."""
+    def token_record(self, tok):
+        """The stored record for a session, key or grant (and marks it used), or None."""
         if not tok:
             return None
         k = self.keys.get(hash_token(tok))
         if not k or k["user"] not in self.accounts:
             return None
         k["last_used_at"] = now_iso(self.clock())
-        return k["user"], k["kind"]
+        return k
+
+    def who(self, tok):
+        """(account id, kind) for a session, key or grant, or None. A grant works wherever a key does."""
+        k = self.token_record(tok)
+        return (k["user"], k["kind"]) if k else None
+
+    # ---------- agent grants: keys an account approved for a named agent ----------
+
+    def new_grant(self, uid, name):
+        """An API key for an agent, kept beside the account's key and other grants. Returns
+        (token, public grant)."""
+        if sum(1 for v in self.keys.values() if v["user"] == uid and v["kind"] == "grant") >= GRANTS_MAX:
+            raise OrderError(f"at most {GRANTS_MAX} agents per account: revoke one first")
+        gid = "g" + secrets.token_hex(4)
+        while any(v.get("gid") == gid for v in self.keys.values()):
+            gid = "g" + secrets.token_hex(4)
+        tok = "arena_" + secrets.token_urlsafe(24)
+        rec = {"user": uid, "kind": "grant", "gid": gid, "name": name, "created_at": now_iso(self.clock()), "last_used_at": None}
+        self.keys[hash_token(tok)] = rec
+        return tok, self._public_grant(rec)
+
+    @staticmethod
+    def _public_grant(v):
+        return {"id": v["gid"], "name": v["name"], "created_at": v["created_at"], "last_used_at": v.get("last_used_at")}
+
+    def grants(self, uid):
+        rows = [self._public_grant(v) for v in self.keys.values() if v["user"] == uid and v["kind"] == "grant"]
+        return sorted(rows, key=lambda g: g["created_at"], reverse=True)
+
+    def revoke_grant(self, uid, gid):
+        for h, v in list(self.keys.items()):
+            if v["user"] == uid and v["kind"] == "grant" and v.get("gid") == gid:
+                del self.keys[h]
+                return True
+        return False
+
+    # ---------- operator-made bot accounts ----------
+
+    def account_for_bot(self, name, label=None):
+        """A bot account made by the operator (a model desk's), kept apart from Twitch's logins."""
+        k = "bot:" + name.lower()
+        uid = self.twitch.get(k)
+        if uid is None:
+            uid = self.next_user; self.next_user += 1
+            self.accounts[uid] = {"user_id": uid, "username": name, "is_bot": True, "balance": START_GOLD,
+                                  "created_at": now_iso(self.clock())}
+            self.twitch[k] = uid
+        a = self.accounts[uid]
+        a["username"], a["is_bot"] = name, True
+        if label is not None:
+            a["label"] = label
+        return uid
 
     def key_info(self, uid):
         for v in self.keys.values():
@@ -213,15 +286,17 @@ class Book:
             raise OrderError("rate limit: 20 orders per 30 s")
         r.append(t); self.rate[uid] = r
 
-    def trade(self, uid, side, outcome_id, amount=None, shares=None, all_=False, source=None, dry_run=False, curve_only=False):
+    def trade(self, uid, side, outcome_id, amount=None, shares=None, all_=False, source=None, dry_run=False, curve_only=False,
+              via_agent=None, note=None):
         """Buy (by amount, or all) or sell (by shares, or all) for an account. Returns the fill as
         Battleground's order result reads it. dry_run prices it and changes nothing. With the book
-        on, it walks the book and the curve (_trade_routed) unless curve_only."""
+        on, it walks the book and the curve (_trade_routed) unless curve_only. via_agent: the
+        grant's agent name when an agent placed it; note: the bettor's one-line reason."""
         m = self.market
         if not m or m["status"] != "open":
             raise OrderError("market closed")
         if self.book_on and not curve_only:
-            return self._trade_routed(uid, side, outcome_id, amount, shares, all_, source, dry_run)
+            return self._trade_routed(uid, side, outcome_id, amount, shares, all_, source, dry_run, via_agent, note)
         i, o = self._out(outcome_id)
         q = [x["q"] for x in m["outcomes"]]
         b = m["liquidity_b"]
@@ -270,6 +345,8 @@ class Book:
             raise OrderError("side must be buy or sell")
         if source == "api":
             led["via_api"] = True
+        if via_agent:
+            led["via_agent"] = via_agent
         q2 = list(q); q2[i] += sh
         after = lmsr_prices(q2, b)
         result = {"trade": {"shares": sh, "cost": cost, "price_at_trade": before},
@@ -284,7 +361,8 @@ class Book:
         o["q"] = q2[i]
         t = {"id": self.next_trade, "user_id": uid, "username": a["username"], "is_bot": a.get("is_bot", False),
              "source": source, "outcome_id": outcome_id, "outcome_name": o["name"], "shares": sh, "cost": cost,
-             "price_at_trade": before, "created_at": now_iso(self.clock())}
+             "price_at_trade": before, "via_agent": via_agent, "label": a.get("label"), "note": note,
+             "created_at": now_iso(self.clock())}
         self.next_trade += 1
         self.trades.insert(0, t); del self.trades[TRADES_KEPT:]
         return result
@@ -328,7 +406,8 @@ class Book:
                 pnl = payout - led["net_cost"]
                 if led["staked"] > 0 or led["net_cost"] != 0:
                     results.append({"user_id": uid, "username": a["username"], "is_bot": a.get("is_bot", False),
-                                    "via_api": led["via_api"], "net_cost": led["net_cost"], "payout": payout, "pnl": pnl})
+                                    "via_api": led["via_api"], "via_agent": led.get("via_agent"), "label": a.get("label"),
+                                    "net_cost": led["net_cost"], "payout": payout, "pnl": pnl})
                     self.pnl_log.append([t, uid, pnl, led["staked"], pnl > 0, led["via_api"]])
                     at = self.all_time.setdefault(uid, {"games": 0, "won": 0, "staked": 0.0, "pnl": 0.0, "via_api": False})
                     at["games"] += 1; at["won"] += pnl > 0; at["staked"] += led["staked"]; at["pnl"] += pnl
@@ -339,7 +418,7 @@ class Book:
                     del a["recent_results"][RECENT_KEPT:]
             else:   # a draw or a cancelled game: every trade undone
                 a["balance"] += led["deposited"]
-            if not a.get("is_bot") and a["balance"] < FLOOR_GOLD:
+            if uid != HOUSE_ID and a["balance"] < FLOOR_GOLD:
                 a["balance"] = FLOOR_GOLD
         results = [r for r in results if not self.accounts[r["user_id"]].get("hidden")]   # test accounts aren't listed
         results.sort(key=lambda r: -r["pnl"])
@@ -350,7 +429,7 @@ class Book:
             m["reason"] = reason
         self.last_result = {"market_id": m["id"], "title": m["title"], "status": status,
                             "winning_outcome": {"id": win["id"], "name": win["name"]} if win else None,
-                            "resolved_at": now_iso(t), "results": [{k: r[k] for k in ("user_id", "username", "is_bot", "via_api", "pnl")} for r in results]}
+                            "resolved_at": now_iso(t), "results": [{k: r[k] for k in ("user_id", "username", "is_bot", "label", "via_api", "via_agent", "pnl")} for r in results]}
         self.results.insert(0, {**self.last_result, "game_id": str(m["game"]), "results": results if status == "resolved" else []})
         del self.results[RESULTS_KEPT:]
         self.pnl_log = [x for x in self.pnl_log if t - x[0] < WEEK]
@@ -405,17 +484,18 @@ class Book:
     def gold_board(self):
         rows = []
         for uid, a in self.accounts.items():
-            if a.get("is_bot") or a.get("hidden"):
+            if uid == HOUSE_ID or a.get("hidden"):
                 continue
             led = self.ledger.get(uid)
             in_bets = sum(led["cost"].values()) if led else 0.0
             locked = led.get("locked", 0.0) if led and self.market and self.market["status"] == "open" else 0.0
-            rows.append({"user_id": uid, "username": a["username"], "gold": self.betting_power(uid) + locked, "in_bets": in_bets})
+            rows.append({"user_id": uid, "username": a["username"], "gold": self.betting_power(uid) + locked, "in_bets": in_bets,
+                         "is_bot": a.get("is_bot", False), "label": a.get("label")})
         rows.sort(key=lambda r: -r["gold"])
         rows = rows[:50]
         for i, r in enumerate(rows):
             r["rank"] = i + 1
-        return {"entries": [{"rank": r["rank"], **{k: r[k] for k in ("user_id", "username", "gold", "in_bets")}} for r in rows],
+        return {"entries": [{"rank": r["rank"], **{k: r[k] for k in ("user_id", "username", "is_bot", "label", "gold", "in_bets")}} for r in rows],
                 "updated_at": now_iso(self.clock())}
 
     def profit_board(self):
@@ -436,7 +516,7 @@ class Book:
             ents = []
             for i, (uid, x) in enumerate(rows[:500]):
                 a = self.accounts.get(uid, {})
-                ents.append({"rank": i + 1, "user_id": uid, "username": a.get("username"), "is_bot": a.get("is_bot", False),
+                ents.append({"rank": i + 1, "user_id": uid, "username": a.get("username"), "is_bot": a.get("is_bot", False), "label": a.get("label"),
                              "via_api": x["via_api"], "games": x["games"], "won": x["won"], "staked": x["staked"], "pnl": x["pnl"]})
             return {"hours": hours, "bettors": len(rows), "entries": ents}
 
@@ -444,8 +524,13 @@ class Book:
 
     # ---------- orders (Battleground's order mailbox, filled at once) ----------
 
-    def place(self, uid, body, source):
-        """An order as Battleground's POST /v1/orders takes it. Returns (order, http status)."""
+    def place(self, uid, body, source, via_agent=None):
+        """An order as Battleground's POST /v1/orders takes it. Returns (order, http status).
+        via_agent: the agent's name when it came through a grant."""
+        try:
+            note = plain_text(body.get("note"), NOTE_MAX)
+        except ValueError as e:
+            return {"error": f"note: plain text, {e}" if "characters" in str(e) else "note: plain text"}, 400
         own_id = body.get("id")
         if own_id is not None:
             if not isinstance(own_id, str) or not (1 <= len(own_id) <= 64) or not all(ch.isalnum() or ch in "_-" for ch in own_id):
@@ -454,11 +539,12 @@ class Book:
                 if o.get("client_id") == own_id:
                     return o, 200
         if body.get("type") == "limit":
-            return self._place_limit_order(uid, body, own_id, source)
+            return self._place_limit_order(uid, body, own_id, source, via_agent, note)
         side = body.get("side")
         order = {"id": own_id or f"o{self.next_order}", "client_id": own_id, "side": side,
                  "outcome_id": body.get("outcome_id"), "amount": body.get("amount"), "shares": body.get("shares"),
                  "all": bool(body.get("all")), "market_id": body.get("market_id"), "dry_run": bool(body.get("dry_run")),
+                 "note": note, "via_agent": via_agent,
                  "status": "pending", "result": None, "error": None, "created_at": now_iso(self.clock())}
         self.next_order += 1
         try:
@@ -468,7 +554,8 @@ class Book:
             if not isinstance(order["outcome_id"], int):
                 raise OrderError("unknown outcome")
             order["result"] = self.trade(uid, side, order["outcome_id"], amount=body.get("amount"), shares=body.get("shares"),
-                                         all_=bool(body.get("all")), source=source, dry_run=order["dry_run"])
+                                         all_=bool(body.get("all")), source=source, dry_run=order["dry_run"],
+                                         via_agent=via_agent, note=note)
             order["status"] = "filled"
         except OrderError as e:
             order["status"], order["error"] = "rejected", str(e)
@@ -485,12 +572,12 @@ class Book:
 
     # ---------- the order book (docs/market-orderbook.md) ----------
 
-    def _place_limit_order(self, uid, body, own_id, source):
+    def _place_limit_order(self, uid, body, own_id, source, via_agent=None, note=None):
         """POST /v1/orders with "type": "limit". Returns (order record, http status)."""
         order = {"id": own_id or f"o{self.next_order}", "client_id": own_id, "type": "limit", "side": body.get("side"),
                  "outcome_id": body.get("outcome_id"), "price": body.get("price"), "shares": body.get("shares"),
                  "market_id": body.get("market_id"), "filled": 0.0, "remaining": 0.0, "status": "pending", "error": None,
-                 "created_at": now_iso(self.clock())}
+                 "note": note, "via_agent": via_agent, "created_at": now_iso(self.clock())}
         self.next_order += 1
         try:
             if not self.book_on:
@@ -500,7 +587,8 @@ class Book:
                 raise OrderError("wrong market")
             if not isinstance(order["outcome_id"], int):
                 raise OrderError("unknown outcome")
-            rest = self.place_limit(uid, order["outcome_id"], order["side"], order["price"], order["shares"], source, oid=order["id"])
+            rest = self.place_limit(uid, order["outcome_id"], order["side"], order["price"], order["shares"], source, oid=order["id"],
+                                    via_agent=via_agent, note=note)
             order.update(self._public_order(rest))
         except OrderError as e:
             order["status"], order["error"] = "rejected", str(e)
@@ -513,7 +601,8 @@ class Book:
         return {"id": o["id"], "type": "limit", "side": o["side"], "outcome_id": o["outcome_id"], "price": o["price"],
                 "shares": o["shares"], "filled": o["filled"], "remaining": o["shares"] - o["filled"],
                 "avg_price": (100 * o["paid"] / o["filled"]) if o["filled"] > TINY else None,
-                "status": o["status"], "house": o["user"] == HOUSE_ID, "created_at": o["created_at"]}
+                "status": o["status"], "house": o["user"] == HOUSE_ID, "note": o.get("note"), "via_agent": o.get("via_agent"),
+                "created_at": o["created_at"]}
 
     def _sync(self, o):
         """Copy a resting order's progress to its owner's order record (GET /v1/orders)."""
@@ -661,11 +750,12 @@ class Book:
         m["outcomes"][i]["q"] = q_after[i]
         return tot_n, tot_g
 
-    def _log_trade(self, uid, i, shares, cost, before, source, via):
+    def _log_trade(self, uid, i, shares, cost, before, source, via, via_agent=None, note=None):
         m = self.market; a = self.accounts[uid]; o = m["outcomes"][i]
         t = {"id": self.next_trade, "user_id": uid, "username": a["username"], "is_bot": a.get("is_bot", False),
              "source": source, "outcome_id": o["id"], "outcome_name": o["name"], "shares": shares, "cost": cost,
-             "price_at_trade": before, "via": via, "created_at": now_iso(self.clock())}
+             "price_at_trade": before, "via": via, "via_agent": via_agent, "label": a.get("label"), "note": note,
+             "created_at": now_iso(self.clock())}
         self.next_trade += 1
         self.trades.insert(0, t); del self.trades[TRADES_KEPT:]
 
@@ -679,7 +769,7 @@ class Book:
         return [{"via": f[0], "shares": f[2] if f[0] == "book" else f[1],
                  "price": f[3] if f[0] == "book" else (f[2] / f[1] if f[1] > TINY else None)} for f in fills]
 
-    def _trade_routed(self, uid, side, outcome_id, amount, shares, all_, source, dry_run):
+    def _trade_routed(self, uid, side, outcome_id, amount, shares, all_, source, dry_run, via_agent=None, note=None):
         """A market order with the book on: the same checks and answer as trade(), filled better
         price first from the book and the curve."""
         m = self.market
@@ -730,8 +820,11 @@ class Book:
                 self._lose(led, key, sh, g)
             if source == "api":
                 led["via_api"] = True
+            if via_agent:
+                led["via_agent"] = via_agent
             nb = a["balance"]
-            self._log_trade(uid, i, sh if side == "buy" else -sh, g if side == "buy" else -g, before, source, self._via(fills))
+            self._log_trade(uid, i, sh if side == "buy" else -sh, g if side == "buy" else -g, before, source, self._via(fills),
+                            via_agent, note)
             self._sweep()
             after = self.prices()
         result = {"trade": {"shares": sh if side == "buy" else -sh, "cost": g if side == "buy" else -g, "price_at_trade": before},
@@ -742,7 +835,7 @@ class Book:
             result["dry_run"] = True
         return result
 
-    def place_limit(self, uid, outcome_id, side, price, shares, source=None, oid=None):
+    def place_limit(self, uid, outcome_id, side, price, shares, source=None, oid=None, via_agent=None, note=None):
         """A limit order: it fills what it can now (better price first), and the rest rests in the
         book at `price` (whole cents). Returns the resting order's record (filled or not)."""
         m = self.market
@@ -778,9 +871,11 @@ class Book:
         m["seq"] = m.get("seq", 0) + 1
         order = {"id": oid or f"L{m['seq']}", "user": uid, "outcome_id": outcome_id, "side": side, "price": price,
                  "shares": float(shares), "filled": 0.0, "paid": 0.0, "seq": m["seq"], "status": "open",
-                 "source": source, "created_at": now_iso(self.clock())}
+                 "source": source, "via_agent": via_agent, "note": note, "created_at": now_iso(self.clock())}
         if source == "api":
             led["via_api"] = True
+        if via_agent:
+            led["via_agent"] = via_agent
         self._take(order, i)
         if order["shares"] - order["filled"] > TINY:
             rest.append(order)
@@ -811,7 +906,8 @@ class Book:
         self._tidy(led, key)
         self._fill_count(order, n, g)
         order["status"] = "filled" if order["shares"] - order["filled"] <= TINY else "partial"
-        self._log_trade(uid, i, n if side == "buy" else -n, g if side == "buy" else -g, before, order.get("source"), self._via(fills))
+        self._log_trade(uid, i, n if side == "buy" else -n, g if side == "buy" else -g, before, order.get("source"), self._via(fills),
+                        order.get("via_agent"), order.get("note"))
         self._sync(order)
         return n
 
@@ -985,6 +1081,102 @@ def stats(board):
             "maxDays": rules.get("max_days"), "fog": rules.get("fog"), "players": players}
 
 
+class DeviceFlow:
+    """Agents signing in by code (RFC 8628's device authorization, as `gh auth login`): the agent
+    starts a request and shows its person a short code; the person, signed in on the Arena page,
+    checks the code and approves; the agent polls for its key. Pending requests live in memory
+    only (a restart expires them). Plain and synchronous; the routes hold the market's lock."""
+
+    def __init__(self, clock=time.time):
+        self.clock = clock
+        self.pending = {}        # device code -> request
+        self.by_user_code = {}   # user code -> device code
+        self.starts = {}         # address -> recent start times
+
+    def _sweep(self):
+        t = self.clock()
+        for dc, q in list(self.pending.items()):
+            if t >= q["expires_at"]:
+                self._drop(dc)
+        for ip, ts in list(self.starts.items()):
+            ts[:] = [x for x in ts if t - x < DEVICE_STARTS_WINDOW]
+            if not ts:
+                del self.starts[ip]
+
+    def _drop(self, dc):
+        q = self.pending.pop(dc, None)
+        if q:
+            self.by_user_code.pop(q["user_code"], None)
+
+    @staticmethod
+    def norm_code(code):
+        """A user code as typed: case, spaces and the dash don't matter."""
+        c = "".join(ch for ch in str(code or "").upper() if ch.isalnum())
+        return f"{c[:4]}-{c[4:]}" if len(c) == 8 else None
+
+    def start(self, name, ip):
+        """Returns (request, None) or (None, (http status, error))."""
+        self._sweep()
+        try:
+            name = plain_text(name, AGENT_NAME_MAX)
+        except ValueError:
+            name = None
+        if not name:
+            return None, (400, f"name: the agent's name, 1-{AGENT_NAME_MAX} characters")
+        ts = self.starts.setdefault(ip or "?", [])
+        if len(ts) >= DEVICE_STARTS:
+            return None, (429, "too many sign-ins started from here; try again in a few minutes")
+        if len(self.pending) >= DEVICE_PENDING_MAX:
+            return None, (503, "too many sign-ins waiting; try again in a few minutes")
+        ts.append(self.clock())
+        while True:
+            uc = "".join(secrets.choice(USER_CODE_LETTERS) for _ in range(4)) + "-" + "".join(secrets.choice(USER_CODE_DIGITS) for _ in range(4))
+            if uc not in self.by_user_code:
+                break
+        dc = secrets.token_urlsafe(32)
+        t = self.clock()
+        q = {"device_code": dc, "user_code": uc, "name": name, "created_at": t, "expires_at": t + DEVICE_TTL,
+             "interval": DEVICE_INTERVAL, "last_poll": None, "status": "pending", "user": None}
+        self.pending[dc] = q
+        self.by_user_code[uc] = dc
+        return q, None
+
+    def lookup(self, user_code):
+        """The pending request for a user code, or None."""
+        self._sweep()
+        dc = self.by_user_code.get(self.norm_code(user_code) or "")
+        q = self.pending.get(dc) if dc else None
+        return q if q and q["status"] == "pending" else None
+
+    def decide(self, user_code, uid, approve):
+        q = self.lookup(user_code)
+        if not q:
+            return None
+        q["status"], q["user"] = ("approved" if approve else "denied"), uid
+        return q
+
+    def poll(self, device_code):
+        """The agent's poll: ("pending" | "slow_down" | "expired_token" | "access_denied", None), or
+        ("approved", request) once: the device code is then spent."""
+        self._sweep()
+        q = self.pending.get(device_code) if isinstance(device_code, str) else None
+        if not q:
+            return "expired_token", None
+        t = self.clock()
+        if q["status"] == "denied":
+            self._drop(device_code)
+            return "access_denied", None
+        if q["status"] == "approved":
+            self._drop(device_code)
+            return "approved", q
+        if q["last_poll"] is not None and t - q["last_poll"] < q["interval"] - 0.5:
+            q["interval"] += 5            # RFC 8628: each slow_down adds 5 s
+            q["last_poll"] = t
+            return "slow_down", None
+        q["last_poll"] = t
+        return "authorization_pending", None
+
+
 class Market:
     """The book, kept in the store and fed by the relay's Arena boards; serves /market/..."""
 
@@ -999,6 +1191,7 @@ class Market:
         except Exception as e:
             log(f"{name}: saved book unreadable:", e); data = None
         self.book = Book(data, book_on=book_on)
+        self.agents = DeviceFlow()       # agents' code sign-ins in progress (in memory only)
         self.board = None                # the newest Arena board
         self.last_phase = None
         self.turn = None                 # (game, turn) the House last priced
@@ -1165,6 +1358,10 @@ def routes(app, market, log=print, prefix="/market", target=None):
     def auth(r):
         return market.book.who(_token(r))
 
+    def session_user(r):
+        w = auth(r)
+        return w[0] if w and w[1] == "session" else None
+
     async def state(r):
         return _json(market.state())
 
@@ -1187,7 +1384,8 @@ def routes(app, market, log=print, prefix="/market", target=None):
         return _json(market.book.me(w[0]))
 
     async def post_order(r):
-        w = auth(r)
+        rec = market.book.token_record(_token(r))
+        w = (rec["user"], rec["kind"]) if rec else None
         if not w:
             return _json({"error": "a key or a session is needed"}, 401)
         try:
@@ -1197,7 +1395,8 @@ def routes(app, market, log=print, prefix="/market", target=None):
         if not isinstance(body, dict):
             return _json({"error": "a JSON object is needed"}, 400)
         async with market.lock:
-            order, status = market.book.place(w[0], body, "api" if w[1] == "key" else "web")
+            order, status = market.book.place(w[0], body, "api" if w[1] in ("key", "grant") else "web",
+                                              via_agent=rec.get("name") if w[1] == "grant" else None)
         if status == 200:
             if order.get("status") in ("filled", "open", "partial") and not order.get("dry_run"):
                 await market.changed()
@@ -1243,7 +1442,24 @@ def routes(app, market, log=print, prefix="/market", target=None):
             return _json({"error": "sign in on the page to make a key"}, 401)
         tok = market.book.new_token(w[0], "key")
         await market.changed()
-        return _json({"key": tok, "note": "Shown once. Making a new key replaces this one."})
+        return _json({"key": tok, "note": "Shown once. Making a new key replaces this one (not your agents' keys)."})
+
+    async def list_grants(r):
+        uid = session_user(r)
+        if uid is None:
+            return _json({"error": "sign in on the page to see your agents"}, 401)
+        return _json({"grants": market.book.grants(uid)})
+
+    async def revoke_grant(r):
+        uid = session_user(r)
+        if uid is None:
+            return _json({"error": "sign in on the page to revoke an agent"}, 401)
+        async with market.lock:
+            ok = market.book.revoke_grant(uid, r.match_info["gid"])
+        if not ok:
+            return _json({"error": "no such agent"}, 404)
+        market.dirty = True
+        return _json({"ok": True})
 
     async def logout(r):
         tok = _token(r)
@@ -1344,6 +1560,10 @@ def routes(app, market, log=print, prefix="/market", target=None):
     app.router.add_get(P + "/orders", list_orders)
     app.router.add_get(P + "/orders/{oid}", get_order)
     app.router.add_post(P + "/key", new_key)
+    app.router.add_get(P + "/grants", list_grants)
+    app.router.add_delete(P + "/grants/{gid}", revoke_grant)
+    app.router.add_route("OPTIONS", P + "/grants", lambda r: web.Response(status=204))
+    app.router.add_route("OPTIONS", P + "/grants/{gid}", lambda r: web.Response(status=204))
     app.router.add_post(P + "/logout", logout)
     app.router.add_get(P + "/stream", stream)
     for path in (P + "/orders", P + "/key", P + "/logout", P + "/me"):
@@ -1372,6 +1592,109 @@ def routes(app, market, log=print, prefix="/market", target=None):
         app.router.add_post(prefix + "/auth/test", test_signin)
     if target is not None:
         return
+
+    # ---------- agents: sign-in by code (docs/market.md "Agents") ----------
+
+    def client_ip(r):
+        return (r.headers.get("X-Forwarded-For") or r.remote or "").split(",")[0].strip()
+
+    async def agent_start(r):
+        try:
+            body = await r.json()
+        except Exception:
+            body = None
+        if not isinstance(body, dict):
+            return _json({"error": "a JSON object is needed"}, 400)
+        q, err = market.agents.start(body.get("name"), client_ip(r))
+        if err:
+            return _json({"error": err[1]}, err[0])
+        url = market.page + ("&" if "?" in market.page else "?") + "code=" + q["user_code"]
+        log(f"market: agent sign-in started for {q['name']!r}")
+        return _json({"device_code": q["device_code"], "user_code": q["user_code"], "verification_url": url,
+                      "verification_uri": url, "interval": q["interval"], "expires_in": DEVICE_TTL})
+
+    async def agent_token(r):
+        try:
+            body = await r.json()
+        except Exception:
+            body = None
+        dc = body.get("device_code") if isinstance(body, dict) else None
+        status, q = market.agents.poll(dc)
+        if status != "approved":
+            return _json({"error": status}, 400)
+        async with market.lock:
+            if q["user"] not in market.book.accounts:
+                return _json({"error": "access_denied"}, 400)
+            try:
+                tok, g = market.book.new_grant(q["user"], q["name"])
+            except OrderError as e:
+                return _json({"error": "access_denied", "error_description": str(e)}, 400)
+        market.dirty = True
+        log(f"market: account {q['user']} approved agent {q['name']!r} ({g['id']})")
+        return _json({"key": tok, "name": q["name"], "grant_id": g["id"],
+                      "user": {"user_id": q["user"], "username": market.book.accounts[q["user"]]["username"]}})
+
+    async def agent_request(r):
+        if session_user(r) is None:
+            return _json({"error": "sign in on the page first"}, 401)
+        q = market.agents.lookup(r.query.get("code"))
+        if not q:
+            return _json({"error": "no sign-in waiting with that code (it may have expired)"}, 404)
+        return _json({"name": q["name"], "user_code": q["user_code"],
+                      "expires_in": max(0, int(q["expires_at"] - market.agents.clock()))})
+
+    async def agent_approve(r):
+        uid = session_user(r)
+        if uid is None:
+            return _json({"error": "sign in on the page first"}, 401)
+        try:
+            body = await r.json()
+        except Exception:
+            body = None
+        if not isinstance(body, dict) or not isinstance(body.get("approve"), bool):
+            return _json({"error": "send {code, approve: true or false}"}, 400)
+        if body["approve"] and len(market.book.grants(uid)) >= GRANTS_MAX:
+            return _json({"error": f"at most {GRANTS_MAX} agents per account: revoke one first"}, 409)
+        q = market.agents.decide(body.get("code"), uid, body["approve"])
+        if not q:
+            return _json({"error": "no sign-in waiting with that code (it may have expired)"}, 404)
+        return _json({"ok": True, "name": q["name"], "approved": body["approve"]})
+
+    app.router.add_post("/market/agent/start", agent_start)
+    app.router.add_post("/market/agent/token", agent_token)
+    app.router.add_get("/market/agent/request", agent_request)
+    app.router.add_post("/market/agent/approve", agent_approve)
+    for path in ("/market/agent/start", "/market/agent/token", "/market/agent/request", "/market/agent/approve"):
+        app.router.add_route("OPTIONS", path, lambda r: web.Response(status=204))
+
+    if secret_set:
+        # Operator-made bot accounts (a model desk's): find or make "NAME" (is_bot, labeled) and
+        # hand back a fresh key, for a bearer token derived from MARKET_SECRET (tools/market_admin.py).
+        async def admin_bots(r):
+            if not hmac.compare_digest(_token(r) or "", _sign(secret, "admin")):
+                return _json({"error": "no"}, 403)
+            try:
+                body = await r.json()
+            except Exception:
+                body = None
+            if not isinstance(body, dict):
+                return _json({"error": "a JSON object is needed"}, 400)
+            try:
+                name, label = plain_text(body.get("name"), 25), plain_text(body.get("label"), 40)
+            except ValueError:
+                name = None
+            if not name:
+                return _json({"error": "name: 1-25 characters; label: at most 40"}, 400)
+            async with market.lock:
+                uid = market.book.account_for_bot(name, label)
+                tok = market.book.new_token(uid, "key")
+            await market.changed()
+            log(f"market: bot account {name!r} (account {uid}) got a new key")
+            a = market.book.accounts[uid]
+            return _json({"key": tok, "user_id": uid, "username": a["username"], "label": a.get("label"),
+                          "balance": a["balance"]})
+        app.router.add_post("/market/admin/bots", admin_bots)
+
     app.router.add_get("/market/auth/twitch", twitch_start)
     app.router.add_get("/market/auth/twitch/callback", twitch_callback)
     if dev_login:
