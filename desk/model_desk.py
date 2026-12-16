@@ -1,0 +1,241 @@
+#!/usr/bin/env python3
+"""The model desk: a few language models watch the Arena Market, each bets play gold on the game
+about to start and gives a one-line reason. Each model reads the earlier picks before making its own.
+
+Standard library only. Models are called through OpenRouter; bets go through the market's API.
+
+  OPENROUTER_API_KEY       or the Keychain item "openrouter-api-key"
+  ARENA_MARKET_URL         default: the live relay's /market
+  arena-desk-<seat>        Keychain item holding that seat's arena_ key; a seat without one only
+                           prices its bet (dry run)
+  DESK_MAX_BET             most gold a seat may stake on one game (default 200)
+  DESK_MAX_CALLS_PER_DAY   model calls per UTC day across all seats (default 600)
+
+  python3 desk/model_desk.py --once        one round on the current game, then exit
+  python3 desk/model_desk.py               watch: one round per new game
+"""
+import argparse
+import datetime as dt
+import json
+import os
+import pathlib
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+
+MARKET = os.environ.get("ARENA_MARKET_URL", "https://battle-lab-yhdhzp5hlq-uc.a.run.app/market").rstrip("/")
+OPENROUTER = "https://openrouter.ai/api/v1/chat/completions"
+MAX_BET = int(os.environ.get("DESK_MAX_BET", "200"))
+MAX_CALLS = int(os.environ.get("DESK_MAX_CALLS_PER_DAY", "600"))
+LOG = pathlib.Path(os.environ.get("DESK_LOG", pathlib.Path(__file__).resolve().parent.parent / "var" / "desk.jsonl"))
+
+SEATS = [   # seat name (public label), OpenRouter model
+    ("claude", "anthropic/claude-sonnet-5.5"),
+    ("gpt", "openai/gpt-6.1-terra"),
+    ("gemini", "google/gemini-4-hydrogen"),
+]
+
+SYSTEM = """You sit on a betting desk for Battle Lab's Arena, where computer bots play Advance Wars-style \
+games against each other. You bet play gold (no real value) on who wins the game about to start or in \
+progress, and say why in one line that viewers will read.
+
+How the market works: one outcome per side. A share costs its price in cents and pays 100 cents if that \
+side wins. The House trades the price to a public win model, so the price already reflects that model; \
+you profit only when you read the game better than it. The desk is a show, so take a side every game: \
+stake 10 to {max_bet} gold, more when you are surer.
+
+Write the reason in plain words, under 120 characters, with no emoji or hashtags. Speak for yourself; you \
+may disagree with the earlier picks. Base it on what you're given (map, COs, the bots' records, the board), \
+not on invented facts."""
+
+SCHEMA = {
+    "name": "desk_pick",
+    "strict": True,
+    "schema": {
+        "type": "object",
+        "additionalProperties": False,
+        "properties": {
+            "outcome_id": {"type": "integer"},
+            "gold": {"type": "integer", "minimum": 10, "maximum": MAX_BET},
+            "reason": {"type": "string", "maxLength": 140},
+        },
+        "required": ["outcome_id", "gold", "reason"],
+    },
+}
+
+
+def keychain(service):
+    if sys.platform != "darwin":
+        return ""
+    try:
+        return subprocess.run(["security", "find-generic-password", "-s", service, "-w"],
+                              capture_output=True, text=True, timeout=10).stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def http(method, url, body=None, headers=None, timeout=60):
+    h = {"Accept": "application/json", "User-Agent": "battle-lab-desk/0.1", **(headers or {})}
+    data = None
+    if body is not None:
+        data = json.dumps(body).encode()
+        h["Content-Type"] = "application/json"
+    req = urllib.request.Request(url, data=data, method=method, headers=h)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return r.status, json.loads(r.read() or b"null")
+    except urllib.error.HTTPError as e:
+        try:
+            return e.code, json.loads(e.read() or b"null")
+        except ValueError:
+            return e.code, None
+
+
+# ---------- what the models see ----------
+
+def records(results):
+    """Each bot's wins and games over the recent results, from the market titles."""
+    rec = {}
+    for g in results:
+        title = g.get("title", "")
+        if ": " not in title or " vs " not in title:
+            continue
+        sides = title.split(": ", 1)[1].split(" vs ")
+        winner = (g.get("winning_outcome") or {}).get("name")
+        for side in sides:
+            for bot in side.split(" + "):
+                w, n = rec.get(bot, (0, 0))
+                rec[bot] = (w + (side == winner), n + 1)
+    return {b: f"{w}-{n - w}" for b, (w, n) in sorted(rec.items())}
+
+
+def briefing(state, results):
+    m = state["market"]
+    model = {o["outcome_id"]: o["p"] for o in state.get("model") or []}
+    lines = [f"Game: {m['title']}", f"Map: {(m.get('metadata') or {}).get('map_name')}",
+             f"Rules: {json.dumps((m.get('metadata') or {}).get('rules'))}",
+             f"Phase: {state.get('phase')} (prematch = not started yet)", "Sides:"]
+    for o in m["outcomes"]:
+        lines.append(f"  outcome_id {o['id']}: {o['name']}: price {o['price'] * 100:.1f}c, "
+                     f"win model {model.get(o['id'], 0) * 100:.1f}c")
+    st = state.get("stats")
+    if st:
+        lines.append(f"Board: day {st.get('day')} of {st.get('maxDays')}")
+        for p in st.get("players", []):
+            lines.append(f"  {p.get('username')} (team {p.get('team')}, CO {p.get('co')}): funds {p.get('funds')}, "
+                         f"units {p.get('unitCount')}, properties {p.get('properties')}"
+                         + (", eliminated" if p.get("eliminated") else ""))
+    rec = records(results)
+    if rec:
+        lines.append("Recent records (wins-losses over the last 20 games): "
+                     + ", ".join(f"{b} {r}" for b, r in rec.items()))
+    return "\n".join(lines)
+
+
+def ask(api_key, model, system, user):
+    status, r = http("POST", OPENROUTER, {
+        "model": model,
+        "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+        "response_format": {"type": "json_schema", "json_schema": SCHEMA},
+        "max_tokens": 3000,
+        "reasoning": {"effort": "low"},
+        "provider": {"data_collection": "deny", "require_parameters": True},
+        "usage": {"include": True},
+    }, {"Authorization": "Bearer " + api_key, "X-Title": "Battle Lab desk"}, timeout=90)
+    if status != 200 or not r or not r.get("choices"):
+        raise RuntimeError(f"{model}: HTTP {status}: {json.dumps(r)[:300]}")
+    content = r["choices"][0]["message"].get("content")
+    if not content:
+        raise RuntimeError(f"{model}: empty reply ({r['choices'][0].get('finish_reason')})")
+    pick = json.loads(content)
+    return pick, (r.get("usage") or {}).get("cost")
+
+
+# ---------- a round ----------
+
+class Budget:
+    def __init__(self):
+        self.day, self.calls = None, 0
+
+    def take(self):
+        today = dt.datetime.now(dt.timezone.utc).date()
+        if today != self.day:
+            self.day, self.calls = today, 0
+        if self.calls >= MAX_CALLS:
+            return False
+        self.calls += 1
+        return True
+
+
+def round_(api_key, state, results, budget, live_orders):
+    m = state["market"]
+    brief = briefing(state, results)
+    picks = []
+    for seat, model in SEATS:
+        if not budget.take():
+            print("desk: the day's model calls are used up", file=sys.stderr)
+            break
+        earlier = "\n".join(f"- {p['seat']} put {p['gold']} gold on {p['side']}: {p['reason']}" for p in picks)
+        user = brief + ("\n\nEarlier picks at this desk:\n" + earlier if earlier else "") + \
+            "\n\nYour pick: outcome_id, gold (10 to %d) and a one-line reason." % MAX_BET
+        try:
+            pick, cost = ask(api_key, model, SYSTEM.format(max_bet=MAX_BET), user)
+        except (RuntimeError, ValueError, urllib.error.URLError) as e:
+            print(f"desk: {seat}: {e}", file=sys.stderr)
+            continue
+        names = {o["id"]: o["name"] for o in m["outcomes"]}
+        if pick["outcome_id"] not in names:
+            print(f"desk: {seat} picked an unknown outcome {pick['outcome_id']}", file=sys.stderr)
+            continue
+        gold = max(10, min(MAX_BET, int(pick["gold"])))
+        rec = {"at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"), "market_id": m["id"],
+               "game": m["title"], "seat": seat, "model": model, "outcome_id": pick["outcome_id"],
+               "side": names[pick["outcome_id"]], "gold": gold, "reason": pick["reason"].strip()[:140],
+               "price": next(o["price"] for o in m["outcomes"] if o["id"] == pick["outcome_id"]),
+               "cost_usd": cost}
+        if gold > 0:
+            key = keychain(f"arena-desk-{seat}")
+            order = {"side": "buy", "outcome_id": pick["outcome_id"], "amount": gold, "market_id": m["id"],
+                     "id": f"desk-{seat}-{m['id']}", "note": rec["reason"]}
+            if not (key and live_orders):
+                order["dry_run"] = True
+            if key:
+                status, r = http("POST", MARKET + "/v1/orders", order, {"Authorization": "Bearer " + key}, 20)
+                rec["order"] = {"status": status, "result": (r or {}).get("status"), "dry_run": order.get("dry_run", False)}
+            else:
+                rec["order"] = {"skipped": "no key for this seat"}
+        picks.append(rec)
+        LOG.parent.mkdir(parents=True, exist_ok=True)
+        with LOG.open("a") as f:
+            f.write(json.dumps(rec) + "\n")
+        print(f"{seat:>7} {gold:>4} on {rec['side']} @ {rec['price'] * 100:.0f}c: {rec['reason']}")
+    return picks
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--once", action="store_true", help="one round on the current game, then exit")
+    ap.add_argument("--live", action="store_true", help="place real orders for seats with keys (default: dry run)")
+    ap.add_argument("--poll", type=int, default=20, help="seconds between market checks")
+    a = ap.parse_args()
+    api_key = os.environ.get("OPENROUTER_API_KEY") or keychain("openrouter-api-key")
+    if not api_key:
+        sys.exit("desk: no OpenRouter key (OPENROUTER_API_KEY or Keychain openrouter-api-key)")
+    budget, done = Budget(), set()
+    while True:
+        status, state = http("GET", MARKET + "/v1/state", timeout=20)
+        m = (state or {}).get("market") if status == 200 else None
+        if m and m["status"] == "open" and m["id"] not in done:
+            _, res = http("GET", MARKET + "/v1/results", timeout=20)
+            print(f"\n{m['title']} ({state.get('phase')})")
+            round_(api_key, state, (res or {}).get("games", []), budget, a.live)
+            done.add(m["id"])
+        if a.once:
+            return
+        time.sleep(a.poll)
+
+
+if __name__ == "__main__":
+    main()
