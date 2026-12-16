@@ -1,0 +1,14 @@
+{
+  "displayName": "Battle Lab monitor isn't running",
+  "documentation": {"content": "No battle-lab-monitor run has logged in 20 minutes, so the other Battle Lab alerts can't fire. Check Cloud Scheduler job battle-lab-monitor and Cloud Run job battle-lab-monitor.", "mimeType": "text/markdown"},
+  "combiner": "OR",
+  "conditions": [{
+    "displayName": "no monitor runs for 20 min",
+    "conditionAbsent": {
+      "filter": "metric.type=\"logging.googleapis.com/user/battle_lab_monitor_runs\" AND resource.type=\"cloud_run_job\"",
+      "aggregations": [{"alignmentPeriod": "300s", "perSeriesAligner": "ALIGN_SUM", "crossSeriesReducer": "REDUCE_SUM"}],
+      "duration": "1200s", "trigger": {"count": 1}
+    }
+  }],
+  "alertStrategy": {"autoClose": "1800s", "notificationPrompts": ["OPENED", "CLOSED"]}
+}

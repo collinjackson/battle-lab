@@ -1,0 +1,16 @@
+{
+  "displayName": "Battle Lab down: a monitor check is failing",
+  "documentation": {"content": "The battle-lab-monitor job (every 5 min) logged `monitor: FAIL <check>: <why>` on its last two runs. Checks: relay (market answers), arena (games moving), desk (model desk bet this game), stream (twitch.tv/battlelabtv live). Logs: Cloud Run job battle-lab-monitor. See battle-lab docs/deploy.md \"Monitoring\".", "mimeType": "text/markdown"},
+  "combiner": "OR",
+  "conditions": [{
+    "displayName": "monitor check failing (2 runs in a row)",
+    "conditionThreshold": {
+      "filter": "metric.type=\"logging.googleapis.com/user/battle_lab_monitor_fail\" AND resource.type=\"cloud_run_job\"",
+      "aggregations": [{"alignmentPeriod": "600s", "perSeriesAligner": "ALIGN_SUM", "crossSeriesReducer": "REDUCE_SUM", "groupByFields": ["metric.label.check"]}],
+      "comparison": "COMPARISON_GT", "thresholdValue": 1.5, "duration": "60s",
+      "evaluationMissingData": "EVALUATION_MISSING_DATA_INACTIVE",
+      "trigger": {"count": 1}
+    }
+  }],
+  "alertStrategy": {"autoClose": "1800s", "notificationPrompts": ["OPENED", "CLOSED"]}
+}

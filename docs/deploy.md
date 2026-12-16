@@ -55,3 +55,21 @@ first one ran on a cx33 (4 vCPU, 8 GB; cpx21 is retired): at 30 fps and 2500k it
 Chrome's software rendering taking about a core and ffmpeg another. If a smaller machine runs short, set `FPS=24` or
 `VBITRATE=2000k`. To check a change before going live, record to a file: set `OUTPUT` and `DURATION` in the env
 file, start the unit, copy the file back, and look at its frames and loudness (`ffmpeg -af ebur128`).
+
+## Monitoring
+
+Outage alerts email the owner when something breaks and again when it recovers
+(`deploy/monitor/`, set up by `ALERT_EMAIL=… deploy/monitor/deploy.sh`, rerunnable):
+
+- **battle-lab-monitor**, a Cloud Run job that Cloud Scheduler runs every 5 minutes
+  (`deploy/monitor/monitor.py`). It logs `monitor: ok <check>` or `monitor: FAIL <check>: <why>` for
+  `relay` (the market answers), `arena` (a game is open and its board changed in the last 10
+  minutes), `desk` (the model desk bet on a game past its prematch window: catches the desk stopping
+  or OpenRouter running out) and `stream` (twitch.tv/battlelabtv is live).
+- Log-based metrics `battle_lab_monitor_fail` (by check), `battle_lab_monitor_runs` and
+  `reel_narration_fail` (the recap reel's narration or captions failing, e.g. OpenAI out of credit).
+- Alert policies: a check failing on two runs in a row; the monitor not running for 20 minutes;
+  recap narration failing. They email the "Battle Lab alerts" channel.
+
+Not covered yet: a frozen stream picture while Twitch still shows it live (the stream VM's own
+watchdog reloads Chrome).

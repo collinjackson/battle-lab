@@ -1,0 +1,16 @@
+{
+  "displayName": "Battle Lab recaps: narration or captions failing",
+  "documentation": {"content": "The reel service (flakintelligence-reel) logged narration or caption failures: recaps go out silent. Most often OpenAI credit ran out (429 insufficient_quota): add credit at platform.openai.com/settings/organization/billing. Logs: Cloud Run service flakintelligence-reel.", "mimeType": "text/markdown"},
+  "combiner": "OR",
+  "conditions": [{
+    "displayName": "narration/caption failures in recaps",
+    "conditionThreshold": {
+      "filter": "metric.type=\"logging.googleapis.com/user/reel_narration_fail\" AND resource.type=\"cloud_run_revision\"",
+      "aggregations": [{"alignmentPeriod": "1800s", "perSeriesAligner": "ALIGN_SUM", "crossSeriesReducer": "REDUCE_SUM"}],
+      "comparison": "COMPARISON_GT", "thresholdValue": 1.5, "duration": "60s",
+      "evaluationMissingData": "EVALUATION_MISSING_DATA_INACTIVE",
+      "trigger": {"count": 1}
+    }
+  }],
+  "alertStrategy": {"autoClose": "3600s", "notificationPrompts": ["OPENED", "CLOSED"]}
+}
