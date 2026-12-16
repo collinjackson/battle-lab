@@ -121,8 +121,12 @@ def records(results):
 def briefing(state, results):
     m = state["market"]
     model = {o["outcome_id"]: o["p"] for o in state.get("model") or []}
-    lines = [f"Game: {m['title']}", f"Map: {(m.get('metadata') or {}).get('map_name')}",
-             f"Rules: {json.dumps((m.get('metadata') or {}).get('rules'))}",
+    meta = m.get("metadata") or {}
+    # Anything else the Arena publishes about the game (e.g. each bot's brain), as given.
+    extra = {k: v for k, v in meta.items() if k not in ("game_id", "map_name", "rules", "teams")}
+    lines = [f"Game: {m['title']}", f"Map: {meta.get('map_name')}",
+             f"Rules: {json.dumps(meta.get('rules'))}"] + \
+            ([f"About the bots and game: {json.dumps(extra)}"] if extra else []) + [
              f"Phase: {state.get('phase')} (prematch = not started yet)", "Sides:"]
     for o in m["outcomes"]:
         lines.append(f"  outcome_id {o['id']}: {o['name']}: price {o['price'] * 100:.1f}c, "
