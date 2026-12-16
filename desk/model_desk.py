@@ -53,7 +53,7 @@ side wins. The House trades the price to a public win model, so the price alread
 you profit only when you read the game better than it. The desk is a show, so take a side every game: \
 stake 10 to {max_bet} gold, more when you are surer.
 
-Write the reason in plain words, under 120 characters, with no emoji or hashtags. Speak for yourself; you \
+Write the reason in plain words, under 120 characters, with no emoji or hashtags. Speak for yourself. \
 Base it on what you're given (map, COs, the bots' records, the board), \
 not on invented facts."""
 
