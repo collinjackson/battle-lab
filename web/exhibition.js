@@ -189,7 +189,7 @@ $('xt-season').onclick = () => xpane('season');
 // Twitch sign-in comes back to; a pane picked before stays picked.
 try {
   const v = localStorage.getItem('battle-lab-xpane');
-  xpane(/market_/.test(location.hash) ? 'bet' : ['bet', 'commentary', 'chat', 'board', 'season'].includes(v) ? v : 'bet');
+  xpane(/market_/.test(location.hash) || /[?&]code=/.test(location.search) ? 'bet' : ['bet', 'commentary', 'chat', 'board', 'season'].includes(v) ? v : 'bet');
 } catch { xpane('bet'); }
 const pct = (w, g) => (g ? `${Math.round((100 * w) / g)}%` : '');
 function lbxDraw() {
