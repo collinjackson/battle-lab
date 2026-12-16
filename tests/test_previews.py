@@ -38,3 +38,20 @@ def test_store_and_ids(tmp_path):
     s = Store(); pv = previews.Previews(s, Replays(), tmp_path)
     assert pv.get("battleground-5")[:4] == b"\x89PNG" and "previews/battleground-5.png" in s.d
     assert pv.get("../etc") is None and pv.get("battleground-6") is None
+
+
+def test_arena_game_file(tmp_path):
+    class Store:
+        def __init__(self): self.d = {}
+        def read_bytes(self, n): return self.d.get(n)
+        def write_bytes(self, n, b): self.d[n] = b
+    class Replays: cache = {}
+    tm = tmp_path / "web/assets"; tm.mkdir(parents=True); (tm / "terrain-map.json").write_text(json.dumps(TMAP))
+    asked = []
+    def fetch(n):
+        asked.append(n)
+        return gzip.compress(json.dumps(doc()["turns"]).encode()) if n == "17" else None
+    s = Store(); pv = previews.Previews(s, Replays(), tmp_path, fetch=fetch)
+    assert previews.first_turn(json.dumps(doc()["turns"]).encode())["start"]["width"] == 3
+    assert pv.get("arena-17")[:4] == b"\x89PNG" and "previews/arena-17.png" in s.d
+    assert pv.get("arena-18") is None and pv.get("arena-x") is None and asked == ["17", "18"]

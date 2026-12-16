@@ -1,9 +1,10 @@
 """Map previews for the Spectate page's recaps: each game's day-1 board (the map as it started, so no
 spoilers) as a plain colored box per tile, the way AWBW's own game lists preview a map, drawn as a
 PNG one pixel a tile (the page scales it up without smoothing). Made from the replay the relay
-already keeps (server/replays.py), once, then stored (previews/ID.png); nothing is asked of AWBW.
+already keeps (server/replays.py), or for an Arena game from its public game file next to its Short
+(ARENA_REPLAY), once, then stored (previews/ID.png); nothing is asked of AWBW.
 Colors and tile letters match web/previews.js."""
-import gzip, json, re, struct, zlib
+import gzip, json, os, re, struct, urllib.request, zlib
 from pathlib import Path
 
 TERRAIN = {
@@ -15,6 +16,20 @@ ARMY = {
     "bd": (154, 106, 58), "ab": (240, 144, 64), "js": (160, 192, 64), "ci": (58, 144, 192), "pc": (240, 128, 176), "tg": (64, 192, 176), "pl": (144, 80, 208),
     "ar": (128, 192, 32), "wn": (224, 224, 224), "aa": (64, 144, 240), "ne": (48, 48, 64), "sc": (160, 160, 176), "uw": (128, 96, 64),
 }
+
+
+# An Arena game's file (a list of turn storyboards), by game number: where the recap service puts it.
+ARENA_REPLAY = os.environ.get("ARENA_REPLAY", "https://storage.googleapis.com/comtower-shorts/shorts/arena/{n}-game.json")
+
+
+def fetch_arena(n):
+    """An Arena game's file (bytes, maybe gzipped), or None."""
+    req = urllib.request.Request(ARENA_REPLAY.format(n=int(n)), headers={"Accept-Encoding": "gzip"})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            return r.read(20_000_000)
+    except Exception:
+        return None
 
 
 def letters(tmap):
@@ -53,6 +68,9 @@ def first_turn(raw):
     if raw[:2] == b"\x1f\x8b":
         raw = gzip.decompress(raw)
     text = raw.decode("utf-8")
+    if text.lstrip().startswith("["):   # an Arena game file: the turns themselves
+        turn, _ = json.JSONDecoder().raw_decode(text, text.index("[") + 1)
+        return turn
     at = text.find('"turns":[')
     if at < 0:
         doc = json.loads(text)
@@ -93,15 +111,16 @@ def png(p):
 class Previews:
     """Recap id -> its map preview PNG: from the store, else made from the kept replay and stored."""
 
-    def __init__(self, store, replays, libaw_web):
-        self.store, self.replays = store, replays
+    def __init__(self, store, replays, libaw_web, fetch=fetch_arena):
+        self.store, self.replays, self.fetch = store, replays, fetch
         self.letters = None
         self.libaw_web = Path(libaw_web)
         self.mem = {}
 
     def get(self, rid):
         """PNG bytes, or None (no replay). Blocking."""
-        if not re.fullmatch(r"battleground-\d+", rid or ""):
+        m = re.fullmatch(r"(battleground|arena)-(\d{1,12})", rid or "")
+        if not m:
             return None
         if rid in self.mem:
             return self.mem[rid]
@@ -112,12 +131,19 @@ class Previews:
         except Exception:
             data = None
         if not data:
-            raw = self.replays.cache.get(rid) or self.store.read_bytes(f"replays/{rid}.json.gz")   # not cached: replays are big
+            if m[1] == "arena":
+                raw = self.fetch(m[2])
+            else:
+                raw = self.replays.cache.get(rid) or self.store.read_bytes(f"replays/{rid}.json.gz")   # not cached: replays are big
             if not raw:
                 return None
             if self.letters is None:
                 self.letters = letters(json.loads((self.libaw_web / "web/assets/terrain-map.json").read_text()))
-            data = png(preview_of(first_turn(raw), self.letters))
+            try:
+                data = png(preview_of(first_turn(raw), self.letters))
+            except Exception as e:
+                print("previews:", rid, "unreadable:", e, flush=True)
+                return None
             try:
                 self.store.write_bytes(name, data)
             except Exception as e:

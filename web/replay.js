@@ -366,9 +366,10 @@ function landing() {
   $('l-more').onclick = () => { shown += PAGE; render(); };
   // The map as the game started (day 1, so no spoilers): a box of colored tiles, as AWBW's own game
   // lists show a map, drawn by the relay as a small PNG (server/previews.py) for the games whose
-  // replay it keeps. An <img> matched a canvas and beat SVG or tiles per preview (tools/preview_bench.mjs).
+  // replay it keeps, and for Arena games from their game file. An <img> matched a canvas and beat SVG or tiles per preview (tools/preview_bench.mjs).
   function mapPreview(r) {
-    const rid = /^\/replay\.json\?id=(battleground-\d+)$/.exec(r.replay ?? '')?.[1];
+    const rid = /^\/replay\.json\?id=(battleground-\d+)$/.exec(r.replay ?? '')?.[1]
+      ?? (r.kind === 'arena' && /^arena-\d+$/.test(r.id ?? '') ? r.id : null);   // Arena: from its game file
     if (!rid) return el('span', { className: 'map none', ariaHidden: 'true' });
     const im = el('img', { className: 'map', src: `${RELAY}/recap-preview/${rid}.png`, loading: 'lazy', decoding: 'async', width: 64, height: 64,
       alt: `Map${r.map ? ` of ${r.map}` : ''} at the start of the game` });
