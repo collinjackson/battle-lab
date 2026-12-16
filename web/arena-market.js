@@ -5,13 +5,17 @@
 // Bet (the main view): the announced game, a countdown, and simple pre-match bets that close at its
 // first move; the win model's odds all game. Trade (secondary): limit orders on a price ladder
 // (docs/market-orderbook.md). Prices in cents. (?market=preview, the old preview's address, is this.)
+// Agents: an agent signing in by code (docs/market.md "Agents") sends its person here with ?code=;
+// the code is kept across the Twitch sign-in, and Bet asks them to check it and approve. API lists
+// the agents approved, to revoke. Trades show "via <agent>" and the bettor's note, as text.
 import { esc, gold, RELAY } from './lab.js';
 
 const $ = (id) => document.getElementById(id);
 const API = RELAY + '/market/v1';
 const KEY = 'battle-lab-market-session';
+const CODE = 'battle-lab-agent-code';
 const M = { state: null, me: null, session: null, view: 'bet', lb: 'gold', amount: 50, busy: false, msg: '', ws: null, key: null,
-  out: null, side: 'buy', price: '', shares: 100 };
+  out: null, side: 'buy', price: '', shares: 100, agent: null, grants: null };
 
 // A session handed back by the sign-in (or its error), then out of the address bar.
 {
@@ -22,6 +26,93 @@ const M = { state: null, me: null, session: null, view: 'bet', lb: 'gold', amoun
   try { M.session = localStorage.getItem(KEY); } catch {}
 }
 
+// An agent's sign-in code (?code=ABCD-1234), kept in this tab until it's approved or denied, so it
+// survives the trip through Twitch's sign-in.
+{
+  const q = new URLSearchParams(location.search);
+  const c = q.get('code');
+  if (c) {
+    try { sessionStorage.setItem(CODE, c); } catch {}
+    q.delete('code');
+    history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : '') + location.hash);
+  }
+  let code = c;
+  try { code = sessionStorage.getItem(CODE) || c; } catch {}
+  if (code) M.agent = { code, req: null, err: '', done: '' };
+}
+
+function dropCode() { try { sessionStorage.removeItem(CODE); } catch {} }
+
+async function agentLoad() {
+  const g = M.agent;
+  if (!g || !M.session || g.req || g.done) return;
+  try {
+    const r = await fetch(RELAY + '/market/agent/request?code=' + encodeURIComponent(g.code), authed({ cache: 'no-store' }));
+    const d = await r.json();
+    if (r.ok) g.req = d; else { g.err = d.error || 'That code didn’t work.'; dropCode(); }
+  } catch { g.err = 'The market didn’t answer. Reload to try again.'; }
+  draw(true);
+  document.querySelector('.mk-agent')?.scrollIntoView({ block: 'center' });   // on a phone it's below the board
+}
+
+async function agentDecide(approve) {
+  const g = M.agent;
+  if (!g?.req || M.busy) return;
+  M.busy = true; draw(true);
+  try {
+    const r = await fetch(RELAY + '/market/agent/approve', authed({ method: 'POST', body: JSON.stringify({ code: g.req.user_code, approve }) }));
+    const d = await r.json();
+    if (r.ok) { g.done = approve ? `Approved: ${g.req.name} can bet for you now. Revoke it any time under API.` : `Denied: ${g.req.name} can’t bet for you.`; dropCode(); M.grants = null; }
+    else { g.err = d.error || 'Not done. Try again.'; if (r.status === 404) dropCode(); }
+  } catch { g.err = 'The market didn’t answer. Try again.'; }
+  M.busy = false; draw(true);
+}
+
+function agentHtml() {
+  const g = M.agent;
+  if (!g) return '';
+  let inner;
+  if (!M.session) inner = `<p><b>An agent wants to bet for you.</b> Sign in to see which one and approve it.</p>`;
+  else if (g.done) inner = `<p>${esc(g.done)}</p><button class="mk-link" data-agent-close>OK</button>`;
+  else if (g.err) inner = `<p>Agent sign-in: ${esc(g.err)}</p><button class="mk-link" data-agent-close>OK</button>`;
+  else if (!g.req) inner = '<p class="credit">Loading the agent’s request…</p>';
+  else inner = `<p><b>${esc(g.req.name)}</b> wants to bet for you.</p>` +
+    `<p class="mk-code">${esc(g.req.user_code)}</p>` +
+    '<p class="credit">Check that this code matches the one your agent shows. Approve only an agent you started: it will bet your gold until you revoke it (under API).</p>' +
+    `<div class="mk-agent-do"><button class="mk-buy" data-agent="approve" ${M.busy ? 'disabled' : ''}>Approve</button> <button class="mk-link" data-agent="deny" ${M.busy ? 'disabled' : ''}>Deny</button></div>`;
+  return `<div class="mk-agent" role="region" aria-label="Agent sign-in">${inner}</div>`;
+}
+
+async function getGrants() {
+  if (!M.session) { M.grants = null; return; }
+  try {
+    const r = await fetch(API + '/grants', authed({ cache: 'no-store' }));
+    if (r.ok) M.grants = (await r.json()).grants;
+  } catch {}
+  draw();
+}
+
+async function revokeGrant(id) {
+  try {
+    const r = await fetch(API + '/grants/' + encodeURIComponent(id), authed({ method: 'DELETE' }));
+    M.msg = r.ok ? 'Revoked: that agent’s key stopped working.' : 'Not revoked. Try again.';
+  } catch { M.msg = 'Not revoked: the market didn’t answer.'; }
+  await getGrants();
+}
+
+function grantsHtml() {
+  const gs = M.grants;
+  if (!gs) return '<p class="credit">Loading your agents…</p>';
+  const when = (t) => esc(t.slice(0, 16).replace('T', ' '));
+  const list = gs.length ? `<table class="mk-trades mk-grants"><thead><tr><th>Agent</th><th>Approved</th><th>Last used</th><th></th></tr></thead><tbody>` +
+    gs.map((g) => `<tr><td class="who" title="${esc(g.name)}">${esc(g.name)}</td><td>${when(g.created_at)}</td><td>${g.last_used_at ? when(g.last_used_at) : 'never'}</td>` +
+      `<td class="num"><button class="mk-link" data-revoke="${esc(g.id)}">Revoke</button></td></tr>`).join('') + '</tbody></table>'
+    : '<p class="credit">No agents yet.</p>';
+  return '<p class="meta mk-sub">Agents that can bet for you</p>' + list +
+    '<p class="credit">An agent signs in with a code: it calls <code>POST /market/agent/start</code>, shows you a code and a link to this page, and you approve it here. Each agent gets its own key, separate from yours; times are UTC.</p>';
+}
+
+const HOUSE = 1;   // the House's account (server/market.py HOUSE_ID)
 const pct = (p) => `${(100 * p).toFixed(0)}¢`;
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const prematch = () => M.state?.market?.status === 'open' && M.state?.phase === 'prematch';
@@ -40,7 +131,7 @@ async function getMe() {
 function signOut(tell = true) {
   if (tell && M.session) fetch(API + '/logout', authed({ method: 'POST' })).catch(() => {});
   try { localStorage.removeItem(KEY); } catch {}
-  M.session = null; M.me = null; M.key = null;
+  M.session = null; M.me = null; M.key = null; M.grants = null;
   connect(); draw();
 }
 
@@ -112,15 +203,17 @@ function oddsHtml(m, mine) {
 function tradesHtml(trades) {
   if (!trades?.length) return '<p class="credit">No bets yet in this game.</p>';
   return `<table class="mk-trades"><thead><tr><th>Who</th><th>On</th><th class="num">Gold</th><th class="num">Odds</th></tr></thead><tbody>` +
-    trades.slice(0, 12).map((t) => `<tr><td class="who" title="${esc(t.username)}">${esc(t.username)}${t.source === 'api' ? ' <span title="Through the API">\u{1F916}</span>' : ''}</td>` +
+    trades.slice(0, 12).map((t) => `<tr><td class="who" title="${esc(t.username)}${t.label ? ` (${esc(t.label)})` : ''}">${esc(t.username)}` +
+      `${t.via_agent ? ` <span class="mk-via">via ${esc(t.via_agent)}</span>` : t.source === 'api' ? ' <span title="Through the API">\u{1F916}</span>' : ''}</td>` +
       `<td class="cut" title="${esc(t.outcome_name)}">${esc(t.outcome_name)}</td><td class="num${t.shares < 0 ? ' sold' : ''}">${t.shares < 0 ? '−' : ''}${gold(Math.abs(t.cost))}</td>` +
-      `<td class="num">${(100 * t.price_at_trade).toFixed(0)}%</td></tr>`).join('') + '</tbody></table>';
+      `<td class="num">${(100 * t.price_at_trade).toFixed(0)}%</td></tr>` +
+      (t.note ? `<tr class="mk-note"><td colspan="4">“${esc(t.note)}”</td></tr>` : '')).join('') + '</tbody></table>';
 }
 
 function lastHtml(r) {
   if (!r) return '';
   const head = r.status === 'cancelled' ? 'Last game: a draw, every bet refunded.' : `Last game: ${esc(r.winning_outcome?.name ?? '?')} won.`;
-  const best = (r.results || []).filter((x) => !x.is_bot).slice(0, 3).map((x) => `${esc(x.username)} ${signed(x.pnl)}`).join(', ');
+  const best = (r.results || []).filter((x) => x.user_id !== HOUSE).slice(0, 3).map((x) => `${esc(x.username)} ${signed(x.pnl)}`).join(', ');
   return `<p class="credit">${head}${best ? ` ${best}.` : ''}</p>`;
 }
 
@@ -132,7 +225,7 @@ function boardHtml() {
   if (!rows.length) return seg + '<p class="credit">Nobody yet.</p>';
   const gold_ = M.lb === 'gold';
   return seg + `<table class="mk-lb"><thead><tr><th class="num">#</th><th>Who</th><th class="num">${gold_ ? 'Gold' : 'Profit'}</th>${gold_ ? '<th class="num" title="What their bets on this game cost">In bets</th>' : '<th class="num">Games</th>'}</tr></thead><tbody>` +
-    rows.slice(0, 25).map((e, i) => `<tr><td class="num">${e.rank ?? i + 1}</td><td class="who" title="${esc(e.username)}">${esc(e.username)}${e.is_bot ? ' <span title="The House">\u{1F3E6}</span>' : e.via_api ? ' <span title="Trades through the API">\u{1F916}</span>' : ''}</td>` +
+    rows.slice(0, 25).map((e, i) => `<tr><td class="num">${e.rank ?? i + 1}</td><td class="who" title="${esc(e.username)}">${esc(e.username)}${e.user_id === HOUSE ? ' <span title="The House">\u{1F3E6}</span>' : e.is_bot ? ` <span title="A bot${e.label ? `: ${esc(e.label)}` : ''}">\u{1F916}</span>` : e.via_api ? ' <span title="Trades through the API">\u{1F916}</span>' : ''}</td>` +
       `<td class="num">${gold_ ? gold(e.gold) : signed(e.pnl)}</td><td class="num">${gold_ ? gold(e.in_bets) : e.games}</td></tr>`).join('') + '</tbody></table>';
 }
 
@@ -227,7 +320,7 @@ function draw(full = false) {
       : '<p class="meta">Pre-match betting closed at the first move. You can still trade on the <button class="mk-link" data-view="trade">Trade</button> tab until the game ends.</p>') : '';
     const head = pre ? pre : m ? `<p class="meta">${m.status === 'open' ? 'Who wins this game? Betting is open until it ends.' : m.status === 'resolved' ? 'This game is over.' : 'This game was cancelled: bets refunded.'}</p>`
                    : '<p class="meta">No market right now: betting opens when the next game starts.</p>';
-    body = who + head + (m ? amounts + oddsHtml(m, mine) : '') + (M.msg ? `<p class="mk-msg" role="status">${esc(M.msg)}</p>` : '') +
+    body = agentHtml() + who + head + (m ? amounts + oddsHtml(m, mine) : '') + (M.msg ? `<p class="mk-msg" role="status">${esc(M.msg)}</p>` : '') +
       '<p class="meta mk-sub">Recent bets</p>' + tradesHtml(st?.trades) + lastHtml(st?.last_result) +
       '<p class="credit">Prices are in cents: a share at 62¢ costs 0.62 gold and pays 100¢ (1 gold) if its side wins. “Win model” is the House’s public model of the board (it reads each turn’s start), not a price. The House trades the market toward it each turn; between turns, only bets move prices. Gold is play money: it can’t be bought, sold or cashed out.</p>';
   } else if (M.view === 'trade') {
@@ -239,7 +332,8 @@ function draw(full = false) {
     body = `<p class="meta">Trade from a bot</p><p class="credit">The market speaks AWBW Battleground’s trading API: the same routes and fields, at <code>${esc((RELAY || location.origin) + '/market')}</code>. A bot written for Battleground trades here by changing its base URL and key. <a href="https://github.com/collinjackson/battle-lab/blob/main/docs/market.md" target="_blank" rel="noopener">The API</a>.</p>` +
       (a ? `<p class="credit">${k ? `Your key was made ${esc(k.created_at.slice(0, 10))}${k.last_used_at ? `, last used ${esc(k.last_used_at.slice(0, 16).replace('T', ' '))} UTC` : ''}.` : 'You have no key yet.'}</p>` +
         (M.key ? `<p class="mk-key"><code>${esc(M.key)}</code></p><p class="credit">Shown once: copy it now. Send it as <code>Authorization: Bearer …</code>.</p>` : '') +
-        `<button class="mk-buy" id="mk-key">${k ? 'Make a new key (the old one stops working)' : 'Make a key'}</button>`
+        `<button class="mk-buy" id="mk-key">${k ? 'Make a new key (the old one stops working)' : 'Make a key'}</button>` +
+        (M.msg ? `<p class="mk-msg" role="status">${esc(M.msg)}</p>` : '') + grantsHtml()
         : '<p class="credit">Sign in with Twitch (on Bet) to make a key.</p>');
   }
   box.innerHTML = tabs + body;
@@ -282,7 +376,10 @@ $('xbet')?.addEventListener('click', (e) => {
   const px = e.target.closest('tr[data-px]');
   if (px) { M.price = px.dataset.px; M.side = px.classList.contains('ask') ? 'buy' : 'sell'; draw(true); return; }
   const t = e.target.closest('button'); if (!t) return;
-  if (t.dataset.view) { M.view = t.dataset.view; M.msg = ''; if (M.view === 'boards') boards(); draw(true); return; }
+  if (t.dataset.view) { M.view = t.dataset.view; M.msg = ''; if (M.view === 'boards') boards(); if (M.view === 'api') getGrants(); draw(true); return; }
+  if (t.dataset.agent) { agentDecide(t.dataset.agent === 'approve'); return; }
+  if (t.hasAttribute('data-agent-close')) { M.agent = null; dropCode(); draw(true); return; }
+  if (t.dataset.revoke) { revokeGrant(t.dataset.revoke); return; }
   if (t.dataset.out) { M.out = +t.dataset.out; draw(true); return; }
   if (t.dataset.side) { M.side = t.dataset.side; draw(true); return; }
   if (t.dataset.cancel) { cancelOrder(t.dataset.cancel); return; }
@@ -326,6 +423,8 @@ function connect() {
   ws.onclose = () => { if (M.ws === ws) setTimeout(connect, 5000); };
 }
 connect();
-getMe().then(draw);
+getMe().then(() => { draw(); agentLoad(); });
+// An agent's code waiting: open Bet, after any tab the page remembers (web/tab-memory.js) has opened.
+if (M.agent) { M.view = 'bet'; document.getElementById('xt-bet')?.click(); addEventListener('load', () => setTimeout(() => document.getElementById('xt-bet')?.click(), 200)); }
 draw();
 setInterval(() => { if (M.view === 'boards' && !$('xbet')?.closest('.pane')?.hidden) boards(); }, 30000);

@@ -452,6 +452,13 @@ th.num.sortable { padding-left: 10px; }
 .mk-lb th:first-child { width: 30px; } .mk-lb .num { width: 64px; }
 .mk-trades td.sold { font-style: italic; color: var(--muted); }
 .mk-trades td, .mk-lb td { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mk-trades tr.mk-note td { white-space: normal; overflow-wrap: anywhere; color: var(--muted); font-style: italic; padding-top: 0; }
+.mk-via { font-size: 11px; color: var(--muted); }
+/* An agent's sign-in: the code to check, Approve and Deny. */
+.mk-agent { border: 1px solid var(--accent); border-radius: 10px; padding: 8px 12px; margin: 0 0 10px; }
+.mk-agent p { margin: 4px 0; overflow-wrap: anywhere; }
+.mk-code { font: 600 22px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .08em; }
+.mk-agent-do { display: flex; gap: 12px; align-items: center; margin-top: 6px; }
 /* Pre-match: what's up next, the countdown (also over the board), and the win model's odds. */
 .mk-next { margin: 4px 0; font-size: 14px; } #mk-count { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
 .mk-model { font-size: 12px; color: var(--muted); margin-top: 2px; }
