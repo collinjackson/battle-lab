@@ -1,0 +1,83 @@
+# The relay
+
+How Battle Lab's server works. For deploying it, see [deploy.md](deploy.md).
+
+## How it works
+
+`server/app.py` is one small Python service (aiohttp), and the only part that talks to AWBW:
+
+- It follows the game on **AWBW's live feed**, the websocket AWBW's own game page uses, as a
+  spectator. Each action is added to the turn in progress as it's made.
+- At each turn's start it fetches the board once from AWBW's replay API. That's its only request
+  per turn.
+- libaw's `awbw-replay --storyboard` turns the turn into a storyboard, which the server pushes to
+  every open page over `/ws`.
+- With `TURN_CARDS` (a turn-card service's URL) and `TURN_CARD_TOKEN` set, it also asks that
+  service for live commentary as each turn is played, a few moves at a time, and sends the board
+  out 15 s later (`BOARD_DELAY`) so each line is ready when the board reaches its move. Fog-of-war
+  games get none.
+
+The page (`web/index.html`, its script in `web/lab.js`) embeds libaw's replay viewer and hands it each new storyboard in place,
+so the board never reloads between moves or turns. Pages connect to your server, not to AWBW, so
+extra viewers cost AWBW nothing. AWBW is run by volunteers, so please run one server per game.
+
+## Running it locally: options
+
+`tools/dev.sh` reads these environment variables:
+
+| Variable | Meaning |
+|---|---|
+| `PORT` | Where to serve the page (default `8765`). |
+| `LIBAW` | Where libaw is checked out, if not `../libaw`. |
+| `STORE` | Where the last board is saved, so a restart picks up where it was (default `var/`). |
+
+Optional: install [wasm-pack](https://rustwasm.github.io/wasm-pack/) before the first run. With it,
+pressing and holding a unit shows its ranges, and the ghost shows each move's range. The board
+plays fine without it.
+
+With a game number, the page shows just that game: the board and the players' cards, without
+Battleground's market, leaderboard and chat. Without one, you get the hosted page: Battleground's
+stream game and all. To switch games, stop the server (Ctrl+C) and start it again with the new
+number.
+
+## The Arena feed
+
+Besides Battleground's stream game, the relay can follow one more game from any source, shown on
+its own page, Arena, at `/arena` (Battleground | Arena in the header; `/exhibition` redirects there). Bots run on [libaw-arena](https://github.com/collinjackson/libaw-arena),
+the open bot arena. Internally the feed and its files keep the name "exhibition". Set `EXHIBITION_FEED`
+to a Server-Sent Events URL whose events are:
+
+- `{"type": "board", "board": <libaw storyboard of the turn so far>}` (libaw `docs/storyboard.md`;
+  a game the engine referees itself gets its storyboards from `storyboard::steps_of_action`).
+  `board.exhibition.seats` names each seat and the brain playing it.
+- `{"type": "chat", "line": {game, turn, step, day, team, pid, name, country, text}}`: a seat's
+  note to its team. The page shows it once the board has played `step` steps of that turn, never
+  ahead, grouped by team with an A / B / both filter.
+- `{"type": "leaderboard", "leaderboard": {games, bots, cos, brains, unranked}}`: the bots' ratings,
+  and `unranked` (optional): hosted bots' games, counted (games, wins) but never rated, shown in their
+  own table under the ladder.
+
+The relay passes on only those fields, and serves `/exhibition.json`, `/exhibition-chat.json`
+and `/exhibition-leaderboard.json`. Each board's `game` id is where a market can attach later.
+
+    EXHIBITION_ONLY=1 EXHIBITION_FEED=http://127.0.0.1:8091/feed PORT=8095 .venv/bin/python server/app.py
+    open http://127.0.0.1:8095/arena
+
+`EXHIBITION_ONLY=1` follows only the feed (nothing from Battleground or AWBW).
+
+A feed source with no public address can push instead: set `EXHIBITION_TOKEN` (a secret) on the
+relay, and the source POSTs the same events to `/exhibition/ingest`, one JSON object per line
+(gzip welcome), with `Authorization: Bearer <token>`. After a reconnect it should resend its board,
+chat and leaderboard; chat lines already kept are not kept twice. `deploy/relay.sh` sets the token
+from the `battle-lab-exhibition-token` secret when it exists.
+
+Both pages share `web/lab.js` (the libaw board, sound, the player cards) and
+`web/lab.css`, and the commentary pane (`web/commentary.js`; Battleground's in `web/battleground.js`); `web/exhibition.js` adds the Arena page's seat panel, team chat and leaderboard.
+The header's speaker and Settings (theme, the board's look, Ghost Input, sound and volumes) are
+`web/controls.js`, on all three pages, the replay/Spectate page (`web/replay.js`) included: the same
+settings, kept in the browser under the same keys, applied to its board at the moment shown.
+
+## Development
+
+Tests: `.venv/bin/python -m pytest -q tests`, and the page modules' `for t in tests/*.test.mjs; do node $t; done`. After changing libaw, rerun `tools/vendor_libaw.sh`,
+or restart `tools/dev.sh`, which does it for you.

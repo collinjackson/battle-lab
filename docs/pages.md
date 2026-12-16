@@ -1,0 +1,118 @@
+# The pages in detail
+
+What each page and control does. The [README](../README.md) has the short version. The map
+editor has its own page, [map-editor.md](map-editor.md).
+
+The optional path arrows and cursor follow
+[AWBW Ghost Input](https://greasyfork.org/en/scripts/604828-awbw-ghost-input).
+
+## What you can watch
+
+- Games in progress, followed move by move.
+- Finished games: the last turn, and who won.
+- Fog-of-war games are left out while they're being played. AWBW hides their units from
+  spectators, and so does Battle Lab.
+
+## Controls on every board
+
+- **Sound** (the speaker over the board): a theme per CO and unit sound effects, in step with the
+  board. The music is the page's own CC0: Endless soundtrack unless you pick another; the effects,
+  and the Dual Strike and Advance Wars 2 themes, come from the author of the Improved AWBW Music Player. Browsers need one click on the page
+  before they allow sound. Each theme plays through at least once before the next player's
+  takes over (a CO power's theme cuts in at once), so short turns don't flip the music every few
+  seconds.
+- **Settings** (the gear):
+  - Board: AWBW's art or libaw's, animated sprites, HP bars, the camera following the action.
+  - Moves: Ghost Input-style arrows and cursor.
+  - Sound: volumes, and the soundtrack: the page's own CC0 soundtracks (Endless, the default,
+    which gives each CO their own original theme; March; Retro), or Dual Strike or Advance Wars 2.
+  - Theme: System, Light or Dark; the five army themes (Orange Star, Blue Moon, Green Earth,
+    Yellow Comet, Black Hole) or Auto (army to move), which follows the army whose turn it is; Nord
+    and Tokyo Night. Alt+T switches between yours and System. Army themes and Dim map adapted from
+    [AWBW Colorschemes & Themes](https://greasyfork.org/en/scripts/608154-awbw-colorschemes-themes)
+    by TheFineMelody (MIT).
+  - Dim map (GBA tone): the board a little darker and softer, like the GBA's screen.
+- **Commentary** (beside the board): the turn on the board, with each line as its move plays.
+- **Game rules** (the ⓘ after the game's line): day limit and how it's decided, unit limit, funds
+  per property, capture limit, fog, teams, from the board's start and the Arena feed's
+  `exhibition.max_days` / `exhibition.day_limit_rule`.
+- **Hover or tap a tile** to see what's on it. **Press and hold a unit** for its ranges.
+- **Zoom the board**: −, + and Fit in the bar under the board (never on it), a pinch on a phone or
+  trackpad, then drag to look around; a double tap also fits the whole board again. Zoomed in, the
+  camera stops following the action until you press Fit.
+- **Rewind** (Arena, the ⟲ button in the bar under the board): the game so far (the relay's
+  `/exhibition-game.json`) laid over the live board, with a scrubber, « ‹ › » (← → and Shift, too)
+  and **Live** (or Escape) to go back. The live board keeps playing underneath, and its new turns
+  join the rewound game as they come in. Same viewer and code as the replay page's `?arena=live`
+  (`web/arena-game.js`, `web/boardbar.js`). Battleground has no rewind: its relay keeps the stream
+  game's turns only for the recap's replay.
+
+## Recaps and replays
+
+- **Recaps** (beside Commentary, on both pages): a Short of each finished game, under a minute and
+  vertical, newest first, for Battleground, the Arena or both. Each plays in place and links to the
+  game's **Replay** (and a Battleground game to AWBW too). The hosted relay asks a recap service for each one when
+  a game ends (`server/recaps.py`, with `SHORTS_URL`); plays are counted without cookies.
+- **Replay** (`/replay?id=...`, from a recap): the whole finished game on the board, every turn.
+  Drag the timeline to any action of any turn, step with ← and → (Shift for a turn), play it at up
+  to 8×, and view it as any player. The board fits the screen whatever the map's size; zoom with
+  −, + and Fit, the wheel or a pinch, and drag to look around. A Battleground game's replay is made
+  from the relay's own copies of its turns (`server/replays.py`: it keeps each turn as it's played,
+  and asks AWBW for nothing more); turns it never saw are skipped, with a note where they were.
+- **Any AWBW game** (`/replay?awbw=GAME_ID`, or the **Load AWBW game** box on the Replay
+  page, which takes a game number or an AWBW link): the relay fetches the game once and keeps its
+  replay, so it's instant after that (`server/awbw_games.py`, `GET /awbw-replay/GAME_ID.json`).
+  - The replay comes only from [awbw.mooo.com](https://awbw.mooo.com/), a public mirror of AWBW's
+    replay downloads, read with libaw's `tools/awbw_zip.py`; never from AWBW, to keep Battle Lab's
+    load on AWBW light. A game the mirror doesn't have yet is "not available yet": try again later.
+    The players' names come from the record itself; AWBW is asked only for a map's terrain, which
+    the zip lacks, once a map.
+  - A game still being played (one the mirror doesn't have finished) is **followed live** instead
+    (`server/live_games.py`, the `/awbw-live/GAME_ID` websocket): the page shows a **Live** badge
+    and the timeline's end grows as moves are made. The relay loads the game's history once from
+    AWBW's replay API (a turn a request, a second apart; finished turns are kept, so following it
+    again fetches only what's new), then follows AWBW's live feed, as it does Battleground's game.
+    - One AWBW connection per game, shared by everyone watching it, open only while someone is:
+      it closes 45 s after the last viewer leaves. At most 5 games at once; more is "busy".
+    - Never a fog game: those are refused before anything is shown, and replay once finished.
+    - When the game ends the relay stops following it; its replay then comes from the mirror.
+    - If the connection drops, the page keeps what it has as a snapshot: reload for the latest.
+    - A 429 from AWBW pauses every live game for 15 minutes.
+  - Polite on purpose: one request at a time, 3 s apart, at most 60 an hour, a
+    User-Agent naming Battle Lab, and failures remembered for a while. When it's busy, the page
+    says so; try again in a minute.
+  - What it downloads stays in the relay's private store, and only the replay is served.
+- **The Arena's game in the replay viewer** (`/replay?arena=live`): every turn of the game being played so far (the relay's
+  `/exhibition-game.json`), followed live, so you can rewind, step and scrub. Fog games are shown
+  whole, as on the Arena page, with each seat's view a choice. The relay also keeps each finished
+  turn in its store (`arena-turns/GAME/`), so a restart mid-game loses none of them.
+
+## Plan this turn
+
+- **Plan this turn** (`/plan`, from the button under the Spectate page's board for an AWBW game,
+  finished or live, never fog): the turn at the moment the viewer shows, with the exact state, in
+  libaw's planner (engine in the browser): the player to move acts, the others pass or libaw's
+  greedy bot replies; undo/redo, reset, luck, end turn, a copyable summary. Nothing is sent to AWBW.
+
+## Arena extras
+
+- **Fog cloud** (Arena fog games, Settings → Board → Fog cloud, on by default): the board shows
+  every unit, with a soft grey cloud over what the bot to move can't see and the units under it
+  (or hidden from it, like a dived Sub) dimmed. Worked out in the page by libaw's engine (`pkg/`).
+  Only for bot games: a human game's fog is never shown.
+- **Fast turns** (Settings → Input → Fast turns: Auto, On or Off; `?fast=0`, `?fast=1` or
+  `?fast=N` for N× in the address overrides it): a player's moves run nearly at once, each a
+  quarter second after the last (libaw's `overlap`), at 2×, as fast-paced videos of a turn show
+  them; attacks and captures stay one at a time, and Ghost Input is off. Auto turns it on for
+  Arena games of 4 or more bots. The Arena's runner sets the real pace: it releases moves no faster
+  than its `min_action_ms` and its `anim_speed`, so the board can't get ahead of the game.
+- **Verified** (Arena seats and leaderboard): a seat or row naming a bot in
+  [libaw-arena's registry](https://github.com/collinjackson/libaw-arena/blob/main/bots.json) (its
+  `registry`) shows the entry's title and a **Verified** badge if its `verified` object names a loader
+  digest listed in libaw-arena's `sealed/LOADERS`: the author sealed it, the arena ran it sandboxed,
+  and anyone can verify the games' signed transcripts (`sealed/transcripts/`). The badge links to
+  the registry entry (its commitment), and the seat's ⓘ and the leaderboard's note link the
+  transcripts. A hosted bot that isn't verified shows **unranked**: it plays on its owner's server,
+  and its games are listed apart from the ratings. The page reads `bots.json` and `LOADERS` from
+  GitHub when it loads (`web/registry.js`), so a newly verified bot needs no deploy; if GitHub
+  can't be reached, no bot gets the badge.
