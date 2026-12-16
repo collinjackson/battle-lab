@@ -1230,6 +1230,7 @@ def make_app(store=None, background=True):
     app.on_cleanup.append(stop_stats)
     app.router.add_get("/health", healthz)
     app.router.add_get("/", index)
+    app.router.add_get("/battleground", index)   # the nav's Battleground link (the web's home page is the Arena)
     app.router.add_get("/config.js", config_js)
     app.router.add_get("/awbw-water.json", water_json)
     app.router.add_get("/sound.js", sound_js)

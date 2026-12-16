@@ -24,6 +24,8 @@ mkdir -p $OUT/campaign && cp $HERE/web/leaderboard.html $OUT/campaign/leaderboar
 cp $HERE/web/playtest.html $OUT/campaign/playtest.html   # /campaign/playtest (unlisted, noindex): every mission, for playtesting
 cp $HERE/web/replay.html $OUT/spectate.html    # /spectate: the replay page with its Load AWBW game box (/custom redirects here)
 cp $HERE/web/exhibition.html $OUT/arena.html   # the Arena page's address; /exhibition redirects to it
+cp $HERE/web/index.html $OUT/battleground.html   # Battleground moved off the home page
+cp $HERE/web/exhibition.html $OUT/index.html   # the home page is the Arena for now (Collin, 2026-12-15)
 print -r -- "window.BATTLE_LAB_RELAY = '$RELAY';" > $OUT/config.js
 # Hosted arena bots' public endpoints: /bots/NAME/act and /bots/NAME/health are passed through to
 # the bot's own server, so its registry entry names this site, not the server. The origins aren't
@@ -45,7 +47,7 @@ cat > $OUT/vercel.json <<JSON
     { "source": "/practice", "destination": "/campaign", "permanent": false },
     { "source": "/custom", "destination": "/spectate", "permanent": true }],
   "headers": [
-  { "source": "/(index.html|arena|arena.html|exhibition|exhibition.html|lab.js|lab.css|exhibition.js|arena-market.js|recaps.js|map-credit.js|recap-text.js|registry.js|replay|replay.html|spectate|spectate.html|replay.js|campaign|campaign.html|campaign.js|practice-frame.js|board.js|campaign/leaderboard|campaign/leaderboard.html|campaign/playtest|campaign/playtest.html|plan|plan.html|plan.js|plan-core.js|plan-button.js|controls.js|boardbar.js|arena-game.js|season.js|sound.js|tab-memory.js|commentary.js|battleground.js|config.js)?", "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }] }
+  { "source": "/(index.html|arena|arena.html|battleground|battleground.html|exhibition|exhibition.html|lab.js|lab.css|exhibition.js|arena-market.js|recaps.js|map-credit.js|recap-text.js|registry.js|replay|replay.html|spectate|spectate.html|replay.js|campaign|campaign.html|campaign.js|practice-frame.js|board.js|campaign/leaderboard|campaign/leaderboard.html|campaign/playtest|campaign/playtest.html|plan|plan.html|plan.js|plan-core.js|plan-button.js|controls.js|boardbar.js|arena-game.js|season.js|sound.js|tab-memory.js|commentary.js|battleground.js|config.js)?", "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }] }
   ,{ "source": "/(editor|editor.html|editor.js|map-core.js|map-image.js|map-check.js|map-png.js)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }] }
 ] }
 JSON
