@@ -25,12 +25,15 @@ import time
 import urllib.error
 import urllib.request
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+
 MARKET = os.environ.get("ARENA_MARKET_URL", "https://battle-lab-yhdhzp5hlq-uc.a.run.app/market").rstrip("/")
 OPENROUTER = "https://openrouter.ai/api/v1/chat/completions"
 MAX_BET = int(os.environ.get("DESK_MAX_BET", "200"))
 MAX_CALLS = int(os.environ.get("DESK_MAX_CALLS_PER_DAY", "600"))
 LOG = pathlib.Path(os.environ.get("DESK_LOG", pathlib.Path(__file__).resolve().parent.parent / "var" / "desk.jsonl"))
 
+NAMES = {"claude": "Claude", "gpt": "GPT", "gemini": "Gemini"}   # how a seat signs its chat lines
 SEATS = [   # seat name (public label), OpenRouter model, betting style
     ("claude", "anthropic/claude-sonnet-5.5",
      "You weigh the board: properties, units, funds and the day count. You bet big only when they agree."),
@@ -217,24 +220,61 @@ def round_(api_key, state, results, budget, live_orders):
     return picks
 
 
+def chat_say(text):
+    try:
+        import twitch_chat
+        twitch_chat.say(text)
+    except Exception as e:   # chat is a bonus: a failed line never stops the desk
+        print(f"desk: chat: {e}", file=sys.stderr)
+
+
+def chat_picks(m, picks):
+    sides = " vs ".join(o["name"] for o in m["outcomes"])
+    chat_say(f"New game on {(m.get('metadata') or {}).get('map_name') or 'the Arena'}: {sides}. The desk's picks:")
+    for p in picks:
+        chat_say(f"[{NAMES.get(p['seat'], p['seat'])}] {p['gold']} gold on {p['side']} at {p['price'] * 100:.0f}c: {p['reason']}")
+
+
+def chat_result(lr, picks):
+    """The settled game's winner and each seat's play-money result (a share pays 1 gold)."""
+    win = (lr.get("winning_outcome") or {}).get("id")
+    name = (lr.get("winning_outcome") or {}).get("name")
+    if win is None:
+        chat_say("That game ended without a winner, so every bet is undone.")
+        return
+    parts = []
+    for p in picks:
+        pnl = p["gold"] / p["price"] - p["gold"] if p["outcome_id"] == win and p["price"] > 0 else -p["gold"]
+        parts.append(f"{NAMES.get(p['seat'], p['seat'])} {'+' if pnl >= 0 else '-'}{abs(round(pnl))}")
+    chat_say(f"{name} won. Desk: " + ", ".join(parts) + ".")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--once", action="store_true", help="one round on the current game, then exit")
     ap.add_argument("--live", action="store_true", help="place real orders for seats with keys (default: dry run)")
+    ap.add_argument("--chat", action="store_true", help="post picks and results in the channel's Twitch chat")
     ap.add_argument("--poll", type=int, default=20, help="seconds between market checks")
     a = ap.parse_args()
     api_key = os.environ.get("OPENROUTER_API_KEY") or keychain("openrouter-api-key")
     if not api_key:
         sys.exit("desk: no OpenRouter key (OPENROUTER_API_KEY or Keychain openrouter-api-key)")
-    budget, done = Budget(), set()
+    budget, done, picked = Budget(), set(), {}
     while True:
         status, state = http("GET", MARKET + "/v1/state", timeout=20)
         m = (state or {}).get("market") if status == 200 else None
+        lr = (state or {}).get("last_result") or {}
+        if a.chat and lr.get("market_id") in picked:
+            chat_result(lr, picked.pop(lr["market_id"]))
         if m and m["status"] == "open" and m["id"] not in done:
             _, res = http("GET", MARKET + "/v1/results", timeout=20)
             print(f"\n{m['title']} ({state.get('phase')})")
-            round_(api_key, state, (res or {}).get("games", []), budget, a.live)
+            picks = round_(api_key, state, (res or {}).get("games", []), budget, a.live)
             done.add(m["id"])
+            if picks:
+                picked[m["id"]] = picks
+                if a.chat:
+                    chat_picks(m, picks)
         if a.once:
             return
         time.sleep(a.poll)
