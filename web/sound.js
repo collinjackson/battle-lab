@@ -155,6 +155,7 @@ export class Sound {
   setVolume(kind, v) {
     this.vol[kind] = v;
     if (kind === 'music' && this.track) this.track.volume = v;
+    else if (kind === 'music' && v && this.enabled && this.trackURL) this.playTheme(this.trackURL, true);   // up from 0
     if (kind === 'sfx' && this.gain) this.gain.gain.value = v;
   }
 
@@ -170,7 +171,7 @@ export class Sound {
     }
     if (!url || (url === this.trackURL && !force && this.track && !this.track.paused)) { this.trackURL = url; return; }
     this.trackURL = url; this.pending = null;
-    if (!this.enabled) return;
+    if (!this.enabled || !this.vol.music) return;   // music at 0 (the stream's kiosk view): no player at all
     const old = this.track;
     const a = new Audio(url);
     a.loop = true; a.volume = this.vol.music;
