@@ -259,3 +259,21 @@ def test_admin_bots_route(monkeypatch):
         async with TestClient(TestServer(app2)) as c:
             assert (await c.post("/market/admin/bots", json={"name": "x"})).status in (404, 405)
     asyncio.run(off())
+
+
+def test_admin_hide_route(monkeypatch):
+    app, m, _ = make_app(monkeypatch)
+    good = {"Authorization": "Bearer " + mk._sign("s3cret", "admin")}
+    uid = m.book.account_for_twitch("t1", "someone")
+
+    async def go():
+        async with TestClient(TestServer(app)) as c:
+            assert (await c.post("/market/admin/hide", json={"user_id": uid})).status == 403
+            r = await c.post("/market/admin/hide", json={"user_id": uid}, headers=good)
+            assert r.status == 200 and m.book.accounts[uid]["hidden"]
+            assert all(e["user_id"] != uid for e in m.book.gold_board()["entries"])
+            await c.post("/market/admin/hide", json={"user_id": uid, "hidden": False}, headers=good)
+            assert "hidden" not in m.book.accounts[uid]
+            assert (await c.post("/market/admin/hide", json={"user_id": mk.HOUSE_ID}, headers=good)).status == 404
+            assert (await c.post("/market/admin/hide", json={"user_id": 999}, headers=good)).status == 404
+    asyncio.run(go())

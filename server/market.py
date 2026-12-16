@@ -1695,6 +1695,28 @@ def routes(app, market, log=print, prefix="/market", target=None):
                           "balance": a["balance"]})
         app.router.add_post("/market/admin/bots", admin_bots)
 
+        # Keep an account off the leaderboards and results lists (it still bets): {user_id, hidden}.
+        async def admin_hide(r):
+            if not hmac.compare_digest(_token(r) or "", _sign(secret, "admin")):
+                return _json({"error": "no"}, 403)
+            try:
+                body = await r.json()
+                uid, hide = int(body["user_id"]), bool(body.get("hidden", True))
+            except Exception:
+                return _json({"error": "{user_id, hidden} is needed"}, 400)
+            async with market.lock:
+                a = market.book.accounts.get(uid)
+                if not a or uid == HOUSE_ID:
+                    return _json({"error": "no such account"}, 404)
+                if hide:
+                    a["hidden"] = True
+                else:
+                    a.pop("hidden", None)
+            await market.changed()
+            log(f"market: account {uid} hidden={hide}")
+            return _json({"user_id": uid, "username": a["username"], "hidden": hide})
+        app.router.add_post("/market/admin/hide", admin_hide)
+
     app.router.add_get("/market/auth/twitch", twitch_start)
     app.router.add_get("/market/auth/twitch/callback", twitch_callback)
     if dev_login:

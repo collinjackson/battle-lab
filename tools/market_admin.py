@@ -2,6 +2,7 @@
 """Make (or find) an operator bot account on the Arena Market and get a fresh API key for it.
 
     MARKET_SECRET=... tools/market_admin.py bot NAME [--label LABEL] [--relay URL]
+    MARKET_SECRET=... tools/market_admin.py hide USER_ID [--show] [--relay URL]   (off the leaderboards; still bets)
 
 The admin bearer is an HMAC of MARKET_SECRET (server/market.py, POST /market/admin/bots), read from
 the environment only and never printed. Prints the route's answer (the new arena_ key, shown once;
@@ -20,13 +21,20 @@ def main():
     b = sub.add_parser("bot", help="make or find a bot account; prints a fresh key")
     b.add_argument("name", help="the account's username, as shown (1-25 characters)")
     b.add_argument("--label", help="what it is, e.g. the model's name (up to 40 characters)")
-    b.add_argument("--relay", default=os.environ.get("RELAY", "http://localhost:8796"), help="the relay's origin (env RELAY)")
+    h = sub.add_parser("hide", help="keep an account off the leaderboards and results (--show undoes it)")
+    h.add_argument("user_id", type=int)
+    h.add_argument("--show", action="store_true")
+    for p in (b, h):
+        p.add_argument("--relay", default=os.environ.get("RELAY", "http://localhost:8796"), help="the relay's origin (env RELAY)")
     a = ap.parse_args()
     secret = os.environ.get("MARKET_SECRET")
     if not secret:
         sys.exit("MARKET_SECRET isn't set in the environment.")
-    body = json.dumps({"name": a.name, **({"label": a.label} if a.label else {})}).encode()
-    req = urllib.request.Request(a.relay.rstrip("/") + "/market/admin/bots", data=body, method="POST",
+    if a.cmd == "hide":
+        path, body = "/market/admin/hide", json.dumps({"user_id": a.user_id, "hidden": not a.show}).encode()
+    else:
+        path, body = "/market/admin/bots", json.dumps({"name": a.name, **({"label": a.label} if a.label else {})}).encode()
+    req = urllib.request.Request(a.relay.rstrip("/") + path, data=body, method="POST",
                                  headers={"Authorization": "Bearer " + admin_bearer(secret), "Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=20) as r:
