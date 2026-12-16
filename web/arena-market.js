@@ -534,7 +534,9 @@ function streamStage() {
     ban.innerHTML = `<div class="sx-qr">${qr}</div><div><small>Betting open</small><b>${left != null && left > 0 ? `Closes in ${clock(left)}` : 'Closes at the first move'}</b>` +
       `<span>Bet play gold at <b>battlelab.tv/arena</b></span></div>`;
   } else ban?.remove();
-  const fresh = r?.resolved_at && Date.now() - Date.parse(r.resolved_at) < 150000;
+  // Up to 150 s after a game, and never once the next game's first move is made.
+  const nextLive = st?.market?.status === 'open' && st.market.id !== r?.market_id && !prematch();
+  const fresh = r?.resolved_at && Date.now() - Date.parse(r.resolved_at) < 150000 && !nextLive;
   let card = $('sx-result');
   if (fresh) {
     if (!card) { card = document.createElement('div'); card.id = 'sx-result'; card.className = 'sx-result'; stage.appendChild(card); }
