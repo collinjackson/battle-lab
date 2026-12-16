@@ -988,7 +988,7 @@ def stats(board):
 class Market:
     """The book, kept in the store and fed by the relay's Arena boards; serves /market/..."""
 
-    def __init__(self, store, house=None, log=print, page="https://battle-lab-pi.vercel.app/arena", name="market", book_on=False):
+    def __init__(self, store, house=None, log=print, page="https://battlelab.tv/arena", name="market", book_on=False):
         """name: where it's saved (NAME/book.json). book_on: limit orders and the House's quotes
         (the preview market, docs/market-orderbook.md)."""
         self.store, self.log, self.page = store, log, os.environ.get("MARKET_PAGE", page)

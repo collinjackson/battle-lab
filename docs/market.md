@@ -80,7 +80,7 @@ seconds. API keys and sessions are kept only as SHA-256 hashes.
 | `TWITCH_CLIENT_ID`, `TWITCH_CLIENT_SECRET` | The Twitch application for sign-in. Its redirect URL is `<relay>/market/auth/twitch/callback`. Without them, sign-in answers 503 and the market is read-only. |
 | `MARKET_SECRET` | Signs the sign-in's state. A random one is made at start if it's unset (a sign-in in progress across a restart then fails once). |
 | `MARKET_ORIGIN` | The relay's public origin, for the redirect URL (default: from the request). |
-| `MARKET_PAGE` | Where sign-in sends people back to (default `https://battle-lab-pi.vercel.app/arena`). |
+| `MARKET_PAGE` | Where sign-in sends people back to (default `https://battlelab.tv/arena`). |
 | `MARKET_DEV_LOGIN=1` | Local testing only: `/market/auth/dev?name=…` signs in without Twitch (`&to=preview` for the preview). |
 | `MARKET_BOOK=0` | The plain market maker, without the order book (it's on by default). |
 | `MARKET_PREVIEW=1` | Brings back the retired order-book preview market (`/market/preview/v1`, its own accounts). |

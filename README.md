@@ -1,6 +1,6 @@
 # Battle Lab
 
-**Try it: [battle-lab-pi.vercel.app](https://battle-lab-pi.vercel.app/)**
+**Try it: [battlelab.tv](https://battlelab.tv/)** (also at battle-lab-pi.vercel.app)
 
 Watch an Advance Wars By Web game live in your browser: every move animated on the board as it's
 made, with AWBW's art, the players' funds and CO power, optional path arrows and cursor (after
