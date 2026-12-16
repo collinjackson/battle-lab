@@ -1,0 +1,9 @@
+[Unit]
+Description=Battle Lab stream (%i) watchdog, every minute
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=1min
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,9 @@
+[Unit]
+Description=Battle Lab stream (%i): reload the browser if the screen froze, and every few hours
+
+[Service]
+Type=oneshot
+User=stream
+EnvironmentFile=/etc/battlelab-stream.env
+EnvironmentFile=-/etc/battlelab-stream-%i.env
+ExecStart=/opt/battlelab-stream/watchdog.sh %i

@@ -1,0 +1,17 @@
+[Unit]
+Description=Battle Lab stream (%i): Chrome on the Arena's stream page, captured by ffmpeg
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=stream
+EnvironmentFile=/etc/battlelab-stream.env
+EnvironmentFile=-/etc/battlelab-stream-%i.env
+ExecStart=/opt/battlelab-stream/stream.sh %i
+Restart=always
+RestartSec=10
+KillMode=control-group
+TimeoutStopSec=15
+
+[Install]
+WantedBy=multi-user.target

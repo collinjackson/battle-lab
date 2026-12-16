@@ -315,6 +315,30 @@ environment to follow one game. The hosted copy runs the server on Google Cloud 
 server). `GET /health` reports whether the server's loops are running and how many viewers are
 connected.
 
+### The 24/7 stream
+
+The Arena's stream (twitch.tv/battlelabtv) is the Arena page's kiosk view, `/arena?stream=1`: 1280x720,
+dark, no controls, no cursor, no sound effects. Over the board it shows the odds (the win model's and
+the market's), a "betting open" banner with a QR code to the page before each game's first move, the
+model desk's cards (each labeled bot account's newest pick, stake, price and note this game) and
+standings (gold, rank, 24 h and 7 day profit), a result card between games, and the music credit.
+The QR code is drawn by [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) 1.4.4
+(MIT), loaded from cdnjs with SRI. The layout is CSS grid areas, so another size is a new template.
+
+A small VM runs it (`deploy/stream/`): Xvfb, Chrome in kiosk mode on the page, and ffmpeg capturing the
+display at 30 fps (libx264 veryfast, CBR 2500k, keyframes every 2 s; AAC 160k) with the Endless
+soundtrack's synth-only CC0 tracks, evened out to -20 LUFS and shuffled afresh at each start, under
+systemd (`battlelab-stream@main`, restarted always). A watchdog timer reloads the browser if the
+screen hasn't changed for 10 minutes, and every 4 hours.
+
+    STREAM_HOST=root@HOST deploy/stream/deploy.sh    # packages, scripts, units, music; doesn't start it
+
+Settings are in `/etc/battlelab-stream.env` on the VM (root only, mode 600): `STREAM_KEY` (and
+`INGEST`, default `live.twitch.tv/app`), or `OUTPUT=path` (and `DURATION=seconds`) to record to a file
+instead; `WIDTH`, `HEIGHT`, `FPS`, `VBITRATE`, `DISPLAY_NUM` and `PAGE_URL` too. A second instance
+(`battlelab-stream@NAME`) reads `/etc/battlelab-stream-NAME.env` over it, so another view can run
+beside the first on its own display. ffmpeg's log (`journalctl -u battlelab-stream@main`) masks the key.
+
 ## Development
 
 Tests: `.venv/bin/python -m pytest -q tests`, and the page modules' `for t in tests/*.test.mjs; do node $t; done`. After changing libaw, rerun `tools/vendor_libaw.sh`,
