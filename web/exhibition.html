@@ -18,7 +18,7 @@
 // CC0 effects only: the stream's music is mixed in by the stream machine (deploy/stream/), so the page's own is silent.
 if (/[?&]stream=1(&|$)/.test(location.search)) { const r = document.documentElement; r.classList.add('stream'); r.dataset.theme = 'dark'; delete r.dataset.palette;
   try { localStorage.setItem('battle-lab-theme', 'dark'); sessionStorage.setItem('battle-lab-sound-on', '1');
-    localStorage.setItem('battle-lab-sound', JSON.stringify({ v: 2, music: 0, sfx: 1, game: 'cc0-endless', effects: 'cc0' })); } catch {} }</script>
+    localStorage.setItem('battle-lab-sound', JSON.stringify({ v: 2, music: 0, sfx: 1, game: 'cc0-endless', effects: 'game' })); } catch {} }</script>
 </head>
 <body data-page="exhibition">
 <header>
