@@ -14,7 +14,7 @@ $HERE/tools/vendor_libaw.sh
 # libaw's web/pkg; not committed). Without them the route refuses every map.
 node $HERE/tools/campaign_maps.mjs $LIBAW $HERE/server/campaign-maps.json || exit 1
 WATER=$HERE/web/awbw-water.json   # AWBW sprite-sheet coordinates: made locally, never committed
-grep -q '"mouths"' $WATER 2>/dev/null || python3 -I $HERE/tools/awbw_water.py   # remade when missing or older than the river mouths
+grep -q '"frames"' $WATER 2>/dev/null || python3 -I $HERE/tools/awbw_water.py   # remade when missing or older than the river mouths' frames
 CTX=$(mktemp -d)
 mkdir -p $CTX/libaw $CTX/app
 cp $LIBAW/Cargo.toml $LIBAW/Cargo.lock $CTX/libaw/
