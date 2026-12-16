@@ -296,7 +296,9 @@ function card(r) {
   $('r-title').textContent = title;
   document.title = `${title} · Battle Lab`;
   // The result is shown only once the board reaches the game's end (no spoiler for a caster).
-  RESULT = r.result ? { text: outcome(r), title: r.result + (r.reason ? ` (${r.reason})` : '') } : null;
+  RESULT = r.result ? { text: outcome(r), title: r.result + (r.reason ? ` (${r.reason})` : ''),
+    // The winners by name ("Fixbot wins.", "A and B win."): at the end the panel names them, not the seat that moved last.
+    names: /draw/i.test(r.result) ? [] : r.result.replace(/\s*\(.*$/s, '').replace(/\s+(wins?|won)\.?$/i, '').split(/,\s*|\s+and\s+|\s*&\s*/).map((x) => x.trim()).filter(Boolean) } : null;
   $('r-result').textContent = ''; $('r-result').hidden = true;
   meta(r);
   const ps = r.players ?? [], teams = teamsOf(ps), teamGame = isTeamGame(r);
@@ -684,16 +686,20 @@ function hook(f, w, r) {
     if (want == null) $('r-scrub').value = String(i.index);
     $('r-play').textContent = i.playing ? 'Pause' : 'Play';
     const teamGame = i.players.some((p) => p.team && i.players.filter((x) => x.team === p.team).length > 1);
-    $('r-now').replaceChildren(el('span', { textContent: `Day ${i.day}` }), dot(i.colour),
+    const end = !!RESULT && i.turn === i.turns - 1 && i.k >= i.actions;
+    // At the game's end, the winners (lit in the chips) rather than whoever made the last move.
+    const won = end ? i.players.filter((p) => RESULT.names.includes(p.name)) : [];
+    if (won.length) $('r-now').replaceChildren(el('span', { textContent: `Day ${i.day}` }), dot(won[0].colour),
+      el('span', { textContent: `${won.map((p) => p.name).join(' & ')} win${won.length > 1 ? '' : 's'}` }));
+    else $('r-now').replaceChildren(el('span', { textContent: `Day ${i.day}` }), dot(i.colour),
       el('span', { textContent: `${i.name}${teamGame && i.team ? ` (Team ${i.team})` : ''}` }));
     $('r-where').textContent = [`Turn ${i.turn + 1} of ${i.turns}`, `action ${i.k} of ${i.actions}`, i.weather].filter(Boolean).join(' · ');
-    const end = !!RESULT && i.turn === i.turns - 1 && i.k >= i.actions;
     $('r-result').hidden = !end;
     $('r-result').textContent = end ? RESULT.text : '';
     $('r-result').title = end ? RESULT.title : '';
     $('r-gap').hidden = !i.gap;
     $('r-gap').textContent = i.gap ? `${i.gap} turn${i.gap === 1 ? '' : 's'} before this one ${i.gap === 1 ? 'is' : 'are'} missing from the relay’s record (it was restarting): the board picks up here.` : '';
-    $('r-chips').replaceChildren(...i.players.map((p) => el('div', { className: `chip${p.now ? ' now' : ''}${p.out ? ' out' : ''}` },
+    $('r-chips').replaceChildren(...i.players.map((p) => el('div', { className: `chip${(won.length ? won.includes(p) : p.now) ? ' now' : ''}${p.out ? ' out' : ''}` },
       dot(p.colour),
       el('span', { className: 'nm', textContent: p.name }, coName(p.co) ? el('small', { textContent: coName(p.co) }) : null),
       el('span', { className: 'f', textContent: p.funds == null ? '? G' : `${gold(p.funds)} G` }),
