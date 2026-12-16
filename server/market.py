@@ -438,6 +438,7 @@ class Book:
             self.last_result["cancelled"] = reason
         if end:   # why the game ended (end_summary): {"reason", "score"?}
             self.last_result.update(end)
+        self.last_result["map_name"] = (m.get("metadata") or {}).get("map_name")
         self.results.insert(0, {**self.last_result, "game_id": str(m["game"]), "results": results if status == "resolved" else []})
         del self.results[RESULTS_KEPT:]
         self.pnl_log = [x for x in self.pnl_log if t - x[0] < WEEK]
