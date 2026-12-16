@@ -312,3 +312,11 @@ def test_house_moves_part_way_after_the_first_turn():
     p = b.prices()[0]
     assert abs(p - (0.6 + mk.HOUSE_PULL * 0.3)) < 0.02      # then closes only part of the gap
     assert all(e["user_id"] != mk.HOUSE_ID for e in b.profit_board()["day"]["entries"])
+
+
+def test_bots_info_from_seats():
+    board = {"start": {"players": [{"id": 1, "co": "Lash"}, {"id": 2, "co": "Andy"}]},
+             "exhibition": {"seats": {"1": {"name": "Gadgetbot", "engine": "greedy AI", "persona": "Grabs value fast."},
+                                      "2": {"name": "Tinkerbot", "engine": "search AI"}}}}
+    assert mk.bots_info(board) == {"Gadgetbot": {"co": "Lash", "brain": "greedy AI", "about": "Grabs value fast."},
+                                   "Tinkerbot": {"co": "Andy", "brain": "search AI", "about": None}}

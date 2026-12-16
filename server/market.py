@@ -1086,6 +1086,17 @@ def winner_key(board):
     return keys.pop() if len(keys) == 1 else None
 
 
+def bots_info(board):
+    """{bot name: {"co", "brain", "about"}} from the board's seats: what the Arena page already shows."""
+    seats = (board.get("exhibition") or {}).get("seats") or {}
+    cos = {str(p.get("id")): p.get("co") for p in (board.get("start") or {}).get("players") or []}
+    out = {}
+    for pid, s in seats.items():
+        if isinstance(s, dict) and s.get("name"):
+            out[s["name"]] = {"co": cos.get(str(pid)), "brain": s.get("engine"), "about": (s.get("persona") or "")[:200] or None}
+    return out
+
+
 def end_summary(board):
     """Why a finished game ended, for results: {"reason": the board's message, e.g. "Day limit (20):
     most properties"}, plus for an ending on properties {"score": {outcome name: properties}},
@@ -1268,7 +1279,8 @@ class Market:
                     return
                 title = f"Arena game #{game}: {' vs '.join(n for _, n in outs)}"
                 b.open_market(game, title, outs, metadata={"game_id": str(game), "map_name": ex.get("map"),
-                                                           "rules": ex.get("rules"), "teams": len(outs)})
+                                                           "rules": ex.get("rules"), "teams": len(outs),
+                                                           "bots": bots_info(doc)})
                 self.turn = None
                 changed = True
                 self.log(f"{self.name} {b.market['id']}: opened for Arena game {game} ({len(outs)} outcomes)")
