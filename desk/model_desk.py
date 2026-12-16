@@ -31,10 +31,13 @@ MAX_BET = int(os.environ.get("DESK_MAX_BET", "200"))
 MAX_CALLS = int(os.environ.get("DESK_MAX_CALLS_PER_DAY", "600"))
 LOG = pathlib.Path(os.environ.get("DESK_LOG", pathlib.Path(__file__).resolve().parent.parent / "var" / "desk.jsonl"))
 
-SEATS = [   # seat name (public label), OpenRouter model
-    ("claude", "anthropic/claude-sonnet-5.5"),
-    ("gpt", "openai/gpt-6.1-terra"),
-    ("gemini", "google/gemini-4-hydrogen"),
+SEATS = [   # seat name (public label), OpenRouter model, betting style
+    ("claude", "anthropic/claude-sonnet-5.5",
+     "You weigh the board: properties, units, funds and the day count. You bet big only when they agree."),
+    ("gpt", "openai/gpt-6.1-terra",
+     "You hunt value. A side priced under 50c tempts you, and you like fading a crowd that all agrees."),
+    ("gemini", "google/gemini-4-hydrogen",
+     "You read the bots and COs: their records, their habits and how their CO suits the map."),
 ]
 
 SYSTEM = """You sit on a betting desk for Battle Lab's Arena, where computer bots play Advance Wars-style \
@@ -173,7 +176,7 @@ def round_(api_key, state, results, budget, live_orders):
     m = state["market"]
     brief = briefing(state, results)
     picks = []
-    for seat, model in SEATS:
+    for seat, model, style in SEATS:
         if not budget.take():
             print("desk: the day's model calls are used up", file=sys.stderr)
             break
@@ -181,7 +184,7 @@ def round_(api_key, state, results, budget, live_orders):
         user = brief + ("\n\nEarlier picks at this desk:\n" + earlier if earlier else "") + \
             "\n\nYour pick: outcome_id, gold (10 to %d) and a one-line reason." % MAX_BET
         try:
-            pick, cost = ask(api_key, model, SYSTEM.format(max_bet=MAX_BET), user)
+            pick, cost = ask(api_key, model, SYSTEM.format(max_bet=MAX_BET) + "\n\nYour style: " + style, user)
         except (RuntimeError, ValueError, urllib.error.URLError) as e:
             print(f"desk: {seat}: {e}", file=sys.stderr)
             continue
