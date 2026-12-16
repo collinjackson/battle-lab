@@ -472,7 +472,7 @@ class Book:
                 val = lmsr_sell_proceeds(q, m["liquidity_b"], i, n)
                 positions.append({"outcome_id": o["id"], "outcome_name": o["name"], "shares": n, "total_cost": tc,
                                   "avg_cost": tc / n, "current_price": ps[i], "current_value": val, "pnl": val - tc})
-        acct = {"user_id": uid, "username": a["username"], "balance": a["balance"],
+        acct = {"user_id": uid, "username": a["username"], "is_bot": a.get("is_bot", False), "label": a.get("label"), "balance": a["balance"],
                 "betting_power": self.betting_power(uid),
                 "market": {"market_id": m["id"], "deposited": led["deposited"], "available": led["available"]} if live and led else None,
                 "positions": positions, "recent_results": a.get("recent_results", [])}
