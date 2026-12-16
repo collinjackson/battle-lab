@@ -1,9 +1,10 @@
-// The order-book preview's page flow in a headless browser (desktop, and phones at 360 and 390 px, tapping): /arena?market=preview
-// shows the Trade tab's ladder (the House labeled); another account offers 15 shares through the API;
+// The Arena market's Trade tab in a headless browser (desktop, and phones at 360 and 390 px, tapping): /arena
+// shows Bet first (prices in cents, the win model's odds) and the Trade tab's ladder (the House labeled); another
+// account offers 15 shares through the API;
 // a limit buy placed from the page's form takes the market maker up to that price, then the
-// 15 (book to book), and the rest waits in the book (a partial fill); it's cancelled from the page. The plain /arena page has no Trade tab and shows percentages, as before.
+// 15 (book to book), and the rest waits in the book (a partial fill); it's cancelled from the page.
 // Needs a relay with an open Arena market (BASE, default http://127.0.0.1:8841; PAGE, the page's
-// origin, default BASE), QA_TOKEN (the preview's test sign-in token: HMAC of MARKET_SECRET, see
+// origin, default BASE), QA_TOKEN (the test sign-in token: HMAC of MARKET_SECRET, see
 // server/market.py) and playwright (PLAYWRIGHT=<path to playwright's index.mjs>); skips without them.
 //   QA_TOKEN=... node tests/market-book.test.mjs
 import { pathToFileURL } from 'node:url';
@@ -15,11 +16,11 @@ catch { console.log('market-book: skipped (no playwright)'); process.exit(0); }
 if (!process.env.QA_TOKEN) { console.log('market-book: skipped (no QA_TOKEN)'); process.exit(0); }
 const base = process.env.BASE ?? 'http://127.0.0.1:8841';
 const pageBase = process.env.PAGE ?? base;
-const API = base + '/market/preview/v1';
+const API = base + '/market/v1';
 const tag = Date.now() % 100000;
 
 async function signIn(name) {
-  const r = await fetch(`${base}/market/preview/auth/test?name=${name}`, { method: 'POST', headers: { Authorization: `Bearer ${process.env.QA_TOKEN}` } });
+  const r = await fetch(`${base}/market/auth/test?name=${name}`, { method: 'POST', headers: { Authorization: `Bearer ${process.env.QA_TOKEN}` } });
   assert.equal(r.status, 200, 'test sign-in');
   return (await r.json()).session;
 }
@@ -37,18 +38,14 @@ for (const [label, ctxOpts] of [['desktop', { viewport: { width: 1300, height: 9
   const errors = [];
   const press = (loc) => (label.startsWith('phone') ? loc.tap() : loc.click());   // a phone taps
   page.on('pageerror', (e) => errors.push(e.message));
-  // The plain page first: unchanged (no Trade tab, odds in %).
+  // Signed in as the buyer.
   await page.goto(`${pageBase}/arena`);
-  await page.locator('#xbet .seg button[data-view="bet"]').waitFor({ timeout: 20000 });
-  assert.equal(await page.locator('#xbet button[data-view="trade"]').count(), 0, 'no Trade tab on /arena');
+  await page.evaluate((s) => localStorage.setItem('battle-lab-market-session', s), buyer);
+  await page.goto(`${pageBase}/arena`);
+  await page.locator('#xbet .seg button[data-view="bet"][aria-pressed="true"]').waitFor({ timeout: 20000 });   // Bet is the main view
   await page.locator('#xbet .mk-p').first().waitFor({ timeout: 20000 });
-  assert.match(await page.locator('#xbet .mk-p').first().innerText(), /%$/);
-  // The preview, signed in as the buyer.
-  await page.evaluate((s) => localStorage.setItem('battle-lab-market-preview-session', s), buyer);
-  await page.goto(`${pageBase}/arena?market=preview`);
-  await page.locator('#xbet .mk-preview').waitFor({ timeout: 20000 });
-  await page.locator('#xbet .mk-p').first().waitFor({ timeout: 20000 });
-  assert.match(await page.locator('#xbet .mk-p').first().innerText(), /¢$/, 'cents on the preview');
+  assert.match(await page.locator('#xbet .mk-p').first().innerText(), /¢$/, 'prices in cents');
+  assert.match(await page.locator('#xbet .mk-model').first().innerText(), /^Win model: \d+% to win$/, 'the model\'s odds, labeled');
   await press(page.locator('#xbet button[data-view="trade"]'));
   await page.locator('#mk-ladder .mk-ladder').waitFor();
   assert.ok(await page.locator('#mk-ladder td.mk-tag', { hasText: 'House' }).count() >= 1, 'the House is labeled');

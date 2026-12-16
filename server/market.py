@@ -341,6 +341,7 @@ class Book:
                 a["balance"] += led["deposited"]
             if not a.get("is_bot") and a["balance"] < FLOOR_GOLD:
                 a["balance"] = FLOOR_GOLD
+        results = [r for r in results if not self.accounts[r["user_id"]].get("hidden")]   # test accounts aren't listed
         results.sort(key=lambda r: -r["pnl"])
         m["status"] = status
         m["resolution"] = win["id"] if win else ("cancelled" if status == "cancelled" else None)
@@ -404,7 +405,7 @@ class Book:
     def gold_board(self):
         rows = []
         for uid, a in self.accounts.items():
-            if a.get("is_bot"):
+            if a.get("is_bot") or a.get("hidden"):
                 continue
             led = self.ledger.get(uid)
             in_bets = sum(led["cost"].values()) if led else 0.0
@@ -431,7 +432,7 @@ class Book:
                         x = agg.setdefault(uid, {"games": 0, "won": 0, "staked": 0.0, "pnl": 0.0, "via_api": False})
                         x["games"] += 1; x["won"] += bool(won); x["staked"] += staked; x["pnl"] += pnl
                         x["via_api"] = x["via_api"] or bool(api)
-            rows = sorted(agg.items(), key=lambda kv: -kv[1]["pnl"])
+            rows = sorted(((u, x) for u, x in agg.items() if not self.accounts.get(u, {}).get("hidden")), key=lambda kv: -kv[1]["pnl"])
             ents = []
             for i, (uid, x) in enumerate(rows[:500]):
                 a = self.accounts.get(uid, {})
@@ -999,6 +1000,7 @@ class Market:
             log(f"{name}: saved book unreadable:", e); data = None
         self.book = Book(data, book_on=book_on)
         self.board = None                # the newest Arena board
+        self.last_phase = None
         self.turn = None                 # (game, turn) the House last priced
         self.dirty = False
         self.clients = {}                # websocket -> account id (or None)
@@ -1046,8 +1048,17 @@ class Market:
                     except Exception as e:
                         self.log("market: house model failed:", e); probs = None
                     if probs:
+                        m["model"] = {str(k): float(v) for k, v in probs.items()}   # the win model's odds, shown all game
                         b.house_turn(probs)
                         changed = True
+                if doc.get("prematch") and not m.get("announced"):
+                    m["announced"] = True                # the runner announced it: pre-match until its first move
+                    m["starts_at"] = doc["prematch"].get("starts_at")
+                    changed = True
+            ph = self.phase()
+            if ph != self.last_phase:
+                self.last_phase = ph
+                changed = changed or ph == "live"
         if changed:
             await self.changed()
 
@@ -1072,19 +1083,34 @@ class Market:
     # ---------- documents ----------
 
     def phase(self):
-        """"prematch" until day 2 starts (or before a game's first move), then "live"; None when
-        no market is open. The page's simple bets close after pre-match; the API never does."""
+        """"prematch" from the game's announcement (the runner's board with "prematch") until its
+        first move comes, then "live"; None when no market is open. A game that wasn't announced
+        (the runner's window off) is pre-match until day 2. The page's simple bets close after
+        pre-match; the API and the order book never do."""
         m = self.book.market
         if not m or m["status"] != "open":
             return None
         bd = self.board or {}
-        return "prematch" if (bd.get("day") or 1) <= 1 and not bd.get("over") else "live"
+        if str(bd.get("game")) != str(m.get("game")) or bd.get("over"):
+            return "live"
+        if m.get("announced"):
+            return "prematch" if bd.get("prematch") else "live"
+        return "prematch" if (bd.get("day") or 1) <= 1 else "live"
+
+    def model_odds(self):
+        """The House's win model's odds for each outcome, as it last read the board (or None)."""
+        m = self.book.market
+        if not m or not m.get("model"):
+            return None
+        return [{"outcome_id": o["id"], "name": o["name"], "p": m["model"].get(o["key"], 0.0)} for o in m["outcomes"]]
 
     def state(self):
         b = self.book
         m = b.market
         game = m and m.get("game")
-        extra = {"book": b.public_book(), "phase": self.phase()} if b.book_on else {}
+        m_ = b.market
+        extra = {"book": b.public_book(), "phase": self.phase(), "model": self.model_odds(),
+                 "starts_at": m_.get("starts_at") if m_ and m_.get("announced") else None} if b.book_on else {}
         return {**extra, "spectate_state": "MONITORING_GAME" if m and m["status"] == "open" else "WAITING",
                 "game": {"game_id": str(game), "game_url": self.page} if game is not None else None,
                 "market": b.public_market() if m and (m["status"] == "open" or m.get("resolved_at")) else None,
@@ -1328,9 +1354,10 @@ def routes(app, market, log=print, prefix="/market", target=None):
         app.router.add_post(P + "/orders/{oid}/cancel", cancel_order)
         app.router.add_route("OPTIONS", P + "/orders/{oid}", lambda r: web.Response(status=204))
         app.router.add_route("OPTIONS", P + "/orders/{oid}/cancel", lambda r: web.Response(status=204))
-    if target is not None and secret_set:
-        # Testing the preview without Twitch: a session for "qa-NAME", for a bearer token derived
-        # from MARKET_SECRET (only the deployer can make it). Preview accounts only.
+    if secret_set:
+        # Testing without Twitch: a session for "qa-NAME", for a bearer token derived from
+        # MARKET_SECRET (only the deployer can make it). Test accounts are left off the leaderboards
+        # and results.
         async def test_signin(r):
             want = _sign(secret, "preview-test-signin")
             if not hmac.compare_digest(_token(r) or "", want):
@@ -1338,6 +1365,7 @@ def routes(app, market, log=print, prefix="/market", target=None):
             name = "qa-" + "".join(ch for ch in (r.query.get("name") or "tester") if ch.isalnum())[:20]
             async with market.lock:
                 uid = market.book.account_for_twitch("qa:" + name, name)
+                market.book.accounts[uid]["hidden"] = True
                 sess = market.book.new_token(uid, "session")
             await market.changed()
             return _json({"session": sess, "user_id": uid})

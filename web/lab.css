@@ -452,8 +452,13 @@ th.num.sortable { padding-left: 10px; }
 .mk-lb th:first-child { width: 30px; } .mk-lb .num { width: 64px; }
 .mk-trades td.sold { font-style: italic; color: var(--muted); }
 .mk-trades td, .mk-lb td { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* The order-book preview (?market=preview): the Trade tab's ladder and form. */
-.mk-preview { font-size: 12px; color: var(--muted); border: 1px dashed var(--line); border-radius: 8px; padding: 4px 8px; margin: 0 0 8px; }
+/* Pre-match: what's up next, the countdown (also over the board), and the win model's odds. */
+.mk-next { margin: 4px 0; font-size: 14px; } #mk-count { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.mk-model { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.mk-band { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); z-index: 3; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; justify-content: center;
+  max-width: calc(100% - 20px); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 6px 12px; font-size: 13px; box-shadow: 0 2px 8px rgb(0 0 0 / .15); }
+.mk-band span { font-variant-numeric: tabular-nums; color: var(--muted); }
+/* Trade: the ladder and form. */
 .mk-outs { display: flex; flex-wrap: wrap; width: 100%; }
 .mk-outs button { flex: 1 1 40%; min-width: 0; display: flex; justify-content: center; gap: 4px; white-space: nowrap; }
 .mk-outs button span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }

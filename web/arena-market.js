@@ -2,14 +2,14 @@
 // game on the board. The odds, your gold and positions, buy and sell, recent trades, the last
 // result, the leaderboards and your API key. Signing in goes through Twitch on the relay, which
 // sends you back here with a session in the address's #fragment; the page keeps it in this browser.
-// ?market=preview (unlisted): the order-book preview (docs/market-orderbook.md), its own accounts and
-// gold, with prices in cents, a Trade tab (limit orders on a price ladder) and pre-match bets.
+// Bet (the main view): the announced game, a countdown, and simple pre-match bets that close at its
+// first move; the win model's odds all game. Trade (secondary): limit orders on a price ladder
+// (docs/market-orderbook.md). Prices in cents. (?market=preview, the old preview's address, is this.)
 import { esc, gold, RELAY } from './lab.js';
 
 const $ = (id) => document.getElementById(id);
-const PREVIEW = new URLSearchParams(location.search).get('market') === 'preview';
-const API = RELAY + (PREVIEW ? '/market/preview/v1' : '/market/v1');
-const KEY = PREVIEW ? 'battle-lab-market-preview-session' : 'battle-lab-market-session';
+const API = RELAY + '/market/v1';
+const KEY = 'battle-lab-market-session';
 const M = { state: null, me: null, session: null, view: 'bet', lb: 'gold', amount: 50, busy: false, msg: '', ws: null, key: null,
   out: null, side: 'buy', price: '', shares: 100 };
 
@@ -22,7 +22,9 @@ const M = { state: null, me: null, session: null, view: 'bet', lb: 'gold', amoun
   try { M.session = localStorage.getItem(KEY); } catch {}
 }
 
-const pct = (p) => PREVIEW ? `${(100 * p).toFixed(0)}¢` : `${(100 * p).toFixed(1)}%`;
+const pct = (p) => `${(100 * p).toFixed(0)}¢`;
+const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+const prematch = () => M.state?.market?.status === 'open' && M.state?.phase === 'prematch';
 const signed = (n) => (n >= 0 ? '+' : '−') + gold(Math.abs(n));
 const authed = (opts = {}) => ({ ...opts, headers: { ...(opts.headers || {}), Authorization: `Bearer ${M.session}`, 'Content-Type': 'application/json' } });
 
@@ -55,7 +57,7 @@ async function order(body) {
     } else if (o.status === 'filled') {
       const t = o.result.trade;
       M.msg = t.shares > 0 ? `Bought ${gold(t.shares)} shares for ${gold(t.cost)} gold.` : `Sold ${gold(-t.shares)} shares for ${gold(-t.cost)} gold.`;
-      if (PREVIEW && t.shares) M.msg += ` Average ${(100 * Math.abs(t.cost / t.shares)).toFixed(1)}¢ a share.`;
+      if (t.shares) M.msg += ` Average ${(100 * Math.abs(t.cost / t.shares)).toFixed(1)}¢ a share.`;
     } else M.msg = `Not done: ${o.error || 'try again'}.`;
   } catch { M.msg = 'Not done: the market didn’t answer.'; }
   M.busy = false;
@@ -92,14 +94,17 @@ async function boards() {
 
 function oddsHtml(m, mine) {
   const open = m.status === 'open';
+  const model = new Map((M.state?.model || []).map((x) => [x.outcome_id, x.p]));
   return m.outcomes.map((o) => {
     const held = mine.get(o.id);
+    const mp = model.get(o.id);
     return `<div class="mk-out">
-      <div class="mk-row"><span class="mk-name" title="${esc(o.name)}">${esc(o.name)}</span><b class="mk-p">${pct(o.price)}</b></div>
+      <div class="mk-row"><span class="mk-name" title="${esc(o.name)}">${esc(o.name)}</span><b class="mk-p" title="The market's price: a share costs this and pays 100¢ if this side wins">${pct(o.price)}</b></div>
+      ${mp != null ? `<div class="mk-model" title="The House's win model (a public model of the board), not a market price">Win model: ${(100 * mp).toFixed(0)}% to win</div>` : ''}
       <div class="mk-bar" role="img" aria-label="${esc(o.name)} ${pct(o.price)}"><i style="width:${(100 * o.price).toFixed(1)}%"></i></div>
       ${held ? `<div class="mk-held">You hold ${gold(held.shares)} shares, worth ${gold(held.current_value)} now (${signed(held.pnl)}).` +
         (open && M.session ? ` <button class="mk-link" data-sell="${o.id}">Sell all</button>` : '') + `</div>` : ''}
-      ${open && M.session && !(PREVIEW && M.state?.phase === 'live') ? `<button class="mk-buy" data-buy="${o.id}" ${M.busy ? 'disabled' : ''}>Bet ${M.amount === 'all' ? 'all' : gold(M.amount)} on ${esc(o.name)}</button>` : ''}
+      ${open && M.session && prematch() ? `<button class="mk-buy" data-buy="${o.id}" ${M.busy ? 'disabled' : ''}>Bet ${M.amount === 'all' ? 'all' : gold(M.amount)} on ${esc(o.name)}</button>` : ''}
     </div>`;
   }).join('');
 }
@@ -131,7 +136,7 @@ function boardHtml() {
       `<td class="num">${gold_ ? gold(e.gold) : signed(e.pnl)}</td><td class="num">${gold_ ? gold(e.in_bets) : e.games}</td></tr>`).join('') + '</tbody></table>';
 }
 
-// ---------- the order book (preview) ----------
+// ---------- the order book (Trade) ----------
 
 const VIA = { book: 'book', curve: 'market maker', 'book+curve': 'book + market maker' };
 
@@ -184,7 +189,7 @@ function tradeHtml() {
       <label>Shares <input name="shares" type="number" inputmode="numeric" min="1" max="10000" step="1" value="${esc(M.shares)}"></label>
       <button type="submit" class="mk-buy" ${M.busy ? 'disabled' : ''}>Place order</button>
       <p class="credit" id="mk-cost">${costLine()}</p></form>`
-    : `<p class="mk-signin"><a class="mk-buy" href="${esc(RELAY)}/market/auth/twitch?to=preview">Sign in with Twitch to trade</a></p>`;
+    : `<p class="mk-signin"><a class="mk-buy" href="${esc(RELAY)}/market/auth/twitch">Sign in with Twitch to trade</a></p>`;
   return `<div id="mk-outs">${p.outs}</div><div id="mk-ladder">${p.ladder}</div>${form}` +
     (M.msg ? `<p class="mk-msg" role="status">${esc(M.msg)}</p>` : '') +
     (a ? `<p class="meta mk-sub">Your open orders</p><div id="mk-mine">${p.mine}</div>` : '') +
@@ -205,25 +210,26 @@ function drawTradeParts() {
 function draw(full = false) {
   const box = $('xbet');
   if (!box) return;
-  if (PREVIEW && M.view === 'trade' && !full && box.contains(document.activeElement) && document.activeElement.tagName === 'INPUT' && drawTradeParts()) return;
+  if (M.view === 'trade' && !full && box.contains(document.activeElement) && document.activeElement.tagName === 'INPUT' && drawTradeParts()) return;
   const st = M.state, m = st?.market, a = M.me?.account;
   const mine = new Map((a?.positions || []).map((p) => [p.outcome_id, p]));
-  const tabs = `<div class="seg" role="group" aria-label="Market">${(PREVIEW ? [['bet', 'Bet'], ['trade', 'Trade'], ['boards', 'Leaderboard'], ['api', 'API']] : [['bet', 'Bet'], ['boards', 'Leaderboard'], ['api', 'API']])
+  const tabs = `<div class="seg" role="group" aria-label="Market">${[['bet', 'Bet'], ['trade', 'Trade'], ['boards', 'Leaderboard'], ['api', 'API']]
     .map(([v, l]) => `<button data-view="${v}" aria-pressed="${M.view === v}">${l}</button>`).join('')}</div>`;
   let body = '';
   if (M.view === 'bet') {
     const who = a ? `<p class="meta mk-me"><span>${esc(a.username)}: <b>${gold(a.betting_power)}</b> gold to bet</span><button class="mk-link" id="mk-out">Sign out</button></p>`
-                  : `<p class="mk-signin"><a class="mk-buy" href="${esc(RELAY)}/market/auth/twitch${PREVIEW ? '?to=preview' : ''}">Sign in with Twitch to bet</a><span class="credit">Play money: you start with 1,000 gold and never drop below 100.</span></p>`;
-    const amounts = a && m?.status === 'open' && !(PREVIEW && st.phase === 'live') ? `<div class="seg mk-amt" role="group" aria-label="How much">${[10, 50, 100, 250, 'all']
+                  : `<p class="mk-signin"><a class="mk-buy" href="${esc(RELAY)}/market/auth/twitch">Sign in with Twitch to bet</a><span class="credit">Play money: you start with 1,000 gold and never drop below 100.</span></p>`;
+    const amounts = a && prematch() ? `<div class="seg mk-amt" role="group" aria-label="How much">${[10, 50, 100, 250, 'all']
       .map((v) => `<button data-amt="${v}" aria-pressed="${M.amount === v}">${v === 'all' ? 'All in' : gold(v)}</button>`).join('')}</div>` : '';
-    const pre = PREVIEW && m?.status === 'open' ? (st.phase === 'prematch' ? 'Pre-match: bet before the fighting starts. These buttons close when day 2 starts; the Trade tab stays open all game.'
-      : 'Pre-match bets are closed for this game. You can still trade on the Trade tab until it ends.') : '';
-    const head = pre ? `<p class="meta">${pre}</p>` : m ? `<p class="meta">${m.status === 'open' ? 'Who wins this game? Betting is open until it ends.' : m.status === 'resolved' ? 'This game is over.' : 'This game was cancelled: bets refunded.'}</p>`
+    const pre = m?.status === 'open' ? (st.phase === 'prematch'
+      ? `<p class="mk-next"><b>Up next:</b> ${esc(m.title.replace(/^Arena game #\d+: /, ''))}<br>` +
+        `<span id="mk-count">${countText()}</span></p><p class="meta">Pick a side before the first move: bets close when the game starts.</p>`
+      : '<p class="meta">Pre-match betting closed at the first move. You can still trade on the <button class="mk-link" data-view="trade">Trade</button> tab until the game ends.</p>') : '';
+    const head = pre ? pre : m ? `<p class="meta">${m.status === 'open' ? 'Who wins this game? Betting is open until it ends.' : m.status === 'resolved' ? 'This game is over.' : 'This game was cancelled: bets refunded.'}</p>`
                    : '<p class="meta">No market right now: betting opens when the next game starts.</p>';
     body = who + head + (m ? amounts + oddsHtml(m, mine) : '') + (M.msg ? `<p class="mk-msg" role="status">${esc(M.msg)}</p>` : '') +
       '<p class="meta mk-sub">Recent bets</p>' + tradesHtml(st?.trades) + lastHtml(st?.last_result) +
-      (PREVIEW ? '<p class="credit">Prices are in cents: a share at 62¢ costs 0.62 gold and pays 100¢ (1 gold) if its side wins.</p>' : '') +
-      '<p class="credit">A share pays 1 gold if its side wins. The House reprices the odds at each turn’s start from a public model of the board; between turns, only bets move them. Gold is play money: it can’t be bought, sold or cashed out.</p>';
+      '<p class="credit">Prices are in cents: a share at 62¢ costs 0.62 gold and pays 100¢ (1 gold) if its side wins. “Win model” is the House’s public model of the board (it reads each turn’s start), not a price. The House trades the market toward it each turn; between turns, only bets move prices. Gold is play money: it can’t be bought, sold or cashed out.</p>';
   } else if (M.view === 'trade') {
     body = tradeHtml();
   } else if (M.view === 'boards') {
@@ -236,9 +242,41 @@ function draw(full = false) {
         `<button class="mk-buy" id="mk-key">${k ? 'Make a new key (the old one stops working)' : 'Make a key'}</button>`
         : '<p class="credit">Sign in with Twitch (on Bet) to make a key.</p>');
   }
-  const banner = PREVIEW ? '<p class="mk-preview">Preview: the order book. Its own play money, apart from the live market.</p>' : '';
-  box.innerHTML = banner + tabs + body;
+  box.innerHTML = tabs + body;
+  drawStageBand();
 }
+
+// The countdown to the first move (the runner's "about": the first move comes once its turn is shown).
+function countText() {
+  const at = M.state?.starts_at;
+  if (!at) return 'Starting soon.';
+  const left = at - Date.now() / 1000;
+  return left > 0 ? `First move in about ${clock(left)}.` : 'First move any moment now.';
+}
+
+// Over the board, during the window: what's up next and the countdown (the board shows the start).
+function drawStageBand() {
+  const stage = $('stage');
+  if (!stage) return;
+  let band = $('mk-band');
+  if (!prematch()) { band?.remove(); return; }
+  if (!band) {
+    band = document.createElement('div');
+    band.id = 'mk-band'; band.className = 'mk-band'; band.setAttribute('role', 'status');
+    stage.appendChild(band);
+  }
+  band.innerHTML = `<b>Up next</b> <span>${countText()}</span> <button class="mk-link" data-go-bet>Bet before it starts</button>`;
+}
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('[data-go-bet]')) return;
+  document.getElementById('xt-bet')?.click();
+  M.view = 'bet'; draw(true);
+});
+setInterval(() => {
+  if (!prematch()) return;
+  const c = $('mk-count'); if (c) c.textContent = countText();
+  const b = $('mk-band')?.querySelector('span'); if (b) b.textContent = countText();
+}, 1000);
 
 $('xbet')?.addEventListener('click', (e) => {
   const px = e.target.closest('tr[data-px]');
@@ -274,7 +312,7 @@ function connect() {
   if (M.ws) { const o = M.ws; M.ws = null; o.onclose = null; try { o.close(); } catch {} }
   const base = RELAY ? RELAY.replace(/^http/, 'ws') : (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host;
   let ws;
-  try { ws = M.ws = new WebSocket(base + (PREVIEW ? '/market/preview/v1/stream' : '/market/v1/stream') + (M.session ? '?key=' + encodeURIComponent(M.session) : '')); } catch { return; }
+  try { ws = M.ws = new WebSocket(base + '/market/v1/stream' + (M.session ? '?key=' + encodeURIComponent(M.session) : '')); } catch { return; }
   ws.onmessage = (e) => {
     let d; try { d = JSON.parse(e.data); } catch { return; }
     if ((d.type === 'hello' || d.type === 'state') && d.state) {

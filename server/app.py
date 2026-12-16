@@ -1208,11 +1208,12 @@ def make_app(store=None, background=True):
     app.router.add_post("/exhibition/ingest", exhibition_ingest)
     app.router.add_get("/arena-season/{season}/{name:.+}", arena_season)
     # The Arena Market (server/market.py): play-money bets on the Arena game, Battleground's API under /market.
-    app["hub"].market = market.Market(app["hub"].store, house=house_model(), log=log)
+    # MARKET_BOOK=0: the plain market maker, no order book (docs/market-orderbook.md); on by default.
+    app["hub"].market = market.Market(app["hub"].store, house=house_model(), log=log, book_on=os.environ.get("MARKET_BOOK", "1") != "0")
     market.routes(app, app["hub"].market, log=log)
-    # Its order-book preview (docs/market-orderbook.md): the same games, its own accounts and gold, at
-    # /market/preview/v1 and /arena?market=preview (unlisted). MARKET_PREVIEW=0 turns it off.
-    if os.environ.get("MARKET_PREVIEW", "1") != "0":
+    # The order book's preview market (its own accounts and gold, /market/preview/v1): retired now that
+    # the market above has the book; MARKET_PREVIEW=1 brings it back.
+    if os.environ.get("MARKET_PREVIEW", "0") == "1":
         app["hub"].market_preview = market.Market(app["hub"].store, house=house_model(), log=log, name="market-preview", book_on=True)
         market.routes(app, app["hub"].market_preview, log=log, prefix="/market/preview", target="preview")
     hosted_bot.routes(app)

@@ -368,3 +368,31 @@ def test_preview_market_follows_the_arena_with_quotes_and_phase():
         assert m.state()["phase"] is None and m.book.market["resting"] == []
     asyncio.run(go())
     assert m.file == "market-preview/book.json"
+
+
+def test_an_announced_game_is_prematch_until_its_first_move():
+    store = MemStore()
+    m = mk.Market(store, house=lambda bd: {"A": 0.55, "B": 0.45}, log=lambda *a: None, book_on=True)
+
+    async def go():
+        ann = {**board(6, 1), "prematch": {"seconds": 120, "starts_at": 2_000_000_000}}
+        await m.on_board(ann)
+        st = m.state()
+        assert st["phase"] == "prematch" and st["starts_at"] == 2_000_000_000
+        assert [round(x["p"], 2) for x in st["model"]] == [0.55, 0.45] and st["model"][0]["name"] == "Red"
+        await m.on_board(board(6, 1))                 # the first move's turn: still day 1, but live now
+        assert m.state()["phase"] == "live" and m.state()["model"] is not None
+        await m.on_board(board(6, 4, day=2))
+        assert m.state()["phase"] == "live"
+    asyncio.run(go())
+
+
+def test_test_accounts_stay_off_the_boards():
+    b, (alice, bob, _), (oa, ob), _ = setup()
+    b.accounts[bob]["hidden"] = True
+    b.trade(alice, "buy", oa, amount=100)
+    b.trade(bob, "buy", oa, amount=100)
+    b.resolve("A")
+    assert [e["username"] for e in b.gold_board()["entries"]] == ["alice", "carol"]
+    assert [e["username"] for e in b.profit_board()["all"]["entries"]] == ["alice"]
+    assert [r["username"] for r in b.last_result["results"]] == ["alice"]

@@ -82,18 +82,18 @@ seconds. API keys and sessions are kept only as SHA-256 hashes.
 | `MARKET_ORIGIN` | The relay's public origin, for the redirect URL (default: from the request). |
 | `MARKET_PAGE` | Where sign-in sends people back to (default `https://battle-lab-pi.vercel.app/arena`). |
 | `MARKET_DEV_LOGIN=1` | Local testing only: `/market/auth/dev?name=…` signs in without Twitch (`&to=preview` for the preview). |
-| `MARKET_PREVIEW=0` | Turns off the order-book preview (below). It's on by default. |
+| `MARKET_BOOK=0` | The plain market maker, without the order book (it's on by default). |
+| `MARKET_PREVIEW=1` | Brings back the retired order-book preview market (`/market/preview/v1`, its own accounts). |
 
-## The order-book preview
+## The order book and pre-match bets
 
-Limit orders, a price ladder per side and the House's quotes, on top of the market maker: the design is
-[market-orderbook.md](market-orderbook.md). Until it's switched on for the market above, it runs as a
-separate preview market that follows the same Arena games with its own accounts and play money: the
-same API under `/market/preview/v1`, plus `GET /book`, limit orders and `DELETE /orders/{id}`, and the
-page at `/arena?market=preview` (unlisted). Sign-in is the same Twitch sign-in (`/market/auth/twitch?to=preview`).
-Its book is saved as `market-preview/book.json`. For testing it without Twitch,
-`POST /market/preview/auth/test?name=…` with a bearer token made from `MARKET_SECRET` (an HMAC; see
-`server/market.py`) gives a session for a `qa-` account; it is off when `MARKET_SECRET` isn't set.
+Limit orders, a price ladder per side and the House's quotes, on top of the market maker; and each game
+announced before its first move, with simple bets that close when it starts. The design and the API are in
+[market-orderbook.md](market-orderbook.md). `GET /v1/state` adds `book`, `phase` (`prematch` or `live`),
+`starts_at` (the announced first move, epoch seconds) and `model` (the win model's odds per outcome).
+For testing without Twitch, `POST /market/auth/test?name=…` with a bearer token made from `MARKET_SECRET`
+(an HMAC; see `server/market.py`) gives a session for a `qa-` account, left off the leaderboards and
+results; it is off when `MARKET_SECRET` isn't set.
 
 Locally:
 

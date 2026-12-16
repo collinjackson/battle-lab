@@ -1,9 +1,8 @@
 # The Arena Market's order book (design)
 
-Status: built behind a preview. The live market (`/market/v1`, the Bet tab on `/arena`) is unchanged.
-The order book runs on a second, separate market that follows the same Arena games with its own
-play-money accounts: the **preview** (`/market/preview/v1`, and the page at `/arena?market=preview`).
-When it's approved, the live market switches the book on and the preview goes away.
+Status: live on the Arena market (2026-12-15). The Arena page's main view is **Bet**: pre-match bets on the
+announced game, closed at its first move, with the win model's odds all game. The order book is the
+**Trade** tab. `MARKET_BOOK=0` on the relay turns the book off (the plain market maker, as before).
 
 ## Why
 
@@ -170,12 +169,13 @@ Options:
   traded all game.
 - (c) **Pre-match pool odds shown as cents too**: a separate parimutuel pool, its odds in cents.
 
-Recommendation: **(a)**, with prices in cents everywhere (which gives most of (c) without a second
-pool and its own rules). Built in the preview: the market's `phase` is `prematch` until day 2 starts
-(day 1 is the setup round, where little happens), then `live`; the simple view closes then, with a
-note pointing to the Trade tab. Bots and the API are never closed.
+Chosen: **(a)**, with prices in cents everywhere (2026-12-15). The Arena runner announces each game
+(its first board, with `"prematch": {"seconds", "starts_at"}`, no moves) and waits `PREMATCH_SECONDS`
+(120) before its first move. The relay opens the game's market on the announcement; `phase` is
+`prematch` until the first move's board comes, then `live`. The page's Bet view shows what's up next
+with a countdown (also over the board), and its simple bets close at the first move. The Trade tab and
+the API stay open all game. A game that wasn't announced (the runner's window off) is pre-match until
+day 2, as the preview was.
 
-Proposed runner change (not made): announce the next game as soon as it's drawn, by pushing its
-first board (start state, no steps) and waiting about 2 minutes before turn 1. The relay already
-opens the market on a game's first board, so pre-match would then run from the announcement to
-turn 1, and `phase` would switch at turn 1 instead of day 2.
+The win model's odds (the House's public model, `server/house.py`, read at each turn's start) are in
+`GET /v1/state` as `model` and on the page under each side, labeled "Win model", all game.
