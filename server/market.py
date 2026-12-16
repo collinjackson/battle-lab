@@ -365,6 +365,7 @@ class Book:
              "created_at": now_iso(self.clock())}
         self.next_trade += 1
         self.trades.insert(0, t); del self.trades[TRADES_KEPT:]
+        self._desk_pick(t)
         return result
 
     def house_reprice(self, probs):
@@ -448,12 +449,20 @@ class Book:
 
     # ---------- what the routes show ----------
 
+    def _desk_pick(self, t):
+        """Keep each labeled bot's newest trade in this market (the stream's desk cards), since the
+        trades list scrolls past them."""
+        a = self.accounts.get(t.get("user_id"))
+        if self.market and a and a.get("is_bot") and a.get("label") and t.get("user_id") != HOUSE_ID:
+            self.market.setdefault("desk", {})[str(t["user_id"])] = t
+
     def public_market(self):
         m = self.market
         if not m:
             return None
         ps = self.prices()
-        return {**{k: v for k, v in m.items() if k not in ("outcomes", "game")},
+        return {**{k: v for k, v in m.items() if k not in ("outcomes", "game", "desk")},
+                "desk": list((m.get("desk") or {}).values()),
                 "outcomes": [{"id": o["id"], "market_id": o["market_id"], "name": o["name"], "outstanding_shares": o["q"],
                               "price": p} for o, p in zip(m["outcomes"], ps)]}
 
@@ -760,6 +769,7 @@ class Book:
              "created_at": now_iso(self.clock())}
         self.next_trade += 1
         self.trades.insert(0, t); del self.trades[TRADES_KEPT:]
+        self._desk_pick(t)
 
     @staticmethod
     def _via(fills):

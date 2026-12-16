@@ -479,7 +479,7 @@ function seatSeen(x, now = false) {
 function streamState() {
   const st = M.state, m = st?.market;
   if (m && m.id !== S.market) { S.market = m.id; S.last.clear(); }
-  for (const t of st?.trades || []) {
+  for (const t of [...(m?.desk || []), ...(st?.trades || [])]) {   // market.desk: each bot's newest pick, kept past the trades list
     seatSeen(t);
     if (!isSeat(t)) continue;
     const had = S.last.get(t.user_id);

@@ -288,3 +288,16 @@ def test_end_summary_day_limit():
     board["over"]["message"] = "HQ captured"
     assert mk.end_summary(board) == {"reason": "HQ captured"}
     assert mk.end_summary({"over": {}}) is None
+
+
+def test_desk_picks_outlast_the_trades_list():
+    b = mk.Book(clock=lambda: 1000.0)
+    b.open_market(1, "g", [("A", "Red"), ("B", "Blue")])
+    bot = b.account_for_bot("Claude", "Sonnet 5.5")
+    b.trade(bot, "buy", b.market["outcomes"][0]["id"], amount=50)
+    for i in range(mk.TRADES_KEPT + 5):
+        u = b.account_for_twitch(f"t{i}", f"p{i}")
+        b.trade(u, "buy", b.market["outcomes"][1]["id"], amount=10)
+    assert all(t["user_id"] != bot for t in b.trades)
+    desk = b.public_market()["desk"]
+    assert [t["user_id"] for t in desk] == [bot] and desk[0]["outcome_id"] == b.market["outcomes"][0]["id"]
