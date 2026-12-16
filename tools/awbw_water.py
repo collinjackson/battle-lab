@@ -2,8 +2,9 @@
 """Build web/awbw-water.json: where every AWBW tile sits on its terrain sprite sheet
 (terrain/terrain_spritesheet.png), per weather (clear, rain, snow), read from AWBW's
 terrain/tilesets.js as text (never run): the joined seas and custom shoals, and every tile's rain
-and snow version. Also "mouths": the river mouths (waterfalls), which are only on AWBW's animated
-atlas (terrain/atlas/tilesets_ani.js): each one's first frame, and its frames for animating. libaw's viewer draws those as
+and snow version. Also "mouths": AWBW's animated water from its atlas (terrain/atlas/tilesets_ani.js):
+the river mouths (waterfalls, only there), and the animated seas, shoals, reefs and rivers, each
+one's first frame and its frames. libaw's viewer draws those as
 clipped regions of the sheets, loaded straight from AWBW. Four requests to AWBW; rerun only if
 AWBW changes its sheets. The deploy
 scripts run it when the file is missing. The file is AWBW's data, so it is never committed.
@@ -42,6 +43,22 @@ def main():
 
 # AWBW's river-mouth tile ids on its animated atlas, by the way the water runs (libaw art.js names them).
 MOUTHS = {315: "seariver-n", 316: "seariver-e", 317: "seariver-s", 318: "seariver-w"}
+# The other animated water on the atlas, by libaw's names for it (art.js): rivers, classic shoals and
+# reefs by their AWBW image names; joined seas "sea<mask>" at 224 + mask, custom shoals "shoal<n>" at 395 + n.
+RIVERS = ["hriver", "vriver", "criver", "esriver", "swriver", "wnriver", "neriver", "eswriver", "swnriver", "wneriver", "nesriver"]
+NAMED = {**{4 + k: n for k, n in enumerate(RIVERS)}, 29: "hshoal", 30: "hshoaln", 31: "vshoal", 32: "vshoale", 33: "reef"}
+
+
+def water_name(tid):
+    if tid in MOUTHS:
+        return MOUTHS[tid]
+    if tid in NAMED:
+        return NAMED[tid]
+    if 224 <= tid < 395:
+        return f"sea{tid - 224}"
+    if 395 <= tid <= 475:
+        return f"shoal{tid - 395}"
+    return None
 
 
 def mouths():
@@ -55,16 +72,20 @@ def mouths():
         width, height = struct.unpack(">II", head[16:24])
         t = js[js.index('"aw2":{atlas:0,tileMeta:{'):]
         tiles, frames = {}, {}
+        starts = {w: t.index(f"{w}:{{") for w in ("clear", "rain", "snow")}
+        ends = {"clear": starts["rain"], "rain": starts["snow"], "snow": t.index("}}", starts["snow"]) + 1}
         for weather in ("clear", "rain", "snow"):
-            a = t.index(f"{weather}:{{"); blk = t[a:t.index("}}", a) + 1]
+            blk = t[starts[weather]:ends[weather]]   # one weather's entries (the next weather starts after)
             tiles[weather], frames[weather] = {}, {}
-            for tid, name in MOUTHS.items():
-                m = re.search(r"\b%d:\{i:(\d+),n:(\d+),d:\d+,s:(\d+)\}" % tid, blk)
-                if m:
-                    i, n, size = int(m.group(1)), int(m.group(2)), int(m.group(3))
-                    x, y, _ = rects[i]
-                    tiles[weather][name] = [x, y, size >> 8, size & 255]
-                    # The animation: each frame's place and the time (ms into the loop) it ends.
+            for tid, i, n, size in re.findall(r"\b(\d+):\{i:(\d+),n:(\d+),d:\d+,s:(\d+)\}", blk):
+                name = water_name(int(tid))
+                if not name:
+                    continue
+                i, n, size = int(i), int(n), int(size)
+                x, y, _ = rects[i]
+                tiles[weather][name] = [x, y, size >> 8, size & 255]
+                # The animation: each frame's place and the time (ms into the loop) it ends.
+                if n > 1:
                     frames[weather][name] = [list(r) for r in rects[i:i + n]]
         return {"sheet": SITE + atlas.removeprefix("terrain/"), "width": width, "height": height,
                 "tiles": tiles, "frames": frames}

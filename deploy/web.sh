@@ -10,7 +10,7 @@ RELAY=${RELAY:-$(gcloud run services describe battle-lab --project ${PROJECT:-co
 [[ $RELAY == https://* ]] || { echo "no relay URL" >&2; exit 1; }
 $HERE/tools/vendor_libaw.sh
 WATER=$HERE/web/awbw-water.json   # AWBW sprite-sheet coordinates: made locally, never committed
-grep -q '"frames"' $WATER 2>/dev/null || python3 -I $HERE/tools/awbw_water.py   # remade when missing or older than the river mouths' frames
+grep -q '"hriver"' $WATER 2>/dev/null || python3 -I $HERE/tools/awbw_water.py   # remade when missing or older than the animated water
 OUT=$HERE/deploy/out/battle-lab          # kept between runs: it holds the .vercel link
 mkdir -p $OUT; find $OUT -mindepth 1 -maxdepth 1 ! -name .vercel -exec rm -rf {} +
 cp $HERE/web/index.html $HERE/web/exhibition.html $HERE/web/lab.js $HERE/web/lab.css $HERE/web/exhibition.js $HERE/web/arena-market.js $HERE/web/commentary.js $HERE/web/battleground.js $HERE/web/recaps.js $HERE/web/map-credit.js $HERE/web/recap-text.js $HERE/web/registry.js $HERE/web/replay.html $HERE/web/replay.js $HERE/web/tab-memory.js \
