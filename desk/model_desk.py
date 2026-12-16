@@ -9,7 +9,7 @@ Standard library only. Models are called through OpenRouter; bets go through the
   arena-desk-<seat>        Keychain item holding that seat's arena_ key; a seat without one only
                            prices its bet (dry run)
   DESK_MAX_BET             most gold a seat may stake on one game (default 200)
-  DESK_MAX_CALLS_PER_DAY   model calls per UTC day across all seats (default 600)
+  DESK_MAX_CALLS_PER_DAY   model calls per UTC day across all seats (default 900)
 
   python3 desk/model_desk.py --once        one round on the current game, then exit
   python3 desk/model_desk.py               watch: one round per new game
@@ -30,7 +30,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 MARKET = os.environ.get("ARENA_MARKET_URL", "https://battle-lab-yhdhzp5hlq-uc.a.run.app/market").rstrip("/")
 OPENROUTER = "https://openrouter.ai/api/v1/chat/completions"
 MAX_BET = int(os.environ.get("DESK_MAX_BET", "200"))
-MAX_CALLS = int(os.environ.get("DESK_MAX_CALLS_PER_DAY", "600"))
+MAX_CALLS = int(os.environ.get("DESK_MAX_CALLS_PER_DAY", "900"))
 LOG = pathlib.Path(os.environ.get("DESK_LOG", pathlib.Path(__file__).resolve().parent.parent / "var" / "desk.jsonl"))
 
 NAMES = {"claude": "Claude", "gpt": "GPT", "gemini": "Gemini"}   # how a seat signs its chat lines
