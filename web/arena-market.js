@@ -392,6 +392,13 @@ document.addEventListener('click', (e) => {
   if (!e.target.closest('[data-go-bet]')) return;
   document.getElementById('xt-bet')?.click();
   M.view = 'bet'; draw(true);
+  // The Bet tab is usually open already, so show where to bet: bring the bet buttons (or, signed
+  // out, the sign-in) into view and flash them.
+  const els = document.querySelectorAll('.mk-buy');   // the bet buttons, or the sign-in link
+  if (!els.length) return;
+  els[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
+  els.forEach((el) => { el.classList.remove('mk-flash'); void el.offsetWidth; el.classList.add('mk-flash'); });
+  els[0].focus({ preventScroll: true });
 });
 setInterval(() => {
   if (!prematch()) return;
