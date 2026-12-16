@@ -1039,7 +1039,8 @@ def exhibition_game(hub):
     found = recaps.brains(turns)
     players = recaps.with_brains(suggest._players(last), found)
     return {"format": "libaw-game", "turns": turns,
-            "meta": {"game": last.get("game"), "map": (last.get("exhibition") or {}).get("map"), "players": players,
+            "meta": {"game": last.get("game"), "map": (last.get("exhibition") or {}).get("map"),
+                     "map_credit": recaps.map_credit(turns), "players": players,
                      "day": last.get("day"), "size": suggest._size(last), "over": bool(last.get("over"))}}
 
 

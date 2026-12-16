@@ -88,7 +88,7 @@ hooks.players = (seats, stats) => {
   for (const [, ps] of byTeam) for (const p of ps) armies[p.username] = ARMY[codeOf(p.pid, X.countries?.[p.pid])];
   window.arenaArmies = armies;
   // The seats as the board shows them (each step as it plays), for the stream overlay's seat panel.
-  window.arenaSeats = { map: X.map ?? null, current: stats?.currentTurnPid ?? null, day: stats?.day ?? null,
+  window.arenaSeats = { map: X.map ?? null, mapCredit: X.mapCredit ?? null, current: stats?.currentTurnPid ?? null, day: stats?.day ?? null,
     teams: [...byTeam].map(([team, ps]) => ({ team, players: ps.map((p) => ({ ...p, army: ARMY[codeOf(p.pid, X.countries?.[p.pid])] ?? null })) })) };
   dispatchEvent(new CustomEvent('arena:seats'));
   if (stats?.currentTurnPid !== follow.last) { follow.last = stats?.currentTurnPid; follow.moved = true; }
@@ -137,7 +137,7 @@ function newGame(game) {
 addEventListener('lab:relay', (e) => {
   const d = e.detail;
   if (d.type === 'exhibition' && d.board && !d.board.none) {
-    X.seats = d.board.exhibition?.seats ?? X.seats; X.countries = d.board.countries; X.map = d.board.exhibition?.map ?? X.map;
+    X.seats = d.board.exhibition?.seats ?? X.seats; X.countries = d.board.countries; X.map = d.board.exhibition?.map ?? X.map; X.mapCredit = d.board.exhibition?.map_credit ?? X.mapCredit;
     newGame(d.board.game);
   }
   if (d.type === 'exhibition_reel' && d.card) {
@@ -149,7 +149,7 @@ addEventListener('lab:relay', (e) => {
 addEventListener('lab:progress', (e) => { newGame(e.detail.game); cast.progress(e.detail); });
 // The board also arrives by plain GET (lab.js's relayFetch): pick up its seats and game from it.
 fetch(RELAY + '/exhibition.json', { cache: 'no-store' }).then((r) => r.json()).then((b) => {
-  if (b && !b.none) { X.seats = b.exhibition?.seats ?? {}; X.countries = b.countries; X.map = b.exhibition?.map ?? null; newGame(b.game); }
+  if (b && !b.none) { X.seats = b.exhibition?.seats ?? {}; X.countries = b.countries; X.map = b.exhibition?.map ?? null; X.mapCredit = b.exhibition?.map_credit ?? null; newGame(b.game); }
 }).catch(() => {});
 
 // Leaderboard --------------------------------------------------------------------------------

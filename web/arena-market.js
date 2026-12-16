@@ -587,6 +587,11 @@ function streamDraw() {
   const day = open && st.phase !== 'prematch' && stats?.day ? `Day ${stats.day}${stats.maxDays ? ` of ${stats.maxDays}` : ''}` : open ? 'Up next' : '';
   const map = seated ? window.arenaSeats?.map : null;   // with the seat panel up, the map goes by the day
   $('sx-day').textContent = [day, map].filter(Boolean).join(' · ');
+  // A generated map: its name and who made it (exhibition.map_credit), under the title.
+  const mc = open ? window.arenaSeats?.mapCredit : null;
+  $('sx-credit').hidden = !mc;
+  $('sx-credit').textContent = mc ? `Map: ${window.arenaSeats?.map ?? ''} · ${mc.text}` : '';
+  $('sx-credit').title = mc?.seed != null ? `Seed ${mc.seed}` : '';
   // Odds: each side's name, then the win model's odds and the market's price as two stacked bars.
   if (m?.outcomes?.length) {
     const model = new Map((st.model || []).map((x) => [x.outcome_id, x.p]));

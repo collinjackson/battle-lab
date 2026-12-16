@@ -75,6 +75,17 @@ def brains(boards):
     return out
 
 
+def map_credit(boards):
+    """The map's credit from the exhibition boards (exhibition.map_credit: a generated map's
+    {"text", "url", "seed"}), the last board that has one winning; None for an AWBW map."""
+    out = None
+    for b in boards or []:
+        c = ((b or {}).get("exhibition") or {}).get("map_credit") if isinstance(b, dict) else None
+        if isinstance(c, dict) and c.get("text"):
+            out = {k: c.get(k) for k in ("text", "url", "seed")}
+    return out
+
+
 def with_brains(players, found):
     """players, each given its "brain" when found has the player's name."""
     return [{**p, "brain": found[p["name"]]} if p.get("name") in found and not p.get("brain") else p
@@ -224,6 +235,8 @@ class Recaps:
             entry["id"] = job["id"]
             if job["kind"] == "arena" and entry.get("players") and isinstance(extra, list):
                 entry["players"] = with_brains(entry["players"], brains(extra))
+            if job["kind"] == "arena" and isinstance(extra, list) and map_credit(extra):
+                entry["map_credit"] = map_credit(extra)
             if job["kind"] == "battleground":
                 entry["replay"] = None
                 await self.replay_of(entry)

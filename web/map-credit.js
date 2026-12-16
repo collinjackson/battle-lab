@@ -23,12 +23,28 @@ const link = (c, text, title) => {
   return a;
 };
 
-/** Fill host (a <p class="map-credit">) with "Map: NAME by AUTHOR · view on AWBW"; hide it with no credit. */
+/** A generated map's credit (the board's exhibition.map_credit: {text, url, seed}) as nodes:
+ * the credit text linked to the generator, the seed in its tooltip. */
+export function generatedCredit(c) {
+  const a = document.createElement('a');
+  a.href = c.url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = c.text;
+  if (c.seed != null) a.title = `Seed ${c.seed}`;
+  return a;
+}
+
+/** Fill host (a <p class="map-credit">) with "Map: NAME by AUTHOR · view on AWBW"; hide it with no credit.
+ * ref.credit (a generated map's {text, url, seed}): "Map: NAME · <credit>", no AWBW lookup. */
 export async function showCredit(relay, host, ref) {
   if (!host) return;
-  const key = mapKey(ref);
+  const gen = ref?.credit?.text && ref.credit.url ? ref.credit : null;
+  const key = gen ? `g${ref?.name ?? ''}|${gen.seed ?? ''}` : mapKey(ref);
   if (host.dataset.key === key) return;
   host.dataset.key = key;
+  if (gen) {
+    host.replaceChildren('Map: ', ref?.name ?? '', ref?.name ? ' · ' : '', generatedCredit(gen));
+    host.hidden = false;
+    return;
+  }
   const c = await lookup(relay, ref);
   if (host.dataset.key !== key) return;   // the game changed meanwhile
   if (!c) { host.hidden = true; host.replaceChildren(); return; }
@@ -39,6 +55,12 @@ export async function showCredit(relay, host, ref) {
 /** In root, each [data-map] (a map's name, with data-map-id when known) becomes "NAME by AUTHOR", the name a link. */
 export function hydrateMaps(relay, root) {
   for (const el of root?.querySelectorAll?.('[data-map]') ?? []) {
+    if (el.dataset.credit) {   // a generated map: its own credit, never an AWBW lookup by name
+      if (el.dataset.done) continue;
+      el.dataset.done = '1';
+      try { el.replaceChildren(el.dataset.map, ' · ', generatedCredit(JSON.parse(el.dataset.credit))); } catch { /* keep the name */ }
+      continue;
+    }
     const ref = { id: el.dataset.mapId, name: el.dataset.map };
     lookup(relay, ref).then((c) => {
       if (!c || el.dataset.done) return;

@@ -319,11 +319,15 @@ function card(r) {
   if (!arena && r.game) links.push(el('a', { href: r.link ?? `https://awbw.amarriner.com/game.php?games_id=${r.game}`, target: '_blank', rel: 'noopener', textContent: 'Game on AWBW ↗' }));
   $('r-links').replaceChildren(...links.flatMap((a, i) => (i ? [' · ', a] : [a])));
 }
-const mapSpan = (name) => { const s = document.createElement('span'); s.dataset.map = name; s.textContent = name; return s; };
+const mapSpan = (name, credit) => {
+  const s = document.createElement('span'); s.dataset.map = name; s.textContent = name;
+  if (credit?.text && credit.url) s.dataset.credit = JSON.stringify(credit);   // a generated map (map-credit.js)
+  return s;
+};
 let size = '';
 function meta(r) {
   $('r-meta').textContent = [r.kind === 'awbw' ? r.title : '', r.map, size, r.days ? (r.live ? `Day ${r.days}` : `${r.days} days`) : '', fmtDay(r.finished)].filter(Boolean).join(' · ');
-  showCredit(RELAY, $('r-credit'), { id: r.maps_id, name: r.map });
+  showCredit(RELAY, $('r-credit'), { id: r.maps_id, name: r.map, credit: r.map_credit });
 }
 
 if (q.has('awbw')) {
@@ -389,7 +393,7 @@ function landing() {
       el('span', { className: 'k', textContent: arena ? '🤖 Arena' : 'Battleground' }),
       el('div', { className: 'who' },
         el('b', { title: roster(r) }, href ? el('a', { className: 'm', href, textContent: title }) : title),
-        el('small', {}, ...(r.map ? [mapSpan(r.map), ' · '] : []),
+        el('small', {}, ...(r.map ? [mapSpan(r.map, r.map_credit), ' · '] : []),
           [r.days ? `${r.days} day${r.days === 1 ? '' : 's'}` : '', fmtDay(r.finished)].filter(Boolean).join(' · '))),
       el('div', { className: 'go' }, ...links));
   }

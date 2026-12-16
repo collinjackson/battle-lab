@@ -54,7 +54,11 @@ tab.onclick = () => {
 };
 
 const fmtDay = (iso) => { try { return new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); } catch { return ''; } };
-const mapSpan = (name, id) => { const s = document.createElement('span'); s.dataset.map = name; if (id) s.dataset.mapId = id; s.textContent = name; return s; };
+const mapSpan = (name, id, credit) => {
+  const s = document.createElement('span'); s.dataset.map = name; if (id) s.dataset.mapId = id; s.textContent = name;
+  if (credit?.text && credit.url) s.dataset.credit = JSON.stringify(credit);   // a generated map (map-credit.js)
+  return s;
+};
 function el(tag, props = {}, ...kids) { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(Boolean)); return e; }
 
 function render() {
@@ -81,7 +85,7 @@ function render() {
       el('span', { className: 'k', textContent: r.kind === 'arena' ? '🤖 Arena' : 'Battleground' }),
       el('b', { textContent: matchup(r), title: roster(r) }),
       // No result here: it would spoil the recap (Collin, 2026-12-02). The video and the replay's last turn show it.
-      el('small', {}, ...(r.map ? [mapSpan(r.map), rest ? ' · ' : ''] : []), rest),
+      el('small', {}, ...(r.map ? [mapSpan(r.map, null, r.map_credit), rest ? ' · ' : ''] : []), rest),
       el('small', {}, link, r.plays ? `${link ? ' · ' : ''}▶ ${r.plays}` : '')));
   }
   hydrateMaps(RELAY, list);

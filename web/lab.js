@@ -355,7 +355,8 @@ function render() {
   rulesButton();
   // The map's credit: the game's AWBW map id when the feed gives one, else its name (the relay knows the Arena's maps).
   const bd = BOARD.doc && !BOARD.doc.none ? BOARD.doc : null;
-  showCredit(RELAY, $('map-credit'), { id: bd?.exhibition?.maps_id ?? bd?.maps_id ?? m?.metadata?.maps_id, name: bd?.exhibition?.map ?? m?.metadata?.map_name });
+  showCredit(RELAY, $('map-credit'), { id: bd?.exhibition?.maps_id ?? bd?.maps_id ?? m?.metadata?.maps_id, name: bd?.exhibition?.map ?? m?.metadata?.map_name,
+    credit: bd?.exhibition?.map_credit });
   starN = 0;
   if (hooks.players) { hooks.players(players, s); return; }   // the exhibition page draws its own seats
   $('players').innerHTML = players.map((p) => {
