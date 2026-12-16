@@ -608,7 +608,7 @@ function streamDraw() {
   // A generated map: its name and who made it (exhibition.map_credit), under the title.
   const mc = open ? window.arenaSeats?.mapCredit : null;
   $('sx-credit').hidden = !mc;
-  $('sx-credit').textContent = mc ? `Map: ${window.arenaSeats?.map ?? ''} · ${mc.text}` : '';
+  $('sx-credit').textContent = mc ? mc.text : '';   // the map's name is already in the header (sx-day)
   $('sx-credit').title = mc?.seed != null ? `Seed ${mc.seed}` : '';
   // Odds: each side's name, then the win model's odds and the market's price as two stacked bars.
   if (m?.outcomes?.length) {

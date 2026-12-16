@@ -514,7 +514,7 @@ html.stream #stage.sx-has-result .gameover { display: none; }
 .sx-brand { flex: none; }
 .sx-title { font-weight: 650; font-size: 16px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: none; }
 .sx-title[hidden] { display: none; }
-.sx-credit { color: var(--muted); font-size: 12px; margin: -4px 2px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sx-credit { color: var(--muted); font-size: 12px; margin: -4px 2px 0; }
 .sx-credit[hidden] { display: none; }
 .sx-muted { color: var(--muted); margin: 0; }
 .sx-names { display: grid; gap: 3px; margin-bottom: 6px; }
