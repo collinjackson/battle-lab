@@ -40,6 +40,7 @@
       <div class="tabs" role="tablist">
         <button role="tab" id="xt-bet" aria-selected="true" title="Bet on this game (play money)" aria-label="Bet">Bet</button>
         <button role="tab" id="xt-commentary" aria-selected="false" title="Commentary" aria-label="Commentary">Commentary</button>
+        <button role="tab" id="xt-chat" aria-selected="false" title="The stream's Twitch chat" aria-label="Chat">Chat</button>
         <button role="tab" id="xt-board" aria-selected="false" title="Leaderboard" aria-label="Leaderboard">Leaderboard</button>
         <button role="tab" id="xt-season" aria-selected="false" title="Arena ratings (pilot): rated games" aria-label="Arena ratings (pilot)">Ratings</button>
       </div>
@@ -50,6 +51,7 @@
         </div>
         <p class="credit xempty" id="xempty">The commentary starts with the next bot turn.</p>
       </div>
+      <div class="pane" id="xchat" aria-label="Twitch chat" hidden></div>
       <div class="pane" id="xboard" hidden>
         <div class="seg" id="xlb-views" role="group" aria-label="Leaderboard">
           <button data-v="bots" aria-pressed="true">Bots</button><button data-v="cos" aria-pressed="false">COs</button><button data-v="brains" aria-pressed="false">Brains</button>

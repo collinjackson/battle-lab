@@ -3,6 +3,7 @@
 // seat panel (compact, by team, following the seat to move), the live commentary (each bot
 // turn's lines, in step with the board) and the bots' leaderboard.
 import { hooks, ARMY, COS, esc, gold, codeOf, barBtn, RELAY } from './lab.js';
+import { isDark } from './controls.js';
 import { commentary, linesFrom } from './commentary.js';
 import { brainTeamNames, brainTag, brainInfo, brainLabel, brainRegistry } from './recap-text.js';
 import { loadRegistry, regTag, regBadge, regInfo } from './registry.js';
@@ -160,11 +161,20 @@ const th = (key, label, cls = '') => {
   return `<th class="${cls} sortable"${on ? ` aria-sort="${(LBX.dir > 0) === (key === 'name' || key === 'brain' || key === 'rank') ? 'ascending' : 'descending'}"` : ''}><button type="button" data-sort="${key}">${label}${arrow}</button></th>`;
 };
 try { const v = localStorage.getItem('battle-lab-xlb'); if (['bots', 'cos', 'brains'].includes(v)) LBX.view = v; } catch {}
+// The Arena stream's Twitch chat. As on Battleground, the embed is only in the page while its pane
+// shows (Twitch turns chatting off for a chat that's out of sight), and it follows the theme.
+const STREAM_CHANNEL = 'battlelabtv';
+function xchat() {
+  if ($('xchat').hidden) { $('xchat').replaceChildren(); return; }
+  $('xchat').innerHTML = `<iframe title="Twitch chat" src="https://www.twitch.tv/embed/${STREAM_CHANNEL}/chat?parent=${encodeURIComponent(location.hostname)}${isDark() ? '&darkpopout' : ''}"></iframe>`;
+}
+new MutationObserver(() => { if (!$('xchat').hidden) xchat(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 function xpane(which) {
-  for (const [t, id] of [['bet', 'xbet'], ['commentary', 'xreels'], ['board', 'xboard'], ['season', 'xseason']]) {
+  for (const [t, id] of [['bet', 'xbet'], ['commentary', 'xreels'], ['chat', 'xchat'], ['board', 'xboard'], ['season', 'xseason']]) {
     $('xt-' + t).setAttribute('aria-selected', String(t === which));
     $(id).hidden = t !== which;
   }
+  if (which === 'chat' ? !$('xchat').firstElementChild : $('xchat').firstElementChild) xchat();
   if (which === 'board') lbxFetch();
   if (which === 'season') seasonFetch(RELAY);
   cast.wake();
@@ -172,13 +182,14 @@ function xpane(which) {
 }
 $('xt-bet').onclick = () => xpane('bet');
 $('xt-commentary').onclick = () => xpane('commentary');
+$('xt-chat').onclick = () => xpane('chat');
 $('xt-board').onclick = () => xpane('board');
 $('xt-season').onclick = () => xpane('season');
 // The Arena Market's Bet pane (web/arena-market.js) is the first one a visitor sees, and where a
 // Twitch sign-in comes back to; a pane picked before stays picked.
 try {
   const v = localStorage.getItem('battle-lab-xpane');
-  xpane(/market_/.test(location.hash) ? 'bet' : ['bet', 'commentary', 'board', 'season'].includes(v) ? v : 'bet');
+  xpane(/market_/.test(location.hash) ? 'bet' : ['bet', 'commentary', 'chat', 'board', 'season'].includes(v) ? v : 'bet');
 } catch { xpane('bet'); }
 const pct = (w, g) => (g ? `${Math.round((100 * w) / g)}%` : '');
 function lbxDraw() {
