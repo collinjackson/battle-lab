@@ -10,6 +10,8 @@
 // the agents approved, to revoke. Trades show "via <agent>" and the bettor's note, as text.
 import { esc, gold, RELAY, COS, meter, portrait } from './lab.js';
 
+// The stream's kiosk view (?stream=1). Declared first: the polling below reads it at load.
+const STREAM = document.documentElement.classList.contains('stream');
 const $ = (id) => document.getElementById(id);
 const API = RELAY + '/market/v1';
 const KEY = 'battle-lab-market-session';
@@ -477,7 +479,6 @@ setInterval(() => { if (M.view === 'boards' && !$('xbet')?.closest('.pane')?.hid
 // QR code before the first move, the model desk's cards and standings, and a result card between
 // games. Desk seats are labeled bot accounts (not the House); each card is that account's newest trade
 // in this market, kept here because the state's trade list only holds the last 50.
-const STREAM = document.documentElement.classList.contains('stream');
 const S = { seats: new Map(), last: new Map(), market: null, gold: null, profit: null, qr: null };
 const SITE = 'https://battlelab.tv/arena';
 const isSeat = (x) => x && x.is_bot && x.label && x.user_id !== HOUSE;
