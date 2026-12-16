@@ -449,6 +449,23 @@ function connect() {
   ws.onclose = () => { if (M.ws === ws) setTimeout(connect, 5000); };
 }
 connect();
+// A socket can outlive its server: after a relay deploy, the old instance keeps the connection open
+// but no longer hears the game. Check the state over HTTP now and then; if it's newer than what the
+// socket gave, take it and reconnect.
+setInterval(async () => {
+  try {
+    const r = await fetch(`${RELAY}/market/v1/state`, { cache: 'no-store' });
+    if (!r.ok) return;
+    const st = await r.json();
+    const old = M.state;
+    if (!old || st.market?.id !== old.market?.id || (Date.parse(st.updated_at) - Date.parse(old.updated_at) > 20000)) {
+      M.state = st;
+      if (STREAM) streamState();
+      draw();
+      connect();
+    }
+  } catch {}
+}, STREAM ? 15000 : 45000);
 getMe().then(() => { draw(); agentLoad(); });
 // An agent's code waiting: open Bet, after any tab the page remembers (web/tab-memory.js) has opened.
 if (M.agent) { M.view = 'bet'; document.getElementById('xt-bet')?.click(); addEventListener('load', () => setTimeout(() => document.getElementById('xt-bet')?.click(), 200)); }
