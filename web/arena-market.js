@@ -415,6 +415,7 @@ function connect() {
     if ((d.type === 'hello' || d.type === 'state') && d.state) {
       const before = M.state?.market?.id, was = M.state?.market?.status;
       M.state = d.state;
+      if (STREAM) streamState();
       if (M.session && (d.state.market?.id !== before || d.state.market?.status !== was || d.type === 'hello')) getMe().then(draw);
       else if (M.session) getMe().then(draw);
       draw();
@@ -428,3 +429,133 @@ getMe().then(() => { draw(); agentLoad(); });
 if (M.agent) { M.view = 'bet'; document.getElementById('xt-bet')?.click(); addEventListener('load', () => setTimeout(() => document.getElementById('xt-bet')?.click(), 200)); }
 draw();
 setInterval(() => { if (M.view === 'boards' && !$('xbet')?.closest('.pane')?.hidden) boards(); }, 30000);
+
+// ---------- ?stream=1: the 24/7 stream's overlay (deploy/stream/) ----------
+// A 1280x720 kiosk view: the board, the odds (win model and market), a "betting open" banner with a
+// QR code before the first move, the model desk's cards and standings, and a result card between
+// games. Desk seats are labeled bot accounts (not the House); each card is that account's newest trade
+// in this market, kept here because the state's trade list only holds the last 50.
+const STREAM = document.documentElement.classList.contains('stream');
+const S = { seats: new Map(), last: new Map(), market: null, gold: null, profit: null, qr: null };
+const SITE = 'https://battlelab.tv/arena';
+const isSeat = (x) => x && x.is_bot && x.label && x.user_id !== HOUSE;
+const cents = (p) => `${Math.round(100 * p)}¢`;
+const SIDE = ['#4f8cff', '#ff7a45', '#3fbf6a', '#d9b21c', '#a66bff', '#33b9ad'];
+
+function seatSeen(x) { if (isSeat(x)) S.seats.set(x.user_id, { username: x.username, label: x.label }); }
+
+function streamState() {
+  const st = M.state, m = st?.market;
+  if (m && m.id !== S.market) { S.market = m.id; S.last.clear(); }
+  for (const t of st?.trades || []) {
+    seatSeen(t);
+    if (!isSeat(t)) continue;
+    const had = S.last.get(t.user_id);
+    if (!had || t.id > had.id) S.last.set(t.user_id, t);
+  }
+  for (const r of st?.last_result?.results || []) seatSeen(r);
+  streamDraw();
+}
+
+async function streamBoards() {
+  try {
+    const [g, p] = await Promise.all([fetch(API + '/leaderboard', { cache: 'no-store' }).then((r) => r.json()),
+      fetch(API + '/leaderboard/profit', { cache: 'no-store' }).then((r) => r.json())]);
+    S.gold = g.entries || []; S.profit = p;
+    for (const e of S.gold) seatSeen(e);
+    for (const w of ['day', 'week', 'all']) for (const e of p?.[w]?.entries || []) seatSeen(e);
+  } catch {}
+  streamDraw();
+}
+
+function qrSvg() {
+  if (S.qr) return S.qr;
+  if (typeof window.qrcode !== 'function') return '';
+  const q = window.qrcode(0, 'M'); q.addData(SITE); q.make();
+  return (S.qr = q.createSvgTag(4, 2));
+}
+
+function oddsBar(label, outs, get) {
+  const total = outs.reduce((n, o) => n + (get(o) ?? 0), 0) || 1;
+  return `<div class="sx-bar"><small>${label}</small><div class="sx-track">` +
+    outs.map((o, i) => { const v = (get(o) ?? 0) / total; return `<i style="width:${(100 * v).toFixed(1)}%;background:${SIDE[i % SIDE.length]}">${v >= 0.12 ? cents(v) : ''}</i>`; }).join('') +
+    '</div></div>';
+}
+
+function streamDraw() {
+  if (!STREAM) return;
+  const st = M.state, m = st?.market, stats = st?.stats;
+  const open = m?.status === 'open';
+  $('sx-title').textContent = m ? m.title.replace(/^Arena game #\d+: /, '') : 'Waiting for the next bot game…';
+  $('sx-day').textContent = open && st.phase !== 'prematch' && stats?.day ? `Day ${stats.day}${stats.maxDays ? ` of ${stats.maxDays}` : ''}` : open ? 'Up next' : '';
+  // Odds: each side's name, then the win model's odds and the market's price as two stacked bars.
+  if (m?.outcomes?.length) {
+    const model = new Map((st.model || []).map((x) => [x.outcome_id, x.p]));
+    const outs = m.outcomes;
+    $('sx-odds').innerHTML = `<div class="sx-names">${outs.map((o, i) => `<span style="--c:${SIDE[i % SIDE.length]}"><i></i>${esc(o.name)}` +
+      `<b>${model.has(o.id) ? Math.round(100 * model.get(o.id)) + '%' : cents(o.price)}</b></span>`).join('')}</div>` +
+      (model.size ? oddsBar('Win model', outs, (o) => model.get(o.id)) : '') + oddsBar('Market', outs, (o) => o.price);
+  } else $('sx-odds').innerHTML = '<p class="sx-muted">Odds open with the next game.</p>';
+  // Desk cards: one per seat, its newest trade in this market.
+  const seats = [...S.seats.entries()];
+  $('sx-desk').hidden = !seats.length;
+  $('sx-desk').innerHTML = seats.map(([id, s]) => {
+    const t = S.last.get(id);
+    const what = !t ? '<span class="sx-muted">No pick yet</span>'
+      : `<b>${esc(t.outcome_name)}</b> · ${t.shares < 0 ? 'sold ' : ''}${gold(Math.abs(t.cost))} gold at ${t.shares ? Math.round(100 * Math.abs(t.cost / t.shares)) : Math.round(100 * t.price_at_trade)}¢`;
+    const side = t ? (M.state?.market?.outcomes || []).findIndex((o) => o.id === t.outcome_id) : -1;
+    return `<div class="sx-card"${side >= 0 ? ` style="border-color:${SIDE[side % SIDE.length]}"` : ''}><div class="sx-who"><b>${esc(s.label)}</b><small>${esc(s.username)}</small></div><div class="sx-pick">${what}</div>` +
+      (t?.note ? `<div class="sx-note">“${esc(t.note)}”</div>` : '') + '</div>';
+  }).join('');
+  // Standings: gold and rank, profit over 24 h and 7 days.
+  $('sx-stand').hidden = !seats.length;
+  if (seats.length) {
+    const g = new Map((S.gold || []).map((e) => [e.user_id, e]));
+    const pnl = (w, id) => S.profit?.[w]?.entries?.find((e) => e.user_id === id)?.pnl;
+    const sp = (n) => (n == null ? '–' : `<span class="${n >= 0 ? 'up' : 'down'}">${signed(n)}</span>`);
+    const rows = seats.map(([id, s]) => ({ s, e: g.get(id), d: pnl('day', id), w: pnl('week', id) }))
+      .sort((a, b) => (a.e?.rank ?? 1e9) - (b.e?.rank ?? 1e9));
+    $('sx-stand').innerHTML = '<table><thead><tr><th>#</th><th>Desk</th><th class="num">Gold</th><th class="num">24 h</th><th class="num">7 days</th></tr></thead><tbody>' +
+      rows.map((r) => `<tr><td>${r.e?.rank ?? '–'}</td><td class="who">${esc(r.s.label)}</td><td class="num">${r.e ? gold(r.e.gold) : '–'}</td><td class="num">${sp(r.d)}</td><td class="num">${sp(r.w)}</td></tr>`).join('') +
+      '</tbody></table>';
+  }
+  streamStage();
+}
+
+// Over the board: the "betting open" banner (prematch) and the result card (just after a game).
+function streamStage() {
+  const stage = $('stage'); if (!stage) return;
+  const st = M.state, r = st?.last_result;
+  let ban = $('sx-open');
+  if (prematch()) {
+    if (!ban) { ban = document.createElement('div'); ban.id = 'sx-open'; ban.className = 'sx-open'; stage.appendChild(ban); }
+    const at = st.starts_at, left = at ? Math.max(0, at - Date.now() / 1000) : null;
+    const qr = qrSvg();
+    ban.innerHTML = `<div class="sx-qr">${qr}</div><div><small>Betting open</small><b>${left != null && left > 0 ? `Closes in ${clock(left)}` : 'Closes at the first move'}</b>` +
+      `<span>Bet play gold at <b>battlelab.tv/arena</b></span></div>`;
+  } else ban?.remove();
+  const fresh = r?.resolved_at && Date.now() - Date.parse(r.resolved_at) < 150000;
+  let card = $('sx-result');
+  if (fresh) {
+    if (!card) { card = document.createElement('div'); card.id = 'sx-result'; card.className = 'sx-result'; stage.appendChild(card); }
+    const desk = (r.results || []).filter(isSeat);
+    const next = st.market?.status === 'open' && st.market.id !== r.market_id ? st.market.title.replace(/^Arena game #\d+: /, '') : '';
+    card.innerHTML = `<small>Result</small><b>${r.status === 'cancelled' ? 'A draw: every bet refunded' : `${esc(r.winning_outcome?.name ?? '?')} win${/ \+ /.test(r.winning_outcome?.name ?? '') ? '' : 's'}`}</b>` +
+      (desk.length ? `<div class="sx-pnl">${desk.map((x) => `<span>${esc(x.label)} <span class="${x.pnl >= 0 ? 'up' : 'down'}">${signed(x.pnl)}</span></span>`).join('')}</div>` : '') +
+      (next ? `<p>Up next: ${esc(next)}</p>` : '');
+  } else card?.remove();
+  stage.classList.toggle('sx-has-result', !!fresh);
+}
+
+if (STREAM) {
+  for (const id of ['sx', 'sx-foot']) $(id).hidden = false;
+  const s = document.createElement('script');
+  s.src = 'https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js';   // MIT, Kazuhiko Arase
+  s.integrity = 'sha384-mZT2gIty7ZDdOGkxfP6joZcYdMW1Jvj9dRlfpTmaJAKKXTqzygtB22k7FLe+KZC1'; s.crossOrigin = 'anonymous';
+  s.onload = () => streamDraw();
+  document.head.appendChild(s);
+  streamBoards();
+  setInterval(streamBoards, 60000);
+  setInterval(streamStage, 1000);
+  streamDraw();
+}

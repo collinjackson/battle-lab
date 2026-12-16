@@ -486,3 +486,60 @@ th.num.sortable { padding-left: 10px; }
 .mk-form input { width: 72px; font: inherit; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); }
 .mk-form .credit { flex-basis: 100%; margin: 0; }
 .mk-open .num:last-child { width: 64px; }
+
+/* ?stream=1: the 24/7 stream's kiosk view (deploy/stream/), 1280x720, dark, nothing to click. The
+   layout is grid areas only, so another size (a portrait 720x1280, ?portrait=1) is a new template. */
+html.stream { --sx-side: 392px; --sx-foot: 30px; cursor: none; overflow: hidden; }
+html.stream body { width: 100vw; height: 100vh; overflow: hidden; display: grid; grid-template-rows: minmax(0, 1fr) var(--sx-foot); font-size: 15px; }
+html.stream *, html.stream iframe { cursor: none !important; }
+html.stream header, html.stream #side, html.stream .bbar, html.stream .mk-band, html.stream #unmute { display: none !important; }
+html.stream main { display: grid; grid-template-columns: minmax(0, 1fr) var(--sx-side); grid-template-rows: minmax(0, 1fr); grid-template-areas: "board side"; gap: 10px; padding: 10px 10px 0; }
+html.stream #stage { grid-area: board; border: 0; border-radius: 10px; overflow: hidden; }
+html.stream #stage > #view-board { border-radius: 10px; }
+html.stream #stage.sx-has-result .gameover { display: none; }
+.sx[hidden], .sx-foot[hidden] { display: none !important; }
+.sx { grid-area: side; min-height: 0; display: flex; flex-direction: column; gap: 9px; overflow: hidden; }
+.sx > section, .sx-title { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; margin: 0; }
+.sx-top { display: flex; align-items: baseline; justify-content: space-between; padding: 2px 2px 0; }
+.sx-brand { font-size: 20px; font-weight: 700; letter-spacing: -.01em; }
+.sx-brand b { color: var(--accent); }
+.sx-day { color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
+.sx-title { font-weight: 650; font-size: 16px; line-height: 1.3; }
+.sx-muted { color: var(--muted); margin: 0; }
+.sx-names { display: grid; gap: 3px; margin-bottom: 6px; }
+.sx-names > span { display: flex; align-items: center; gap: 7px; font-weight: 600; min-width: 0; }
+.sx-names > span > i { width: 10px; height: 10px; border-radius: 2px; background: var(--c); flex: none; }
+.sx-names > span > b { margin-left: auto; font-variant-numeric: tabular-nums; font-size: 17px; }
+.sx-bar { display: grid; grid-template-columns: 74px 1fr; align-items: center; gap: 8px; margin-top: 5px; }
+.sx-bar small { color: var(--muted); font-size: 12px; }
+.sx-track { display: flex; height: 18px; border-radius: 5px; overflow: hidden; background: var(--bar); }
+.sx-track i { display: grid; place-items: center; font: 700 11px/1 system-ui, sans-serif; color: #fff; font-style: normal; transition: width .6s ease; text-shadow: 0 1px 1px #0006; }
+.sx-desk { display: grid; gap: 7px; padding: 8px 10px !important; }
+.sx-card { border-left: 3px solid var(--accent); padding: 2px 0 2px 9px; min-width: 0; }
+.sx-who { display: flex; gap: 8px; align-items: baseline; }
+.sx-who small { color: var(--muted); font-size: 12px; }
+.sx-pick { font-size: 14px; font-variant-numeric: tabular-nums; }
+.sx-note { color: var(--muted); font-size: 13px; font-style: italic; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.sx-stand table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.sx-stand th { color: var(--muted); font-weight: 600; text-align: left; font-size: 12px; }
+.sx-stand th.num, .sx-stand td.num { text-align: right; }
+.sx-stand td { padding: 2px 0; }
+.sx-cta { margin: auto 0 0; color: var(--muted); font-size: 13px; text-align: center; }
+.sx-cta b { color: var(--ink); }
+.sx .up, .sx-result .up { color: var(--up); } .sx .down, .sx-result .down { color: var(--down); }
+.sx-foot { display: flex; justify-content: space-between; align-items: center; padding: 0 14px; color: var(--muted); font-size: 12px; }
+/* Over the board: betting open (with the QR code), and the result card between games. */
+.sx-open { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 4; display: flex; gap: 14px; align-items: center;
+  background: #141821f0; color: #fff; border: 2px solid #f2b53a; border-radius: 12px; padding: 10px 18px 10px 10px; box-shadow: 0 8px 28px #0008; }
+.sx-open .sx-qr { background: #fff; border-radius: 6px; line-height: 0; }
+.sx-open .sx-qr svg { width: 104px; height: 104px; display: block; }
+.sx-open small { display: block; color: #f2b53a; font: 700 12px/1.3 system-ui, sans-serif; letter-spacing: .08em; text-transform: uppercase; }
+.sx-open > div:last-child > b { display: block; font-size: 26px; font-variant-numeric: tabular-nums; }
+.sx-open span { color: #c8ccd6; font-size: 15px; }
+.sx-open span b { color: #fff; }
+.sx-result { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 5; min-width: 360px; max-width: 90%; text-align: center;
+  background: #141821f2; color: #fff; border-top: 3px solid #f2b53a; border-bottom: 3px solid #f2b53a; border-radius: 10px; padding: 14px 22px; box-shadow: 0 8px 28px #0008; }
+.sx-result small { display: block; color: #c8ccd6; font: 600 12px/1.4 system-ui, sans-serif; letter-spacing: .08em; text-transform: uppercase; }
+.sx-result > b { display: block; font-size: 28px; line-height: 1.2; }
+.sx-pnl { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; margin-top: 6px; font-size: 14px; }
+.sx-result p { margin: 8px 0 0; color: #c8ccd6; font-size: 14px; }
