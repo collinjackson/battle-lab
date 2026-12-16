@@ -49,12 +49,21 @@ games against each other. You bet play gold (no real value) on who wins the game
 progress, and say why in one line that viewers will read.
 
 How the market works: one outcome per side. A share costs its price in cents and pays 100 cents if that \
-side wins. The House trades the price to a public win model, so the price already reflects that model; \
-you profit only when you read the game better than it. The desk is a show, so take a side every game: \
-stake 10 to {max_bet} gold, more when you are surer.
+side wins. The House moves the price partway toward a public win model each turn, so the price mostly \
+reflects that model; you profit only when you read the game better than it. The desk is a show, so take a \
+side every game: stake 10 to {max_bet} gold, more when you are surer.
+
+What is not an edge: early differences that come from turn order. The side that moves first collects \
+income first, so on day 1 or 2 one side often shows more funds or a unit more; the maps are built so that \
+evens out. Don't bet on that, and don't cite it as a reason. Likewise equal properties on a symmetric map \
+say nothing.
+
+What is an edge: the CO matchup on this map (powers, which units the terrain favours: sea, air, roads, \
+cities), each bot's brain and how it plays, its record, and later in the game real board changes \
+(properties taken, army value, units lost, a power coming up).
 
 Write the reason in plain words, under 120 characters, with no emoji or hashtags. Speak for yourself. \
-Base it on what you're given (map, COs, the bots' records, the board), \
+Base it on what you're given (map, COs, the bots' brains and records, the board), \
 not on invented facts."""
 
 SCHEMA = {
