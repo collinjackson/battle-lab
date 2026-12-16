@@ -16,6 +16,7 @@ from pathlib import Path
 
 UA = {"User-Agent": "battle-lab/0.1 (AWBW Battleground viewer)"}
 SITE = "https://awbw.amarriner.com/terrain/"
+VERSION = 3   # 3: every animated water tile on AWBW's atlas, with frames
 
 
 def get(path, rng=None):
@@ -30,7 +31,8 @@ def main():
     assert head[:8] == b"\x89PNG\r\n\x1a\n"
     width, height = struct.unpack(">II", head[16:24])
     s = js[js.index('"terrain/aw2/":{'):]
-    out = {"sheet": SITE + "terrain_spritesheet.png", "width": width, "height": height, "tiles": {}}
+    # version: what the deploys check for (web.sh, relay.sh); bump it when the table's contents change.
+    out = {"version": VERSION, "sheet": SITE + "terrain_spritesheet.png", "width": width, "height": height, "tiles": {}}
     for weather in ("clear", "rain", "snow"):
         a = s.index(f"{weather}:{{"); b = s.index("}},", a) + 1   # keep the last entry's closing brace
         out["tiles"][weather] = {n: [int(x), int(y), int(w), int(h)] for n, x, y, w, h in
