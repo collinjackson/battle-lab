@@ -584,7 +584,7 @@ html.stream #stage.sx-has-result .gameover { display: none; }
 .sx-st { grid-area: st; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Too tall for 720 px (team games): arena-market.js streamFit adds these one at a time. */
 .sx-short { display: none; }
-.sx.fit1 .sx-seat { grid-template-columns: 30px minmax(0, 1fr) auto auto; grid-template-areas: "pic pn pn funds" "pic meter st pct"; column-gap: 6px; padding-top: 2px; padding-bottom: 2px; }
+.sx.fit1 .sx-seat { grid-template-columns: 30px auto minmax(0, 1fr) auto; grid-template-areas: "pic pn pn funds" "pic meter st pct"; column-gap: 6px; padding-top: 2px; padding-bottom: 2px; }
 .sx.fit1 .sx-pic { width: 30px; height: 30px; margin-top: 1px; }
 .sx.fit1 .sx-st { text-align: right; } .sx.fit1 .sx-long { display: none; } .sx.fit1 .sx-short { display: inline; }
 .sx.fit1 .sx-seat .sx-pct { margin-left: 6px; }
