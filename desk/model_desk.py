@@ -38,7 +38,8 @@ SEATS = [   # seat name (public label), OpenRouter model, betting style
     ("claude", "anthropic/claude-sonnet-5.5",
      "You weigh the board: properties, units, funds and the day count. You bet big only when they agree."),
     ("gpt", "openai/gpt-6.1-terra",
-     "You hunt value. A side priced under 50c tempts you, and you like fading a crowd that all agrees."),
+     "You are the desk's contrarian. Prices near 90c or more are usually overconfident, so you back the "
+     "underdog unless the board makes it truly hopeless, and you say what could go right for it."),
     ("gemini", "google/gemini-4-hydrogen",
      "You read the bots and COs: their records, their habits and how their CO suits the map."),
 ]
@@ -53,7 +54,7 @@ you profit only when you read the game better than it. The desk is a show, so ta
 stake 10 to {max_bet} gold, more when you are surer.
 
 Write the reason in plain words, under 120 characters, with no emoji or hashtags. Speak for yourself; you \
-may disagree with the earlier picks. Base it on what you're given (map, COs, the bots' records, the board), \
+Base it on what you're given (map, COs, the bots' records, the board), \
 not on invented facts."""
 
 SCHEMA = {
@@ -183,8 +184,8 @@ def round_(api_key, state, results, budget, live_orders):
         if not budget.take():
             print("desk: the day's model calls are used up", file=sys.stderr)
             break
-        earlier = "\n".join(f"- {p['seat']} put {p['gold']} gold on {p['side']}: {p['reason']}" for p in picks)
-        user = brief + ("\n\nEarlier picks at this desk:\n" + earlier if earlier else "") + \
+        # Blind: no seat sees the others' picks, so they don't simply follow the first one.
+        user = brief + \
             "\n\nYour pick: outcome_id, gold (10 to %d) and a one-line reason." % MAX_BET
         try:
             pick, cost = ask(api_key, model, SYSTEM.format(max_bet=MAX_BET) + "\n\nYour style: " + style, user)
