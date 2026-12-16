@@ -654,13 +654,14 @@ function streamStage() {
     if (!ban) { ban = document.createElement('div'); ban.id = 'sx-open'; ban.className = 'sx-open'; stage.appendChild(ban); }
     const at = st.starts_at, left = at ? Math.max(0, at - Date.now() / 1000) : null;
     const qr = qrSvg();
-    ban.innerHTML = `<div class="sx-qr">${qr}</div><div><small>Betting open</small><b>${left != null && left > 0 ? `Closes in ${clock(left)}` : 'Closes at the first move'}</b>` +
+    const up = (st.market?.title || '').replace(/^Arena game #\d+: /, '');
+    ban.innerHTML = `<div class="sx-qr">${qr}</div><div><small>Up next${up ? ` · ${esc(up)}` : ''} · betting open</small><b>${left != null && left > 0 ? `Closes in ${clock(left)}` : 'Closes at the first move'}</b>` +
       `<span>Bet play gold at <b>battlelab.tv/arena</b></span></div>`;
   } else ban?.remove();
-  // Once the board has played the game to its end, for 150 s, and never once the next game's first move is made.
+  // Once the board has played the game to its end, for 25 s (then the next game's banner has the screen), and never once the next game's first move is made.
   const nextLive = st?.market?.status === 'open' && st.market.id !== r?.market_id && !prematch();
   const since = window.arenaShownOver?.game === resultGame(r) ? Math.max(window.arenaShownOver.at, Date.parse(r?.resolved_at)) : Date.parse(r?.resolved_at);
-  const fresh = r?.resolved_at && resultShown(r) && Date.now() - since < 150000 && !nextLive;
+  const fresh = r?.resolved_at && resultShown(r) && Date.now() - since < 25000 && !nextLive;
   let card = $('sx-result');
   if (fresh) {
     if (!card) { card = document.createElement('div'); card.id = 'sx-result'; card.className = 'sx-result'; stage.appendChild(card); }
