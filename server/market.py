@@ -391,7 +391,7 @@ class Book:
             self._sweep()
         return fills
 
-    def _settle(self, status, winner_key=None, reason=None):
+    def _settle(self, status, winner_key=None, reason=None, end=None):
         m = self.market
         t = self.clock()
         for o in list(m.get("resting") or []):   # open orders first: their gold and shares come back
@@ -430,19 +430,21 @@ class Book:
         self.last_result = {"market_id": m["id"], "title": m["title"], "status": status,
                             "winning_outcome": {"id": win["id"], "name": win["name"]} if win else None,
                             "resolved_at": now_iso(t), "results": [{k: r[k] for k in ("user_id", "username", "is_bot", "label", "via_api", "via_agent", "pnl")} for r in results]}
+        if end:   # why the game ended (end_summary): {"reason", "score"?}
+            self.last_result.update(end)
         self.results.insert(0, {**self.last_result, "game_id": str(m["game"]), "results": results if status == "resolved" else []})
         del self.results[RESULTS_KEPT:]
         self.pnl_log = [x for x in self.pnl_log if t - x[0] < WEEK]
         self.ledger = {}
         return self.last_result
 
-    def resolve(self, winner_key):
+    def resolve(self, winner_key, end=None):
         if self.market and self.market["status"] == "open":
-            return self._settle("resolved", winner_key)
+            return self._settle("resolved", winner_key, end=end)
 
-    def cancel(self, reason=None):
+    def cancel(self, reason=None, end=None):
         if self.market and self.market["status"] == "open":
-            return self._settle("cancelled", reason=reason)
+            return self._settle("cancelled", reason=reason, end=end)
 
     # ---------- what the routes show ----------
 
@@ -1058,6 +1060,25 @@ def winner_key(board):
     return keys.pop() if len(keys) == 1 else None
 
 
+def end_summary(board):
+    """Why a finished game ended, for results: {"reason": the board's message, e.g. "Day limit (20):
+    most properties"}, plus for an ending on properties {"score": {outcome name: properties}},
+    counted on the last turn's board."""
+    over = board.get("over") or {}
+    msg = over.get("message")
+    if not msg:
+        return None
+    out = {"reason": str(msg)[:120]}
+    if "propert" in msg.lower():
+        owners = {}
+        for b in (board.get("start") or {}).get("buildings") or []:
+            if len(b) >= 3 and isinstance(b[2], dict) and b[2].get("owner"):
+                owners[str(b[2]["owner"])] = owners.get(str(b[2]["owner"]), 0) + 1
+        names = dict(outcome_names(board))
+        out["score"] = {names[key]: sum(owners.get(p, 0) for p in pids) for key, pids in board_teams(board)}
+    return out
+
+
 def stats(board):
     """A short public summary of the board for /v1/state's `stats`, per seat."""
     s = board.get("start") or {}
@@ -1230,7 +1251,8 @@ class Market:
             if m["status"] == "open":
                 if doc.get("over"):
                     wk = winner_key(doc)
-                    res = b.resolve(wk) if wk is not None else b.cancel("a draw")
+                    end = end_summary(doc)
+                    res = b.resolve(wk, end) if wk is not None else b.cancel("a draw", end)
                     self.log(f"{self.name} {m['id']}: {res['status']}, winner {res['winning_outcome']}")
                     changed = True
                 elif self.house and (game, doc.get("turn")) != self.turn:

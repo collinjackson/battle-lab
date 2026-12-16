@@ -277,3 +277,14 @@ def test_admin_hide_route(monkeypatch):
             assert (await c.post("/market/admin/hide", json={"user_id": mk.HOUSE_ID}, headers=good)).status == 404
             assert (await c.post("/market/admin/hide", json={"user_id": 999}, headers=good)).status == 404
     asyncio.run(go())
+
+
+def test_end_summary_day_limit():
+    board = {"names": {"1": "Fixbot", "2": "Wrenchbot"},
+             "start": {"players": [{"id": 1, "order": 1}, {"id": 2, "order": 2}],
+                       "buildings": [[0, 0, {"owner": 1}], [1, 0, {"owner": 1}], [2, 0, {"owner": 2}], [3, 0, {}]]},
+             "over": {"winners": ["1"], "losers": ["2"], "message": "Day limit (20): most properties"}}
+    assert mk.end_summary(board) == {"reason": "Day limit (20): most properties", "score": {"Fixbot": 2, "Wrenchbot": 1}}
+    board["over"]["message"] = "HQ captured"
+    assert mk.end_summary(board) == {"reason": "HQ captured"}
+    assert mk.end_summary({"over": {}}) is None
