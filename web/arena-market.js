@@ -185,9 +185,16 @@ async function boards() {
   draw();
 }
 
+// The House prices to the win model, so the two usually match: show the model only when some side's
+// price is at least 5 points away from it (bettors moved the market, or the model just changed).
+const MODEL_SHOWN_AT = 0.05;
+function modelDiffers(outs, model) {
+  return outs.some((o) => model.has(o.id) && Math.abs(model.get(o.id) - o.price) >= MODEL_SHOWN_AT);
+}
 function oddsHtml(m, mine) {
   const open = m.status === 'open';
-  const model = new Map((M.state?.model || []).map((x) => [x.outcome_id, x.p]));
+  const model0 = new Map((M.state?.model || []).map((x) => [x.outcome_id, x.p]));
+  const model = modelDiffers(m.outcomes, model0) ? model0 : new Map();
   return m.outcomes.map((o) => {
     const held = mine.get(o.id);
     const mp = model.get(o.id);
@@ -567,7 +574,8 @@ function teamOdds(ps) {
   const i = m.outcomes.findIndex((o) => String(o.name).split(' + ').some((n) => names.has(n)));
   if (i < 0) return null;
   const o = m.outcomes[i], model = (st.model || []).find((x) => x.outcome_id === o.id);
-  return { text: model ? `${Math.round(100 * model.p)}%` : cents(o.price), market: model ? cents(o.price) : '', color: sideColor(o, i) };
+  const differs = modelDiffers(m.outcomes, new Map((st.model || []).map((x) => [x.outcome_id, x.p])));
+  return { text: model ? `${Math.round(100 * model.p)}%` : cents(o.price), market: model && differs ? cents(o.price) : '', color: sideColor(o, i) };
 }
 function streamSeats() {
   const box = $('sx-seats'), A = window.arenaSeats;
@@ -634,7 +642,8 @@ function streamDraw() {
     const outs = m.outcomes;
     $('sx-odds').innerHTML = (seated ? '' : `<div class="sx-names">${outs.map((o, i) => `<span style="--c:${sideColor(o, i)}"><i></i>${esc(o.name)}` +
       `<b>${model.has(o.id) ? Math.round(100 * model.get(o.id)) + '%' : cents(o.price)}</b></span>`).join('')}</div>`) +
-      (model.size ? oddsBar('Win model', outs, (o) => model.get(o.id)) : '') + oddsBar('Market', outs, (o) => o.price);
+      (model.size && modelDiffers(outs, model) ? oddsBar('Win model', outs, (o) => model.get(o.id)) + oddsBar('Market', outs, (o) => o.price)
+        : oddsBar('Odds', outs, (o) => o.price));
   } else $('sx-odds').innerHTML = '<p class="sx-muted">Odds open with the next game.</p>';
   // Desk cards: one per seat, its newest trade in this market.
   const seats = [...S.seats.entries()];
