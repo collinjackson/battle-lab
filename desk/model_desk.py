@@ -196,12 +196,16 @@ def round_(api_key, state, results, budget, live_orders):
     m = state["market"]
     brief = briefing(state, results)
     picks = []
+    # Each seat's gold, so it bets what it has (an order over its balance is rejected).
+    _, lb = http("GET", MARKET + "/v1/leaderboard", timeout=20)
+    gold_of = {e.get("username"): e.get("gold") for e in (lb or {}).get("entries", [])}
     for seat, model, style in SEATS:
         if not budget.take():
             print("desk: the day's model calls are used up", file=sys.stderr)
             break
         # Blind: no seat sees the others' picks, so they don't simply follow the first one.
-        user = brief + \
+        have = gold_of.get(NAMES.get(seat, seat))
+        user = brief + (f"\n\nYour gold: {int(have)}." if have is not None else "") + \
             "\n\nYour pick: outcome_id, gold (10 to %d) and a one-line reason." % MAX_BET
         try:
             pick, cost = ask(api_key, model, SYSTEM.format(max_bet=MAX_BET) + "\n\nYour style: " + style, user)
@@ -213,6 +217,11 @@ def round_(api_key, state, results, budget, live_orders):
             print(f"desk: {seat} picked an unknown outcome {pick['outcome_id']}", file=sys.stderr)
             continue
         gold = max(10, min(MAX_BET, int(pick["gold"])))
+        if have is not None and gold > have:   # can't stake more than it has
+            gold = int(have)
+            if gold < 10:
+                print(f"desk: {seat} has {have:.0f} gold, too little to bet", file=sys.stderr)
+                continue
         rec = {"at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"), "market_id": m["id"],
                "game": m["title"], "seat": seat, "model": model, "outcome_id": pick["outcome_id"],
                "side": names[pick["outcome_id"]], "gold": gold, "reason": pick["reason"].strip()[:140],
