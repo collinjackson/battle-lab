@@ -1777,6 +1777,28 @@ def routes(app, market, log=print, prefix="/market", target=None):
             return _json({"user_id": uid, "username": a["username"], "hidden": hide})
         app.router.add_post("/market/admin/hide", admin_hide)
 
+        # Set operator bot accounts' gold, e.g. to restart the model desk's standings: {user_ids, gold}.
+        # Bots only; open positions are left alone and pay out as usual.
+        async def admin_gold(r):
+            if not hmac.compare_digest(_token(r) or "", _sign(secret, "admin")):
+                return _json({"error": "no"}, 403)
+            try:
+                body = await r.json()
+                uids, gold = [int(u) for u in body["user_ids"]], float(body["gold"])
+                assert uids and 0 <= gold <= 1e6
+            except Exception:
+                return _json({"error": "{user_ids: [...], gold: 0..1000000} is needed"}, 400)
+            async with market.lock:
+                accts = [market.book.accounts.get(u) for u in uids]
+                if any(not a or not a.get("is_bot") or a["user_id"] == HOUSE_ID for a in accts):
+                    return _json({"error": "bot accounts only"}, 404)
+                for a in accts:
+                    a["balance"] = gold
+            await market.changed()
+            log(f"market: gold set to {gold:.0f} for accounts {uids}")
+            return _json({"user_ids": uids, "gold": gold})
+        app.router.add_post("/market/admin/gold", admin_gold)
+
     app.router.add_get("/market/auth/twitch", twitch_start)
     app.router.add_get("/market/auth/twitch/callback", twitch_callback)
     if dev_login:

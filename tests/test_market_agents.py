@@ -320,3 +320,22 @@ def test_bots_info_from_seats():
                                       "2": {"name": "Tinkerbot", "engine": "search AI"}}}}
     assert mk.bots_info(board) == {"Gadgetbot": {"co": "Lash", "brain": "greedy AI", "about": "Grabs value fast."},
                                    "Tinkerbot": {"co": "Andy", "brain": "search AI", "about": None}}
+
+
+def test_admin_gold_route(monkeypatch):
+    app, m, _ = make_app(monkeypatch)
+    good = {"Authorization": "Bearer " + mk._sign("s3cret", "admin")}
+
+    async def go():
+        async with TestClient(TestServer(app)) as c:
+            d = await (await c.post("/market/admin/bots", json={"name": "desk-a"}, headers=good)).json()
+            m.book.accounts[d["user_id"]]["balance"] = 12345.0
+            body = {"user_ids": [d["user_id"]], "gold": 1000}
+            assert (await c.post("/market/admin/gold", json=body)).status == 403
+            assert (await c.post("/market/admin/gold", json=body, headers=good)).status == 200
+            assert m.book.accounts[d["user_id"]]["balance"] == 1000.0
+            m.book.accounts[d["user_id"]]["is_bot"] = False   # a person's account can't be set
+            assert (await c.post("/market/admin/gold", json=body, headers=good)).status == 404
+            assert (await c.post("/market/admin/gold", json={"user_ids": [mk.HOUSE_ID], "gold": 5}, headers=good)).status == 404
+            assert (await c.post("/market/admin/gold", json={"gold": 5}, headers=good)).status == 400
+    asyncio.run(go())

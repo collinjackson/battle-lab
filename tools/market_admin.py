@@ -3,6 +3,7 @@
 
     MARKET_SECRET=... tools/market_admin.py bot NAME [--label LABEL] [--relay URL]
     MARKET_SECRET=... tools/market_admin.py hide USER_ID [--show] [--relay URL]   (off the leaderboards; still bets)
+    MARKET_SECRET=... tools/market_admin.py gold GOLD USER_ID... [--relay URL]   (set bot accounts' gold)
 
 The admin bearer is an HMAC of MARKET_SECRET (server/market.py, POST /market/admin/bots), read from
 the environment only and never printed. Prints the route's answer (the new arena_ key, shown once;
@@ -24,13 +25,18 @@ def main():
     h = sub.add_parser("hide", help="keep an account off the leaderboards and results (--show undoes it)")
     h.add_argument("user_id", type=int)
     h.add_argument("--show", action="store_true")
-    for p in (b, h):
+    g = sub.add_parser("gold", help="set bot accounts' gold (e.g. to restart the desk's standings)")
+    g.add_argument("gold", type=float)
+    g.add_argument("user_ids", type=int, nargs="+")
+    for p in (b, h, g):
         p.add_argument("--relay", default=os.environ.get("RELAY", "http://localhost:8796"), help="the relay's origin (env RELAY)")
     a = ap.parse_args()
     secret = os.environ.get("MARKET_SECRET")
     if not secret:
         sys.exit("MARKET_SECRET isn't set in the environment.")
-    if a.cmd == "hide":
+    if a.cmd == "gold":
+        path, body = "/market/admin/gold", json.dumps({"user_ids": a.user_ids, "gold": a.gold}).encode()
+    elif a.cmd == "hide":
         path, body = "/market/admin/hide", json.dumps({"user_id": a.user_id, "hidden": not a.show}).encode()
     else:
         path, body = "/market/admin/bots", json.dumps({"name": a.name, **({"label": a.label} if a.label else {})}).encode()
