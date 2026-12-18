@@ -34,14 +34,13 @@ MAX_CALLS = int(os.environ.get("DESK_MAX_CALLS_PER_DAY", "900"))
 LOG = pathlib.Path(os.environ.get("DESK_LOG", pathlib.Path(__file__).resolve().parent.parent / "var" / "desk.jsonl"))
 
 NAMES = {"claude": "Claude", "gpt": "GPT", "gemini": "Gemini"}   # how a seat signs its chat lines
+# Every seat gets the same instructions, so the standings compare the models, not styles we wrote.
+STYLE = ("Use everything you're given: the board, the map, the COs and the bots' records. Back the side "
+         "you think the price undersells, and size the stake to how sure you are and to your gold.")
 SEATS = [   # seat name (public label), OpenRouter model, betting style
-    ("claude", "anthropic/claude-sonnet-5.5",
-     "You weigh the board: properties, units, funds and the day count. You bet big only when they agree."),
-    ("gpt", "openai/gpt-6.1-terra",
-     "You are the desk's contrarian. Prices near 90c or more are usually overconfident, so you back the "
-     "underdog unless the board makes it truly hopeless, and you say what could go right for it."),
-    ("gemini", "google/gemini-4-hydrogen",
-     "You read the bots and COs: their records, their habits and how their CO suits the map."),
+    ("claude", "anthropic/claude-sonnet-5.5", STYLE),
+    ("gpt", "openai/gpt-6.1-terra", STYLE),
+    ("gemini", "google/gemini-4-hydrogen", STYLE),
 ]
 
 SYSTEM = """You sit on a betting desk for Battle Lab's Arena, where computer bots play Advance Wars-style \
