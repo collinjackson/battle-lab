@@ -614,11 +614,29 @@ function streamSeats() {
 // value and properties are in its team's line), standings without the 7-day column and header, the
 // odds bars folded into the seat panel (model % and market price by each side), notes to one line,
 // then none, desk cards on one line, and last no standings. Desk cards and standings stay as long as they can.
-const FITS = ['fit1', 'fit2', 'fit3', 'fit4', 'fit5', 'fit6', 'fit7'];
+// A number trims the desk's reasons to that many lines, one card at a time (the tallest first), so a little overflow
+// costs one card a line, not every card, and the free space under the standings goes to the reasons.
+const FITS = [3, 2, 'fit1', 'fit2', 'fit3', 1, 'fit5', 'fit6', 'fit7'];
 function streamFit() {
   const sx = $('sx'); if (!sx) return;
-  sx.classList.remove(...FITS);
-  for (const c of FITS) { if (sx.scrollHeight <= sx.clientHeight + 1) break; sx.classList.add(c); }
+  const fits = () => sx.scrollHeight <= sx.clientHeight + 1;
+  const notes = [...sx.querySelectorAll('.sx-note')];
+  sx.classList.remove(...FITS.filter((c) => typeof c === 'string'));
+  for (const n of notes) n.style.webkitLineClamp = '';
+  for (const c of FITS) {
+    if (fits()) break;
+    if (typeof c === 'string') { sx.classList.add(c); continue; }
+    for (const n of notes.sort((a, b) => b.clientHeight - a.clientHeight)) { if (fits()) break; n.style.webkitLineClamp = String(c); }
+  }
+  // The later steps may have freed more than they had to: give trimmed reasons their lines back while they still fit.
+  if (!fits()) return;
+  for (const n of notes) {
+    while (n.style.webkitLineClamp && n.scrollHeight > n.clientHeight) {
+      const was = n.style.webkitLineClamp, more = +was + 1;
+      n.style.webkitLineClamp = more >= 4 ? '' : String(more);
+      if (!fits()) { n.style.webkitLineClamp = was; break; }
+    }
+  }
 }
 
 function streamDraw() {

@@ -530,7 +530,7 @@ html.stream #stage.sx-has-result .gameover { display: none; }
 .sx-who { display: flex; gap: 8px; align-items: baseline; }
 .sx-who small { color: var(--muted); font-size: 12px; }
 .sx-pick { font-size: 14px; font-variant-numeric: tabular-nums; }
-.sx-note { color: var(--muted); font-size: 13px; font-style: italic; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.sx-note { color: var(--muted); font-size: 13px; font-style: italic; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
 .sx-stand table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
 .sx-stand th { color: var(--muted); font-weight: 600; text-align: left; font-size: 12px; }
 .sx-stand th.num, .sx-stand td.num { text-align: right; }
@@ -584,7 +584,8 @@ html.stream #stage.sx-has-result .gameover { display: none; }
 .sx-meter .stars svg[width="15"] { width: 12px; height: 12px; } .sx-meter .stars svg[width="20"] { width: 16px; height: 16px; }
 .sx-meter { min-height: 17px; }
 .sx-st { grid-area: st; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* Too tall for 720 px (team games): arena-market.js streamFit adds these one at a time. */
+/* Too tall for 720 px (team games): arena-market.js streamFit adds these one at a time, and trims the desk's reasons
+   (up to 4 lines when the side has room) a line at a time, card by card. */
 .sx-short { display: none; }
 .sx.fit1 .sx-seat { grid-template-columns: 30px auto minmax(0, 1fr) auto; grid-template-areas: "pic pn pn funds" "pic meter st pct"; column-gap: 6px; padding-top: 2px; padding-bottom: 2px; }
 .sx.fit1 .sx-pic { width: 30px; height: 30px; margin-top: 1px; }
@@ -593,7 +594,6 @@ html.stream #stage.sx-has-result .gameover { display: none; }
 .sx.fit2 .sx-stand { padding-top: 5px; padding-bottom: 5px; } .sx.fit2 .sx-stand thead, .sx.fit2 .sx-stand .wk { display: none; } .sx.fit2 .sx-stand td { padding: 0; }
 .sx-mkt { display: none; font-size: 12px; font-weight: 600; }
 .sx.fit3 .sx-odds { display: none; } .sx.fit3 .sx-mkt { display: inline; }
-.sx.fit4 .sx-note { -webkit-line-clamp: 1; }
 .sx.fit5 .sx-note { display: none; }
 .sx.fit6 .sx-desk { gap: 4px; }
 .sx.fit6 .sx-card { display: flex; gap: 8px; align-items: baseline; white-space: nowrap; }
