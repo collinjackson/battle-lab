@@ -355,6 +355,23 @@ def chat_say(text):
         print(f"desk: chat: {e}", file=sys.stderr)
 
 
+def chat_say_as(name):
+    """A say() for NAME's lines: posted as NAME's own Twitch account when it's signed in
+    (twitch_chat.py auth NAME), without the "NAME: " prefix; else as the channel, prefixed."""
+    def say(text):
+        try:
+            import twitch_chat
+            if name in twitch_chat.AS_ITEMS and twitch_chat._keychain_get(twitch_chat.AS_ITEMS[name]):
+                pre = f"{name}: "
+                twitch_chat.say(text[len(pre):] if text.startswith(pre) else text, as_user=name)
+                return
+        except Exception as e:
+            print(f"desk: chat as {name}: {e}", file=sys.stderr)
+            return
+        chat_say(text)
+    return say
+
+
 def chat_picks(m, picks):
     sides = " vs ".join(o["name"] for o in m["outcomes"])
     meta = m.get("metadata") or {}
@@ -505,7 +522,7 @@ def main():
     last_results_check = 0
     reporter = None
     if a.bg_report and a.chat:
-        reporter = BgReporter(a.bg_report, chat_say)
+        reporter = BgReporter(a.bg_report, chat_say_as(a.bg_report))
     bg_done, bg_checked = set(), 0
     picked, picks_checked = set(), 0
     while True:
