@@ -2,8 +2,9 @@
 
   GET  /              the page (web/index.html)
   GET  /libaw/...     libaw's replay viewer and data tables (vendored at build time)
-  GET  /board.json    the stream game's last finished turn as a libaw storyboard ({"fog": true}
-                      for fog games, {"none": true} before the first board), plus "age": seconds since it was made
+  GET  /board.json    the stream game's last finished turn as a libaw storyboard (a fog game's as an AWBW
+                      spectator sees it, "fogged": true, server/fog_view.py; {"fog": true} if that can't be made;
+                      {"none": true} before the first board), plus "age": seconds since it was made
   GET  /season.json   the bots' season leaderboard
   GET  /commentary.json  the stream game's live commentary so far ({"game", "cards": [...]}, newest
                       last; a card: {turn, day, pid, name, co, country, lines: {step: text},
@@ -48,7 +49,8 @@
                       "arena"} once no beacon came for 90 s). The model desk posts Battleground bets in the
                       stream's chat only then. Anyone can send one: it gates a chat line, nothing more
   GET  /board.json?delay=S, /bg-state.json?delay=S  the board, and Battleground's state, as they were S s
-                      ago (up to 600): the stream's Battleground view runs behind, like Battleground's own stream
+                      ago (up to 600): the stream's Battleground view runs behind, like Battleground's own stream.
+                      A fog game's state has its board figures cut to what a spectator sees (fog_view.bg_state)
   GET  /stream-config.json  {"battleground": whether the stream may show Battleground, "game", "skip": whether
                       that game has a player the stream never features}: from stream-config.json in STORE
                       ({"battleground": true, "skip": ["AWBW username", ...]}; off when absent), reread each minute
@@ -96,6 +98,7 @@ import lobby  # noqa: E402
 import hosted_bot  # noqa: E402
 import campaign_stats  # noqa: E402
 import campaign_board  # noqa: E402
+import fog_view  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / "web"
@@ -188,6 +191,16 @@ class GcsStore:
 
 def make_store(url):
     return GcsStore(url) if url.startswith("gs://") else LocalStore(url)
+
+
+def fogged(sb):
+    """A fog game's board as an AWBW spectator sees it (server/fog_view.py), or {"game", "fog": true}
+    (no board at all) if it can't be made safely. The only board of a fog game that leaves the relay."""
+    try:
+        return fog_view.spectator_board(sb, fog_view.terrain_table())
+    except Exception as e:
+        log("fog: no spectator board, showing none:", type(e).__name__, e)
+        return {"game": sb.get("game"), "turn": sb.get("turn"), "fog": True}
 
 
 def storyboard(turn):
@@ -668,14 +681,12 @@ class Hub:
         while True:
             await self.want.wait(); self.want.clear()
             gid, turns, fog = self.target
-            if fog:
-                self.walker = None
-                if self.board.get("game") != gid or not self.board.get("fog"):
-                    await self.set_board({"game": gid, "fog": True})
-                continue
+            # A fog game is walked like any other (one replay-API request a turn), but its board goes out
+            # only as a spectator sees it (show_walker, server/fog_view.py), and AWBW's live feed is left alone.
             if not self.walker or self.walker.gid != gid:
                 self.walker = relay.Walker(gid)
-                log("awbw: following game", gid)
+                log("awbw: following game", gid, "(fog: shown as a spectator sees it)" if fog else "")
+            self.walker.fog = bool(fog) or getattr(self.walker, "fog", False)
             # With the live feed up, Battleground's turn count only confirms what the feed said:
             # skip the request when the walker is already on that turn.
             if self.live_up and not self.walk_now and self.walker.current and self.walker.current[0] >= turns - 1:
@@ -734,6 +745,11 @@ class Hub:
         if w.over:
             o = w.over
             sb["over"] = {"winners": o.get("winners") or [], "losers": o.get("losers") or [], "message": o.get("message")}
+        fog = getattr(w, "fog", False) or bool((sb.get("start") or {}).get("fog")) or bool((self.target or (0, 0, False))[2]) \
+            or live_games.is_fog(data)
+        if fog:
+            w.fog = True
+            sb = fogged(sb)
         b = self.board
         if (b.get("game"), b.get("turn"), len(b.get("steps") or []), bool(b.get("over"))) == (sb["game"], n, len(sb.get("steps") or []), bool(sb.get("over"))):
             return
@@ -748,8 +764,9 @@ class Hub:
         delay = 2.0
         while True:
             t = self.target
-            if not t or t[2]:
-                await asyncio.sleep(5); continue
+            w = self.walker
+            if not t or t[2] or (w and w.gid == t[0] and getattr(w, "fog", False)):
+                await asyncio.sleep(5); continue   # a fog game: its turns come from the replay API only
             gid = t[0]
             if self.walker and self.walker.gid == gid and self.walker.over:
                 await asyncio.sleep(30); continue   # the game is over: nothing more will come
@@ -759,7 +776,7 @@ class Hub:
                     log("live: following game", gid); delay = 2.0; self.live_up = True
                     await self.set_awbw(True)
                     pending = None
-                    while self.target and self.target[0] == gid and not self.target[2]:
+                    while self.target and self.target[0] == gid and not self.target[2] and not getattr(self.walker, "fog", False):
                         try:
                             m = await ws.receive(timeout=30)
                         except asyncio.TimeoutError:
@@ -1220,7 +1237,8 @@ async def bg_state_json(r):
     if not got:
         return json_resp({"delay": delay_of(r)})
     cfg = await stream_config(r.app["hub"])
-    return json_resp({**got[1], "delay": delay_of(r), "skip": skipped(got[1], cfg["skip"])})
+    # A fog game: Battleground's board figures (funds, units, army value, properties) cut to what a spectator sees.
+    return json_resp({**fog_view.bg_state(got[1]), "delay": delay_of(r), "skip": skipped(got[1], cfg["skip"])})
 
 
 def EXHIBITION_ONLY_ENV():

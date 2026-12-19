@@ -12,6 +12,12 @@ How Battle Lab's server works. For deploying it, see [deploy.md](deploy.md).
   per turn.
 - libaw's `awbw-replay --storyboard` turns the turn into a storyboard, which the server pushes to
   every open page over `/ws`.
+- Fog-of-war games: AWBW's replay API returns every unit of a fog game, hidden ones included, so a
+  fog game's storyboard never leaves the server as it is. `server/fog_view.py` remakes it as an
+  AWBW spectator sees it (the map with every tile shaded, HQs and their owners, no units, no
+  funds, other properties neutral; built from a whitelist and checked again before it goes out),
+  and Battleground's board figures for the game are cut the same way in `/bg-state.json`. AWBW's
+  live feed isn't followed for a fog game: one replay-API request a turn.
 - With `TURN_CARDS` (a turn-card service's URL) and `TURN_CARD_TOKEN` set, it also asks that
   service for live commentary as each turn is played, a few moves at a time, and sends the board
   out 15 s later (`BOARD_DELAY`) so each line is ready when the board reaches its move. Fog-of-war

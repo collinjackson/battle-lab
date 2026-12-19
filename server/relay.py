@@ -5,8 +5,9 @@
   fetches the new turns from AWBW's replay API, once, and turns the last finished one into a
   libaw storyboard (`awbw-replay --storyboard`). That board goes to every viewer over our
   websocket. Only the stream game is ever fetched: there is no way to ask for another one.
-- Fog games: nothing is fetched and the board says {"fog": true}. A spectator can't see the
-  units, so neither can we.
+- Fog games: the replay API's turns hold every unit, hidden ones too, so a fog game's board goes
+  out only as an AWBW spectator sees it (server/fog_view.py: the map, HQs, no units, every tile
+  shaded), or as {"fog": true} (no board) if that can't be made. AWBW's live feed isn't followed.
 - The board is a recap of a finished turn, never advice on what to do next (AWBW Discord rule 6:
   no advice on active league games, which Battleground often streams).
 - Every settled market's last_result (each bettor's pnl, via_api) is appended to the season log
@@ -120,6 +121,7 @@ class Walker:
         self.over = None                 # the GameOver record, once the final turn is in
         self.current = None              # (turn index, data) of the turn in progress, as fetched
         self.turns = {}                  # turn index -> data of every finished turn fetched (for its recap)
+        self.fog = False                 # a fog game: its boards go out only as a spectator sees them
 
     def resume(self, turns):
         """Start after finished turns already kept ({index: data}, from 0 with none missing), so a

@@ -10,8 +10,11 @@ The optional path arrows and cursor follow
 
 - Games in progress, followed move by move.
 - Finished games: the last turn, and who won.
-- Fog-of-war games are left out while they're being played. AWBW hides their units from
-  spectators, and so does Battle Lab.
+- Fog-of-war games while they're being played: only what an AWBW spectator sees, which is the
+  map with every tile shaded, each HQ and its owner, the day, the weather, whose turn it is and the
+  COs' power meters. No units, no funds, and every other property shown neutral. Battleground's fog
+  games show this way, on its page and in the stream's Battleground segments; Spectate leaves them
+  out until they finish.
 
 ## Controls on every board
 

@@ -5,7 +5,7 @@
 // While it shows, it tells the relay (POST /stream-mode) so the model desk posts Battleground bets
 // in the stream's chat only then. Nothing here runs outside ?stream=1.
 import { esc, gold, RELAY, COS, meter, portrait, armyOf } from './lab.js';
-import { params, segmentEnd, arenaUrl, segmentStopped } from './stream-rotation.js';
+import { params, segmentEnd, arenaUrl, segmentStopped, fogSafe } from './stream-rotation.js';
 
 const STREAM = document.documentElement.classList.contains('stream');
 const $ = (id) => document.getElementById(id);
@@ -36,7 +36,7 @@ function onBoard(b) {
 
 function onState(st) {
   if (st?.skip && !T.left) return leave('a player the stream never features');
-  T.state = st;
+  T.state = fogSafe(st);
   T.featured = st?.game?.game_id ?? null;
   if (T.game == null && T.featured) T.game = String(T.featured);
   if (st?.market && String(st.market.metadata?.game_id ?? '') === String(T.game)) T.market = st.market.id;
@@ -51,13 +51,15 @@ function seats(st) {
   const price = (name) => m?.outcomes?.find((o) => o.name === name)?.price;
   return players.map((p) => {
     const on = String(p.pid) === String(s.currentTurnPid), src = pic(COS[p.coId]), q = price(p.username), army = armyOf(p);
-    const stats = [`+${kGold(p.income)}/day`, `${p.unitCount} unit${p.unitCount === 1 ? '' : 's'}`, `army ${kGold(p.armyValue ?? 0)}`,
-      p.properties != null ? `${p.properties} props` : null].filter(Boolean).join(' · ');
+    // A fog game's figures are cut to what a spectator sees (fogSafe): only those it has.
+    const stats = [p.income != null ? `+${kGold(p.income)}/day` : null, p.unitCount != null ? `${p.unitCount} unit${p.unitCount === 1 ? '' : 's'}` : null,
+      p.armyValue != null ? `army ${kGold(p.armyValue)}` : null, p.properties != null ? `${p.properties} props` : null].filter(Boolean).join(' · ')
+      || (s.fog ? 'Units and funds hidden by fog' : '');
     return `<div class="sx-seat${on ? ' on' : ''}" style="--army:${army}">` +
       `<span class="sx-pic">${src ? `<img src="${esc(src)}" alt="">` : ''}</span>` +
       `<span class="sx-pn">${on ? '<i class="sx-to" aria-label="To move">▶</i>' : ''}<b>${esc(p.username)}</b><small>${esc(COS[p.coId] ?? '')}</small>` +
       (p.turnClock != null ? `<small class="sx-clock" data-pid="${esc(p.pid)}" data-left="${+p.turnClock}">${clock(p.turnClock)}</small>` : '') + '</span>' +
-      `<span class="sx-funds">${gold(p.funds)}<small> G</small></span>` +
+      (p.funds != null ? `<span class="sx-funds">${gold(p.funds)}<small> G</small></span>` : '<span class="sx-funds sx-muted">?</span>') +
       `<span class="sx-meter">${meter(p) || '<span class="sx-muted">No CO powers</span>'}</span>` +
       (q != null ? `<b class="sx-pct" style="color:${army}" title="Battleground's market">${pct(q)}</b>` : '') +
       `<span class="sx-st">${stats}</span></div>`;
@@ -103,6 +105,10 @@ function draw() {
   const st = T.state, m = st?.market, s = st?.stats;
   const title = m ? m.title.replace(/^Game #\d+: /, '') : T.board?.names ? Object.values(T.board.names).join(' vs ') : 'Battleground';
   $('sx-title').textContent = title;
+  // Fog of war: the board shows only what an AWBW spectator sees (the relay's fogged board).
+  const fog = !!(s?.fog || T.board?.fogged || m?.metadata?.fog);
+  $('sx-fog').hidden = !fog;
+  $('sx-foot-fog').hidden = !fog;
   const meta = m?.metadata || {};
   $('sx-day').textContent = [s?.day ? `Day ${s.day}` : null, meta.map_name].filter(Boolean).join(' · ');
   const seatHtml = seats(st);

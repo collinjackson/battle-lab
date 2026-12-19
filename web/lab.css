@@ -544,6 +544,7 @@ html.stream #stage.sx-has-result .gameover { display: none; }
 .sx-mode small { font-weight: 600; letter-spacing: 0; text-transform: none; opacity: .8; }
 .sx-mode.arena { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); }
 .sx-mode.bg { background: #c0392b; color: #fff; }
+.sx-mode .sx-fog { padding: 1px 7px; border-radius: 5px; background: #1b2233; color: #dfe6f5; font-size: 12px; letter-spacing: .05em; }
 .sx-mode.bg i { width: 8px; height: 8px; border-radius: 50%; background: #fff; animation: sx-blink 2s ease-in-out infinite; }
 @keyframes sx-blink { 50% { opacity: .35; } }
 html.bgstream .sx-brand b { color: #a970ff; }

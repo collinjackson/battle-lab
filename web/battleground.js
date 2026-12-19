@@ -38,7 +38,7 @@ const cast = commentary({ prefix: 'b', lines: (c) => linesFrom(c.lines, c.speake
 const empty = (text) => { $('bempty').textContent = text; };
 function onBoard(b) {
   if (!b || b.none) return;
-  if (b.fog) { cast.newGame(`fog-${b.game}`); empty('No commentary in fog of war: the board stays hidden while the game is on.'); return; }
+  if (b.fog || b.fogged) { cast.newGame(`fog-${b.game}`); empty('No commentary in fog of war: the board shows only what a spectator sees.'); return; }
   empty('The commentary starts with the next turn.');
   B.countries = b.countries ?? B.countries;
   if (cast.newGame(b.game)) { B.steps.clear(); B.docs.clear(); load(); }

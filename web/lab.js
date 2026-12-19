@@ -5,7 +5,7 @@ import { themeURL, stepSounds } from './sound.js';
 import { mountControls, initTheme, initSound, initLook, initMenu, isDark, followArmy } from './controls.js';
 import { initBoardBar } from './boardbar.js';
 import { showCredit } from './map-credit.js';
-import { params as streamParams } from './stream-rotation.js';
+import { params as streamParams, fogSafe } from './stream-rotation.js';
 export const RELAY = (window.BATTLE_LAB_RELAY || '').replace(/\/$/, '');   // the relay (Cloud Run); '' = this server
 const $ = (id) => document.getElementById(id);
 // What a page adds: hooks.players(players, stats) draws the seat panel itself.
@@ -354,7 +354,7 @@ function render() {
   const url = g?.game_url ?? (b ? `https://awbw.amarriner.com/game.php?games_id=${encodeURIComponent(b.game)}` : null);
   $('mtitle').innerHTML = url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(title)}</a>` : esc(title);
   $('mmeta').textContent = state?.own ? [state.exhibition ? (state.mode === 'live' ? 'Live bot game, played off AWBW' : 'Bot game, played off AWBW') : null, s?.day ? `Day ${s.day}` : null, weatherLabel(s), BOARD.doc?.over ? 'game over' : null].filter(Boolean).join(' · ')
-    : m ? [s?.day ? `Day ${s.day}` : null, s?.fog ? 'fog' : null, m.status === 'open' ? 'betting open' : m.status].filter(Boolean).join(' · ')
+    : m ? [s?.day ? `Day ${s.day}` : null, s?.fog ? 'fog of war' : null, m.status === 'open' ? 'betting open' : m.status].filter(Boolean).join(' · ')
     : b ? [b.day ? `Day ${b.day}` : null, b.over ? 'game over' : null].filter(Boolean).join(' · ')
     : state?.last_result ? `Last: ${state.last_result.title} → ${state.last_result.winning_outcome?.name ?? 'cancelled'}` : state ? 'Between games.' : '';
   rulesButton();
@@ -366,8 +366,10 @@ function render() {
   if (hooks.players) { hooks.players(players, s); return; }   // the exhibition page draws its own seats
   $('players').innerHTML = players.map((p) => {
     const clock = p.turnClock != null ? `<span class="clock" data-pid="${esc(p.pid)}" data-left="${+p.turnClock}" title="Turn clock: time left on AWBW">${fmtClock(p.turnClock)}</span>` : '';
-    const stats = [`${gold(p.funds)} funds`, `${p.unitCount} units`, `army ${gold(p.armyValue)}`, `${gold(p.income)} income`,
-                   p.hqCapture != null && p.hqCapture < 20 ? `HQ ${p.hqCapture}/20` : null].filter(Boolean).join(' · ');
+    // A fog game's figures are cut to what a spectator sees (fogSafe): only those it has.
+    const stats = [p.funds != null ? `${gold(p.funds)} funds` : null, p.unitCount != null ? `${p.unitCount} units` : null,
+                   p.armyValue != null ? `army ${gold(p.armyValue)}` : null, p.income != null ? `${gold(p.income)} income` : null,
+                   p.hqCapture != null && p.hqCapture < 20 ? `HQ ${p.hqCapture}/20` : null].filter(Boolean).join(' · ') || (s?.fog ? 'Fog of war' : '');
     const turn = p.pid === s?.currentTurnPid ? '<span class="turn" title="To move" aria-label="To move">▶</span>' : '';
     return `<div class="pl" style="--army:${armyOf(p)}">${barBtn(p.pid)}<div class="top">${turn}<span class="name">${esc(p.username)}</span><span class="co">${esc(COS[p.coId] ?? '')}</span>${clock}</div>` +
            `<div class="power">${meter(p)}</div><div class="stats">${esc(stats)}</div></div>`;
@@ -439,7 +441,7 @@ function onDelayed(st) {
   const g = Number(st?.game?.game_id) || 0;
   if (g && g < bg.game) return;
   if (g) bg.game = g;
-  state = st; render(); if (BOARD.doc) showBoard(BOARD.doc);
+  state = fogSafe(st); render(); if (BOARD.doc) showBoard(BOARD.doc);
   dispatchEvent(new CustomEvent('lab:bgstate', { detail: st }));
 }
 function bgConnect() {
@@ -461,7 +463,7 @@ function bgConnect() {
     const g = Number(st?.game?.game_id) || 0;
     if (g && g < bg.game) return false;
     if (g) bg.game = g;
-    state = st; render(); if (BOARD.doc) showBoard(BOARD.doc); live(true, 'Connected');
+    state = fogSafe(st); render(); if (BOARD.doc) showBoard(BOARD.doc); live(true, 'Connected');
     dispatchEvent(new CustomEvent('lab:bgstate', { detail: st }));   // the stream's Battleground overlay (bg-stream.js)
     return true;
   };
@@ -645,7 +647,7 @@ function showBoard(doc, age = doc?.age ?? null) {
   if (!doc || doc.none || doc.fog) {
     old?.remove();
     $('boardmsg').hidden = false;
-    $('boardmsg').textContent = doc?.fog ? 'Fog of war: the board stays hidden while the game is on. Watch it on the stream (AWBW Battleground, above).' : EXHIB ? 'Waiting for the next bot game…' : (own || state?.game?.game_id) ? `Loading game #${own ?? state.game.game_id}…` : 'Loading the board…';   // the relay follows each move live: this only shows while it loads a game
+    $('boardmsg').textContent = doc?.fog ? 'Fog of war: Battle Lab shows a fog game only as a spectator sees it, and that view isn’t ready. Watch it on the stream (AWBW Battleground, above).' : EXHIB ? 'Waiting for the next bot game…' : (own || state?.game?.game_id) ? `Loading game #${own ?? state.game.game_id}…` : 'Loading the board…';   // the relay follows each move live: this only shows while it loads a game
     return;
   }
   $('boardmsg').hidden = true;
@@ -980,7 +982,7 @@ setInterval(() => {
   if (BOARD.key === 'none' && relayHas) BOARD.stuck = (BOARD.stuck || 0) + 1; else BOARD.stuck = 0;
   if (BOARD.stuck === 2 && !own && !BG_DELAY) fetch(BG + '/v1/state', { cache: 'no-store' }).then((r) => r.json()).then((st) => {
     if ((Number(st?.game?.game_id) || 0) < bg.game) return;
-    state = st; render(); showBoard(BOARD.doc);
+    state = fogSafe(st); render(); showBoard(BOARD.doc);
   }).catch(() => {});
   if (BOARD.stuck >= 4) reloadPage('board stuck on waiting');
   // Flapping: the board switching back and forth between boards (two feeds, two games) many times

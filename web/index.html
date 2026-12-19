@@ -76,7 +76,7 @@ if (/[?&]stream=1(&|$)/.test(location.search)) { const r = document.documentElem
 
   <aside id="sx" class="sx" hidden aria-label="Stream overlay">
     <div class="sx-top"><span class="sx-brand" title="AWBW Battleground's channel">twitch.tv<b>/awbwbattleground</b></span><span class="sx-day" id="sx-day"></span></div>
-    <p class="sx-mode bg"><i aria-hidden="true"></i>Battleground: live on AWBW<small id="sx-why"></small></p>
+    <p class="sx-mode bg"><i aria-hidden="true"></i>Battleground: live on AWBW<b class="sx-fog" id="sx-fog" hidden>Fog of war</b><small id="sx-why"></small></p>
     <p class="sx-title" id="sx-title">Battleground</p>
     <section class="sx-seats" id="sx-seats" hidden aria-label="Players"></section>
     <section class="sx-odds" id="sx-odds"></section>
@@ -84,7 +84,7 @@ if (/[?&]stream=1(&|$)/.test(location.search)) { const r = document.documentElem
     <p class="sx-cta" id="sx-next"></p>
   </aside>
 </main>
-<footer class="sx-foot" id="sx-foot" hidden><span>AWBW Battleground's stream game, live on AWBW · on battlelab.tv between Arena games</span><span id="sx-lag"></span></footer>
+<footer class="sx-foot" id="sx-foot" hidden><span>AWBW Battleground's stream game, live on AWBW · on battlelab.tv between Arena games<span id="sx-foot-fog" hidden> · fog of war: only what a spectator sees</span></span><span id="sx-lag"></span></footer>
 <script src="/config.js"></script>
 <script type="module" src="/lab.js"></script>
 <script type="module" src="/battleground.js"></script>
