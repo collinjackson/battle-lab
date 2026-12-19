@@ -17,7 +17,8 @@ Standard library only. Models are called through OpenRouter; bets go through the
 Battleground (AWBW Battleground's own market, real people playing on AWBW; kept apart from the Arena's):
   --bg-bet                 seats with a Keychain item "bg-desk-<seat>" (a Battleground API key) also bet
                            on each new Battleground game, with reasons that respect the players. Seats
-                           without a key don't take part (no model calls).
+                           without a key don't take part (no model calls). Only while the relay's switch
+                           is on (/stream-config.json "battleground"), and never on a game it skips.
   --bg-report NAME         while the stream shows Battleground (the relay's /stream-mode.json), post
                            NAME's Battleground bets in the stream's chat, at most one line a minute,
                            as far behind as the stream's view. Its bets come from the trader's own
@@ -490,8 +491,11 @@ def main():
         if a.bg_bet and time.time() - bg_checked > 30:
             # Battleground's state as the relay has it (no extra requests to Battleground for reading).
             bg_checked = time.time()
-            _, bst = http("GET", RELAY + "/bg-state.json", timeout=20)
+            _, cfg = http("GET", RELAY + "/stream-config.json", timeout=20)
+            _, bst = http("GET", RELAY + "/bg-state.json", timeout=20) if (cfg or {}).get("battleground") else (0, None)
             bm = (bst or {}).get("market")
+            if bm and bst.get("skip"):   # a player whose games are never featured: no bets either
+                bm = None
             if bm and bm.get("status") == "open" and bm["id"] not in bg_done:
                 bg_done.add(bm["id"])
                 print(f"\nBattleground {bm['title']}")
