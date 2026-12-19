@@ -53,10 +53,13 @@
                       that game has a player the stream never features}: from stream-config.json in STORE
                       ({"battleground": true, "skip": ["AWBW username", ...]}; off when absent), reread each minute
                       "notable"/"why": a featured player is in the game ("notable" list, default rip_ and
-                      JuggerMaster_BOT, or "min_rating": anyone rated that or more);
+                      JuggerMaster_BOT, or "min_rating": anyone rated that or more), or its betting is busy
+                      (8+ bets or 3,000+ gold from people in 10 min, or a 25-point swing);
                       "share"/"room": Battleground's share of the last 24 h, and whether a full segment still fits under 10%
   POST /stream-picks  a desk seat (its Arena key) posts its pick on a Battleground game ({game, side, price, reason}),
                       shown on the stream's segment with no market; GET /stream-picks.json?game=N lists them
+  POST /trade-notes   a Battleground bettor's short reason for a bet ({market, outcome, note}, with the Arena key of
+                      the account of the same name); GET /trade-notes.json?market=N. The desk adds it to that bet's chat line
   GET  /health
 
 Env: PORT (8080), AWBW_REPLAY_BIN (awbw-replay), SEASON (season-1), SEASON_START (14508),
@@ -999,6 +1002,53 @@ def notable(state, names, min_rating=None):
     return why
 
 
+BUSY_TRADES, BUSY_GOLD, SWING = 8, 3000, 0.25   # Battleground betting busy in the last 10 minutes
+
+
+def _ts(x):
+    try:
+        return time.mktime(time.strptime(str(x)[:19].replace("T", " "), "%Y-%m-%d %H:%M:%S")) - time.timezone
+    except (ValueError, OverflowError):
+        return None
+
+
+def busy(hist, now=None, window=600):
+    """Why Battleground's game is worth a segment from its betting (the relay's last `window` s of its
+    states, hist: (t, state) oldest first): at least BUSY_TRADES trades or BUSY_GOLD gold from people
+    (not bots, not through the API) in the window, or the market's price moving SWING or more. [] if not."""
+    now = time.time() if now is None else now
+    if not hist:
+        return []
+    cur = hist[-1][1]
+    m = cur.get("market") or {}
+    if m.get("status") != "open" or len(m.get("outcomes") or []) < 2:
+        return []
+    ids, first = {o.get("id") for o in m["outcomes"]}, m["outcomes"][0].get("id")
+    trades, series = {}, []
+    for t, st in hist:
+        if now - t > window:
+            continue
+        sm = st.get("market") or {}
+        if sm.get("id") == m.get("id"):
+            p = next((o.get("price") for o in sm.get("outcomes") or [] if o.get("id") == first), None)
+            if isinstance(p, (int, float)):
+                series.append(p)
+        for tr in st.get("trades") or []:
+            if tr.get("outcome_id") in ids:
+                trades[tr.get("id")] = tr
+    people = [tr for tr in trades.values() if not tr.get("is_bot") and tr.get("source") != "api"
+              and (lambda c: c is not None and now - c <= window)(_ts(tr.get("created_at")))]
+    gold = sum(abs(tr.get("cost") or 0) for tr in people)
+    why = []
+    if len(people) >= BUSY_TRADES:
+        why.append(f"{len(people)} bets in 10 min")
+    elif gold >= BUSY_GOLD:
+        why.append(f"{int(gold):,} gold bet in 10 min")
+    if series and max(series) - min(series) >= SWING:
+        why.append(f"odds swung {round(100 * (max(series) - min(series)))} points")
+    return why
+
+
 # Whether the stream may show Battleground at all, whose games it features (only those), and whose it
 # never does (live or replay, nor the desk's bets): stream-config.json in the store ({"battleground":
 # true, "notable": ["AWBW username", ...], "min_rating": 1500, "skip": [...]}), read at most once a
@@ -1046,7 +1096,7 @@ async def stream_config_json(r):
     st = got[1] if got else {}
     now = time.time()
     used = bg_used(await bg_segs(hub), now)
-    why = notable(st, cfg["notable"], cfg["min_rating"])
+    why = notable(st, cfg["notable"], cfg["min_rating"]) + busy(hub.hist_state, now)
     return json_resp({"battleground": cfg["battleground"], "game": ((st.get("game") or {}).get("game_id")),
                       "skip": skipped(st, cfg["skip"]), "notable": bool(why), "why": why,
                       "share": round(used / BG_WINDOW, 4), "cap": BG_CAP,
@@ -1080,6 +1130,41 @@ async def stream_picks_post(r):
     while len(STREAM_PICKS) > 20:
         STREAM_PICKS.popitem(last=False)
     return web.Response(status=204)
+
+
+# A Battleground bettor's own short reasons for its Battleground bets, for the desk's chat lines (the
+# stream reports its bets from Battleground's public trades). POST /trade-notes with the Arena key of
+# the account of the same name ({market: Battleground market id, outcome, note}); GET /trade-notes.json?market=N.
+TRADE_NOTES = collections.OrderedDict()   # market -> [{username, outcome, note, at}]
+
+
+async def trade_notes_post(r):
+    book = r.app["market"].book
+    rec = book.token_record((r.headers.get("Authorization") or "").removeprefix("Bearer ").strip())
+    acct = book.accounts.get(rec["user"]) if rec else None
+    if not acct:
+        return json_resp({"error": "a key is needed"}, status=401)
+    if (r.content_length or 0) > 1024:
+        return web.Response(status=413)
+    try:
+        d = json.loads((await r.content.read(1025)).decode())
+        mid, outcome, note = int(d["market"]), str(d["outcome"])[:40], " ".join(str(d["note"]).split())[:120]
+    except (ValueError, KeyError, TypeError):
+        return web.Response(status=400)
+    notes = TRADE_NOTES.setdefault(mid, [])
+    notes.append({"username": acct["username"], "outcome": outcome, "note": note, "at": time.time()})
+    del notes[:-50]
+    while len(TRADE_NOTES) > 20:
+        TRADE_NOTES.popitem(last=False)
+    return web.Response(status=204)
+
+
+async def trade_notes_json(r):
+    try:
+        mid = int(r.query.get("market", ""))
+    except ValueError:
+        return json_resp({"notes": []})
+    return json_resp({"notes": TRADE_NOTES.get(mid, [])})
 
 
 async def stream_picks_json(r):
@@ -1484,6 +1569,8 @@ def make_app(store=None, background=True):
     app.router.add_post("/stream-picks", stream_picks_post)
     app.router.add_route("OPTIONS", "/stream-picks", lambda r: web.Response(status=204))
     app.router.add_get("/stream-picks.json", stream_picks_json)
+    app.router.add_post("/trade-notes", trade_notes_post)
+    app.router.add_get("/trade-notes.json", trade_notes_json)
     app.router.add_post("/campaign/run", campaign_run)
     app.router.add_route("OPTIONS", "/campaign/run", lambda r: web.Response(status=204))
     app.router.add_get("/campaign/board.json", campaign_board_json)

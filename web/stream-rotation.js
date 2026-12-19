@@ -55,14 +55,16 @@ export function bgLive(state, board, idleMs = IDLE_MIN * 60000, late = null) {
 // Whether the relay's switch (GET /stream-config.json) lets the stream show Battleground's game now: null
 // if so, else why not. test: this browser's bgtest=1.
 // Segments are rare: only a game with a featured player in it (the relay's "notable" list, or a rating
-// threshold), and only while a full segment still fits under 10% of the last 24 h ("room").
+// threshold) or busy betting on Battleground's market (8+ bets or 3,000+ gold from people in 10 min, or
+// a 25-point swing; the relay's "why"), and only while a full segment still fits under 10% of the last
+// 24 h ("room").
 // test (bgtest=1) skips the switch and the featured-player rule, never the skip list or the cap.
 export function switchedOff(cfg, test = false) {
   if (!cfg) return 'no stream config';
   if (cfg.skip) return 'a player the stream never features';
   if (!cfg.battleground && !test) return 'switched off';
   if (cfg.room === false) return `Battleground's share of the last 24 h is at its cap (${Math.round(100 * (cfg.share ?? 0))}%)`;
-  if (!cfg.notable && !test) return 'no featured player in the game';
+  if (!cfg.notable && !test) return 'no featured player, and betting is quiet';
   return null;
 }
 // Once a segment runs, only the switch and the skip list end it early.

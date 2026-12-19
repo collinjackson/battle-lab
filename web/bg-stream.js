@@ -173,7 +173,7 @@ if (STREAM) {
   setInterval(loadPicks, 20000); setTimeout(loadPicks, 4000);
   // The relay's switch (stream-config.json): turned off, or a skipped player's game, ends the segment.
   const config = () => fetch(RELAY + '/stream-config.json', { cache: 'no-store' }).then((r) => r.json()).then((cfg) => {
-    if (cfg?.why?.length && !$('sx-why').textContent) $('sx-why').textContent = 'featuring ' + cfg.why.join(', ');   // why it's on now
+    if (cfg?.why?.length && !$('sx-why').textContent) $('sx-why').textContent = cfg.why.join(' · ');   // why it's on now
     const off = segmentStopped(cfg, P.test);
     if (off && !T.left) leave(off);
   }).catch(() => {});

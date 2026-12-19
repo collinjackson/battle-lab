@@ -579,3 +579,36 @@ def test_stream_picks_need_a_desk_key(tmp_path):
             assert d["picks"][0]["label"] == "Sonnet 5.5" and d["picks"][0]["side"] == "Alice"
             assert (await (await c.get("/stream-picks.json?game=8")).json()) == {"picks": []}
     asyncio.run(run())
+
+
+def test_busy_betting_and_swings():
+    import collections
+    now = 1_800_000_000.0
+    iso = lambda t: appmod.time.strftime("%Y-%m-%d %H:%M:%S", appmod.time.gmtime(t))
+
+    def st(p, trades=()):
+        return {"market": {"id": 1, "status": "open", "outcomes": [{"id": 1, "price": p}, {"id": 2, "price": 1 - p}]}, "trades": list(trades)}
+    tr = lambda i, t, cost=100, bot=False, src=None: {"id": i, "outcome_id": 1, "cost": cost, "is_bot": bot, "source": src, "created_at": iso(t)}
+    quiet = [tr(1, now - 60), tr(2, now - 60, bot=True), tr(3, now - 60, src="api"), tr(4, now - 3600)]
+    assert appmod.busy(collections.deque([(now - 30, st(0.5, quiet))]), now=now) == []
+    many = [tr(i, now - 100) for i in range(10, 18)]
+    assert appmod.busy(collections.deque([(now - 300, st(0.5, many[:4])), (now, st(0.5, many[4:]))]), now=now) == ["8 bets in 10 min"]
+    assert appmod.busy(collections.deque([(now, st(0.5, [tr(30, now - 10, cost=3500)]))]), now=now) == ["3,500 gold bet in 10 min"]
+    assert appmod.busy(collections.deque([(now - 500, st(0.3)), (now, st(0.58))]), now=now) == ["odds swung 28 points"]
+    assert appmod.busy(collections.deque([(now - 900, st(0.3)), (now, st(0.58))]), now=now) == []   # the swing was too long ago
+
+
+def test_trade_notes_need_a_key(tmp_path):
+    from aiohttp.test_utils import TestClient, TestServer
+
+    async def run():
+        a = appmod.make_app(store=appmod.LocalStore(tmp_path), background=False)
+        book = a["market"].book
+        tok = book.new_token(book.account_for_bot("trader"), "key")
+        async with TestClient(TestServer(a)) as c:
+            body = json.dumps({"market": 15400, "outcome": "Alice", "note": "her  income\nlead"})
+            assert (await c.post("/trade-notes", data=body)).status == 401
+            assert (await c.post("/trade-notes", data=body, headers={"Authorization": "Bearer " + tok})).status == 204
+            d = await (await c.get("/trade-notes.json?market=15400")).json()
+            assert d["notes"][0]["username"] == "trader" and d["notes"][0]["note"] == "her income lead"
+    asyncio.run(run())

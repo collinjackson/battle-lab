@@ -63,7 +63,7 @@ console.log('stream-rotation (switch): ok');
 import { segmentStopped } from '../web/stream-rotation.js';
 const on = { battleground: true, skip: false, notable: true, why: ['rip_'], share: 0.03, room: true };
 assert.equal(switchedOff(on), null);
-assert.equal(switchedOff({ ...on, notable: false }), 'no featured player in the game');
+assert.equal(switchedOff({ ...on, notable: false }), 'no featured player, and betting is quiet');
 assert.equal(switchedOff({ ...on, notable: false }, true), null);
 assert.match(switchedOff({ ...on, room: false, share: 0.09 }, true), /cap \(9%\)/);   // bgtest never skips the cap
 assert.equal(segmentStopped({ ...on, notable: false, room: false }), null);          // a running segment isn't cut for those
