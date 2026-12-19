@@ -13,12 +13,23 @@ Standard library only. Models are called through OpenRouter; bets go through the
 
   python3 desk/model_desk.py --once        one round on the current game, then exit
   python3 desk/model_desk.py               watch: one round per new game
+
+Battleground (AWBW Battleground's own market, real people playing on AWBW; kept apart from the Arena's):
+  --bg-bet                 seats with a Keychain item "bg-desk-<seat>" (a Battleground API key) also bet
+                           on each new Battleground game, with reasons that respect the players. Seats
+                           without a key don't take part (no model calls).
+  --bg-report NAME         while the stream shows Battleground (the relay's /stream-mode.json), post
+                           NAME's Battleground bets in the stream's chat, at most one line a minute,
+                           as far behind as the stream's view. Its bets come from the trader's own
+                           feed: BG_TRADER_FEED, or the file var/bg-trader-feed.url (not in git).
 """
 import argparse
+import collections
 import datetime as dt
 import json
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import time
@@ -28,6 +39,8 @@ import urllib.request
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
 MARKET = os.environ.get("ARENA_MARKET_URL", "https://battle-lab-yhdhzp5hlq-uc.a.run.app/market").rstrip("/")
+RELAY = MARKET.rsplit("/market", 1)[0]
+BG_API = "https://api.awbwbg.otw.gg"
 OPENROUTER = "https://openrouter.ai/api/v1/chat/completions"
 MAX_BET = int(os.environ.get("DESK_MAX_BET", "200"))
 MAX_CALLS = int(os.environ.get("DESK_MAX_CALLS_PER_DAY", "900"))
@@ -79,6 +92,31 @@ SCHEMA = {
         "required": ["outcome_id", "gold", "reason"],
     },
 }
+
+
+# Battleground: real people on AWBW, watched by their community. The same respect rules as the
+# Battleground commentary: no mockery, never call a move bad, nothing about what a player should have done.
+SYSTEM_BG = """You sit on a betting desk for Battle Lab. This game is a live AWBW Battleground league game between \
+two real people on Advance Wars By Web, and AWBW Battleground runs a play-money market on it (no real value). \
+You bet play gold on who wins and say why in one line that viewers, and maybe the players, will read.
+
+How the market works: one outcome per player. A share costs its price in cents and pays 100 cents if that \
+player wins. Take a side every game: stake 10 to {max_bet} gold, more when you are surer.
+
+Respect comes first: say what you see on the board and why it favours your side, like a commentator who \
+admires both players. No sarcasm, no jabs, no mockery, nothing about a player's skill. Never call a move bad, \
+wasted, a mistake, an error, a blunder or a misplay, and no "should have" or "would have".
+
+Write the reason in plain words, under 120 characters, with no emoji or hashtags. Base it on what you're \
+given (map, COs, the board), not on invented facts."""
+BG_BANNED = re.compile(r"\b(blunder|mistake|error|misplay|misstep|sloppy|careless|clumsy|foolish|silly|oops|awful|terrible|"
+                       r"embarrass\w*|wasted?|throw\w* away|gift(ed|s)?|punish\w*|should have|shouldn't have|would have|could have|"
+                       r"noob|bad|worse|worst|weak|dumb|stupid)s?\b", re.I)
+
+
+def respectful(reason):
+    """A Battleground reason, or "" if it uses a word lines about real players never use."""
+    return "" if BG_BANNED.search(reason or "") else (reason or "").strip()
 
 
 def keychain(service):
@@ -156,6 +194,36 @@ def briefing(state, results):
     return "\n".join(lines)
 
 
+_COS = {}
+
+
+def co_name(co_id):
+    """A CO's name from its AWBW id (libaw's table, as the relay serves it)."""
+    if not _COS:
+        _, cos = http("GET", RELAY + "/libaw/data/cos.json", timeout=20)
+        _COS.update({v.get("id"): k for k, v in (cos or {}).items() if isinstance(v, dict)})
+    return _COS.get(co_id, f"CO {co_id}")
+
+
+def bg_briefing(state):
+    """What a seat sees of a Battleground game: the map, the players' COs and the board now. Nothing
+    from outside the game (ratings, records), which a seat has no business judging people by."""
+    m = state["market"]
+    meta = m.get("metadata") or {}
+    st = state.get("stats") or {}
+    lines = [f"Game: {m['title']}", f"Map: {meta.get('map_name')}", f"Starting funds per property: {meta.get('funds')}",
+             f"Fog: {'yes' if meta.get('fog') else 'no'}", "Sides:"]
+    for o in m["outcomes"]:
+        lines.append(f"  outcome_id {o['id']}: {o['name']}: price {o['price'] * 100:.1f}c")
+    if st.get("day"):
+        lines.append(f"Board: day {st['day']}")
+        for p in sorted(st.get("players", []), key=lambda p: p.get("order") or 0):
+            lines.append(f"  {p.get('username')} (CO {co_name(p.get('coId'))}): funds {p.get('funds')}, income {p.get('income')}, "
+                         f"units {p.get('unitCount')}, army value {p.get('armyValue')}, properties {p.get('properties')}"
+                         + (", eliminated" if p.get("eliminated") else ""))
+    return "\n".join(lines)
+
+
 def ask(api_key, model, system, user):
     status, r = http("POST", OPENROUTER, {
         "model": model,
@@ -191,14 +259,31 @@ class Budget:
         return True
 
 
-def round_(api_key, state, results, budget, live_orders):
+def round_(api_key, state, results, budget, live_orders, venue="arena"):
+    """One pick per seat on state's market. venue "arena": the Arena Market, every seat (keys
+    arena-desk-SEAT); "battleground": AWBW Battleground's market, only seats with a key (bg-desk-SEAT),
+    with the respect rules."""
     m = state["market"]
-    brief = briefing(state, results)
+    bg = venue == "battleground"
+    api, system = (BG_API, SYSTEM_BG) if bg else (MARKET, SYSTEM + "\n\nYour style: " + STYLE)
+    keys = {seat: keychain(f"bg-desk-{seat}" if bg else f"arena-desk-{seat}") for seat, _, _ in SEATS}
+    seats = [x for x in SEATS if keys[x[0]] or not bg]
+    if not seats:
+        return []
+    brief = bg_briefing(state) if bg else briefing(state, results)
     picks = []
     # Each seat's gold, so it bets what it has (an order over its balance is rejected).
-    _, lb = http("GET", MARKET + "/v1/leaderboard", timeout=20)
-    gold_of = {e.get("username"): e.get("gold") for e in (lb or {}).get("entries", [])}
-    for seat, model, style in SEATS:
+    gold_of = {}
+    if bg:
+        for seat, _, _ in seats:
+            _, me = http("GET", BG_API + "/v1/me", headers={"Authorization": "Bearer " + keys[seat]}, timeout=20)
+            bal = ((me or {}).get("account") or {}).get("balance", (me or {}).get("balance")) if isinstance(me, dict) else None
+            if isinstance(bal, (int, float)):   # Battleground's /v1/me nests it under account
+                gold_of[NAMES.get(seat, seat)] = bal
+    else:
+        _, lb = http("GET", MARKET + "/v1/leaderboard", timeout=20)
+        gold_of = {e.get("username"): e.get("gold") for e in (lb or {}).get("entries", [])}
+    for seat, model, style in seats:
         if not budget.take():
             print("desk: the day's model calls are used up", file=sys.stderr)
             break
@@ -207,7 +292,7 @@ def round_(api_key, state, results, budget, live_orders):
         user = brief + (f"\n\nYour gold: {int(have)}." if have is not None else "") + \
             "\n\nYour pick: outcome_id, gold (10 to %d) and a one-line reason." % MAX_BET
         try:
-            pick, cost = ask(api_key, model, SYSTEM.format(max_bet=MAX_BET) + "\n\nYour style: " + style, user)
+            pick, cost = ask(api_key, model, system.format(max_bet=MAX_BET), user)
         except (RuntimeError, ValueError, urllib.error.URLError) as e:
             print(f"desk: {seat}: {e}", file=sys.stderr)
             continue
@@ -221,19 +306,23 @@ def round_(api_key, state, results, budget, live_orders):
             if gold < 10:
                 print(f"desk: {seat} has {have:.0f} gold, too little to bet", file=sys.stderr)
                 continue
-        rec = {"at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"), "market_id": m["id"],
+        if bg:
+            pick["reason"] = respectful(pick["reason"])
+        rec = {"at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"), "venue": venue, "market_id": m["id"],
                "game": m["title"], "seat": seat, "model": model, "outcome_id": pick["outcome_id"],
                "side": names[pick["outcome_id"]], "gold": gold, "reason": pick["reason"].strip()[:140],
                "price": next(o["price"] for o in m["outcomes"] if o["id"] == pick["outcome_id"]),
                "cost_usd": cost}
         if gold > 0:
-            key = keychain(f"arena-desk-{seat}")
+            key = keys[seat]
             order = {"side": "buy", "outcome_id": pick["outcome_id"], "amount": gold, "market_id": m["id"],
-                     "id": f"desk-{seat}-{m['id']}", "note": rec["reason"]}
+                     "id": f"desk-{'bg-' if bg else ''}{seat}-{m['id']}"}
+            if not bg:
+                order["note"] = rec["reason"]
             if not (key and live_orders):
                 order["dry_run"] = True
             if key:
-                status, r = http("POST", MARKET + "/v1/orders", order, {"Authorization": "Bearer " + key}, 20)
+                status, r = http("POST", api + "/v1/orders", order, {"Authorization": "Bearer " + key}, 20)
                 rec["order"] = {"status": status, "result": (r or {}).get("status"), "dry_run": order.get("dry_run", False)}
             else:
                 rec["order"] = {"skipped": "no key for this seat"}
@@ -283,6 +372,74 @@ def chat_result(lr, picks):
     chat_say(f"{name} won{why}. Desk: " + ", ".join(parts) + ".")
 
 
+class BgReporter:
+    """A Battleground trader's bets, posted in the stream's chat while the stream shows Battleground:
+    at most one line a minute, each only once the stream's view has caught up to it (the stream runs
+    the relay's /stream-mode.json "delay" behind). The bets come from the trader's own feed: a JSON
+    list of its records ({"kind": "order", "id", "market", "outcome", "side", "amount", "price", "t"}
+    and {"kind": "why", "market", "t", "ours"}: its read of that side)."""
+
+    GAP = 60
+
+    def __init__(self, name, feed, say, clock=time.time, get=None):
+        self.name, self.feed, self.say, self.clock = name, feed, say, clock
+        self.get = get or (lambda url: http("GET", url, timeout=20)[1])
+        self.seen, self.queue, self.last_line, self.checked, self.mode = None, collections.deque(), 0.0, 0.0, {}
+
+    def line(self, rec, why):
+        read = f" (its read: {round(100 * why['ours'])}%)" if why and why.get("ours") is not None else ""
+        if rec.get("side") == "sell":
+            return f"{self.name}: sold its {rec['outcome']} shares at {round(100 * rec['price'])}%{read}"
+        return f"{self.name}: {int(round(rec['amount']))} gold on {rec['outcome']} at {round(100 * rec['price'])}%{read}"
+
+    def tick(self):
+        now = self.clock()
+        if now - self.checked >= 30:
+            self.checked = now
+            self.mode = self.get(RELAY + "/stream-mode.json") or {}
+            recs = self.get(self.feed) if self.mode.get("mode") == "battleground" or self.seen is None else None
+            if isinstance(recs, list):
+                orders = [r for r in recs if r.get("kind") == "order" and r.get("live") is not False and r.get("id")
+                          and not ((r.get("result") or {}).get("error"))]
+                if self.seen is None:   # first look: what's already there is old news
+                    self.seen = {r["id"] for r in orders}
+                for r in orders:
+                    if r["id"] in self.seen:
+                        continue
+                    self.seen.add(r["id"])
+                    why = next((w for w in recs if w.get("kind") == "why" and w.get("market") == r.get("market")
+                                and abs((w.get("t") or 0) - (r.get("t") or 0)) < 2), None)
+                    self.queue.append((r, why))
+        if self.mode.get("mode") != "battleground":
+            self.queue.clear()   # only while Battleground is on screen; bets made meanwhile aren't news later
+            return None
+        market, delay = self.mode.get("market"), float(self.mode.get("delay") or 0)
+        since = float(self.mode.get("since") or 0)
+        while self.queue and ((market is not None and self.queue[0][0].get("market") != market)
+                              or (self.queue[0][0].get("t") or 0) < since - delay):
+            self.queue.popleft()   # another game's, or made before the segment's view began
+        if not self.queue or now - self.last_line < self.GAP:
+            return None
+        r, why = self.queue[0]
+        if now - (r.get("t") or 0) < delay:
+            return None   # the stream hasn't reached it yet
+        self.queue.popleft()
+        if now - (r.get("t") or 0) > delay + 600:
+            return None   # too stale to be news
+        text = self.line(r, why)
+        self.last_line = now
+        self.say(text)
+        return text
+
+
+def bg_feed_url():
+    url = os.environ.get("BG_TRADER_FEED", "").strip()
+    if not url:
+        f = pathlib.Path(__file__).resolve().parent.parent / "var" / "bg-trader-feed.url"
+        url = f.read_text().strip() if f.exists() else ""
+    return url or None
+
+
 HOLD_MAX = int(os.environ.get("DESK_HOLD_MAX", "240"))   # seconds new picks wait for the last result
 
 
@@ -304,6 +461,8 @@ def main():
     ap.add_argument("--live", action="store_true", help="place real orders for seats with keys (default: dry run)")
     ap.add_argument("--chat", action="store_true", help="post picks and results in the channel's Twitch chat")
     ap.add_argument("--poll", type=int, default=8, help="seconds between market checks")
+    ap.add_argument("--bg-bet", action="store_true", help="seats with a Battleground key bet on Battleground games too")
+    ap.add_argument("--bg-report", metavar="NAME", help="post NAME's Battleground bets in chat while the stream shows Battleground")
     a = ap.parse_args()
     api_key = os.environ.get("OPENROUTER_API_KEY") or keychain("openrouter-api-key")
     if not api_key:
@@ -315,7 +474,28 @@ def main():
     unsettled, waiting = {}, {}
     restore = last_logged()   # applied once the market is read: only if that game is still on
     last_results_check = 0
+    reporter = None
+    if a.bg_report and a.chat:
+        feed = bg_feed_url()
+        if feed:
+            reporter = BgReporter(a.bg_report, feed, chat_say)
+        else:
+            print("desk: --bg-report: no feed (BG_TRADER_FEED or var/bg-trader-feed.url)", file=sys.stderr)
+    bg_done, bg_checked = set(), 0
     while True:
+        if reporter:
+            said = reporter.tick()
+            if said:
+                print(f"chat: {said}")
+        if a.bg_bet and time.time() - bg_checked > 30:
+            # Battleground's state as the relay has it (no extra requests to Battleground for reading).
+            bg_checked = time.time()
+            _, bst = http("GET", RELAY + "/bg-state.json", timeout=20)
+            bm = (bst or {}).get("market")
+            if bm and bm.get("status") == "open" and bm["id"] not in bg_done:
+                bg_done.add(bm["id"])
+                print(f"\nBattleground {bm['title']}")
+                round_(api_key, bst, [], budget, a.live, venue="battleground")
         status, state = http("GET", MARKET + "/v1/state", timeout=20)
         if status != 200 or not state:
             time.sleep(a.poll)
