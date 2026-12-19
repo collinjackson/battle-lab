@@ -84,3 +84,21 @@ def test_rounds_arena_every_seat_battleground_only_keyed_seats(monkeypatch, tmp_
     picks = md.round_("k", st, [], md.Budget(), True, venue="battleground")
     assert len(picks) == 1 and picks[0]["seat"] == "gpt" and picks[0]["reason"] == ""   # the disrespectful reason is dropped
     assert sent == [(md.BG_API + "/v1/orders", {"side": "buy", "outcome_id": 1, "amount": 50, "market_id": 5, "id": "desk-bg-gpt-5"}, "Bearer b2")]
+
+
+def test_show_picks_post_to_the_relay_with_no_order(monkeypatch, tmp_path):
+    monkeypatch.setattr(md, "LOG", tmp_path / "desk.jsonl")
+    sent = []
+    monkeypatch.setattr(md, "keychain", lambda s: {"arena-desk-claude": "a1"}.get(s, ""))
+
+    def http(method, url, body=None, headers=None, timeout=60):
+        if method == "POST":
+            sent.append((url, body))
+            return 204, None
+        return 200, {"Sami": {"id": 8}} if url.endswith("cos.json") else {}
+    monkeypatch.setattr(md, "http", http)
+    monkeypatch.setattr(md, "ask", lambda *a: ({"outcome_id": 2, "gold": 80, "reason": "Sami's capture speed"}, 0.0))
+    m = {"id": 5, "title": "Game #9: A vs B", "outcomes": [{"id": 1, "name": "A", "price": 0.6}, {"id": 2, "name": "B", "price": 0.4}], "metadata": {}}
+    picks = md.round_("k", {"market": m, "game": {"game_id": "9"}, "stats": {}}, [], md.Budget(), False, venue="show")
+    assert len(picks) == 1
+    assert sent == [(md.RELAY + "/stream-picks", {"game": "9", "side": "B", "price": 0.4, "reason": "Sami's capture speed"})]
