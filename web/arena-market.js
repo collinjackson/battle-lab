@@ -9,6 +9,7 @@
 // the code is kept across the Twitch sign-in, and Bet asks them to check it and approve. API lists
 // the agents approved, to revoke. Trades show "via <agent>" and the bettor's note, as text.
 import { esc, gold, RELAY, COS, meter, portrait } from './lab.js';
+import { params as rotation, bgLive, bgUrl, RESULT_MS } from './stream-rotation.js';
 
 // The stream's kiosk view (?stream=1). Declared first: the polling below reads it at load.
 const STREAM = document.documentElement.classList.contains('stream');
@@ -738,4 +739,42 @@ if (STREAM) {
   addEventListener('lab:shownover', () => streamDraw());
   setInterval(streamStage, 1000);
   streamDraw();
+  rotate();
+}
+
+// The rotation (stream-rotation.js): after an Arena game this page saw being played ends, and its result
+// card has had the screen, the stream goes to Battleground's game for a segment if it is live. Once per
+// Arena game (a game already over when the page loads, as when a segment hands back, doesn't count).
+function rotate() {
+  const R = rotation(location.search), seen = new Set(), loaded = Date.now();
+  let back = false;
+  try { back = Date.now() - (+sessionStorage.getItem('battle-lab-bg-back') || 0) < 60000; } catch {}
+  const check = (after) => Promise.all([
+    fetch('https://api.awbwbg.otw.gg/v1/state', { cache: 'no-store' }).then((r) => r.json()),
+    fetch(RELAY + '/board.json', { cache: 'no-store' }).then((r) => r.json()),
+    R.delayS ? fetch(RELAY + '/board.json?delay=' + R.delayS, { cache: 'no-store' }).then((r) => r.json()) : null,
+  ]).then(([st, board, late]) => {
+    const v = bgLive(st, board, R.idleMs, late);
+    console.info('battle-lab: stream: Battleground', v.live ? `live (game ${v.game})` : `not shown: ${v.why}`);
+    if (!v.live) return false;
+    try { sessionStorage.setItem('battle-lab-bg-after', String(after)); } catch {}
+    location.replace(bgUrl(location.search, Date.now(), after));
+    return true;
+  }).catch(() => false);
+  setInterval(() => {
+    const g = window.arenaBoardGame;
+    if (g && window.arenaShownOver?.game !== String(g)) seen.add(String(g));
+  }, 1000);
+  addEventListener('lab:shownover', (e) => {
+    const g = e.detail?.game;
+    let done = null;
+    try { done = sessionStorage.getItem('battle-lab-bg-after'); } catch {}
+    if (!g || !seen.has(g) || done === g) return;
+    if (back && Date.now() - loaded < 180000) return;   // just back from a segment: the end of a game that finished meanwhile
+    setTimeout(() => check(g), RESULT_MS);
+  });
+  if (R.rotateNow) {   // test hook: go as soon as Battleground is live
+    const t = setInterval(() => check('now').then((went) => { if (went) clearInterval(t); }), 15000);
+    check('now').then((went) => { if (went) clearInterval(t); });
+  }
 }

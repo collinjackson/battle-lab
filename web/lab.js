@@ -5,12 +5,17 @@ import { themeURL, stepSounds } from './sound.js';
 import { mountControls, initTheme, initSound, initLook, initMenu, isDark, followArmy } from './controls.js';
 import { initBoardBar } from './boardbar.js';
 import { showCredit } from './map-credit.js';
+import { params as streamParams } from './stream-rotation.js';
 export const RELAY = (window.BATTLE_LAB_RELAY || '').replace(/\/$/, '');   // the relay (Cloud Run); '' = this server
 const $ = (id) => document.getElementById(id);
 // What a page adds: hooks.players(players, stats) draws the seat panel itself.
 export const hooks = { players: null };
 export const PAGE = document.body.dataset.page || 'battleground';
 const EXHIB = PAGE === 'exhibition';
+// The stream's Battleground segment (bg-stream.js) runs BG_DELAY s behind: board and Battleground's state come
+// from the relay's delayed copies (/board.json?delay=, /bg-state.json?delay=), polled, instead of the live sockets.
+const BG_DELAY = document.documentElement.classList.contains('bgstream') ? streamParams(location.search).delayS : 0;
+const DELAYQ = BG_DELAY ? `?delay=${BG_DELAY}` : '';
 const ARENA_SPEED = 1.5;   // the Arena's playback speed when the board doesn't say
 // The Arena's runner releases moves at its own animation speed and says which on each board
 // (exhibition.anim_speed: 1.5 for 1v1s, 5 for 4+ seats). The page plays at that speed, so it
@@ -430,9 +435,24 @@ let RULES_OPEN = false;
 // closes the old socket and stops its poll first. Two at once, one still on a Battleground server
 // with an earlier game, flipped the page between the two games every few seconds (2026-11-26).
 const bg = { ws: null, poll: null, watch: null, game: 0 };
+function onDelayed(st) {
+  const g = Number(st?.game?.game_id) || 0;
+  if (g && g < bg.game) return;
+  if (g) bg.game = g;
+  state = st; render(); if (BOARD.doc) showBoard(BOARD.doc);
+  dispatchEvent(new CustomEvent('lab:bgstate', { detail: st }));
+}
 function bgConnect() {
   if (own) return;
   clearInterval(bg.poll); clearInterval(bg.watch); bg.poll = bg.watch = null;
+  if (BG_DELAY) {   // the stream's delayed view: the relay's copy of Battleground's state, BG_DELAY s old
+    const get = () => fetch(RELAY + '/bg-state.json' + DELAYQ, { cache: 'no-store' }).then((r) => r.json()).then((st) => {
+      setLive(true);
+      if (st?.game) onDelayed(st);
+    }).catch(() => setLive(false));
+    get(); bg.poll = setInterval(get, 4000);
+    return;
+  }
   if (bg.ws) { const old = bg.ws; bg.ws = null; old.onmessage = old.onclose = null; try { old.close(); } catch {} }
   let alive = 0;
   const live = setLive;
@@ -442,6 +462,7 @@ function bgConnect() {
     if (g && g < bg.game) return false;
     if (g) bg.game = g;
     state = st; render(); if (BOARD.doc) showBoard(BOARD.doc); live(true, 'Connected');
+    dispatchEvent(new CustomEvent('lab:bgstate', { detail: st }));   // the stream's Battleground overlay (bg-stream.js)
     return true;
   };
   const getState = () => fetch(BG + '/v1/state', { cache: 'no-store' }).then((r) => r.json()).then(onState).catch(() => {});
@@ -878,13 +899,17 @@ function relayConnect() {
   const url = RELAY ? RELAY.replace(/^http/, 'ws') + '/ws' : (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws';
   const ws = new WebSocket(url);
   ws.onopen = () => setLink('relay', true);
-  ws.onmessage = (e) => { const d = JSON.parse(e.data); dispatchEvent(new CustomEvent('lab:relay', { detail: d })); if (d.type === (EXHIB ? 'exhibition' : 'board')) showBoard(d.board, d.age ?? null); if (d.type === 'season') showSeason(d.season); if (d.type === 'clock') setClock(d.clock); if (d.type === 'awbw') setAwbw(d.awbw); };
+  ws.onmessage = (e) => { const d = JSON.parse(e.data); if (BG_DELAY && d.type === 'board') return; dispatchEvent(new CustomEvent('lab:relay', { detail: d })); if (d.type === (EXHIB ? 'exhibition' : 'board')) showBoard(d.board, d.age ?? null); if (d.type === 'season') showSeason(d.season); if (d.type === 'clock') setClock(d.clock); if (d.type === 'awbw') setAwbw(d.awbw); };
   ws.onclose = () => { setLink('relay', false); relayFetch(); relayLater(Date.now() - shown < 5000 ? 0 : 5000); };
 }
 // While the socket is down (a relay restart), plain GETs keep the board and season fresh.
 function relayFetch() {
   if (EXHIB) fetch(RELAY + '/exhibition.json', { cache: 'no-store' }).then((r) => r.json()).then((d) => showBoard(d)).catch(() => {});
-  else fetch(RELAY + '/board.json', { cache: 'no-store' }).then((r) => r.json()).then((d) => { if ('clock' in d) setClock(d.clock); if ('awbw' in d) setAwbw(d.awbw); showBoard(d); }).catch(() => {});
+  else fetch(RELAY + '/board.json' + DELAYQ, { cache: 'no-store' }).then((r) => r.json()).then((d) => {
+    if ('clock' in d) setClock(d.clock); if ('awbw' in d) setAwbw(d.awbw);
+    if (BG_DELAY) dispatchEvent(new CustomEvent('lab:relay', { detail: { type: 'board', board: d, delayed: true } }));
+    showBoard(d);
+  }).catch(() => {});
   fetch(RELAY + '/season.json', { cache: 'no-store' }).then((r) => r.json()).then(showSeason).catch(() => {});
 }
 let relayTimer = 0;
@@ -896,6 +921,10 @@ relayFetch();   // the board straight away, without waiting for the socket to op
 addEventListener('pageshow', (e) => { if (e.persisted) { shown = Date.now(); relayFetch(); relayLater(0); bgLater(0); } });
 // Safeguards. The relay's board is checked once a minute, in case its socket died silently.
 setInterval(relayFetch, 60000);
+if (BG_DELAY) setInterval(() => fetch(RELAY + '/board.json' + DELAYQ, { cache: 'no-store' }).then((r) => r.json()).then((d) => {   // no socket for the delayed board: poll it
+  dispatchEvent(new CustomEvent('lab:relay', { detail: { type: 'board', board: d, delayed: true } }));
+  showBoard(d);
+}).catch(() => {}), 4000);
 // The Arena's own: the relay's game is the one to show. fresh: replace the board outright with
 // it; otherwise (every 30 s) only when the page is waiting, or is on an older game, though the
 // relay has a live one.
@@ -949,7 +978,7 @@ setInterval(() => {
   const g = Number(state?.game?.game_id), d = BOARD.doc;
   const relayHas = d && !d.none && !d.fog && Number(d.game) >= g;
   if (BOARD.key === 'none' && relayHas) BOARD.stuck = (BOARD.stuck || 0) + 1; else BOARD.stuck = 0;
-  if (BOARD.stuck === 2 && !own) fetch(BG + '/v1/state', { cache: 'no-store' }).then((r) => r.json()).then((st) => {
+  if (BOARD.stuck === 2 && !own && !BG_DELAY) fetch(BG + '/v1/state', { cache: 'no-store' }).then((r) => r.json()).then((st) => {
     if ((Number(st?.game?.game_id) || 0) < bg.game) return;
     state = st; render(); showBoard(BOARD.doc);
   }).catch(() => {});

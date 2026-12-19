@@ -43,6 +43,12 @@
                       watches (server/live_games.py; never a fog game)
   GET  /replay?id=RECAP_ID  the replay page: a recap's game, every turn, scrubbable
   POST /recap-play.json?id=ID  one play of a Short (no cookies; repeats from an address within an hour don't count)
+  POST /stream-mode   the stream page says what it shows ({"mode": "battleground", "game", "market", "delay"}), sent
+                      every 30 s while it shows Battleground; GET /stream-mode.json reads it back ({"mode":
+                      "arena"} once no beacon came for 90 s). The model desk posts Battleground bets in the
+                      stream's chat only then. Anyone can send one: it gates a chat line, nothing more
+  GET  /board.json?delay=S, /bg-state.json?delay=S  the board, and Battleground's state, as they were S s
+                      ago (up to 600): the stream's Battleground view runs behind, like Battleground's own stream
   GET  /health
 
 Env: PORT (8080), AWBW_REPLAY_BIN (awbw-replay), SEASON (season-1), SEASON_START (14508),
@@ -60,7 +66,7 @@ commentary on the stream game; boards then go out BOARD_DELAY (15) s late, so ea
 before the board reaches its move. Never for a fog game.
 Run one instance only: it is the one poller AWBW sees.
 """
-import asyncio, hmac, json, os, re, subprocess, sys, tempfile, time
+import asyncio, collections, hmac, json, os, re, subprocess, sys, tempfile, time
 from pathlib import Path
 
 from aiohttp import ClientSession, ClientTimeout, WSMsgType, web
@@ -313,6 +319,36 @@ class Cast:
             return None
 
 
+HIST_S = 600   # how far back the stream's delayed view can go (s)
+
+
+def remember(hist, doc, t, same, every=10):
+    """Keep (t, doc) in hist, a deque oldest first, dropping what is older than HIST_S. The newest
+    entry is replaced instead when same(it, doc) and it is younger than `every` s."""
+    if hist and same(hist[-1][1], doc) and t - hist[-1][0] < every:
+        hist[-1] = (hist[-1][0], doc)
+    else:
+        hist.append((t, doc))
+    while hist and t - hist[0][0] > HIST_S:
+        hist.popleft()
+
+
+def delayed(hist, delay, now=None):
+    """The newest (t, doc) in hist at least `delay` s old, or None."""
+    now = time.time() if now is None else now
+    for t, doc in reversed(hist):
+        if now - t >= delay:
+            return t, doc
+    return None
+
+
+def delay_of(r):
+    try:
+        return max(0.0, min(float(r.query.get("delay", "0")), HIST_S))
+    except ValueError:
+        return 0.0
+
+
 class Hub:
     def __init__(self, store):
         self.season = relay.Season(store, os.environ.get("SEASON", "season-1"), int(os.environ.get("SEASON_START", "14508")))
@@ -320,6 +356,10 @@ class Hub:
         self.board = {"none": True}   # the newest board, as AWBW has it
         self.shown, self.shown_at = {"none": True}, 0.0   # what viewers have: BOARD_DELAY s behind
         self.seq = self.shown_seq = 0
+        # The last HIST_S of boards shown and of Battleground's states, for the stream's delayed view
+        # (/board.json?delay=S, /bg-state.json?delay=S): Battleground's own Twitch stream runs minutes
+        # behind AWBW, and the stream mustn't show moves before it does.
+        self.hist_board, self.hist_state = collections.deque(), collections.deque()
         self.cast = Cast(self)
         self.exhibition = {"none": True}   # the external feed's game (bot exhibitions), if any
         self.exhibition_at = 0.0
@@ -383,6 +423,7 @@ class Hub:
 
     async def on_state(self, state):
         self.heard = time.time()
+        remember(self.hist_state, state, self.heard, same=lambda a, b: True, every=4)
         self.bg_meta = ((state.get("market") or {}).get("metadata")) or self.bg_meta
         if self.season.add(state.get("last_result")):
             log("season: recorded market", state["last_result"]["market_id"])
@@ -418,6 +459,9 @@ class Hub:
         if seq <= self.shown_seq:
             return   # overtaken (a new game went out at once)
         self.shown_seq, self.shown, self.shown_at = seq, doc, time.time()
+        # A board replaces the last one kept only if it is the same turn further along (a turn's last
+        # board is always kept), and at most every 10 s.
+        remember(self.hist_board, doc, self.shown_at, same=lambda a, b: (a.get("game"), a.get("turn")) == (b.get("game"), b.get("turn")))
         await self.send(json.dumps({"type": "board", "board": doc, "age": 0}))
 
     async def set_turn(self, key, at, left):
@@ -849,6 +893,46 @@ async def practice_count(r):
     return web.Response(status=204 if ok else 400)
 
 
+# What the stream shows (web/bg-stream.js beacons while it shows Battleground). In memory only: a relay
+# restart reads as the Arena until the next beacon, 30 s later.
+STREAM_MODE_TTL = 90
+STREAM_MODE = {"mode": "arena"}
+
+
+def stream_mode_now(now=None):
+    m = STREAM_MODE
+    now = time.time() if now is None else now
+    if m.get("mode") != "battleground" or now - m.get("at", 0) > STREAM_MODE_TTL:
+        return {"mode": "arena"}
+    return {k: m[k] for k in ("mode", "game", "market", "delay", "since", "at") if k in m}
+
+
+async def stream_mode_post(r):
+    if (r.content_length or 0) > 1024:
+        return web.Response(status=413)
+    try:
+        d = json.loads((await r.content.read(1025)).decode())
+    except ValueError:
+        return web.Response(status=400)
+    if not isinstance(d, dict) or d.get("mode") not in ("battleground", "arena"):
+        return web.Response(status=400)
+    now = time.time()
+    if d["mode"] == "arena":
+        STREAM_MODE.clear(); STREAM_MODE["mode"] = "arena"
+        return web.Response(status=204)
+    game, market_id, delay = str(d.get("game") or ""), d.get("market"), d.get("delay", 0)
+    if not game.isdigit() or not (market_id is None or isinstance(market_id, int)) or not isinstance(delay, (int, float)) or not 0 <= delay <= HIST_S:
+        return web.Response(status=400)
+    since = STREAM_MODE.get("since") if STREAM_MODE.get("game") == game and STREAM_MODE.get("mode") == "battleground" else now
+    STREAM_MODE.clear()
+    STREAM_MODE.update(mode="battleground", game=game, market=market_id, delay=delay, since=since, at=now)
+    return web.Response(status=204)
+
+
+async def stream_mode_json(r):
+    return json_resp(stream_mode_now())
+
+
 async def campaign_run(r):
     """A won campaign run to the leaderboard: replayed by libaw, kept only if it is a win on the
     claimed day (server/campaign_board.py)."""
@@ -881,7 +965,21 @@ async def stop_stats(app):
 
 async def board_json(r):
     hub = r.app["hub"]
+    d = delay_of(r)
+    if d:   # the board as viewers had it d s ago (the stream's delayed Battleground view)
+        got = delayed(hub.hist_board, d)
+        if not got:
+            return json_resp({"none": True, "delay": d, "awbw": hub.awbw()})
+        t, doc = got
+        return json_resp({**doc, "age": round(time.time() - d - t, 1), "delay": d, "awbw": hub.awbw()})
     return json_resp({**hub.shown, "age": hub.board_age(), "clock": hub.clock(), "awbw": hub.awbw()})
+
+
+async def bg_state_json(r):
+    """Battleground's state as the relay heard it ?delay=S s ago (the stream's delayed view); {} if
+    it has none that old."""
+    got = delayed(r.app["hub"].hist_state, delay_of(r))
+    return json_resp({**got[1], "delay": delay_of(r)} if got else {"delay": delay_of(r)})
 
 
 def EXHIBITION_ONLY_ENV():
@@ -1127,7 +1225,7 @@ async def config_js(r):
 async def cors(request, handler):
     """The page is served from elsewhere (Vercel): let it read the board and the season."""
     resp = await handler(request)
-    if request.path.endswith(".json") or request.path == "/health" or request.path.startswith(("/practice/bot/", "/practice/count", "/campaign/run", "/market/v1/", "/market/preview/v1/", "/market/agent/")):
+    if request.path.endswith(".json") or request.path == "/health" or request.path.startswith(("/practice/bot/", "/practice/count", "/stream-mode", "/campaign/run", "/market/v1/", "/market/preview/v1/", "/market/agent/")):
         resp.headers["Access-Control-Allow-Origin"] = "*"
         if request.method == "OPTIONS":
             resp.headers["Access-Control-Allow-Methods"] = "POST, GET, DELETE, OPTIONS"
@@ -1222,6 +1320,10 @@ def make_app(store=None, background=True):
     app.router.add_post("/practice/count", practice_count)
     app.router.add_route("OPTIONS", "/practice/count", lambda r: web.Response(status=204))
     app["board"] = campaign_board.Board(app["hub"].store, campaign_board.replay_verifier(BIN), log=log)
+    app.router.add_post("/stream-mode", stream_mode_post)
+    app.router.add_route("OPTIONS", "/stream-mode", lambda r: web.Response(status=204))
+    app.router.add_get("/stream-mode.json", stream_mode_json)
+    app.router.add_get("/bg-state.json", bg_state_json)
     app.router.add_post("/campaign/run", campaign_run)
     app.router.add_route("OPTIONS", "/campaign/run", lambda r: web.Response(status=204))
     app.router.add_get("/campaign/board.json", campaign_board_json)
@@ -1244,6 +1346,8 @@ def make_app(store=None, background=True):
     app.router.add_get("/registry.js", page_file("registry.js"))
     app.router.add_get("/commentary.js", page_file("commentary.js"))
     app.router.add_get("/battleground.js", page_file("battleground.js"))
+    app.router.add_get("/bg-stream.js", page_file("bg-stream.js"))
+    app.router.add_get("/stream-rotation.js", page_file("stream-rotation.js"))
     app.router.add_get("/recaps.js", page_file("recaps.js"))
     app.router.add_get("/map-credit.js", page_file("map-credit.js"))
     app.router.add_get("/controls.js", page_file("controls.js"))

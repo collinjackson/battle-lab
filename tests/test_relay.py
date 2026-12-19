@@ -468,3 +468,50 @@ def test_a_card_keeps_the_co_with_the_barred_name_and_drops_the_word_elsewhere()
     pub = appmod.Cast._public(card)
     assert pub["co"] == word and pub["lines"] == {"1": "Tanks roll east."} and pub["speakers"] == {"1": "Ann"}
     assert appmod.Cast._public({**card, "co": word + "Bot"})["co"] is None
+
+
+def test_stream_mode_beacon_and_expiry(tmp_path):
+    from aiohttp.test_utils import TestClient, TestServer
+
+    async def run():
+        appmod.STREAM_MODE.clear(); appmod.STREAM_MODE["mode"] = "arena"
+        a = appmod.make_app(store=appmod.LocalStore(tmp_path), background=False)
+        async with TestClient(TestServer(a)) as c:
+            assert (await (await c.get("/stream-mode.json")).json()) == {"mode": "arena"}
+            r = await c.post("/stream-mode", data=json.dumps({"mode": "battleground", "game": "1781971", "market": 15400, "delay": 300}))
+            assert r.status == 204 and r.headers["Access-Control-Allow-Origin"] == "*"
+            d = await (await c.get("/stream-mode.json")).json()
+            assert d["mode"] == "battleground" and d["game"] == "1781971" and d["market"] == 15400 and d["delay"] == 300
+            since = d["since"]
+            await c.post("/stream-mode", data=json.dumps({"mode": "battleground", "game": "1781971", "market": 15400}))
+            assert (await (await c.get("/stream-mode.json")).json())["since"] == since   # a heartbeat keeps the segment's start
+            assert (await c.post("/stream-mode", data="nope")).status == 400
+            assert (await c.post("/stream-mode", data=json.dumps({"mode": "battleground", "game": "x"}))).status == 400
+            assert appmod.stream_mode_now(now=d["at"] + appmod.STREAM_MODE_TTL + 1) == {"mode": "arena"}   # no beacon: the Arena
+            await c.post("/stream-mode", data=json.dumps({"mode": "arena"}))
+            assert (await (await c.get("/stream-mode.json")).json()) == {"mode": "arena"}
+    asyncio.run(run())
+
+
+def test_delayed_board_and_state(tmp_path):
+    from aiohttp.test_utils import TestClient, TestServer
+
+    async def run():
+        a = appmod.make_app(store=appmod.LocalStore(tmp_path), background=False)
+        hub = a["hub"]
+        now = appmod.time.time()
+        appmod.remember(hub.hist_board, {"game": 9, "turn": 1, "steps": [1]}, now - 400, same=lambda x, y: x.get("turn") == y.get("turn"))
+        appmod.remember(hub.hist_board, {"game": 9, "turn": 1, "steps": [1, 2]}, now - 398, same=lambda x, y: x.get("turn") == y.get("turn"))
+        appmod.remember(hub.hist_board, {"game": 9, "turn": 2, "steps": [1]}, now - 100, same=lambda x, y: x.get("turn") == y.get("turn"))
+        assert len(hub.hist_board) == 2   # the same turn further along, within 5 s, replaced the first
+        appmod.remember(hub.hist_state, {"game": {"game_id": "9"}, "n": 1}, now - 350, same=lambda x, y: True, every=4)
+        async with TestClient(TestServer(a)) as c:
+            b = await (await c.get("/board.json?delay=300")).json()
+            assert b["turn"] == 1 and b["steps"] == [1, 2] and 95 <= b["age"] <= 105 and b["delay"] == 300
+            assert (await (await c.get("/board.json?delay=60")).json())["turn"] == 2
+            assert (await (await c.get("/board.json?delay=600")).json())["none"]
+            assert (await (await c.get("/bg-state.json?delay=300")).json())["n"] == 1
+            assert "n" not in await (await c.get("/bg-state.json?delay=360")).json()
+        appmod.remember(hub.hist_board, {"game": 9, "turn": 3}, now + appmod.HIST_S, same=lambda x, y: False)
+        assert len(hub.hist_board) == 1   # older than HIST_S: dropped
+    asyncio.run(run())
