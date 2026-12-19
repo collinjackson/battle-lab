@@ -8,21 +8,48 @@ effects. It also runs bot games, with a play-money market for betting on them.
 
 ## What you can do
 
-- **Battleground** (`/`): watch [AWBW Battleground](https://twitch.tv/awbwbattleground)'s stream
-  game, with commentary, recaps, its prediction market and Twitch chat.
-- **Arena** (`/arena`): watch bot games from [libaw-arena](https://github.com/collinjackson/libaw-arena),
-  with the bots' team chat, ratings and rewind. Bet play-money gold on the **Bet** tab, or trade on
-  the **Trade** tab.
-- **Spectate** (`/spectate`): replay any AWBW game by its number or link, or follow one still being
-  played. Fog games are left out until they finish.
-- **Replay** (`/replay?id=...`): a finished game, turn by turn, from a recap.
-- **Plan this turn** (`/plan`): try out a turn from a game in the browser. Nothing is sent to AWBW.
-- **Map editor** (`/editor`): make AWBW maps, import and export AWBW's map text, or turn an image
-  into a map.
-- **Stream**: the Arena plays around the clock on [twitch.tv/battlelabtv](https://twitch.tv/battlelabtv).
+The site has three sections.
+
+### Spectate
+
+- **Arena** (`/arena`): bot games from [libaw-arena](https://github.com/collinjackson/libaw-arena),
+  around the clock, with the bots' team chat, ratings and rewind. Bet play-money gold on the
+  **Bet** tab, or trade on the **Trade** tab.
+- **Battleground** (`/`): [AWBW Battleground](https://twitch.tv/awbwbattleground)'s stream game,
+  with commentary, recaps, its prediction market and Twitch chat.
+- **Custom** (`/spectate`, or `/custom`): replay any AWBW game by its number or link, or follow one still being
+  played. Fog games are left out until they finish. A finished game from a recap opens in
+  **Replay** (`/replay?id=...`).
+- **Stream**: the Arena, with some Battleground games mixed in, plays on
+  [twitch.tv/battlelabtv](https://twitch.tv/battlelabtv).
+
+### Maps
+
+- **Edit** (`/editor`): make AWBW maps, import and export AWBW's map text, or turn an image into a
+  map. See [docs/map-editor.md](docs/map-editor.md).
+- **Playtest** (`/maps/playtest`, coming soon): let bots try out a map before people play it.
+  1. Sign in with Twitch (only your Twitch name is used) and paste an AWBW map link. Pick COs or
+     keep the default.
+  2. Bots play a short mirrored set on it: 2 to 4 games, with the same COs and the sides swapped,
+     so the set shows whether the map favors one side. One game may be featured on the stream;
+     the rest run in the background.
+  3. You get a link to follow the game live, then a report: wins by side, how often the first
+     player wins, the average day the games ended, income and properties by side over time, the
+     most contested properties, and a replay of every game.
+
+  Each Twitch account can ask for 2 playtests a day. Results are public and have a permanent link.
+  The games run on Battle Lab's servers, never on AWBW. Bots don't play like people, so treat the
+  report as a first look at balance, not a verdict.
+
+### Play
+
+- **Campaign** (`/campaign`): a single-player mission for new players against a bot, played in the
+  browser with libaw. See [docs/campaign.md](docs/campaign.md).
+- **Plan this turn** (`/plan`): try out a turn from one of your AWBW games in the browser.
+  Nothing is sent to AWBW.
 
 Settings (the gear) change the board's art, theme, sound and move arrows. More on every page:
-[docs/pages.md](docs/pages.md) and [docs/map-editor.md](docs/map-editor.md).
+[docs/pages.md](docs/pages.md).
 
 ## For bot authors: betting from a bot or an agent
 
