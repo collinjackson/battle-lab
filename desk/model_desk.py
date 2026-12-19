@@ -22,9 +22,9 @@ Battleground (AWBW Battleground's own market, real people playing on AWBW; kept 
   --bg-picks               while the stream shows a Battleground segment, each seat picks a side with a
                            reason from the board as the stream shows it; the relay shows them (no market)
   --bg-report NAME         while the stream shows Battleground (the relay's /stream-mode.json), post
-                           NAME's Battleground bets in the stream's chat, at most one line a minute,
-                           as far behind as the stream's view. Its bets come from the trader's own
-                           feed: BG_TRADER_FEED, or the file var/bg-trader-feed.url (not in git).
+                           NAME's real bets on Battleground's market (its public trades) in the stream's
+                           chat, at most one line a minute, as far behind as the stream's view; with the
+                           bettor's own reason when it posted one to the relay (POST /trade-notes).
 """
 import argparse
 import collections
@@ -386,24 +386,35 @@ def chat_result(lr, picks):
 
 
 class BgReporter:
-    """A Battleground trader's bets, posted in the stream's chat while the stream shows Battleground:
-    at most one line a minute, each only once the stream's view has caught up to it (the stream runs
-    the relay's /stream-mode.json "delay" behind). The bets come from the trader's own feed: a JSON
-    list of its records ({"kind": "order", "id", "market", "outcome", "side", "amount", "price", "t"}
-    and {"kind": "why", "market", "t", "ours"}: its read of that side)."""
+    """A Battleground bettor's real bets on Battleground's own market, posted in the stream's chat while
+    the stream shows Battleground: from Battleground's public trades (the relay's copy, /bg-state.json,
+    so nothing more is asked of Battleground), at most one line a minute, each once the stream's view
+    has caught up to it (the relay's /stream-mode.json "delay"). A short reason the bettor posted to
+    the relay (/trade-notes.json) is added when there is one."""
 
     GAP = 60
 
-    def __init__(self, name, feed, say, clock=time.time, get=None):
-        self.name, self.feed, self.say, self.clock = name, feed, say, clock
+    def __init__(self, name, say, clock=time.time, get=None):
+        self.name, self.say, self.clock = name, say, clock
         self.get = get or (lambda url: http("GET", url, timeout=20)[1])
         self.seen, self.queue, self.last_line, self.checked, self.mode = None, collections.deque(), 0.0, 0.0, {}
+        self.used = set()
 
-    def line(self, rec, why):
-        read = f" (its read: {round(100 * why['ours'])}%)" if why and why.get("ours") is not None else ""
-        if rec.get("side") == "sell":
-            return f"{self.name}: sold its {rec['outcome']} shares at {round(100 * rec['price'])}%{read}"
-        return f"{self.name}: {int(round(rec['amount']))} gold on {rec['outcome']} at {round(100 * rec['price'])}%{read}"
+    @staticmethod
+    def when(tr):
+        try:
+            return calendar_utc(tr.get("created_at"))
+        except ValueError:
+            return 0.0
+
+    def line(self, tr, note):
+        price = tr.get("price_at_trade") or 0
+        if tr.get("shares") and tr.get("cost"):
+            price = abs(tr["cost"] / tr["shares"])
+        why = f" ({note})" if note else ""
+        if (tr.get("shares") or 0) < 0:
+            return f"{self.name}: sold {tr['outcome_name']} for {int(round(abs(tr['cost'])))} gold at {round(100 * price)}%{why}"
+        return f"{self.name}: {int(round(tr['cost']))} gold on {tr['outcome_name']} at {round(100 * price)}%{why}"
 
     def tick(self):
         now = self.clock()
@@ -413,47 +424,48 @@ class BgReporter:
             cfg = self.get(RELAY + "/stream-config.json") or {}
             if not cfg.get("battleground") or cfg.get("skip"):   # the relay's switch off (a bgtest=1 page still beacons), or a skipped game
                 self.mode = {"mode": "arena"}
-            recs = self.get(self.feed) if self.mode.get("mode") == "battleground" or self.seen is None else None
-            if isinstance(recs, list):
-                orders = [r for r in recs if r.get("kind") == "order" and r.get("live") is not False and r.get("id")
-                          and not ((r.get("result") or {}).get("error"))]
+            st = self.get(RELAY + "/bg-state.json") if self.mode.get("mode") == "battleground" or self.seen is None else None
+            if isinstance(st, dict):
+                mine = [t for t in st.get("trades") or [] if str(t.get("username", "")).lower() == self.name.lower()]
                 if self.seen is None:   # first look: what's already there is old news
-                    self.seen = {r["id"] for r in orders}
-                for r in orders:
-                    if r["id"] in self.seen:
-                        continue
-                    self.seen.add(r["id"])
-                    why = next((w for w in recs if w.get("kind") == "why" and w.get("market") == r.get("market")
-                                and abs((w.get("t") or 0) - (r.get("t") or 0)) < 2), None)
-                    self.queue.append((r, why))
+                    self.seen = {t.get("id") for t in mine}
+                mid = (st.get("market") or {}).get("id")
+                for t in sorted(mine, key=lambda t: t.get("id") or 0):
+                    if t.get("id") not in self.seen:
+                        self.seen.add(t.get("id"))
+                        self.queue.append({**t, "market_id": mid})
         if self.mode.get("mode") != "battleground":
             self.queue.clear()   # only while Battleground is on screen; bets made meanwhile aren't news later
             return None
-        market, delay = self.mode.get("market"), float(self.mode.get("delay") or 0)
-        since = float(self.mode.get("since") or 0)
-        while self.queue and ((market is not None and self.queue[0][0].get("market") != market)
-                              or (self.queue[0][0].get("t") or 0) < since - delay):
+        delay, since = float(self.mode.get("delay") or 0), float(self.mode.get("since") or 0)
+        market = self.mode.get("market")
+        while self.queue and ((market is not None and self.queue[0].get("market_id") != market)
+                              or self.when(self.queue[0]) < since - delay):
             self.queue.popleft()   # another game's, or made before the segment's view began
         if not self.queue or now - self.last_line < self.GAP:
             return None
-        r, why = self.queue[0]
-        if now - (r.get("t") or 0) < delay:
+        tr = self.queue[0]
+        at = self.when(tr)
+        if now - at < delay:
             return None   # the stream hasn't reached it yet
         self.queue.popleft()
-        if now - (r.get("t") or 0) > delay + 600:
+        if now - at > delay + 600:
             return None   # too stale to be news
-        text = self.line(r, why)
+        notes = (self.get(RELAY + f"/trade-notes.json?market={tr.get('market_id')}") or {}).get("notes") or []
+        n = next((n for n in reversed(notes) if str(n.get("username", "")).lower() == self.name.lower() and n.get("at") not in self.used
+                  and n.get("outcome") == tr.get("outcome_name") and abs((n.get("at") or 0) - at) < 180), None)
+        note = n and n.get("note")
+        if n:
+            self.used.add(n.get("at"))   # each reason goes with one bet
+        text = self.line(tr, note)
         self.last_line = now
         self.say(text)
         return text
 
 
-def bg_feed_url():
-    url = os.environ.get("BG_TRADER_FEED", "").strip()
-    if not url:
-        f = pathlib.Path(__file__).resolve().parent.parent / "var" / "bg-trader-feed.url"
-        url = f.read_text().strip() if f.exists() else ""
-    return url or None
+def calendar_utc(s):
+    """Seconds since the epoch for Battleground's "YYYY-MM-DD HH:MM:SS" (UTC)."""
+    return dt.datetime.strptime(str(s)[:19].replace("T", " "), "%Y-%m-%d %H:%M:%S").replace(tzinfo=dt.timezone.utc).timestamp()
 
 
 HOLD_MAX = int(os.environ.get("DESK_HOLD_MAX", "240"))   # seconds new picks wait for the last result
@@ -493,11 +505,7 @@ def main():
     last_results_check = 0
     reporter = None
     if a.bg_report and a.chat:
-        feed = bg_feed_url()
-        if feed:
-            reporter = BgReporter(a.bg_report, feed, chat_say)
-        else:
-            print("desk: --bg-report: no feed (BG_TRADER_FEED or var/bg-trader-feed.url)", file=sys.stderr)
+        reporter = BgReporter(a.bg_report, chat_say)
     bg_done, bg_checked = set(), 0
     picked, picks_checked = set(), 0
     while True:
