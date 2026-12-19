@@ -551,7 +551,9 @@ html.bgstream .sx-brand b { color: #a970ff; }
 .sx-src { font-size: 12px; margin-top: 5px; }
 .sx-clock { font-variant-numeric: tabular-nums; margin-left: auto; }
 .sx.bfit1 .sx-src { display: none; }
-.sx.fit7b .sx-desk { display: none !important; }
+.sx.bfit2 .sx-api, .sx.bfit2 .sx-api ~ .sx-card { display: none; }
+.sx.bfit3 .sx-note { -webkit-line-clamp: 2; }
+.sx-api { margin-top: 4px; }
 html.bgstream .sx-cta { flex: none; margin-top: auto; }
 /* Over the board: betting open (with the QR code), and the result card between games. */
 .sx-open { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 4; display: flex; gap: 14px; align-items: center;

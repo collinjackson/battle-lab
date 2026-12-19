@@ -55,8 +55,17 @@ import { switchedOff } from '../web/stream-rotation.js';
 assert.equal(switchedOff({ battleground: false, skip: false }), 'switched off');
 assert.equal(switchedOff({ battleground: false, skip: false }, true), null);       // bgtest=1
 assert.equal(switchedOff({ battleground: true, skip: true }, true), 'a player the stream never features');
-assert.equal(switchedOff({ battleground: true, skip: false }), null);
+assert.equal(switchedOff({ battleground: true, skip: false, exciting: true }), null);
 assert.equal(switchedOff(null), 'no stream config');
 assert.equal(params('?stream=1&bgtest=1').test, true);
 assert.equal(arenaUrl('?stream=1&bgtest=1&seg=5'), '/arena?stream=1&bgtest=1');
 console.log('stream-rotation (switch): ok');
+import { segmentStopped } from '../web/stream-rotation.js';
+const on = { battleground: true, skip: false, exciting: true, why: ['close odds'], share: 0.03, room: true };
+assert.equal(switchedOff(on), null);
+assert.equal(switchedOff({ ...on, exciting: false }), 'nothing exciting in the game right now');
+assert.equal(switchedOff({ ...on, exciting: false }, true), null);
+assert.match(switchedOff({ ...on, room: false, share: 0.09 }, true), /cap \(9%\)/);   // bgtest never skips the cap
+assert.equal(segmentStopped({ ...on, exciting: false, room: false }), null);          // a running segment isn't cut for those
+assert.equal(segmentStopped({ ...on, battleground: false }), 'switched off');
+console.log('stream-rotation (rare): ok');

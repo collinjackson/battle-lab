@@ -52,6 +52,10 @@
   GET  /stream-config.json  {"battleground": whether the stream may show Battleground, "game", "skip": whether
                       that game has a player the stream never features}: from stream-config.json in STORE
                       ({"battleground": true, "skip": ["AWBW username", ...]}; off when absent), reread each minute
+                      "exciting"/"why": close odds, a lead change, a big swing or a CO power in the last 10 min;
+                      "share"/"room": Battleground's share of the last 24 h, and whether a full segment still fits under 10%
+  POST /stream-picks  a desk seat (its Arena key) posts its pick on a Battleground game ({game, side, price, reason}),
+                      shown on the stream's segment with no market; GET /stream-picks.json?game=N lists them
   GET  /health
 
 Env: PORT (8080), AWBW_REPLAY_BIN (awbw-replay), SEASON (season-1), SEASON_START (14508),
@@ -926,6 +930,7 @@ async def stream_mode_post(r):
     game, market_id, delay = str(d.get("game") or ""), d.get("market"), d.get("delay", 0)
     if not game.isdigit() or not (market_id is None or isinstance(market_id, int)) or not isinstance(delay, (int, float)) or not 0 <= delay <= HIST_S:
         return web.Response(status=400)
+    await bg_time_add(r.app["hub"], game, now)
     since = STREAM_MODE.get("since") if STREAM_MODE.get("game") == game and STREAM_MODE.get("mode") == "battleground" else now
     STREAM_MODE.clear()
     STREAM_MODE.update(mode="battleground", game=game, market=market_id, delay=delay, since=since, at=now)
@@ -934,6 +939,78 @@ async def stream_mode_post(r):
 
 async def stream_mode_json(r):
     return json_resp(stream_mode_now())
+
+
+# Battleground's share of the stream: the segments the beacons say ran ([start, end, game]), kept for a
+# day in the store (stream-time.json). A new segment starts only if it fits under BG_CAP of the last
+# BG_WINDOW s even if it runs its full BG_SEGMENT_S, so the share never passes the cap.
+BG_CAP, BG_WINDOW, BG_SEGMENT_S = 0.10, 86400, 30 * 60
+BG_TIME = {"segs": None}
+
+
+def bg_used(segs, now, window=BG_WINDOW):
+    return sum(max(0.0, min(e, now) - max(b, now - window)) for b, e, *_ in segs)
+
+
+async def bg_segs(hub):
+    if BG_TIME["segs"] is None:
+        try:
+            raw = await asyncio.get_running_loop().run_in_executor(None, hub.store.read, "stream-time.json")
+            BG_TIME["segs"] = [x for x in json.loads(raw or "[]") if isinstance(x, list) and len(x) >= 2]
+        except Exception as e:
+            log("stream time: unreadable:", e)
+            BG_TIME["segs"] = []
+    return BG_TIME["segs"]
+
+
+async def bg_time_add(hub, game, now):
+    """A beacon: extend the running segment (same game, a beacon within 90 s), else start one."""
+    segs = await bg_segs(hub)
+    if segs and segs[-1][2:3] == [game] and now - segs[-1][1] <= STREAM_MODE_TTL:
+        segs[-1][1] = now
+    else:
+        segs.append([now, now, game])
+    segs[:] = [x for x in segs if now - x[1] <= BG_WINDOW]
+    try:
+        await asyncio.get_running_loop().run_in_executor(None, hub.store.write, "stream-time.json", json.dumps(segs))
+    except Exception as e:
+        log("stream time: save failed:", e)
+
+
+def excitement(hist, now=None, window=600):
+    """Why Battleground's game is worth showing now, from the relay's last `window` s of its states
+    (hist: (t, state), oldest first): close odds, a lead change or a big swing in its market, a CO
+    power. [] if nothing."""
+    now = time.time() if now is None else now
+    if not hist:
+        return []
+    cur = hist[-1][1]
+    m, game = cur.get("market") or {}, str((cur.get("game") or {}).get("game_id") or "")
+    if m.get("status") != "open" or len(m.get("outcomes") or []) < 2:
+        return []
+    first = m["outcomes"][0]["id"]
+    series = []   # the first outcome's price over the window, this market only
+    power = False
+    for t, st in hist:
+        if now - t > window or str((st.get("game") or {}).get("game_id") or "") != game:
+            continue
+        sm = st.get("market") or {}
+        if sm.get("id") == m.get("id"):
+            p = next((o.get("price") for o in sm.get("outcomes") or [] if o.get("id") == first), None)
+            if isinstance(p, (int, float)):
+                series.append(p)
+        power = power or any(pl.get("coPowerOn") in ("Y", "S") for pl in (st.get("stats") or {}).get("players") or [])
+    why = []
+    prices = [o.get("price") or 0 for o in m["outcomes"]]
+    if max(prices) <= 0.65:
+        why.append("close odds")
+    if series and max(series) >= 0.55 and min(series) <= 0.45:
+        why.append("a lead change")
+    elif series and max(series) - min(series) >= 0.15:
+        why.append("a big swing")
+    if power:
+        why.append("a CO power")
+    return why
 
 
 # Whether the stream may show Battleground at all, and whose games it never features (live or
@@ -977,8 +1054,46 @@ async def stream_config_json(r):
     cfg = await stream_config(hub)
     got = delayed(hub.hist_state, 0)
     st = got[1] if got else {}
+    now = time.time()
+    used = bg_used(await bg_segs(hub), now)
+    why = excitement(hub.hist_state, now)
     return json_resp({"battleground": cfg["battleground"], "game": ((st.get("game") or {}).get("game_id")),
-                      "skip": skipped(st, cfg["skip"])})
+                      "skip": skipped(st, cfg["skip"]), "exciting": bool(why), "why": why,
+                      "share": round(used / BG_WINDOW, 4), "cap": BG_CAP,
+                      "room": used + BG_SEGMENT_S <= BG_CAP * BG_WINDOW})
+
+
+# The model desk's picks on a Battleground game, shown on the stream's segment without a market (Battle
+# Lab opens none on Battleground games: people bet on Battleground's own). POST /stream-picks with a
+# desk seat's Arena key (a bot account); GET /stream-picks.json?game=N.
+STREAM_PICKS = collections.OrderedDict()   # game -> {user_id: pick}
+
+
+async def stream_picks_post(r):
+    book = r.app["market"].book
+    rec = book.token_record((r.headers.get("Authorization") or "").removeprefix("Bearer ").strip())
+    acct = book.accounts.get(rec["user"]) if rec else None
+    if not acct or not acct.get("is_bot") or not acct.get("label"):
+        return json_resp({"error": "a desk seat's key is needed"}, status=401)
+    if (r.content_length or 0) > 2048:
+        return web.Response(status=413)
+    try:
+        d = json.loads((await r.content.read(2049)).decode())
+        game, side, price = str(d["game"]), str(d["side"])[:40], float(d["price"])
+        reason = str(d.get("reason") or "")[:160]
+    except (ValueError, KeyError, TypeError):
+        return web.Response(status=400)
+    if not game.isdigit() or not 0 <= price <= 1:
+        return web.Response(status=400)
+    STREAM_PICKS.setdefault(game, {})[acct["user_id"]] = {"label": acct["label"], "username": acct["username"], "side": side,
+                                                         "price": price, "reason": reason, "at": time.time()}
+    while len(STREAM_PICKS) > 20:
+        STREAM_PICKS.popitem(last=False)
+    return web.Response(status=204)
+
+
+async def stream_picks_json(r):
+    return json_resp({"picks": list(STREAM_PICKS.get(str(r.query.get("game", "")), {}).values())})
 
 
 async def campaign_run(r):
@@ -1276,7 +1391,7 @@ async def config_js(r):
 async def cors(request, handler):
     """The page is served from elsewhere (Vercel): let it read the board and the season."""
     resp = await handler(request)
-    if request.path.endswith(".json") or request.path == "/health" or request.path.startswith(("/practice/bot/", "/practice/count", "/stream-mode", "/campaign/run", "/market/v1/", "/market/preview/v1/", "/market/agent/")):
+    if request.path.endswith(".json") or request.path == "/health" or request.path.startswith(("/practice/bot/", "/practice/count", "/stream-mode", "/stream-picks", "/campaign/run", "/market/v1/", "/market/preview/v1/", "/market/agent/")):
         resp.headers["Access-Control-Allow-Origin"] = "*"
         if request.method == "OPTIONS":
             resp.headers["Access-Control-Allow-Methods"] = "POST, GET, DELETE, OPTIONS"
@@ -1376,6 +1491,9 @@ def make_app(store=None, background=True):
     app.router.add_get("/stream-mode.json", stream_mode_json)
     app.router.add_get("/bg-state.json", bg_state_json)
     app.router.add_get("/stream-config.json", stream_config_json)
+    app.router.add_post("/stream-picks", stream_picks_post)
+    app.router.add_route("OPTIONS", "/stream-picks", lambda r: web.Response(status=204))
+    app.router.add_get("/stream-picks.json", stream_picks_json)
     app.router.add_post("/campaign/run", campaign_run)
     app.router.add_route("OPTIONS", "/campaign/run", lambda r: web.Response(status=204))
     app.router.add_get("/campaign/board.json", campaign_board_json)

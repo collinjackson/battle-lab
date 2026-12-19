@@ -54,12 +54,19 @@ export function bgLive(state, board, idleMs = IDLE_MIN * 60000, late = null) {
 
 // Whether the relay's switch (GET /stream-config.json) lets the stream show Battleground's game now: null
 // if so, else why not. test: this browser's bgtest=1.
+// Segments are rare: the relay says whether the game is exciting now (close odds, a lead change, a big
+// swing, a CO power) and whether a full segment still fits under 10% of the last 24 h ("room").
+// test (bgtest=1) skips the switch and the excitement, never the skip list or the cap.
 export function switchedOff(cfg, test = false) {
   if (!cfg) return 'no stream config';
   if (cfg.skip) return 'a player the stream never features';
   if (!cfg.battleground && !test) return 'switched off';
+  if (cfg.room === false) return `Battleground's share of the last 24 h is at its cap (${Math.round(100 * (cfg.share ?? 0))}%)`;
+  if (!cfg.exciting && !test) return 'nothing exciting in the game right now';
   return null;
 }
+// Once a segment runs, only the switch and the skip list end it early.
+export const segmentStopped = (cfg, test = false) => (!cfg ? null : cfg.skip ? 'a player the stream never features' : !cfg.battleground && !test ? 'switched off' : null);
 
 // Why the Battleground segment should end now, or null to stay. s: {start, lastTurnAt, game (the
 // segment's), boardGame, over, overAt, featured (the game Battleground features now),

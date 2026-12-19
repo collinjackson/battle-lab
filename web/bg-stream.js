@@ -5,7 +5,7 @@
 // While it shows, it tells the relay (POST /stream-mode) so the model desk posts Battleground bets
 // in the stream's chat only then. Nothing here runs outside ?stream=1.
 import { esc, gold, RELAY, COS, meter, portrait, armyOf } from './lab.js';
-import { params, segmentEnd, arenaUrl, switchedOff } from './stream-rotation.js';
+import { params, segmentEnd, arenaUrl, segmentStopped } from './stream-rotation.js';
 
 const STREAM = document.documentElement.classList.contains('stream');
 const $ = (id) => document.getElementById(id);
@@ -84,6 +84,20 @@ function bettors(st) {
   }).join('');
 }
 
+// The model desk's picks on this game (no market: Battle Lab opens none on Battleground games), from the
+// board as the stream shows it. Each seat once, with its reason.
+let PICKS = [];
+function loadPicks() {
+  if (!T.game) return;
+  fetch(RELAY + '/stream-picks.json?game=' + encodeURIComponent(T.game), { cache: 'no-store' }).then((r) => r.json())
+    .then((d) => { PICKS = d.picks || []; draw(); }).catch(() => {});
+}
+function deskCards(st) {
+  const players = st?.stats?.players || [];
+  return PICKS.map((k) => `<div class="sx-card" style="border-color:${armyOf(players.find((p) => p.username === k.side))}"><div class="sx-who"><b>${esc(k.label)}</b><small>${esc(k.username)}</small></div>` +
+    `<div class="sx-pick"><b>${esc(k.side)}</b> · picked at ${pct(k.price)}</div>${k.reason ? `<div class="sx-note">“${esc(k.reason)}”</div>` : ''}</div>`).join('');
+}
+
 function draw() {
   if (!STREAM) return;
   const st = T.state, m = st?.market, s = st?.stats;
@@ -100,16 +114,17 @@ function draw() {
       `<i style="width:${(100 * o.price).toFixed(1)}%;background:${armyOf(players.find((p) => p.username === o.name))}">${o.price >= 0.12 ? pct(o.price) : ''}</i>`).join('') +
       `</div></div><p class="sx-muted sx-src">Battleground's market${m.status === 'open' ? '' : ` (${esc(m.status)})`} · bet in its Twitch chat</p>`;
   } else $('sx-odds').innerHTML = '<p class="sx-muted">No market open.</p>';
-  const desk = bettors(st);
-  $('sx-desk').hidden = !desk;
-  $('sx-desk').innerHTML = desk ? `<p class="sx-h">API bettors</p>${desk}` : '';
+  const picks = deskCards(st), desk = bettors(st);
+  $('sx-desk').hidden = !picks && !desk;
+  $('sx-desk').innerHTML = (picks ? `<p class="sx-h">The desk's picks · no market here, just their reads</p>${picks}` : '') +
+    (desk ? `<p class="sx-h sx-api">Betting on Battleground's market</p>${desk}` : '');
   const left = Math.max(0, P.segMs - (Date.now() - T.start));
   $('sx-next').textContent = T.over ? 'Game over · back to the Arena shortly' : `Back to the Arena in ${Math.ceil(left / 60000)} min, or when this game ends`;
   fit();
 }
 
-// Too tall: drop the bettors' cards to one line, then the odds' source line, then the bettors.
-const FITS = ['fit6', 'bfit1', 'fit7b'];
+// Too tall: the odds' source line, then the API bettors, then the desk's reasons to 2 lines, to none, cards on one line.
+const FITS = ['bfit1', 'bfit2', 'bfit3', 'fit5', 'fit6'];
 function fit() {
   const sx = $('sx');
   sx.classList.remove(...FITS);
@@ -155,9 +170,11 @@ if (STREAM) {
   setInterval(tick, 1000);
   setInterval(draw, 30000);
   setInterval(beacon, 30000);
+  setInterval(loadPicks, 20000); setTimeout(loadPicks, 4000);
   // The relay's switch (stream-config.json): turned off, or a skipped player's game, ends the segment.
   const config = () => fetch(RELAY + '/stream-config.json', { cache: 'no-store' }).then((r) => r.json()).then((cfg) => {
-    const off = switchedOff(cfg, P.test);
+    if (cfg?.why?.length && !$('sx-why').textContent) $('sx-why').textContent = cfg.why.join(', ');   // why it's on now
+    const off = segmentStopped(cfg, P.test);
     if (off && !T.left) leave(off);
   }).catch(() => {});
   config(); setInterval(config, 30000);

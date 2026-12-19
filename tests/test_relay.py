@@ -522,15 +522,68 @@ def test_stream_config_off_by_default_and_skip_list(tmp_path):
 
     async def run():
         appmod.STREAM_CONFIG.update(at=0.0, doc={})
+        appmod.BG_TIME["segs"] = None
         a = appmod.make_app(store=appmod.LocalStore(tmp_path), background=False)
         hub = a["hub"]
         st = {"game": {"game_id": "9"}, "market": {"outcomes": [{"name": "Alice"}, {"name": "Bob"}], "metadata": {"players": [{"username": "Alice"}]}}}
         appmod.remember(hub.hist_state, st, appmod.time.time(), same=lambda x, y: True)
         async with TestClient(TestServer(a)) as c:
-            assert (await (await c.get("/stream-config.json")).json()) == {"battleground": False, "game": "9", "skip": False}
+            d = await (await c.get("/stream-config.json")).json()
+            assert (d["battleground"], d["game"], d["skip"], d["exciting"], d["share"], d["room"]) == (False, "9", False, False, 0, True)
             hub.store.write("stream-config.json", json.dumps({"battleground": True, "skip": ["bob "]}))
             appmod.STREAM_CONFIG["at"] = 0.0
             d = await (await c.get("/stream-config.json")).json()
-            assert d == {"battleground": True, "game": "9", "skip": True}   # the list itself is never served
+            assert (d["battleground"], d["skip"]) == (True, True) and "bob" not in json.dumps(d)   # the list itself is never served
             assert (await (await c.get("/bg-state.json")).json())["skip"] is True
+    asyncio.run(run())
+
+
+def bgst(p, power="N", game="9", mid=1):
+    return {"game": {"game_id": game}, "market": {"id": mid, "status": "open", "outcomes": [{"id": 1, "price": p}, {"id": 2, "price": 1 - p}]},
+            "stats": {"players": [{"coPowerOn": power}, {"coPowerOn": "N"}]}}
+
+
+def test_excitement_signals():
+    import collections
+    h = collections.deque([(100, bgst(0.8)), (300, bgst(0.82)), (500, bgst(0.8))])
+    assert appmod.excitement(h, now=500) == []                                  # a steady lead
+    h.append((510, bgst(0.6)))
+    assert appmod.excitement(h, now=510) == ["close odds", "a big swing"]
+    h = collections.deque([(100, bgst(0.4)), (500, bgst(0.7))])
+    assert appmod.excitement(h, now=500) == ["a lead change"]
+    assert appmod.excitement(collections.deque([(1, bgst(0.9, "S"))]), now=2) == ["a CO power"]
+    assert appmod.excitement(collections.deque([(1, bgst(0.9, "S"))]), now=900) == []   # the power was 15 minutes ago
+
+
+def test_battleground_time_cap(tmp_path):
+    async def run():
+        appmod.BG_TIME["segs"] = None
+        hub = appmod.Hub(appmod.LocalStore(tmp_path))
+        t = 1_000_000.0
+        for k in range(0, 3600, 30):                       # an hour of beacons on one game
+            await appmod.bg_time_add(hub, "9", t + k)
+        await appmod.bg_time_add(hub, "10", t + 7200)      # a later segment, another game
+        segs = await appmod.bg_segs(hub)
+        assert len(segs) == 2 and segs[0][1] - segs[0][0] == 3570
+        assert abs(appmod.bg_used(segs, t + 7200) - 3570) < 1
+        assert appmod.bg_used(segs, t + 3570 + appmod.BG_WINDOW + 1) == 0     # out of the window
+        appmod.BG_TIME["segs"] = None                       # read back from the store (a restart)
+        assert len(await appmod.bg_segs(hub)) == 2
+    asyncio.run(run())
+
+
+def test_stream_picks_need_a_desk_key(tmp_path):
+    from aiohttp.test_utils import TestClient, TestServer
+
+    async def run():
+        a = appmod.make_app(store=appmod.LocalStore(tmp_path), background=False)
+        book = a["market"].book
+        tok = book.new_token(book.account_for_bot("Claude", label="Sonnet 5.5"), "key")
+        async with TestClient(TestServer(a)) as c:
+            body = json.dumps({"game": "9", "side": "Alice", "price": 0.42, "reason": "Sami's capture speed"})
+            assert (await c.post("/stream-picks", data=body)).status == 401
+            assert (await c.post("/stream-picks", data=body, headers={"Authorization": "Bearer " + tok})).status == 204
+            d = await (await c.get("/stream-picks.json?game=9")).json()
+            assert d["picks"][0]["label"] == "Sonnet 5.5" and d["picks"][0]["side"] == "Alice"
+            assert (await (await c.get("/stream-picks.json?game=8")).json()) == {"picks": []}
     asyncio.run(run())
