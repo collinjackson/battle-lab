@@ -19,6 +19,8 @@ Battleground (AWBW Battleground's own market, real people playing on AWBW; kept 
                            on each new Battleground game, with reasons that respect the players. Seats
                            without a key don't take part (no model calls). Only while the relay's switch
                            is on (/stream-config.json "battleground"), and never on a game it skips.
+  --bg-picks               while the stream shows a Battleground segment, each seat picks a side with a
+                           reason from the board as the stream shows it; the relay shows them (no market)
   --bg-report NAME         while the stream shows Battleground (the relay's /stream-mode.json), post
                            NAME's Battleground bets in the stream's chat, at most one line a minute,
                            as far behind as the stream's view. Its bets come from the trader's own
@@ -110,6 +112,10 @@ wasted, a mistake, an error, a blunder or a misplay, and no "should have" or "wo
 
 Write the reason in plain words, under 120 characters, with no emoji or hashtags. Base it on what you're \
 given (map, COs, the board), not on invented facts."""
+SHOW_NOTE = """
+
+On this game you aren't trading: the stream shows your pick and your reason beside the board, and viewers \
+bet on AWBW Battleground's own market. Still pick a side and a stake (how sure you are)."""
 BG_BANNED = re.compile(r"\b(blunder|mistake|error|misplay|misstep|sloppy|careless|clumsy|foolish|silly|oops|awful|terrible|"
                        r"embarrass\w*|wasted?|throw\w* away|gift(ed|s)?|punish\w*|should have|shouldn't have|would have|could have|"
                        r"noob|bad|worse|worst|weak|dumb|stupid)s?\b", re.I)
@@ -265,9 +271,10 @@ def round_(api_key, state, results, budget, live_orders, venue="arena"):
     arena-desk-SEAT); "battleground": AWBW Battleground's market, only seats with a key (bg-desk-SEAT),
     with the respect rules."""
     m = state["market"]
-    bg = venue == "battleground"
-    api, system = (BG_API, SYSTEM_BG) if bg else (MARKET, SYSTEM + "\n\nYour style: " + STYLE)
-    keys = {seat: keychain(f"bg-desk-{seat}" if bg else f"arena-desk-{seat}") for seat, _, _ in SEATS}
+    show = venue == "show"   # a pick shown on the stream's Battleground segment: no market, no gold moves
+    bg = venue == "battleground" or show
+    api, system = (BG_API, SYSTEM_BG + (SHOW_NOTE if show else "")) if bg else (MARKET, SYSTEM + "\n\nYour style: " + STYLE)
+    keys = {seat: keychain(f"bg-desk-{seat}" if venue == "battleground" else f"arena-desk-{seat}") for seat, _, _ in SEATS}
     seats = [x for x in SEATS if keys[x[0]] or not bg]
     if not seats:
         return []
@@ -275,7 +282,7 @@ def round_(api_key, state, results, budget, live_orders, venue="arena"):
     picks = []
     # Each seat's gold, so it bets what it has (an order over its balance is rejected).
     gold_of = {}
-    if bg:
+    if venue == "battleground":
         for seat, _, _ in seats:
             _, me = http("GET", BG_API + "/v1/me", headers={"Authorization": "Bearer " + keys[seat]}, timeout=20)
             bal = ((me or {}).get("account") or {}).get("balance", (me or {}).get("balance")) if isinstance(me, dict) else None
@@ -314,7 +321,12 @@ def round_(api_key, state, results, budget, live_orders, venue="arena"):
                "side": names[pick["outcome_id"]], "gold": gold, "reason": pick["reason"].strip()[:140],
                "price": next(o["price"] for o in m["outcomes"] if o["id"] == pick["outcome_id"]),
                "cost_usd": cost}
-        if gold > 0:
+        if show:   # shown on the stream with its reason, nothing traded
+            status, _ = http("POST", RELAY + "/stream-picks", {"game": str((state.get("game") or {}).get("game_id")), "side": rec["side"],
+                                                                "price": rec["price"], "reason": rec["reason"]},
+                             {"Authorization": "Bearer " + keys[seat]}, 20)
+            rec["shown"] = status
+        elif gold > 0:
             key = keys[seat]
             order = {"side": "buy", "outcome_id": pick["outcome_id"], "amount": gold, "market_id": m["id"],
                      "id": f"desk-{'bg-' if bg else ''}{seat}-{m['id']}"}
@@ -467,6 +479,7 @@ def main():
     ap.add_argument("--poll", type=int, default=8, help="seconds between market checks")
     ap.add_argument("--bg-bet", action="store_true", help="seats with a Battleground key bet on Battleground games too")
     ap.add_argument("--bg-report", metavar="NAME", help="post NAME's Battleground bets in chat while the stream shows Battleground")
+    ap.add_argument("--bg-picks", action="store_true", help="the seats pick (no market) on the Battleground game the stream shows")
     a = ap.parse_args()
     api_key = os.environ.get("OPENROUTER_API_KEY") or keychain("openrouter-api-key")
     if not api_key:
@@ -486,11 +499,25 @@ def main():
         else:
             print("desk: --bg-report: no feed (BG_TRADER_FEED or var/bg-trader-feed.url)", file=sys.stderr)
     bg_done, bg_checked = set(), 0
+    picked, picks_checked = set(), 0
     while True:
         if reporter:
             said = reporter.tick()
             if said:
                 print(f"chat: {said}")
+        if a.bg_picks and time.time() - picks_checked > 15:
+            # The stream is on a Battleground segment: each seat picks from the board as the stream shows it
+            # (the relay's state that far behind), shown beside the board. Once a game.
+            picks_checked = time.time()
+            _, mode = http("GET", RELAY + "/stream-mode.json", timeout=20)
+            _, cfg = http("GET", RELAY + "/stream-config.json", timeout=20) if (mode or {}).get("mode") == "battleground" else (0, None)
+            if cfg and cfg.get("battleground") and not cfg.get("skip") and mode.get("game") not in picked:
+                _, sst = http("GET", RELAY + f"/bg-state.json?delay={int(mode.get('delay') or 0)}", timeout=20)
+                sm = (sst or {}).get("market")
+                if sm and sm.get("status") == "open" and not sst.get("skip") and str((sst.get("game") or {}).get("game_id")) == str(mode.get("game")):
+                    picked.add(mode["game"])
+                    print(f"\nStream segment: Battleground {sm['title']}")
+                    round_(api_key, sst, [], budget, False, venue="show")
         if a.bg_bet and time.time() - bg_checked > 30:
             # Battleground's state as the relay has it (no extra requests to Battleground for reading).
             bg_checked = time.time()
