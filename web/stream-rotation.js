@@ -37,7 +37,7 @@ function carry(search, extra) {
 export const bgUrl = (search, now, after) => '/battleground?' + carry(search, { seg: now, ...(after != null ? { after } : {}) });
 export const arenaUrl = (search) => '/arena?' + carry(search, {});
 
-// Whether Battleground's stream game is live and worth a segment: Battleground's feed names a game with
+// Whether Battleground's stream game is live: Battleground's feed names a game with
 // its market open, the relay's board is that game (not fog, not over), and it moved in the last idle window.
 // late: the relay's board as it was the stream's delay ago (null without a delay): it must be this game too.
 export function bgLive(state, board, idleMs = IDLE_MIN * 60000, late = null) {
@@ -54,15 +54,15 @@ export function bgLive(state, board, idleMs = IDLE_MIN * 60000, late = null) {
 
 // Whether the relay's switch (GET /stream-config.json) lets the stream show Battleground's game now: null
 // if so, else why not. test: this browser's bgtest=1.
-// Segments are rare: the relay says whether the game is exciting now (close odds, a lead change, a big
-// swing, a CO power) and whether a full segment still fits under 10% of the last 24 h ("room").
-// test (bgtest=1) skips the switch and the excitement, never the skip list or the cap.
+// Segments are rare: only a game with a featured player in it (the relay's "notable" list, or a rating
+// threshold), and only while a full segment still fits under 10% of the last 24 h ("room").
+// test (bgtest=1) skips the switch and the featured-player rule, never the skip list or the cap.
 export function switchedOff(cfg, test = false) {
   if (!cfg) return 'no stream config';
   if (cfg.skip) return 'a player the stream never features';
   if (!cfg.battleground && !test) return 'switched off';
   if (cfg.room === false) return `Battleground's share of the last 24 h is at its cap (${Math.round(100 * (cfg.share ?? 0))}%)`;
-  if (!cfg.exciting && !test) return 'nothing exciting in the game right now';
+  if (!cfg.notable && !test) return 'no featured player in the game';
   return null;
 }
 // Once a segment runs, only the switch and the skip list end it early.

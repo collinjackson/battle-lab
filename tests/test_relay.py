@@ -529,7 +529,7 @@ def test_stream_config_off_by_default_and_skip_list(tmp_path):
         appmod.remember(hub.hist_state, st, appmod.time.time(), same=lambda x, y: True)
         async with TestClient(TestServer(a)) as c:
             d = await (await c.get("/stream-config.json")).json()
-            assert (d["battleground"], d["game"], d["skip"], d["exciting"], d["share"], d["room"]) == (False, "9", False, False, 0, True)
+            assert (d["battleground"], d["game"], d["skip"], d["notable"], d["share"], d["room"]) == (False, "9", False, False, 0, True)
             hub.store.write("stream-config.json", json.dumps({"battleground": True, "skip": ["bob "]}))
             appmod.STREAM_CONFIG["at"] = 0.0
             d = await (await c.get("/stream-config.json")).json()
@@ -538,21 +538,13 @@ def test_stream_config_off_by_default_and_skip_list(tmp_path):
     asyncio.run(run())
 
 
-def bgst(p, power="N", game="9", mid=1):
-    return {"game": {"game_id": game}, "market": {"id": mid, "status": "open", "outcomes": [{"id": 1, "price": p}, {"id": 2, "price": 1 - p}]},
-            "stats": {"players": [{"coPowerOn": power}, {"coPowerOn": "N"}]}}
-
-
-def test_excitement_signals():
-    import collections
-    h = collections.deque([(100, bgst(0.8)), (300, bgst(0.82)), (500, bgst(0.8))])
-    assert appmod.excitement(h, now=500) == []                                  # a steady lead
-    h.append((510, bgst(0.6)))
-    assert appmod.excitement(h, now=510) == ["close odds", "a big swing"]
-    h = collections.deque([(100, bgst(0.4)), (500, bgst(0.7))])
-    assert appmod.excitement(h, now=500) == ["a lead change"]
-    assert appmod.excitement(collections.deque([(1, bgst(0.9, "S"))]), now=2) == ["a CO power"]
-    assert appmod.excitement(collections.deque([(1, bgst(0.9, "S"))]), now=900) == []   # the power was 15 minutes ago
+def test_notable_players_only():
+    st = {"market": {"status": "open", "outcomes": [{"name": "rip_"}, {"name": "Bob"}],
+                     "metadata": {"players": [{"username": "rip_", "rating": 1200}, {"username": "Bob", "rating": 1650}]}}}
+    assert appmod.notable(st, appmod.NOTABLE) == ["rip_"]
+    assert appmod.notable(st, ["juggermaster_bot"]) == []
+    assert appmod.notable(st, [], min_rating=1600) == ["Bob (rated 1650)"]
+    assert appmod.notable({**st, "market": {**st["market"], "status": "resolved"}}, appmod.NOTABLE) == []
 
 
 def test_battleground_time_cap(tmp_path):

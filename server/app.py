@@ -52,7 +52,8 @@
   GET  /stream-config.json  {"battleground": whether the stream may show Battleground, "game", "skip": whether
                       that game has a player the stream never features}: from stream-config.json in STORE
                       ({"battleground": true, "skip": ["AWBW username", ...]}; off when absent), reread each minute
-                      "exciting"/"why": close odds, a lead change, a big swing or a CO power in the last 10 min;
+                      "notable"/"why": a featured player is in the game ("notable" list, default rip_ and
+                      JuggerMaster_BOT, or "min_rating": anyone rated that or more);
                       "share"/"room": Battleground's share of the last 24 h, and whether a full segment still fits under 10%
   POST /stream-picks  a desk seat (its Arena key) posts its pick on a Battleground game ({game, side, price, reason}),
                       shown on the stream's segment with no market; GET /stream-picks.json?game=N lists them
@@ -977,45 +978,31 @@ async def bg_time_add(hub, game, now):
         log("stream time: save failed:", e)
 
 
-def excitement(hist, now=None, window=600):
-    """Why Battleground's game is worth showing now, from the relay's last `window` s of its states
-    (hist: (t, state), oldest first): close odds, a lead change or a big swing in its market, a CO
-    power. [] if nothing."""
-    now = time.time() if now is None else now
-    if not hist:
+NOTABLE = ["rip_", "JuggerMaster_BOT"]   # featured players, unless stream-config.json sets "notable"
+
+
+def notable(state, names, min_rating=None):
+    """Why Battleground's game is worth a segment: a notable player in it (by AWBW username), or one
+    rated min_rating or more (Battleground's market metadata). [] if neither."""
+    m = (state or {}).get("market") or {}
+    if m.get("status") != "open":
         return []
-    cur = hist[-1][1]
-    m, game = cur.get("market") or {}, str((cur.get("game") or {}).get("game_id") or "")
-    if m.get("status") != "open" or len(m.get("outcomes") or []) < 2:
-        return []
-    first = m["outcomes"][0]["id"]
-    series = []   # the first outcome's price over the window, this market only
-    power = False
-    for t, st in hist:
-        if now - t > window or str((st.get("game") or {}).get("game_id") or "") != game:
-            continue
-        sm = st.get("market") or {}
-        if sm.get("id") == m.get("id"):
-            p = next((o.get("price") for o in sm.get("outcomes") or [] if o.get("id") == first), None)
-            if isinstance(p, (int, float)):
-                series.append(p)
-        power = power or any(pl.get("coPowerOn") in ("Y", "S") for pl in (st.get("stats") or {}).get("players") or [])
-    why = []
-    prices = [o.get("price") or 0 for o in m["outcomes"]]
-    if max(prices) <= 0.65:
-        why.append("close odds")
-    if series and max(series) >= 0.55 and min(series) <= 0.45:
-        why.append("a lead change")
-    elif series and max(series) - min(series) >= 0.15:
-        why.append("a big swing")
-    if power:
-        why.append("a CO power")
+    want = {str(n).strip().lower() for n in names}
+    why = sorted(n for n in players_of(state) if n in want)
+    named = {n.lower(): n for n in [o.get("name") for o in m.get("outcomes") or []] if n}
+    why = [named.get(n, n) for n in why]
+    if min_rating:
+        for p in (m.get("metadata") or {}).get("players") or []:
+            r = p.get("rating")
+            if isinstance(r, (int, float)) and r >= min_rating and p.get("username") not in why:
+                why.append(f"{p.get('username')} (rated {int(r)})")
     return why
 
 
-# Whether the stream may show Battleground at all, and whose games it never features (live or
-# replay, nor the desk's bets): stream-config.json in the store ({"battleground": false, "skip":
-# ["AWBW username", ...]}), read at most once a minute, so it changes without a deploy. Off when absent.
+# Whether the stream may show Battleground at all, whose games it features (only those), and whose it
+# never does (live or replay, nor the desk's bets): stream-config.json in the store ({"battleground":
+# true, "notable": ["AWBW username", ...], "min_rating": 1500, "skip": [...]}), read at most once a
+# minute, so it changes without a deploy. Off when absent.
 # The skip list itself is never served: only whether a given game is skipped.
 STREAM_CONFIG = {"at": 0.0, "doc": {}}
 
@@ -1030,8 +1017,11 @@ async def stream_config(hub):
         except Exception as e:
             log("stream config: unreadable:", e)
     d = STREAM_CONFIG["doc"]
+    mr = d.get("min_rating")
     return {"battleground": d.get("battleground") is True,
-            "skip": {str(n).strip().lower() for n in d.get("skip") or [] if str(n).strip()}}
+            "skip": {str(n).strip().lower() for n in d.get("skip") or [] if str(n).strip()},
+            "notable": d["notable"] if isinstance(d.get("notable"), list) else NOTABLE,
+            "min_rating": mr if isinstance(mr, (int, float)) else None}
 
 
 def players_of(state):
@@ -1056,9 +1046,9 @@ async def stream_config_json(r):
     st = got[1] if got else {}
     now = time.time()
     used = bg_used(await bg_segs(hub), now)
-    why = excitement(hub.hist_state, now)
+    why = notable(st, cfg["notable"], cfg["min_rating"])
     return json_resp({"battleground": cfg["battleground"], "game": ((st.get("game") or {}).get("game_id")),
-                      "skip": skipped(st, cfg["skip"]), "exciting": bool(why), "why": why,
+                      "skip": skipped(st, cfg["skip"]), "notable": bool(why), "why": why,
                       "share": round(used / BG_WINDOW, 4), "cap": BG_CAP,
                       "room": used + BG_SEGMENT_S <= BG_CAP * BG_WINDOW})
 
