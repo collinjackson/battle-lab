@@ -176,3 +176,74 @@ def test_bg_state_of_a_fog_game_keeps_only_what_a_spectator_sees(tmp_path):
             plain = copy.deepcopy(BG_FOG); plain["stats"]["fog"] = False
             assert fog_view.bg_state(plain) is plain                          # a game without fog: as it was
     asyncio.run(run())
+
+
+# "both": what every player sees at once. Ann sees row 0, (1, 1) and (2, 2); Bo sees (1, 0), (1, 1),
+# (2, 2) and (3, 2). Both: (1, 0), (1, 1), (2, 2).
+def vis(tiles):
+    return [1 if (i % 4, i // 4) in tiles else 0 for i in range(12)]
+
+
+VISION = {str(A): vis({(0, 0), (1, 0), (2, 0), (3, 0), (1, 1), (2, 2)}), str(B): vis({(1, 0), (1, 1), (2, 2), (3, 2)})}
+
+
+def test_both_shows_only_what_every_player_sees():
+    v = fog_view.spectator_board(full_storyboard(), TABLE, "both", VISION)
+    s = v["start"]
+    assert sorted(map(tuple, v["sight"])) == [(1, 0), (1, 1), (2, 2)]
+    assert list(s["units"]) == ["202297784"]                    # the Black Boat both see
+    assert s["units"]["202297784"]["cargo"] == [] and "202297785" not in json.dumps(v)   # the Bomber only Bo sees: hidden
+    assert "99123" not in json.dumps(v) and "Stealth" not in json.dumps(v)   # a hidden Stealth, in sight or not: never
+    b = {(x, y): bb for x, y, bb in s["buildings"]}
+    assert b[(1, 1)] == {"capture": 10, "owner": B, "terrain": 172}       # in sight: its owner and the capture under way
+    assert b[(0, 2)]["owner"] is None and b[(0, 2)]["terrain"] == 34      # out of sight: neutral
+    assert b[(1, 2)]["capture"] == 20 and b[(1, 2)]["owner"] == B         # an HQ out of sight: owner, no capture
+    assert v["steps"] == [] and all(not p["funds"] for p in s["players"])
+
+
+def test_both_without_every_vision_shows_nothing():
+    for broken in (None, {str(A): VISION[str(A)]}, {str(A): VISION[str(A)], str(B): [1]}):
+        v = fog_view.spectator_board(full_storyboard(), TABLE, "both", broken)
+        assert v["sight"] == [] and v["start"]["units"] == {} and leaks(v) == []
+    sb = full_storyboard(); sb["start"]["players"][1]["eliminated"] = True
+    v = fog_view.spectator_board(sb, TABLE, "both", {str(A): VISION[str(A)]})   # only the living count
+    assert sorted(map(tuple, v["sight"])) == sorted([(0, 0), (1, 0), (2, 0), (3, 0), (1, 1), (2, 2)])
+
+
+def test_the_relay_uses_the_switch_and_sends_only_the_overlap(tmp_path, monkeypatch):
+    """stream-config.json "fog_view": "both": the board, the socket and the delayed view show the overlap;
+    the Bomber only one player sees never goes out. Off (default): nothing."""
+    from aiohttp.test_utils import TestClient, TestServer
+    monkeypatch.setattr(appmod, "storyboard", lambda data: full_storyboard())
+    monkeypatch.setattr(appmod, "vision_of", lambda start: VISION)
+    monkeypatch.setattr(fog_view, "terrain_table", lambda path=None: TABLE)
+    appmod.STREAM_CONFIG.update(at=0.0, doc={})
+
+    async def run():
+        (tmp_path / "stream-config.json").write_text(json.dumps({"battleground": True, "fog_view": "both"}))
+        a = appmod.make_app(store=appmod.LocalStore(tmp_path), background=False)
+        async with TestClient(TestServer(a)) as c:
+            hub = a["hub"]
+            ws = await c.ws_connect("/ws")
+            for _ in range(4):
+                await ws.receive()
+            hub.target = (1770001, 2, True)
+            w = hub.walker = relay.Walker(1770001)
+            w.finished = (1, fog_record(1, (2, B))); w.turns = {0: fog_record(0, (1, B)), 1: w.finished[1]}
+            await hub.show_walker()
+            msg = json.loads((await ws.receive()).data)
+            for doc in (msg["board"], await (await c.get("/board.json")).json()):
+                assert list(doc["start"]["units"]) == ["202297784"] and "202297785" not in json.dumps(doc) and "99123" not in json.dumps(doc)
+            hub.hist_board[-1] = (time.time() - 400, hub.hist_board[-1][1])
+            late = await (await c.get("/board.json?delay=300")).json()
+            assert list(late["start"]["units"]) == ["202297784"] and len(late["sight"]) == 3
+            assert (await (await c.get("/stream-config.json")).json())["fog_view"] == "both"
+            await ws.close()
+        appmod.STREAM_CONFIG.update(at=0.0, doc={})
+        (tmp_path / "stream-config.json").write_text(json.dumps({"battleground": True, "fog_view": "everything"}))   # unknown: none
+        hub2 = appmod.Hub(appmod.LocalStore(tmp_path)); hub2.target = (1770001, 2, True)
+        w = hub2.walker = relay.Walker(1770001); w.finished = (2, fog_record(2, (2, A))); w.turns = {2: w.finished[1]}   # the next turn
+        await hub2.show_walker()
+        assert hub2.board["sight"] == [] and hub2.board["start"]["units"] == {}
+    asyncio.run(run())
+    appmod.STREAM_CONFIG.update(at=0.0, doc={})

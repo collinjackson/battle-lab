@@ -193,11 +193,30 @@ def make_store(url):
     return GcsStore(url) if url.startswith("gs://") else LocalStore(url)
 
 
-def fogged(sb):
-    """A fog game's board as an AWBW spectator sees it (server/fog_view.py), or {"game", "fog": true}
-    (no board at all) if it can't be made safely. The only board of a fog game that leaves the relay."""
+def vision_of(start):
+    """Each player's vision by libaw's fog rules ({player id: per-tile counts}, awbw-replay --vision),
+    or None if it can't be had (then a fog board shows nothing)."""
     try:
-        return fog_view.spectator_board(sb, fog_view.terrain_table())
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
+            json.dump(start, f); path = f.name
+        try:
+            r = subprocess.run([BIN, "--vision", path], capture_output=True, text=True, timeout=60)
+        finally:
+            os.unlink(path)
+        if r.returncode != 0:
+            raise RuntimeError(r.stderr.strip()[-200:])
+        return json.loads(r.stdout).get("vision")
+    except Exception as e:
+        log("fog: no vision, showing nothing:", type(e).__name__, e)
+        return None
+
+
+def fogged(sb, mode=None, vision=None):
+    """A fog game's board as an AWBW spectator sees it (server/fog_view.py; mode "none" or "both", from
+    stream-config.json's "fog_view"), or {"game", "fog": true} (no board at all) if it can't be made
+    safely. The only board of a fog game that leaves the relay."""
+    try:
+        return fog_view.spectator_board(sb, fog_view.terrain_table(), mode or fog_view.DEFAULT_MODE, vision)
     except Exception as e:
         log("fog: no spectator board, showing none:", type(e).__name__, e)
         return {"game": sb.get("game"), "turn": sb.get("turn"), "fog": True}
@@ -749,7 +768,9 @@ class Hub:
             or live_games.is_fog(data)
         if fog:
             w.fog = True
-            sb = fogged(sb)
+            mode = (await stream_config(self))["fog_view"]
+            vision = await asyncio.get_running_loop().run_in_executor(None, vision_of, sb.get("start")) if mode == "both" else None
+            sb = fogged(sb, mode, vision)
         b = self.board
         if (b.get("game"), b.get("turn"), len(b.get("steps") or []), bool(b.get("over"))) == (sb["game"], n, len(sb.get("steps") or []), bool(sb.get("over"))):
             return
@@ -1069,7 +1090,8 @@ def busy(hist, now=None, window=600):
 # Whether the stream may show Battleground at all, whose games it features (only those), and whose it
 # never does (live or replay, nor the desk's bets): stream-config.json in the store ({"battleground":
 # true, "notable": ["AWBW username", ...], "min_rating": 1500, "skip": [...]}), read at most once a
-# minute, so it changes without a deploy. Off when absent.
+# minute, so it changes without a deploy. Off when absent. "fog_view": "none" (default) or "both": what a fog
+# game's board shows (server/fog_view.py), from the next turn's board on.
 # The skip list itself is never served: only whether a given game is skipped.
 STREAM_CONFIG = {"at": 0.0, "doc": {}}
 
@@ -1088,7 +1110,9 @@ async def stream_config(hub):
     return {"battleground": d.get("battleground") is True,
             "skip": {str(n).strip().lower() for n in d.get("skip") or [] if str(n).strip()},
             "notable": d["notable"] if isinstance(d.get("notable"), list) else NOTABLE,
-            "min_rating": mr if isinstance(mr, (int, float)) else None}
+            "min_rating": mr if isinstance(mr, (int, float)) else None,
+            # A fog game's view (server/fog_view.py): "none" (no tile seen) or "both" (what every player sees).
+            "fog_view": d.get("fog_view") if d.get("fog_view") in fog_view.MODES else fog_view.DEFAULT_MODE}
 
 
 def players_of(state):
@@ -1116,7 +1140,7 @@ async def stream_config_json(r):
     why = notable(st, cfg["notable"], cfg["min_rating"]) + busy(hub.hist_state, now)
     return json_resp({"battleground": cfg["battleground"], "game": ((st.get("game") or {}).get("game_id")),
                       "skip": skipped(st, cfg["skip"]), "notable": bool(why), "why": why,
-                      "share": round(used / BG_WINDOW, 4), "cap": BG_CAP,
+                      "share": round(used / BG_WINDOW, 4), "cap": BG_CAP, "fog_view": cfg["fog_view"],
                       "room": used + BG_SEGMENT_S <= BG_CAP * BG_WINDOW})
 
 

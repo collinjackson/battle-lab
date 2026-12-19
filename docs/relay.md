@@ -14,8 +14,10 @@ How Battle Lab's server works. For deploying it, see [deploy.md](deploy.md).
   every open page over `/ws`.
 - Fog-of-war games: AWBW's replay API returns every unit of a fog game, hidden ones included, so a
   fog game's storyboard never leaves the server as it is. `server/fog_view.py` remakes it as an
-  AWBW spectator sees it (the map with every tile shaded, HQs and their owners, no units, no
-  funds, other properties neutral; built from a whitelist and checked again before it goes out),
+  AWBW spectator sees it (by default the map with every tile shaded, HQs and their owners, no
+  units, no funds, other properties neutral; with `"fog_view": "both"` in the store's
+  `stream-config.json`, also what every player sees at once, from `awbw-replay --vision`; built from
+  a whitelist and checked again before it goes out),
   and Battleground's board figures for the game are cut the same way in `/bg-state.json`. AWBW's
   live feed isn't followed for a fog game: one replay-API request a turn.
 - With `TURN_CARDS` (a turn-card service's URL) and `TURN_CARD_TOKEN` set, it also asks that
