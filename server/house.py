@@ -11,7 +11,11 @@ id as a string. team_members(board) maps each team_key to its player ids.
 
 Features, per team (a team's seats are summed; eliminated players count for nothing):
   asset        log(army value + funds + 1000), army value = sum of unit cost x hp/100
-               (hp is libaw's 0-100, the mean of hi and lo)
+               (hp is libaw's 0-100, the mean of hi and lo). Funds count the day's income of
+               players still to move this day (funds_per_property x their income properties):
+               a board is read as a turn starts, when the player to move has just been paid and
+               the players after it have not, so without it the earlier seats look richer (every
+               map opened near 97% for the first team).
   props        log(1 + properties owned), properties = HQ, City, Base, Airport, Port, Com Tower, Lab
   units        log(1 + units owned)
   asset_t      asset x (day / max_days)
@@ -48,6 +52,7 @@ COEF_NOTE = "fit 2026-12-13, 165 Arena games (1v1 + Golden Eye), 3,327 turns; ho
 EPS = 0.02           # each team keeps at least about this much (spread over the other teams)
 DEFAULT_MAX_DAYS = 20
 PROPERTY_KINDS = frozenset({"HQ", "City", "Base", "Airport", "Port", "ComTower", "Lab"})
+INCOME_KINDS = frozenset({"HQ", "City", "Base", "Airport", "Port", "Megabase"})   # libaw's is_income_property
 
 
 def _state(board):
@@ -130,6 +135,17 @@ def _day_frac(board, state):
     return min(max(day / max_days, 0.0), 1.0)
 
 
+def _still_to_move(state, eliminated):
+    """Player ids (strings) after the current player in this day's turn order: not yet paid today."""
+    players = [p for p in state.get("players") or [] if isinstance(p, dict) and _pid(p.get("id")) is not None]
+    cur = _pid(state.get("current"))
+    order = sorted(range(len(players)), key=lambda i: (_num(players[i].get("order"), i), i))
+    pids = [_pid(players[i].get("id")) for i in order]
+    if cur not in pids:
+        return set()
+    return {pid for pid in pids[pids.index(cur) + 1:] if pid not in eliminated}
+
+
 def team_features(board, units_table, terrain_table):
     """{team_key: {feature: value}} for the teams on the board, plus the set of teams out of the
     game (every player eliminated). Raw per-team numbers are under "_raw"."""
@@ -160,15 +176,20 @@ def team_features(board, units_table, terrain_table):
         if t is not None:
             raw[t]["army"] += _cost(u.get("kind"), units_table) * _hp(u) / 100.0
             raw[t]["units"] += 1
+    unpaid = _still_to_move(state, eliminated)
+    per_prop = max(_num(state.get("funds_per_property"), 1000.0), 0.0)
     for b in state.get("buildings") or []:
         info = b[2] if isinstance(b, (list, tuple)) and len(b) >= 3 else b
         if not isinstance(info, dict):
             continue
-        if _building_kind(info.get("terrain"), terrain_table) not in PROPERTY_KINDS:
+        kind = _building_kind(info.get("terrain"), terrain_table)
+        t = team(info.get("owner")) if kind in PROPERTY_KINDS or kind in INCOME_KINDS else None
+        if t is None:
             continue
-        t = team(info.get("owner"))
-        if t is not None:
+        if kind in PROPERTY_KINDS:
             raw[t]["props"] += 1
+        if kind in INCOME_KINDS and _pid(info.get("owner")) in unpaid:
+            raw[t]["funds"] += per_prop
 
     out_teams = {t for t in raw if all(pid in eliminated for pid, tt in team_of.items() if tt == t)}
     frac = _day_frac(board, state)

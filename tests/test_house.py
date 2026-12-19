@@ -15,12 +15,15 @@ def unit(i, kind, owner, hp=100):
     return {"id": i, "kind": kind, "owner": owner, "hp": {"hi": hp, "lo": hp}, "x": i, "y": 0, "carried_by": None}
 
 
-def board(units=(), buildings=(), players=None, day=5, max_days=20, current=1):
+def board(units=(), buildings=(), players=None, day=5, max_days=20, current=None):
     players = players or [{"id": 1, "team": "A", "funds": 0}, {"id": 2, "team": "B", "funds": 0}]
-    return {"game": 1, "day": day,
-            "exhibition": {"map": "Celeste", "max_days": max_days, "rules": {"max_days": max_days}},
-            "start": {"day": day, "current": current, "players": players,
-                      "units": {str(u["id"]): u for u in units}, "buildings": list(buildings)}}
+    b = {"game": 1, "day": day,
+         "exhibition": {"map": "Celeste", "max_days": max_days, "rules": {"max_days": max_days}},
+         "start": {"day": day, "players": players,
+                   "units": {str(u["id"]): u for u in units}, "buildings": list(buildings)}}
+    if current is not None:
+        b["start"]["current"] = current
+    return b
 
 
 def city(x, owner, terrain=34):
@@ -111,3 +114,26 @@ def test_missing_fields_and_bare_state():
     assert set(p) == {"A", "B"}
     assert house.win_probs({}, UNITS, TERRAIN) == {}
     assert house.win_probs({"start": {"players": []}}, None, None) == {}
+
+
+def test_players_still_to_move_today_count_their_income():
+    # Day 1, turn 1 of AABB: only player 1 has been paid. Read as is, team A looked ~97% to win.
+    players = [{"id": 1, "team": "A", "funds": 2000, "order": 1}, {"id": 2, "team": "A", "funds": 0, "order": 2},
+               {"id": 3, "team": "B", "funds": 0, "order": 3}, {"id": 4, "team": "B", "funds": 0, "order": 4}]
+    hqs = [city(0, 1, 35), city(1, 1, 36), city(2, 2, 35), city(3, 2, 36),
+           city(4, 3, 35), city(5, 3, 36), city(6, 4, 35), city(7, 4, 36)]
+    b = board(buildings=hqs, players=players, day=1, current=1)
+    b["start"]["funds_per_property"] = 1000
+    assert math.isclose(house.win_probs(b, UNITS, TERRAIN)["A"], 0.5, abs_tol=1e-9)
+    # Turn 3: players 1 and 2 have spent their pay, player 3 holds it, player 4 is still owed it.
+    b = board([unit(1, "Infantry", 1), unit(2, "Infantry", 1), unit(3, "Infantry", 2), unit(4, "Infantry", 2)],
+              hqs, [dict(p, funds=f) for p, f in zip(players, (0, 0, 2000, 0))], day=1, current=3)
+    b["start"]["funds_per_property"] = 1000
+    raw = {t: f["_raw"] for t, f in house.team_features(b, UNITS, TERRAIN)[0].items()}
+    assert (raw["A"]["army"], raw["A"]["funds"], raw["B"]["funds"]) == (4000, 0, 4000)
+    # An eliminated player is owed nothing; a bare state (no current player) adds nothing.
+    b["start"]["players"][3]["eliminated"] = True
+    assert house.team_features(b, UNITS, TERRAIN)[0]["B"]["_raw"]["funds"] == 2000
+    b["start"]["players"][3]["eliminated"] = False
+    b["start"].pop("current")
+    assert house.team_features(b, UNITS, TERRAIN)[0]["B"]["_raw"]["funds"] == 2000
