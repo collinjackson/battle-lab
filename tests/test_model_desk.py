@@ -5,46 +5,57 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "desk"))
 import model_desk as md  # noqa: E402
 
 
-def order(i, t, market=7, side="buy"):
-    return {"kind": "order", "id": f"o{i}", "market": market, "outcome": "Alice", "side": side, "amount": 299.4, "price": 0.4178, "t": t, "live": True}
+import datetime as dt
 
 
-def why(t, market=7, ours=0.58):
-    return {"kind": "why", "market": market, "t": t, "ours": ours}
+def iso(t):
+    return dt.datetime.fromtimestamp(t, dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
 
 
-def test_reporter_posts_only_on_battleground_once_caught_up_one_a_minute():
-    now = [1000.0]
-    feed = [order(0, 900)]
+def trade(i, t, name="trader", shares=716.6, cost=299.4):
+    return {"id": i, "username": name, "is_bot": False, "source": "api", "outcome_id": 1, "outcome_name": "Alice",
+            "shares": shares, "cost": cost, "price_at_trade": 0.41, "created_at": iso(t)}
+
+
+def test_reporter_posts_real_battleground_trades_only_on_battleground_caught_up_one_a_minute():
+    T0 = 1_800_000_000
+    now = [T0 + 1000.0]
+    trades = [trade(1, T0 + 900)]
     mode = {"mode": "arena"}
+    cfg = {"battleground": True, "skip": False}
+    notes = {"notes": [{"username": "Trader", "outcome": "Alice", "note": "income lead", "at": T0 + 1051}]}
     said = []
 
-    cfg = {"battleground": True, "skip": False}
-
     def get(url):
-        return mode if url.endswith("/stream-mode.json") else cfg if url.endswith("/stream-config.json") else list(feed)
+        if url.endswith("/stream-mode.json"):
+            return mode
+        if url.endswith("/stream-config.json"):
+            return cfg
+        if "/trade-notes.json" in url:
+            return notes
+        return {"market": {"id": 7}, "trades": list(reversed(trades))}
 
-    r = md.BgReporter("trader", "https://feed.example/x", said.append, clock=lambda: now[0], get=get)
-    assert r.tick() is None and r.seen == {"o0"}             # what was there at start is old news
-    feed += [order(1, 1010), why(1010)]
-    now[0] = 1040
-    assert r.tick() is None and not r.queue                   # the Arena on screen: nothing queued
-    mode.update(mode="battleground", market=7, delay=60, since=1072)
-    feed += [order(2, 1050), why(1050.5, ours=0.66), order(3, 1052, market=8)]
-    now[0] = 1075
-    assert r.tick() is None                                   # o1 came before the segment; o2: the stream is 60 s behind
-    now[0] = 1111
-    assert r.tick() == "trader: 299 gold on Alice at 42% (its read: 66%)"
-    feed += [order(4, 1112, side="sell")]
-    now[0] = 1145
-    assert r.tick() is None                                   # one line a minute
-    now[0] = 1175
-    assert r.tick() == "trader: sold its Alice shares at 42%"   # market 8's bet was skipped
-    assert said == ["trader: 299 gold on Alice at 42% (its read: 66%)", "trader: sold its Alice shares at 42%"]
-    cfg["battleground"] = False                               # the relay's switch off: nothing, whatever the beacon says
-    feed += [order(5, 1180)]
-    now[0] = 1300
+    r = md.BgReporter("trader", said.append, clock=lambda: now[0], get=get)
+    assert r.tick() is None and r.seen == {1}                     # what was there at start is old news
+    trades += [trade(2, T0 + 1010)]
+    now[0] = T0 + 1040
+    assert r.tick() is None and not r.queue                       # the Arena on screen
+    mode.update(mode="battleground", market=7, delay=60, since=T0 + 1072)
+    trades += [trade(3, T0 + 1050), trade(4, T0 + 1052, name="someone")]
+    now[0] = T0 + 1075
+    assert r.tick() is None                                       # 2 came before the segment; 3: the stream is 60 s behind
+    now[0] = T0 + 1111
+    assert r.tick() == "trader: 299 gold on Alice at 42% (income lead)"
+    trades += [trade(5, T0 + 1112, shares=-500, cost=-250)]
+    now[0] = T0 + 1145
+    assert r.tick() is None                                       # one line a minute
+    now[0] = T0 + 1175
+    assert r.tick() == "trader: sold Alice for 250 gold at 50%"
+    cfg["battleground"] = False                                   # the switch off: nothing, whatever the beacon says
+    trades += [trade(6, T0 + 1180)]
+    now[0] = T0 + 1300
     assert r.tick() is None and not r.queue
+    assert said == ["trader: 299 gold on Alice at 42% (income lead)", "trader: sold Alice for 250 gold at 50%"]
 
 
 def test_battleground_reasons_stay_respectful():
