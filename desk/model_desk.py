@@ -20,7 +20,9 @@ Battleground (AWBW Battleground's own market, real people playing on AWBW; kept 
                            without a key don't take part (no model calls). Only while the relay's switch
                            is on (/stream-config.json "battleground"), and never on a game it skips.
   --bg-picks               while the stream shows a Battleground segment, each seat picks a side with a
-                           reason from the board as the stream shows it; the relay shows them (no market)
+                           reason from the board as the stream shows it; the relay shows them (no market).
+                           A fog game: only the relay's spectator board and the COs' meters, and the seats
+                           are told it's fog with partial information
   --bg-report NAME         while the stream shows Battleground (the relay's /stream-mode.json), post
                            NAME's real bets on Battleground's market (its public trades) in the stream's
                            chat, at most one line a minute, as far behind as the stream's view; with the
@@ -212,17 +214,51 @@ def co_name(co_id):
     return _COS.get(co_id, f"CO {co_id}")
 
 
+# Battleground's board figures a fog game hides from a spectator (the relay already cuts them from its
+# /bg-state.json; cut here too, so a seat never reads them whatever the relay sends).
+FOG_HIDDEN = ("funds", "income", "unitCount", "armyValue", "properties", "incomeProperties", "hqCapture")
+FOG_NOTE = ("This is a fog-of-war game, so you have partial information: only what an AWBW spectator sees. That is the map, "
+            "each HQ and who holds it, the day, the weather, whose turn it is and the COs' power meters. No units, no funds and "
+            "no property counts are visible to you, and you must not claim to know them. Pick from what you can see and the odds.")
+
+
+def fog_board_lines(board):
+    """A fogged board (the relay's spectator view of a fog game) in words: only what it shows."""
+    if not isinstance(board, dict) or not board.get("fogged"):
+        return []
+    s = board.get("start") or {}
+    names = board.get("names") or {}
+    hqs = [f"{names.get(str(b[2].get('owner')), b[2].get('owner'))} at ({b[0]}, {b[1]})"
+           for b in s.get("buildings") or [] if isinstance(b, list) and len(b) == 3 and b[2].get("owner") is not None]
+    wx = {"C": "clear", "R": "rain", "S": "snow"}.get(s.get("weather"), s.get("weather"))
+    out = [f"Board as a spectator sees it: day {board.get('day')}, {names.get(str(board.get('player')), 'someone')} to move, "
+           f"weather {wx}, a {s.get('width')}x{s.get('height')} map, every tile in fog, no units visible."]
+    if hqs:
+        out.append("  HQs: " + "; ".join(hqs))
+    return out
+
+
 def bg_briefing(state):
     """What a seat sees of a Battleground game: the map, the players' COs and the board now. Nothing
-    from outside the game (ratings, records), which a seat has no business judging people by."""
+    from outside the game (ratings, records), which a seat has no business judging people by. A fog
+    game: only what a spectator sees (the relay's fogged board, state["board"]), and the seat is told so."""
     m = state["market"]
     meta = m.get("metadata") or {}
     st = state.get("stats") or {}
+    fog = bool(meta.get("fog") or st.get("fog") or (state.get("board") or {}).get("fogged"))
     lines = [f"Game: {m['title']}", f"Map: {meta.get('map_name')}", f"Starting funds per property: {meta.get('funds')}",
-             f"Fog: {'yes' if meta.get('fog') else 'no'}", "Sides:"]
+             f"Fog: {'yes' if fog else 'no'}"] + ([FOG_NOTE] if fog else []) + ["Sides:"]
     for o in m["outcomes"]:
         lines.append(f"  outcome_id {o['id']}: {o['name']}: price {o['price'] * 100:.1f}c")
-    if st.get("day"):
+    if fog:
+        lines += fog_board_lines(state.get("board"))
+        if st.get("day"):
+            lines.append(f"Players (day {st['day']}):")
+            for p in sorted(st.get("players", []), key=lambda p: p.get("order") or 0):
+                p = {k: v for k, v in p.items() if k not in FOG_HIDDEN}
+                meter = f", power meter {p.get('coPower')} of {p.get('coMaxPower')}" if p.get("coPower") is not None else ""
+                lines.append(f"  {p.get('username')} (CO {co_name(p.get('coId'))}){meter}" + (", eliminated" if p.get("eliminated") else ""))
+    elif st.get("day"):
         lines.append(f"Board: day {st['day']}")
         for p in sorted(st.get("players", []), key=lambda p: p.get("order") or 0):
             lines.append(f"  {p.get('username')} (CO {co_name(p.get('coId'))}): funds {p.get('funds')}, income {p.get('income')}, "
@@ -523,6 +559,9 @@ def main():
                 _, sst = http("GET", RELAY + f"/bg-state.json?delay={int(mode.get('delay') or 0)}", timeout=20)
                 sm = (sst or {}).get("market")
                 if sm and sm.get("status") == "open" and not sst.get("skip") and str((sst.get("game") or {}).get("game_id")) == str(mode.get("game")):
+                    if (sm.get("metadata") or {}).get("fog") or (sst.get("stats") or {}).get("fog"):
+                        # A fog game: the seats read the board the stream shows, as a spectator sees it.
+                        _, sst["board"] = http("GET", RELAY + f"/board.json?delay={int(mode.get('delay') or 0)}", timeout=20)
                     picked.add(mode["game"])
                     print(f"\nStream segment: Battleground {sm['title']}")
                     round_(api_key, sst, [], budget, False, venue="show")
@@ -536,6 +575,8 @@ def main():
                 bm = None
             if bm and bm.get("status") == "open" and bm["id"] not in bg_done:
                 bg_done.add(bm["id"])
+                if (bm.get("metadata") or {}).get("fog") or (bst.get("stats") or {}).get("fog"):
+                    _, bst["board"] = http("GET", RELAY + "/board.json", timeout=20)   # a fog game: the spectator's board
                 print(f"\nBattleground {bm['title']}")
                 round_(api_key, bst, [], budget, a.live, venue="battleground")
         status, state = http("GET", MARKET + "/v1/state", timeout=20)

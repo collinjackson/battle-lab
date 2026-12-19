@@ -113,3 +113,32 @@ def test_show_picks_post_to_the_relay_with_no_order(monkeypatch, tmp_path):
     picks = md.round_("k", {"market": m, "game": {"game_id": "9"}, "stats": {}}, [], md.Budget(), False, venue="show")
     assert len(picks) == 1
     assert sent == [(md.RELAY + "/stream-picks", {"game": "9", "side": "B", "price": 0.4, "reason": "Sami's capture speed"})]
+
+
+def test_fog_game_picks_see_only_the_spectators_board(monkeypatch, tmp_path):
+    """A fog game: the seats are told it's fog with partial information, and read only the fogged board and
+    the COs' meters, never Battleground's funds, unit counts or army values, even if the relay sent them."""
+    monkeypatch.setattr(md, "LOG", tmp_path / "desk.jsonl")
+    monkeypatch.setattr(md, "_COS", {})
+    monkeypatch.setattr(md, "keychain", lambda s: {"arena-desk-claude": "a1"}.get(s, ""))
+    monkeypatch.setattr(md, "http", lambda method, url, body=None, headers=None, timeout=60:
+                        (204, None) if method == "POST" else (200, {"Max": {"id": 7}, "Von Bolt": {"id": 30}} if url.endswith("cos.json") else {}))
+    asked = []
+    monkeypatch.setattr(md, "ask", lambda key, model, system, user: (asked.append(user), ({"outcome_id": 1, "gold": 40, "reason": "Max's HQ is far from the front"}, 0.0))[1])
+    m = {"id": 5, "title": "Game #9: Ann vs Bo", "metadata": {"fog": True, "map_name": "Fog Isle"},
+         "outcomes": [{"id": 1, "name": "Ann", "price": 0.6}, {"id": 2, "name": "Bo", "price": 0.4}]}
+    stats = {"day": 7, "fog": True, "players": [
+        {"username": "Ann", "coId": 7, "order": 1, "funds": 61234, "income": 9123, "unitCount": 17, "armyValue": 54321, "properties": 13,
+         "coPower": 3000, "coMaxPower": 270000},
+        {"username": "Bo", "coId": 30, "order": 2, "funds": 12345, "income": 8123, "unitCount": 14, "armyValue": 99123, "properties": 11}]}
+    board = {"fogged": True, "day": 7, "player": 1, "names": {"1": "Ann", "2": "Bo"}, "sight": [], "steps": [],
+             "start": {"width": 4, "height": 3, "weather": "R", "fog": True, "units": {},
+                       "buildings": [[0, 0, {"owner": 1, "terrain": 153, "capture": 20}], [1, 2, {"owner": 2, "terrain": 174, "capture": 20}],
+                                     [3, 0, {"owner": None, "terrain": 35, "capture": 20}]]}}
+    md.round_("k", {"market": m, "game": {"game_id": "9"}, "stats": stats, "board": board}, [], md.Budget(), False, venue="show")
+    (user,) = asked
+    assert "fog-of-war game" in user and "partial information" in user
+    assert "every tile in fog, no units visible" in user and "Ann at (0, 0)" in user and "Bo at (1, 2)" in user
+    assert "CO Max" in user and "power meter 3000" in user
+    for hidden in ("61234", "9123", "54321", "99123", "12345", "funds 6", "units 17", "properties 13"):
+        assert hidden not in user, hidden
