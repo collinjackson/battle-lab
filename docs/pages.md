@@ -10,12 +10,9 @@ The optional path arrows and cursor follow
 
 - Games in progress, followed move by move.
 - Finished games: the last turn, and who won.
-- Fog-of-war games while they're being played: only what an AWBW spectator sees. By default that
-  is the map with every tile shaded, each HQ and its owner, the day, the weather, whose turn it is
-  and the COs' power meters: no units, no funds, and every other property shown neutral. With the
-  relay's `stream-config.json` set to `"fog_view": "both"`, the tiles every player can see at once
-  (libaw's fog rules) are unshaded, with their units (never dived Subs, hidden Stealths or cargo)
-  and their properties' owners and captures. Battleground's fog
+- Fog-of-war games while they're being played: only what an AWBW spectator sees, which is the
+  map with every tile shaded, each HQ and its owner, the day, the weather, whose turn it is and the
+  COs' power meters. No units, no funds, and every other property shown neutral. Battleground's fog
   games show this way, on its page and in the stream's Battleground segments; Spectate leaves them
   out until they finish.
 
