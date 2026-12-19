@@ -585,7 +585,7 @@ const liveFrame = () => document.querySelector('#view-board iframe:not(.leaving)
 const BAR = $('stage') ? initBoardBar({ stage: $('stage'), rewind: EXHIB, relay: RELAY, look, liveFrame,
   bg: () => getComputedStyle(document.documentElement).getPropertyValue('--board').trim() || '#0b0d11',
   onFrame: (f) => { f.contentDocument?.addEventListener('pointerdown', closeMenu); f.contentDocument?.addEventListener('pointerdown', wakeSound, { once: true }); } }) : null;
-const lookParams = (doc = BOARD.doc) => `art=${look.art}&face=sides&pad=even&anim=${look.anim ? 1 : 0}&shoals=${look.shoals}&hp=${look.hp ? 'bars' : ''}&camera=${look.camera ? 1 : ''}${EXHIB && look.cloud ? '&cloud=1' : ''}&ghost=${look.ghost && !fastFor(doc) ? 1 : ''}${fastFor(doc) ? `&overlap=${FAST_OVERLAP}` : ''}${look.tip ? '' : '&tip=0'}&armies=${armiesParam(doc)}` +
+const lookParams = (doc = BOARD.doc) => `art=${look.art}&face=sides&pad=even&anim=${look.anim ? 1 : 0}&shoals=${look.shoals}&hp=${look.hp ? 'bars' : ''}&camera=${look.camera ? 1 : ''}${(EXHIB || doc?.fog_replay) && look.cloud ? '&cloud=1' : ''}&ghost=${look.ghost && !fastFor(doc) ? 1 : ''}${fastFor(doc) ? `&overlap=${FAST_OVERLAP}` : ''}${look.tip ? '' : '&tip=0'}&armies=${armiesParam(doc)}` +
   `&water=${encodeURIComponent(location.origin + '/awbw-water.json')}`;
 // age: seconds since the relay made the board (null if unknown). A page that has just opened
 // starts the turn that far in, as if it had been watching, or on its end.

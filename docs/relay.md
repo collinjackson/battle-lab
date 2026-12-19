@@ -18,8 +18,10 @@ How Battle Lab's server works. For deploying it, see [deploy.md](deploy.md).
   funds, other properties neutral; built from a whitelist and checked again before it goes out),
   and Battleground's board figures for the game are cut the same way in `/bg-state.json`. AWBW's
   live feed isn't followed for a fog game: one replay-API request a turn. That's defense in depth:
-  pages don't show a Battleground fog game's board at all, and the stream never features one
-  (`/stream-mode` refuses it).
+  pages don't show a fog game's board while it's played, and the stream never features one
+  (`/stream-mode` refuses it). Once the relay has AWBW's GameOver for the game, it is a replay with
+  nothing hidden: the whole board goes out (`"fog_replay": true`), at the turn Battleground's count
+  is on, and it may be featured.
 - With `TURN_CARDS` (a turn-card service's URL) and `TURN_CARD_TOKEN` set, it also asks that
   service for live commentary as each turn is played, a few moves at a time, and sends the board
   out 15 s later (`BOARD_DELAY`) so each line is ready when the board reaches its move. Fog-of-war

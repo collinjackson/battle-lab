@@ -26,7 +26,7 @@ const pct = (p) => `${Math.round(100 * p)}%`;
 function onBoard(b) {
   if (!b || b.none) return;
   T.board = b;
-  if (bgFog(null, b)) { T.fog = true; if (!T.left) leave('fog game'); return; }
+  if (bgFog(null, b) && !b.fog_replay) { T.fog = true; if (!T.left) leave('fog game'); return; }   // still being played
   if (T.game == null && !b.fog) T.game = String(b.game);
   if (String(b.game) !== String(T.game)) return;
   const key = `${b.game}-${b.turn}`;
@@ -37,7 +37,7 @@ function onBoard(b) {
 
 function onState(st) {
   if (st?.skip && !T.left) return leave('a player the stream never features');
-  if (bgFog(st) && !T.left) { T.fog = true; return leave('fog game'); }
+  if (bgFog(st) && !st.fog_replay && !T.left) { T.fog = true; return leave('fog game'); }
   T.state = fogSafe(st);
   T.featured = st?.game?.game_id ?? null;
   if (T.game == null && T.featured) T.game = String(T.featured);
@@ -106,6 +106,7 @@ function draw() {
   const st = T.state, m = st?.market, s = st?.stats;
   const title = m ? m.title.replace(/^Game #\d+: /, '') : T.board?.names ? Object.values(T.board.names).join(' vs ') : 'Battleground';
   $('sx-title').textContent = title;
+  $('sx-fog').hidden = !T.board?.fog_replay;   // a finished fog game, shown whole
   const meta = m?.metadata || {};
   $('sx-day').textContent = [s?.day ? `Day ${s.day}` : null, meta.map_name].filter(Boolean).join(' · ');
   const seatHtml = seats(st);

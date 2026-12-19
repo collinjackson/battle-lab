@@ -10,9 +10,12 @@ The optional path arrows and cursor follow
 
 - Games in progress, followed move by move.
 - Finished games: the last turn, and who won.
-- Fog-of-war human games (Battleground's, AWBW's) are left out while they're being played. AWBW
-  hides their units from spectators, so Battle Lab never shows their board or features them on
-  the stream. Spectate replays them once finished. (The Arena's own bot games show fog as before.)
+- Fog-of-war human games (Battleground's, AWBW's) are left out while they're being played: nobody
+  can spectate them. Once AWBW says one is over (the relay fetches its GameOver itself), nothing is
+  hidden: a finished fog game Battleground replays shows whole, every unit, at the turn
+  Battleground is on, marked "Fog replay" on the stream, with the Fog cloud setting over what the
+  player to move couldn't see. Spectate replays them once finished. (The Arena's own bot games show
+  fog as before.)
 
 ## Controls on every board
 

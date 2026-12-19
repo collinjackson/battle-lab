@@ -231,3 +231,47 @@ def test_an_arena_fog_game_streams_as_before(tmp_path):
             assert len(ex["start"]["units"]) == 3 and "99123" in json.dumps(ex)
             await ws.close()
     asyncio.run(run())
+
+
+def over_record(i):
+    return {"gameState": {"fog_array": [[1, 0], [0, 0]], "players": {}},
+            "actions": [{"action": "Resign", "GameOver": {"winners": [A], "losers": [B], "message": "Bo resigned", "gameEndDate": "2026-12-18"}}]}
+
+
+def test_a_finished_fog_game_is_shown_whole_at_battlegrounds_turn_and_may_be_featured(tmp_path, monkeypatch):
+    """AWBW's GameOver, fetched by the relay, says the fog game is over: nothing is hidden any more, so the whole
+    board goes out (every unit, the turn's steps), at the turn Battleground's replay is on, and the stream may
+    feature it. A fog game the relay hasn't seen end stays refused."""
+    from aiohttp.test_utils import TestClient, TestServer
+    monkeypatch.setattr(appmod, "storyboard", lambda data: full_storyboard())
+    monkeypatch.setattr(fog_view, "terrain_table", lambda path=None: TABLE)
+
+    async def run():
+        a = appmod.make_app(store=appmod.LocalStore(tmp_path), background=False)
+        async with TestClient(TestServer(a)) as c:
+            hub = a["hub"]
+            appmod.remember(hub.hist_state, copy.deepcopy(BG_FOG), time.time() - 400, same=lambda x, y: True, every=4)
+            hub.target = (1770001, 1, True)
+            w = hub.walker = relay.Walker(1770001)
+            w.turns = {0: fog_record(0, (1, B)), 1: fog_record(1, (2, A)), 2: over_record(2)}
+            # Not over yet as far as the relay knows: the spectator's board, and the stream refuses it.
+            w.finished = (1, w.turns[1])
+            await hub.show_walker()
+            assert hub.board["fogged"] and hub.board["start"]["units"] == {}
+            assert (await c.post("/stream-mode", data=json.dumps({"mode": "battleground", "game": "1770001"}))).status == 409
+            # AWBW's GameOver is in: Battleground replays it, on turn 1.
+            w.finished, w.over = (2, w.turns[2]), w.turns[2]["actions"][0]["GameOver"]
+            await hub.show_walker()
+            b = hub.board
+            assert b["fog_replay"] and b["turn"] == 1 and "over" not in b and "fogged" not in b
+            assert len(b["start"]["units"]) == 3 and len(b["steps"]) == 3 and "Stealth" in json.dumps(b)
+            assert (await c.post("/stream-mode", data=json.dumps({"mode": "battleground", "game": "1770001"}))).status == 204
+            assert (await (await c.get("/stream-mode.json")).json())["mode"] == "battleground"
+            st = await (await c.get("/bg-state.json?delay=300")).json()
+            assert st["fog_replay"] and st["stats"]["players"][0]["funds"] == 6000
+            # Battleground reaches the end: the final turn, with the result.
+            hub.target = (1770001, 5, True)
+            await hub.show_walker()
+            assert hub.board["turn"] == 2 and hub.board["over"]["winners"] == [A] and hub.board["fog_replay"]
+        appmod.STREAM_MODE.clear(); appmod.STREAM_MODE["mode"] = "arena"
+    asyncio.run(run())

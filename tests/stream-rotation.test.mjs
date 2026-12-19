@@ -88,3 +88,11 @@ const safe = fogSafe(bgFogSt);
 assert.deepEqual(Object.keys(safe.stats.players[0]).sort(), ['coId', 'coMaxPower', 'coPower', 'countriesId', 'pid', 'turnClock', 'username']);
 assert.equal(fogSafe(st), st);
 console.log('stream-rotation (fog): ok');
+// A finished fog game (the relay's boards say fog_replay: it has AWBW's GameOver): featured like any game.
+const replayBoard = { game: 1781971, turn: 12, age: 5, fog_replay: true, start: { fog: true, units: { 1: {} } }, steps: [{ type: 'move' }] };
+assert.deepEqual(bgLive(fogSt, replayBoard), { live: true, game: '1781971', market: 15400, fogReplay: true });
+assert.equal(bgLive(fogSt, replayBoard, IDLE_MIN * MIN, { ...replayBoard, turn: 10 }).live, true);
+assert.equal(bgLive(fogSt, replayBoard, IDLE_MIN * MIN, { ...fogged, turn: 10 }).live, false);   // the delayed view still a live fog game's
+assert.equal(bgLive(fogSt, { ...replayBoard, fog_replay: undefined }).live, false);              // no word from the relay: refused
+assert.equal(fogSafe({ ...bgFogSt, fog_replay: true }).stats.players[0].funds, 6000);
+console.log('stream-rotation (fog replay): ok');

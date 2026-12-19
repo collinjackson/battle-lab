@@ -1,9 +1,10 @@
 // The 24/7 stream's rotation (?stream=1): after each Arena game ends, if Battleground's stream game is
 // live, the stream shows it for one segment, then goes back to the Arena. A segment ends when that game
 // ends, after SEGMENT_MIN minutes, or after IDLE_MIN minutes with no new turn, whichever comes first.
-// With no live Battleground game (between games, an outage, a fog game) the stream stays on the Arena. A
-// Battleground fog game is never featured: nobody can spectate it outside Battleground's own stream. (The
-// Arena's own bot games, fog or not, aren't affected: this is only about Battleground segments.)
+// With no live Battleground game (between games, an outage, a fog game still being played) the stream stays on
+// the Arena. Nobody can spectate a fog game while it's played; Battleground shows fog games as replays once
+// they're over, and so may the stream, whole, but only when the relay itself has AWBW's word that the game is
+// over (its board says "fog_replay"). (The Arena's own bot games, fog or not, aren't affected.)
 // The Arena page (arena-market.js) starts a segment and the Battleground page (bg-stream.js) ends it,
 // each by going to the other page's ?stream=1 address. Pure functions here (tests/stream-rotation.test.mjs).
 //
@@ -51,12 +52,14 @@ export function bgLive(state, board, idleMs = IDLE_MIN * 60000, late = null) {
   const g = state?.game?.game_id;
   if (!g) return { live: false, why: 'no game featured' };
   if (state.market?.status !== 'open') return { live: false, why: 'no open market' };
-  if (bgFog(state, board, late)) return { live: false, why: 'fog game' };
+  // A fog game: only a finished one, by the relay's own check (fog_replay on its boards, live and delayed).
+  const replay = !!(board?.fog_replay && (!late || late.fog_replay));
+  if (bgFog(state, board, late) && !replay) return { live: false, why: 'fog game' };
   if (!board || board.none || String(board.game) !== String(g)) return { live: false, why: 'no board for the game yet' };
   if (board.over) return { live: false, why: 'game over' };
   if (board.age != null && board.age * 1000 > idleMs) return { live: false, why: 'no move lately' };
   if (late && (late.none || String(late.game) !== String(g) || late.over)) return { live: false, why: 'the delayed view is not on this game yet' };
-  return { live: true, game: String(g), market: state.market.id };
+  return { live: true, game: String(g), market: state.market.id, ...(replay ? { fogReplay: true } : {}) };
 }
 
 // Battleground's state with a fog game's board figures cut to what a spectator sees (the relay does the
@@ -65,7 +68,7 @@ const FOG_STATS = ['gameId', 'day', 'fog', 'currentTurnPid', 'historyTurns', 'ma
 const FOG_PLAYER = ['pid', 'username', 'order', 'team', 'coId', 'countriesId', 'eliminated', 'coPower', 'coMaxPower', 'coMaxSpower', 'coPowerOn', 'turnClock'];
 const pick = (o, keys) => Object.fromEntries(keys.filter((k) => o && k in o).map((k) => [k, o[k]]));
 export function fogSafe(st) {
-  if (!st?.stats?.fog) return st;
+  if (!st?.stats?.fog || st.fog_replay) return st;   // fog_replay: the relay has AWBW's word the game is over
   return { ...st, stats: { ...pick(st.stats, FOG_STATS), players: (st.stats.players || []).map((p) => pick(p, FOG_PLAYER)) } };
 }
 

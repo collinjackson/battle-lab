@@ -729,6 +729,14 @@ class Hub:
         pick = w.current or w.finished
         if not pick:
             return
+        # A finished game (AWBW's GameOver is in: Battleground replays it): the turn Battleground is on
+        # (its turn count), not the last one, so the result isn't shown before Battleground gets there.
+        last = w.finished[0] if w.over and w.finished and not w.current else None
+        t = self.target
+        if last is not None and t and str(t[0]) == str(w.gid):
+            k = min(max(int(t[1] or 0), 0), last)
+            if k in w.turns:
+                pick = (k, w.turns[k])
         n, data = pick
         try:
             sb = await asyncio.get_running_loop().run_in_executor(None, storyboard, data)
@@ -743,14 +751,19 @@ class Hub:
             sb["own"] = True
         if pick is w.current and data is w.current[1]:
             sb["live"] = True
-        if w.over:
+        if w.over and (last is None or n == last):
             o = w.over
             sb["over"] = {"winners": o.get("winners") or [], "losers": o.get("losers") or [], "message": o.get("message")}
         fog = getattr(w, "fog", False) or bool((sb.get("start") or {}).get("fog")) or bool((self.target or (0, 0, False))[2]) \
             or live_games.is_fog(data)
         if fog:
             w.fog = True
-            sb = fogged(sb)
+            if w.over and w.finished:
+                # AWBW says the game is over (its GameOver record, fetched by the relay): nothing is hidden
+                # any more, so the whole board, every unit, marked as a fog game's replay.
+                sb["fog_replay"] = True
+            else:
+                sb = fogged(sb)   # a fog game still being played: only what a spectator sees
         b = self.board
         if (b.get("game"), b.get("turn"), len(b.get("steps") or []), bool(b.get("over"))) == (sb["game"], n, len(sb.get("steps") or []), bool(sb.get("over"))):
             return
@@ -928,9 +941,19 @@ STREAM_MODE_TTL = 90
 STREAM_MODE = {"mode": "arena"}
 
 
+def fog_finished(hub, game):
+    """Whether the relay itself has AWBW's GameOver for game `game` (its walker reached the final turn):
+    a finished fog game hides nothing, so it may be shown whole and featured."""
+    w = hub.walker if hub else None
+    return bool(w and str(w.gid) == str(game) and w.over and w.finished)
+
+
 def bg_fog(hub, game):
-    """Whether Battleground's game `game` is a fog game, by anything the relay has that says so (its
-    feed's stats or market, or the relay's board). Battleground fog games are never on the stream."""
+    """Whether Battleground's game `game` is a fog game still being played, by anything the relay has that
+    says so (its feed's stats or market, or the relay's board). Those are never on the stream; a finished
+    fog game (fog_finished, the relay's own check) is."""
+    if fog_finished(hub, game):
+        return False
     got = delayed(hub.hist_state, 0) if hub else None
     st = got[1] if got else {}
     if str((st.get("game") or {}).get("game_id")) == str(game) and \
@@ -1253,8 +1276,12 @@ async def bg_state_json(r):
     if not got:
         return json_resp({"delay": delay_of(r)})
     cfg = await stream_config(r.app["hub"])
-    # A fog game: Battleground's board figures (funds, units, army value, properties) cut to what a spectator sees.
-    return json_resp({**fog_view.bg_state(got[1]), "delay": delay_of(r), "skip": skipped(got[1], cfg["skip"])})
+    # A fog game: Battleground's board figures (funds, units, army value, properties) cut to what a spectator
+    # sees, unless the relay has AWBW's word that it's over ("fog_replay": nothing hidden any more).
+    st, gid = got[1], ((got[1].get("game") or {}).get("game_id"))
+    if (st.get("stats") or {}).get("fog") and fog_finished(r.app["hub"], gid):
+        return json_resp({**st, "fog_replay": True, "delay": delay_of(r), "skip": skipped(st, cfg["skip"])})
+    return json_resp({**fog_view.bg_state(st), "delay": delay_of(r), "skip": skipped(st, cfg["skip"])})
 
 
 def EXHIBITION_ONLY_ENV():
