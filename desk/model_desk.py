@@ -218,9 +218,8 @@ def co_name(co_id):
 # /bg-state.json; cut here too, so a seat never reads them whatever the relay sends).
 FOG_HIDDEN = ("funds", "income", "unitCount", "armyValue", "properties", "incomeProperties", "hqCapture")
 FOG_NOTE = ("This is a fog-of-war game, so you have partial information: only what an AWBW spectator sees. That is the map, "
-            "each HQ and who holds it, the day, the weather, whose turn it is and the COs' power meters, plus any units and "
-            "properties listed below as seen. Funds, unit counts and everything out of sight are hidden from you, and you must "
-            "not claim to know them. Pick from what you can see and the odds.")
+            "each HQ and who holds it, the day, the weather, whose turn it is and the COs' power meters. No units, no funds and "
+            "no property counts are visible to you, and you must not claim to know them. Pick from what you can see and the odds.")
 
 
 def fog_board_lines(board):
@@ -229,30 +228,13 @@ def fog_board_lines(board):
         return []
     s = board.get("start") or {}
     names = board.get("names") or {}
-    who = lambda pid: names.get(str(pid), str(pid))
-    sight = {tuple(t) for t in board.get("sight") or [] if isinstance(t, list) and len(t) == 2}
-    hqs = [f"{who(b[2].get('owner'))} at ({b[0]}, {b[1]})" for b in s.get("buildings") or []
-           if isinstance(b, list) and len(b) == 3 and b[2].get("owner") is not None and (b[0], b[1]) not in sight]
+    hqs = [f"{names.get(str(b[2].get('owner')), b[2].get('owner'))} at ({b[0]}, {b[1]})"
+           for b in s.get("buildings") or [] if isinstance(b, list) and len(b) == 3 and b[2].get("owner") is not None]
     wx = {"C": "clear", "R": "rain", "S": "snow"}.get(s.get("weather"), s.get("weather"))
-    seen = f"{len(sight)} tiles that every player can see" if sight else "no tile (every tile in fog)"
-    out = [f"Board as a spectator sees it: day {board.get('day')}, {who(board.get('player'))} to move, "
-           f"weather {wx}, a {s.get('width')}x{s.get('height')} map; a spectator sees {seen}."]
+    out = [f"Board as a spectator sees it: day {board.get('day')}, {names.get(str(board.get('player')), 'someone')} to move, "
+           f"weather {wx}, a {s.get('width')}x{s.get('height')} map, every tile in fog, no units visible."]
     if hqs:
         out.append("  HQs: " + "; ".join(hqs))
-    props = [f"({b[0]}, {b[1]}) {who(b[2].get('owner')) if b[2].get('owner') is not None else 'neutral'}"
-             + (f", being captured ({b[2].get('capture')} left)" if (b[2].get("capture") or 20) < 20 else "")
-             for b in s.get("buildings") or [] if isinstance(b, list) and len(b) == 3 and (b[0], b[1]) in sight]
-    if props:
-        out.append("  Properties in sight: " + "; ".join(props))
-    units = [u for u in (s.get("units") or {}).values() if isinstance(u, dict)]
-    def hp(u):
-        h = u.get("hp") or {}
-        return "?" if h.get("lo") != h.get("hi") and h.get("hi", 0) - h.get("lo", 0) > 10 else str(round((h.get("hi") or 0) / 10))
-    if units:
-        out.append("  Units in sight: " + "; ".join(f"{who(u.get('owner'))} {u.get('kind')} at ({u.get('x')}, {u.get('y')}) {hp(u)} HP"
-                                                       for u in sorted(units, key=lambda u: (str(u.get("owner")), u.get("y", 0), u.get("x", 0)))))
-    else:
-        out.append("  No units in sight.")
     return out
 
 

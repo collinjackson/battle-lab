@@ -138,17 +138,7 @@ def test_fog_game_picks_see_only_the_spectators_board(monkeypatch, tmp_path):
     md.round_("k", {"market": m, "game": {"game_id": "9"}, "stats": stats, "board": board}, [], md.Budget(), False, venue="show")
     (user,) = asked
     assert "fog-of-war game" in user and "partial information" in user
-    assert "every tile in fog" in user and "No units in sight." in user and "Ann at (0, 0)" in user and "Bo at (1, 2)" in user
+    assert "every tile in fog, no units visible" in user and "Ann at (0, 0)" in user and "Bo at (1, 2)" in user
     assert "CO Max" in user and "power meter 3000" in user
     for hidden in ("61234", "9123", "54321", "99123", "12345", "funds 6", "units 17", "properties 13"):
         assert hidden not in user, hidden
-
-
-def test_fog_briefing_lists_only_the_boards_units_and_properties_in_sight():
-    board = {"fogged": True, "day": 7, "player": 1, "names": {"1": "Ann", "2": "Bo"}, "sight": [[1, 0], [1, 1]], "steps": [],
-             "start": {"width": 4, "height": 3, "weather": "C", "fog": True,
-                       "units": {"5": {"kind": "Tank", "owner": 2, "x": 1, "y": 0, "hp": {"lo": 70, "hi": 70}}},
-                       "buildings": [[1, 1, {"owner": 2, "terrain": 172, "capture": 10}], [0, 0, {"owner": 1, "terrain": 153, "capture": 20}]]}}
-    text = "\n".join(md.fog_board_lines(board))
-    assert "2 tiles that every player can see" in text and "Bo Tank at (1, 0) 7 HP" in text
-    assert "(1, 1) Bo, being captured (10 left)" in text and "HQs: Ann at (0, 0)" in text
