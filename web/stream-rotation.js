@@ -1,9 +1,9 @@
 // The 24/7 stream's rotation (?stream=1): after each Arena game ends, if Battleground's stream game is
 // live, the stream shows it for one segment, then goes back to the Arena. A segment ends when that game
 // ends, after SEGMENT_MIN minutes, or after IDLE_MIN minutes with no new turn, whichever comes first.
-// With no live Battleground game (between games, an outage) the stream stays on the Arena. A fog game is shown
-// only as an AWBW spectator sees it: the relay's fogged board (server/fog_view.py: the map shaded, HQs, no
-// units), with Battleground's figures cut the same way (fogSafe); without that board it isn't shown.
+// With no live Battleground game (between games, an outage, a fog game) the stream stays on the Arena. A
+// Battleground fog game is never featured: nobody can spectate it outside Battleground's own stream. (The
+// Arena's own bot games, fog or not, aren't affected: this is only about Battleground segments.)
 // The Arena page (arena-market.js) starts a segment and the Battleground page (bg-stream.js) ends it,
 // each by going to the other page's ?stream=1 address. Pure functions here (tests/stream-rotation.test.mjs).
 //
@@ -39,28 +39,24 @@ function carry(search, extra) {
 export const bgUrl = (search, now, after) => '/battleground?' + carry(search, { seg: now, ...(after != null ? { after } : {}) });
 export const arenaUrl = (search) => '/arena?' + carry(search, {});
 
-// A board of a fog game that shows only what an AWBW spectator sees: the relay's fogged board (no units, no
-// steps, every tile shaded).
-export const spectatorBoard = (b) => !!(b && b.fogged && b.start?.fog && Array.isArray(b.sight) && !b.sight.length
-  && !Object.keys(b.start.units ?? {}).length && !(b.steps ?? []).length);
+// Whether a Battleground game is a fog game, by anything that says so: Battleground's feed (stats, market),
+// or the relay's board ({"fog": true}, a fogged spectator board, or a start with fog).
+export const bgFog = (state, ...boards) => !!(state?.stats?.fog || state?.market?.metadata?.fog
+  || boards.some((b) => b && (b.fog || b.fogged || b.start?.fog)));
 
 // Whether Battleground's stream game is live: Battleground's feed names a game with
-// its market open, the relay's board is that game (not over; a fog game's only as a spectator sees it), and
-// it moved in the last idle window. fog: true for a fog game, so the segment says so.
+// its market open, the relay's board is that game (not fog, not over), and it moved in the last idle window.
 // late: the relay's board as it was the stream's delay ago (null without a delay): it must be this game too.
 export function bgLive(state, board, idleMs = IDLE_MIN * 60000, late = null) {
   const g = state?.game?.game_id;
   if (!g) return { live: false, why: 'no game featured' };
   if (state.market?.status !== 'open') return { live: false, why: 'no open market' };
-  if (board?.fog) return { live: false, why: 'fog game with no spectator board' };
+  if (bgFog(state, board, late)) return { live: false, why: 'fog game' };
   if (!board || board.none || String(board.game) !== String(g)) return { live: false, why: 'no board for the game yet' };
-  const fog = !!(state.stats?.fog || board.fogged || board.start?.fog || state.market?.metadata?.fog);
-  if (fog && !spectatorBoard(board)) return { live: false, why: 'fog game with no spectator board' };
   if (board.over) return { live: false, why: 'game over' };
   if (board.age != null && board.age * 1000 > idleMs) return { live: false, why: 'no move lately' };
   if (late && (late.none || String(late.game) !== String(g) || late.over)) return { live: false, why: 'the delayed view is not on this game yet' };
-  if (fog && !spectatorBoard(late ?? board)) return { live: false, why: 'the delayed view is not a spectator board yet' };
-  return { live: true, game: String(g), market: state.market.id, ...(fog ? { fog: true } : {}) };
+  return { live: true, game: String(g), market: state.market.id };
 }
 
 // Battleground's state with a fog game's board figures cut to what a spectator sees (the relay does the
@@ -92,9 +88,11 @@ export function switchedOff(cfg, test = false) {
 export const segmentStopped = (cfg, test = false) => (!cfg ? null : cfg.skip ? 'a player the stream never features' : !cfg.battleground && !test ? 'switched off' : null);
 
 // Why the Battleground segment should end now, or null to stay. s: {start, lastTurnAt, game (the
-// segment's), boardGame, over, overAt, featured (the game Battleground features now),
+// segment's), boardGame, over, overAt, fog (a fog game: Battleground's feed or the relay says so),
+// featured (the game Battleground features now),
 // lostAt (when the page last lost both feeds, null while connected)}.
 export function segmentEnd(s, now, segMs = SEGMENT_MIN * 60000, idleMs = IDLE_MIN * 60000) {
+  if (s.fog) return 'fog game';   // a Battleground fog game is never shown: straight back to the Arena
   if (now - s.start >= segMs) return 'segment time';
   if (s.over && now - (s.overAt ?? now) >= OVER_MS) return 'game over';
   if (!s.over && now - (s.lastTurnAt ?? s.start) >= idleMs) return 'no new turn';

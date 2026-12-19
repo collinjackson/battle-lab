@@ -17,7 +17,9 @@ How Battle Lab's server works. For deploying it, see [deploy.md](deploy.md).
   AWBW spectator sees it (the map with every tile shaded, HQs and their owners, no units, no
   funds, other properties neutral; built from a whitelist and checked again before it goes out),
   and Battleground's board figures for the game are cut the same way in `/bg-state.json`. AWBW's
-  live feed isn't followed for a fog game: one replay-API request a turn.
+  live feed isn't followed for a fog game: one replay-API request a turn. That's defense in depth:
+  pages don't show a Battleground fog game's board at all, and the stream never features one
+  (`/stream-mode` refuses it).
 - With `TURN_CARDS` (a turn-card service's URL) and `TURN_CARD_TOKEN` set, it also asks that
   service for live commentary as each turn is played, a few moves at a time, and sends the board
   out 15 s later (`BOARD_DELAY`) so each line is ready when the board reaches its move. Fog-of-war

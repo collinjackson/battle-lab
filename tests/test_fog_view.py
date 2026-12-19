@@ -176,3 +176,58 @@ def test_bg_state_of_a_fog_game_keeps_only_what_a_spectator_sees(tmp_path):
             plain = copy.deepcopy(BG_FOG); plain["stats"]["fog"] = False
             assert fog_view.bg_state(plain) is plain                          # a game without fog: as it was
     asyncio.run(run())
+
+
+def test_a_battleground_fog_game_never_makes_the_stream_battleground(tmp_path):
+    """Battleground fog games are never featured: a beacon for one is refused and the stream reads as the Arena,
+    whether the feed says fog or only the relay's board does."""
+    from aiohttp.test_utils import TestClient, TestServer
+
+    async def run():
+        a = appmod.make_app(store=appmod.LocalStore(tmp_path), background=False)
+        async with TestClient(TestServer(a)) as c:
+            hub = a["hub"]
+            appmod.remember(hub.hist_state, copy.deepcopy(BG_FOG), time.time(), same=lambda x, y: True, every=4)
+            r = await c.post("/stream-mode", data=json.dumps({"mode": "battleground", "game": "1770001", "market": 5, "delay": 300}))
+            assert r.status == 409
+            assert (await (await c.get("/stream-mode.json")).json()) == {"mode": "arena"}
+            # Not fog per the feed, but the relay's board is a fog game's: still never.
+            plain = copy.deepcopy(BG_FOG); plain["stats"]["fog"] = False; plain["market"]["metadata"] = {}
+            appmod.remember(hub.hist_state, plain, time.time(), same=lambda x, y: False)
+            hub.board = {"game": 1770001, "turn": 3, "fog": True}
+            assert (await c.post("/stream-mode", data=json.dumps({"mode": "battleground", "game": "1770001"}))).status == 409
+            hub.board = fog_view.spectator_board({**full_storyboard(), "game": 1770001}, TABLE)
+            assert (await c.post("/stream-mode", data=json.dumps({"mode": "battleground", "game": "1770001"}))).status == 409
+            assert (await (await c.get("/stream-mode.json")).json()) == {"mode": "arena"}
+            # A game without fog still can.
+            hub.board = {"game": 1770001, "turn": 3, "start": {"fog": False}}
+            assert (await c.post("/stream-mode", data=json.dumps({"mode": "battleground", "game": "1770001"}))).status == 204
+            assert (await (await c.get("/stream-mode.json")).json())["mode"] == "battleground"
+            # A segment already running ends when the game turns out to be fog.
+            hub.board = {"game": 1770001, "turn": 4, "fog": True}
+            assert (await (await c.get("/stream-mode.json")).json()) == {"mode": "arena"}
+        appmod.STREAM_MODE.clear(); appmod.STREAM_MODE["mode"] = "arena"
+    asyncio.run(run())
+
+
+def test_an_arena_fog_game_streams_as_before(tmp_path):
+    """The Arena's own bot games, fog or not, are untouched by the Battleground fog rules: every unit goes out."""
+    from aiohttp.test_utils import TestClient, TestServer
+
+    async def run():
+        a = appmod.make_app(store=appmod.LocalStore(tmp_path), background=False)
+        async with TestClient(TestServer(a)) as c:
+            hub = a["hub"]
+            ws = await c.ws_connect("/ws")
+            while json.loads((await ws.receive()).data)["type"] != "awbw":
+                pass
+            arena = {**full_storyboard(), "game": "arena-77", "turn": 3}
+            arena.pop("secret_extra")
+            await hub.exhibition_data(json.dumps({"type": "board", "board": arena}))
+            msg = json.loads((await ws.receive()).data)
+            assert msg["type"] == "exhibition" and msg["board"]["start"]["fog"] and len(msg["board"]["start"]["units"]) == 3
+            assert len(msg["board"]["steps"]) == 3 and "fogged" not in msg["board"]
+            ex = await (await c.get("/exhibition.json")).json()
+            assert len(ex["start"]["units"]) == 3 and "99123" in json.dumps(ex)
+            await ws.close()
+    asyncio.run(run())

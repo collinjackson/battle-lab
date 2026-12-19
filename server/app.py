@@ -47,7 +47,8 @@
   POST /stream-mode   the stream page says what it shows ({"mode": "battleground", "game", "market", "delay"}), sent
                       every 30 s while it shows Battleground; GET /stream-mode.json reads it back ({"mode":
                       "arena"} once no beacon came for 90 s). The model desk posts Battleground bets in the
-                      stream's chat only then. Anyone can send one: it gates a chat line, nothing more
+                      stream's chat only then. Anyone can send one: it gates a chat line, nothing more. A Battleground
+                      fog game is refused (409) and never reads as "battleground"
   GET  /board.json?delay=S, /bg-state.json?delay=S  the board, and Battleground's state, as they were S s
                       ago (up to 600): the stream's Battleground view runs behind, like Battleground's own stream.
                       A fog game's state has its board figures cut to what a spectator sees (fog_view.bg_state)
@@ -927,10 +928,22 @@ STREAM_MODE_TTL = 90
 STREAM_MODE = {"mode": "arena"}
 
 
-def stream_mode_now(now=None):
+def bg_fog(hub, game):
+    """Whether Battleground's game `game` is a fog game, by anything the relay has that says so (its
+    feed's stats or market, or the relay's board). Battleground fog games are never on the stream."""
+    got = delayed(hub.hist_state, 0) if hub else None
+    st = got[1] if got else {}
+    if str((st.get("game") or {}).get("game_id")) == str(game) and \
+            ((st.get("stats") or {}).get("fog") or ((st.get("market") or {}).get("metadata") or {}).get("fog")):
+        return True
+    b = hub.board if hub else {}
+    return str(b.get("game")) == str(game) and bool(b.get("fog") or b.get("fogged") or (b.get("start") or {}).get("fog"))
+
+
+def stream_mode_now(now=None, hub=None):
     m = STREAM_MODE
     now = time.time() if now is None else now
-    if m.get("mode") != "battleground" or now - m.get("at", 0) > STREAM_MODE_TTL:
+    if m.get("mode") != "battleground" or now - m.get("at", 0) > STREAM_MODE_TTL or bg_fog(hub, m.get("game")):
         return {"mode": "arena"}
     return {k: m[k] for k in ("mode", "game", "market", "delay", "since", "at") if k in m}
 
@@ -951,6 +964,9 @@ async def stream_mode_post(r):
     game, market_id, delay = str(d.get("game") or ""), d.get("market"), d.get("delay", 0)
     if not game.isdigit() or not (market_id is None or isinstance(market_id, int)) or not isinstance(delay, (int, float)) or not 0 <= delay <= HIST_S:
         return web.Response(status=400)
+    if bg_fog(r.app["hub"], game):   # a Battleground fog game never makes the stream "battleground"
+        STREAM_MODE.clear(); STREAM_MODE["mode"] = "arena"
+        return web.Response(status=409)
     await bg_time_add(r.app["hub"], game, now)
     since = STREAM_MODE.get("since") if STREAM_MODE.get("game") == game and STREAM_MODE.get("mode") == "battleground" else now
     STREAM_MODE.clear()
@@ -959,7 +975,7 @@ async def stream_mode_post(r):
 
 
 async def stream_mode_json(r):
-    return json_resp(stream_mode_now())
+    return json_resp(stream_mode_now(hub=r.app["hub"]))
 
 
 # Battleground's share of the stream: the segments the beacons say ran ([start, end, game]), kept for a

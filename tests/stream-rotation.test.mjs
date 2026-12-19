@@ -69,25 +69,22 @@ assert.match(switchedOff({ ...on, room: false, share: 0.09 }, true), /cap \(9%\)
 assert.equal(segmentStopped({ ...on, notable: false, room: false }), null);          // a running segment isn't cut for those
 assert.equal(segmentStopped({ ...on, battleground: false }), 'switched off');
 console.log('stream-rotation (rare): ok');
-// Fog: a fog game is shown only through the relay's spectator board (no units, no steps, every tile shaded).
-import { spectatorBoard, fogSafe } from '../web/stream-rotation.js';
+// Fog: a Battleground fog game is never featured, whatever says it's fog, and a segment on one ends at once.
+import { bgFog, fogSafe } from '../web/stream-rotation.js';
 const fogged = { game: 1781971, turn: 18, age: 5, fogged: true, sight: [], steps: [], start: { fog: true, units: {} } };
 const fogSt = { ...st, stats: { fog: true } };
-assert.equal(spectatorBoard(fogged), true);
-assert.deepEqual(bgLive(fogSt, fogged), { live: true, game: '1781971', market: 15400, fog: true });
-assert.equal(bgLive(st, fogged).fog, true);                                           // the board says fog even if the feed doesn't
-assert.equal(bgLive(fogSt, board).live, false);                                       // a fog game's board with everything in it: never
-assert.equal(bgLive(fogSt, { ...fogged, start: { fog: true, units: { 1: { kind: 'Bomber' } } } }).live, false);
-assert.equal(bgLive(fogSt, { ...fogged, steps: [{ type: 'move' }] }).live, false);
-assert.equal(bgLive(fogSt, { ...fogged, sight: [[0, 0]] }).live, false);
-assert.equal(bgLive(fogSt, { game: 1781971, fog: true }).live, false);                // no spectator board yet
-assert.equal(bgLive(fogSt, fogged, IDLE_MIN * MIN, { game: 1781971, turn: 16, start: {} }).live, false);   // the delayed view must be fogged too
-assert.equal(bgLive(fogSt, fogged, IDLE_MIN * MIN, { ...fogged, turn: 16 }).live, true);
-// Battleground's figures for a fog game: only what a spectator sees.
-const bgFog = { market: { id: 1 }, stats: { fog: true, day: 7, currentTurnPid: '1', players: [{ pid: '1', username: 'Ann', funds: 6000, income: 9000,
+assert.equal(bgLive(fogSt, fogged).live, false);
+assert.equal(bgLive(st, fogged).live, false);                                         // the relay's board says fog, the feed doesn't
+assert.equal(bgLive(st, { ...board, start: { fog: true } }).live, false);
+assert.equal(bgLive({ ...st, market: { ...st.market, metadata: { fog: true } } }, board).live, false);
+assert.equal(bgLive(st, board, IDLE_MIN * MIN, { ...fogged, turn: 16 }).live, false);  // the delayed view says fog
+assert.equal(bgLive(fogSt, fogged).why, 'fog game');
+assert.equal(bgFog(st, board), false);
+assert.equal(segmentEnd({ ...seg, fog: true }, t0 + 1000), 'fog game');
+// Battleground's figures for a fog game: only what a spectator sees (defense in depth).
+const bgFogSt = { market: { id: 1 }, stats: { fog: true, day: 7, currentTurnPid: '1', players: [{ pid: '1', username: 'Ann', funds: 6000, income: 9000,
   unitCount: 11, armyValue: 54000, properties: 9, coId: 7, countriesId: 5, coPower: 3, coMaxPower: 9, turnClock: 900 }] } };
-const safe = fogSafe(bgFog);
+const safe = fogSafe(bgFogSt);
 assert.deepEqual(Object.keys(safe.stats.players[0]).sort(), ['coId', 'coMaxPower', 'coPower', 'countriesId', 'pid', 'turnClock', 'username']);
-assert.equal(safe.stats.day, 7);
 assert.equal(fogSafe(st), st);
 console.log('stream-rotation (fog): ok');

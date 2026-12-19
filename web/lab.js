@@ -644,10 +644,10 @@ function showBoard(doc, age = doc?.age ?? null) {
   view.querySelectorAll('iframe.leaving').forEach((x) => x.remove());
   const old = view.querySelector('iframe');
   if (old) old.classList.add('leaving');
-  if (!doc || doc.none || doc.fog) {
+  if (!doc || doc.none || doc.fog || (!EXHIB && doc.fogged)) {   // a Battleground fog game: never shown (the Arena's fog games are)
     old?.remove();
     $('boardmsg').hidden = false;
-    $('boardmsg').textContent = doc?.fog ? 'Fog of war: Battle Lab shows a fog game only as a spectator sees it, and that view isn’t ready. Watch it on the stream (AWBW Battleground, above).' : EXHIB ? 'Waiting for the next bot game…' : (own || state?.game?.game_id) ? `Loading game #${own ?? state.game.game_id}…` : 'Loading the board…';   // the relay follows each move live: this only shows while it loads a game
+    $('boardmsg').textContent = doc?.fog || doc?.fogged ? 'Fog of war: the board stays hidden while the game is on. Watch it on the stream (AWBW Battleground, above).' : EXHIB ? 'Waiting for the next bot game…' : (own || state?.game?.game_id) ? `Loading game #${own ?? state.game.game_id}…` : 'Loading the board…';   // the relay follows each move live: this only shows while it loads a game
     return;
   }
   $('boardmsg').hidden = true;
