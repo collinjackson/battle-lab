@@ -19,8 +19,10 @@ def test_reporter_posts_only_on_battleground_once_caught_up_one_a_minute():
     mode = {"mode": "arena"}
     said = []
 
+    cfg = {"battleground": True, "skip": False}
+
     def get(url):
-        return mode if url.endswith("/stream-mode.json") else list(feed)
+        return mode if url.endswith("/stream-mode.json") else cfg if url.endswith("/stream-config.json") else list(feed)
 
     r = md.BgReporter("trader", "https://feed.example/x", said.append, clock=lambda: now[0], get=get)
     assert r.tick() is None and r.seen == {"o0"}             # what was there at start is old news
@@ -39,6 +41,10 @@ def test_reporter_posts_only_on_battleground_once_caught_up_one_a_minute():
     now[0] = 1175
     assert r.tick() == "trader: sold its Alice shares at 42%"   # market 8's bet was skipped
     assert said == ["trader: 299 gold on Alice at 42% (its read: 66%)", "trader: sold its Alice shares at 42%"]
+    cfg["battleground"] = False                               # the relay's switch off: nothing, whatever the beacon says
+    feed += [order(5, 1180)]
+    now[0] = 1300
+    assert r.tick() is None and not r.queue
 
 
 def test_battleground_reasons_stay_respectful():

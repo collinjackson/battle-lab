@@ -398,6 +398,9 @@ class BgReporter:
         if now - self.checked >= 30:
             self.checked = now
             self.mode = self.get(RELAY + "/stream-mode.json") or {}
+            cfg = self.get(RELAY + "/stream-config.json") or {}
+            if not cfg.get("battleground") or cfg.get("skip"):   # the relay's switch off (a bgtest=1 page still beacons), or a skipped game
+                self.mode = {"mode": "arena"}
             recs = self.get(self.feed) if self.mode.get("mode") == "battleground" or self.seen is None else None
             if isinstance(recs, list):
                 orders = [r for r in recs if r.get("kind") == "order" and r.get("live") is not False and r.get("id")
