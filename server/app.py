@@ -49,6 +49,9 @@
                       stream's chat only then. Anyone can send one: it gates a chat line, nothing more
   GET  /board.json?delay=S, /bg-state.json?delay=S  the board, and Battleground's state, as they were S s
                       ago (up to 600): the stream's Battleground view runs behind, like Battleground's own stream
+  GET  /stream-config.json  {"battleground": whether the stream may show Battleground, "game", "skip": whether
+                      that game has a player the stream never features}: from stream-config.json in STORE
+                      ({"battleground": true, "skip": ["AWBW username", ...]}; off when absent), reread each minute
   GET  /health
 
 Env: PORT (8080), AWBW_REPLAY_BIN (awbw-replay), SEASON (season-1), SEASON_START (14508),
@@ -933,6 +936,51 @@ async def stream_mode_json(r):
     return json_resp(stream_mode_now())
 
 
+# Whether the stream may show Battleground at all, and whose games it never features (live or
+# replay, nor the desk's bets): stream-config.json in the store ({"battleground": false, "skip":
+# ["AWBW username", ...]}), read at most once a minute, so it changes without a deploy. Off when absent.
+# The skip list itself is never served: only whether a given game is skipped.
+STREAM_CONFIG = {"at": 0.0, "doc": {}}
+
+
+async def stream_config(hub):
+    if time.time() - STREAM_CONFIG["at"] > 60:
+        STREAM_CONFIG["at"] = time.time()
+        try:
+            raw = await asyncio.get_running_loop().run_in_executor(None, hub.store.read, "stream-config.json")
+            d = json.loads(raw or "{}")
+            STREAM_CONFIG["doc"] = d if isinstance(d, dict) else {}
+        except Exception as e:
+            log("stream config: unreadable:", e)
+    d = STREAM_CONFIG["doc"]
+    return {"battleground": d.get("battleground") is True,
+            "skip": {str(n).strip().lower() for n in d.get("skip") or [] if str(n).strip()}}
+
+
+def players_of(state):
+    """The AWBW usernames in a Battleground state's game (its market and its board stats)."""
+    m = (state or {}).get("market") or {}
+    names = [p.get("username") for p in (m.get("metadata") or {}).get("players") or []]
+    names += [o.get("name") for o in m.get("outcomes") or []]
+    names += [p.get("username") for p in ((state or {}).get("stats") or {}).get("players") or []]
+    return {str(n).strip().lower() for n in names if n}
+
+
+def skipped(state, skip):
+    return bool(players_of(state) & skip)
+
+
+async def stream_config_json(r):
+    """{"battleground": the stream may show it, "game": Battleground's game now, "skip": that game is
+    one the stream never features}."""
+    hub = r.app["hub"]
+    cfg = await stream_config(hub)
+    got = delayed(hub.hist_state, 0)
+    st = got[1] if got else {}
+    return json_resp({"battleground": cfg["battleground"], "game": ((st.get("game") or {}).get("game_id")),
+                      "skip": skipped(st, cfg["skip"])})
+
+
 async def campaign_run(r):
     """A won campaign run to the leaderboard: replayed by libaw, kept only if it is a win on the
     claimed day (server/campaign_board.py)."""
@@ -979,7 +1027,10 @@ async def bg_state_json(r):
     """Battleground's state as the relay heard it ?delay=S s ago (the stream's delayed view); {} if
     it has none that old."""
     got = delayed(r.app["hub"].hist_state, delay_of(r))
-    return json_resp({**got[1], "delay": delay_of(r)} if got else {"delay": delay_of(r)})
+    if not got:
+        return json_resp({"delay": delay_of(r)})
+    cfg = await stream_config(r.app["hub"])
+    return json_resp({**got[1], "delay": delay_of(r), "skip": skipped(got[1], cfg["skip"])})
 
 
 def EXHIBITION_ONLY_ENV():
@@ -1324,6 +1375,7 @@ def make_app(store=None, background=True):
     app.router.add_route("OPTIONS", "/stream-mode", lambda r: web.Response(status=204))
     app.router.add_get("/stream-mode.json", stream_mode_json)
     app.router.add_get("/bg-state.json", bg_state_json)
+    app.router.add_get("/stream-config.json", stream_config_json)
     app.router.add_post("/campaign/run", campaign_run)
     app.router.add_route("OPTIONS", "/campaign/run", lambda r: web.Response(status=204))
     app.router.add_get("/campaign/board.json", campaign_board_json)

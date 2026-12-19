@@ -515,3 +515,22 @@ def test_delayed_board_and_state(tmp_path):
         appmod.remember(hub.hist_board, {"game": 9, "turn": 3}, now + appmod.HIST_S, same=lambda x, y: False)
         assert len(hub.hist_board) == 1   # older than HIST_S: dropped
     asyncio.run(run())
+
+
+def test_stream_config_off_by_default_and_skip_list(tmp_path):
+    from aiohttp.test_utils import TestClient, TestServer
+
+    async def run():
+        appmod.STREAM_CONFIG.update(at=0.0, doc={})
+        a = appmod.make_app(store=appmod.LocalStore(tmp_path), background=False)
+        hub = a["hub"]
+        st = {"game": {"game_id": "9"}, "market": {"outcomes": [{"name": "Alice"}, {"name": "Bob"}], "metadata": {"players": [{"username": "Alice"}]}}}
+        appmod.remember(hub.hist_state, st, appmod.time.time(), same=lambda x, y: True)
+        async with TestClient(TestServer(a)) as c:
+            assert (await (await c.get("/stream-config.json")).json()) == {"battleground": False, "game": "9", "skip": False}
+            hub.store.write("stream-config.json", json.dumps({"battleground": True, "skip": ["bob "]}))
+            appmod.STREAM_CONFIG["at"] = 0.0
+            d = await (await c.get("/stream-config.json")).json()
+            assert d == {"battleground": True, "game": "9", "skip": True}   # the list itself is never served
+            assert (await (await c.get("/bg-state.json")).json())["skip"] is True
+    asyncio.run(run())

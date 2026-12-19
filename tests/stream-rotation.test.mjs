@@ -51,3 +51,12 @@ assert.equal(params('?stream=1&delay=2.5').delayS, 150);
 assert.equal(params('?stream=1&delay=30').delayS, 600);
 assert.equal(arenaUrl('?stream=1&delay=3'), '/arena?stream=1&delay=3');
 console.log('stream-rotation (delay): ok');
+import { switchedOff } from '../web/stream-rotation.js';
+assert.equal(switchedOff({ battleground: false, skip: false }), 'switched off');
+assert.equal(switchedOff({ battleground: false, skip: false }, true), null);       // bgtest=1
+assert.equal(switchedOff({ battleground: true, skip: true }, true), 'a player the stream never features');
+assert.equal(switchedOff({ battleground: true, skip: false }), null);
+assert.equal(switchedOff(null), 'no stream config');
+assert.equal(params('?stream=1&bgtest=1').test, true);
+assert.equal(arenaUrl('?stream=1&bgtest=1&seg=5'), '/arena?stream=1&bgtest=1');
+console.log('stream-rotation (switch): ok');

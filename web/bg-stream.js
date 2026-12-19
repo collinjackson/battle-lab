@@ -5,7 +5,7 @@
 // While it shows, it tells the relay (POST /stream-mode) so the model desk posts Battleground bets
 // in the stream's chat only then. Nothing here runs outside ?stream=1.
 import { esc, gold, RELAY, COS, meter, portrait, armyOf } from './lab.js';
-import { params, segmentEnd, arenaUrl } from './stream-rotation.js';
+import { params, segmentEnd, arenaUrl, switchedOff } from './stream-rotation.js';
 
 const STREAM = document.documentElement.classList.contains('stream');
 const $ = (id) => document.getElementById(id);
@@ -35,6 +35,7 @@ function onBoard(b) {
 }
 
 function onState(st) {
+  if (st?.skip && !T.left) return leave('a player the stream never features');
   T.state = st;
   T.featured = st?.game?.game_id ?? null;
   if (T.game == null && T.featured) T.game = String(T.featured);
@@ -154,6 +155,12 @@ if (STREAM) {
   setInterval(tick, 1000);
   setInterval(draw, 30000);
   setInterval(beacon, 30000);
+  // The relay's switch (stream-config.json): turned off, or a skipped player's game, ends the segment.
+  const config = () => fetch(RELAY + '/stream-config.json', { cache: 'no-store' }).then((r) => r.json()).then((cfg) => {
+    const off = switchedOff(cfg, P.test);
+    if (off && !T.left) leave(off);
+  }).catch(() => {});
+  config(); setInterval(config, 30000);
   setTimeout(beacon, 3000);
   // Whatever happens on this page, the stream never stays here past the segment and a minute.
   setTimeout(() => { if (!T.left) leave('failsafe'); }, P.segMs - (Date.now() - T.start) + 60000);

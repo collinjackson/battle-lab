@@ -9,7 +9,7 @@
 // the code is kept across the Twitch sign-in, and Bet asks them to check it and approve. API lists
 // the agents approved, to revoke. Trades show "via <agent>" and the bettor's note, as text.
 import { esc, gold, RELAY, COS, meter, portrait } from './lab.js';
-import { params as rotation, bgLive, bgUrl, RESULT_MS } from './stream-rotation.js';
+import { params as rotation, bgLive, bgUrl, switchedOff, RESULT_MS } from './stream-rotation.js';
 
 // The stream's kiosk view (?stream=1). Declared first: the polling below reads it at load.
 const STREAM = document.documentElement.classList.contains('stream');
@@ -749,7 +749,12 @@ function rotate() {
   const R = rotation(location.search), seen = new Set(), loaded = Date.now();
   let back = false;
   try { back = Date.now() - (+sessionStorage.getItem('battle-lab-bg-back') || 0) < 60000; } catch {}
-  const check = (after) => Promise.all([
+  const check = (after) => fetch(RELAY + '/stream-config.json', { cache: 'no-store' }).then((r) => r.json()).catch(() => null).then((cfg) => {
+    const off = switchedOff(cfg, R.test);
+    if (off) { console.info('battle-lab: stream: Battleground not shown:', off); return false; }
+    return live(after);
+  });
+  const live = (after) => Promise.all([
     fetch('https://api.awbwbg.otw.gg/v1/state', { cache: 'no-store' }).then((r) => r.json()),
     fetch(RELAY + '/board.json', { cache: 'no-store' }).then((r) => r.json()),
     R.delayS ? fetch(RELAY + '/board.json?delay=' + R.delayS, { cache: 'no-store' }).then((r) => r.json()) : null,

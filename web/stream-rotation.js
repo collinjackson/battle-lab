@@ -6,7 +6,11 @@
 // each by going to the other page's ?stream=1 address. Pure functions here (tests/stream-rotation.test.mjs).
 //
 // Test hooks, in the address: segmin=N and idlemin=N (minutes, decimals allowed) shorten the segment;
-// rotate=now goes to Battleground as soon as the Arena page finds it live, without waiting for a game to end.
+// rotate=now goes to Battleground as soon as the Arena page finds it live, without waiting for a game to end;
+// bgtest=1 turns Battleground segments on in this browser while the relay's switch is off.
+//
+// The switch: Battleground segments run only when the relay's stream-config.json (in its store) says
+// {"battleground": true}; it's off when absent. Its "skip" list names AWBW players whose games are never shown.
 export const SEGMENT_MIN = 30;
 export const IDLE_MIN = 10;
 export const RESULT_MS = 27000;   // after an Arena game's end: its result card has the screen for 25 s
@@ -14,13 +18,13 @@ export const OVER_MS = 20000;     // after a Battleground game's end: its game-o
 // The live view runs this far behind (minutes; ?delay=N, 0 to 10): Battleground's own Twitch stream lags
 // AWBW by minutes, and ours mustn't show a move before theirs does. The relay keeps 10 minutes of boards.
 export const DELAY_MIN = 5;
-const KEPT = ['segmin', 'idlemin', 'fast', 'delay'];   // carried between the two pages (rotate=now isn't: it would loop)
+const KEPT = ['segmin', 'idlemin', 'fast', 'delay', 'bgtest'];   // carried between the two pages (rotate=now isn't: it would loop)
 
 export function params(search) {
   const q = new URLSearchParams(search);
   const min = (k, d) => { const v = Number(q.get(k)); return v > 0 ? v : d; };
   return { segMs: min('segmin', SEGMENT_MIN) * 60000, idleMs: min('idlemin', IDLE_MIN) * 60000,
-    rotateNow: q.get('rotate') === 'now', start: Number(q.get('seg')) || null, after: q.get('after'),
+    rotateNow: q.get('rotate') === 'now', test: q.get('bgtest') === '1', start: Number(q.get('seg')) || null, after: q.get('after'),
     delayS: Math.round(Math.min(10, q.has('delay') && Number(q.get('delay')) >= 0 ? Number(q.get('delay')) : DELAY_MIN) * 60) };
 }
 
@@ -46,6 +50,15 @@ export function bgLive(state, board, idleMs = IDLE_MIN * 60000, late = null) {
   if (board.age != null && board.age * 1000 > idleMs) return { live: false, why: 'no move lately' };
   if (late && (late.none || String(late.game) !== String(g) || late.over)) return { live: false, why: 'the delayed view is not on this game yet' };
   return { live: true, game: String(g), market: state.market.id };
+}
+
+// Whether the relay's switch (GET /stream-config.json) lets the stream show Battleground's game now: null
+// if so, else why not. test: this browser's bgtest=1.
+export function switchedOff(cfg, test = false) {
+  if (!cfg) return 'no stream config';
+  if (cfg.skip) return 'a player the stream never features';
+  if (!cfg.battleground && !test) return 'switched off';
+  return null;
 }
 
 // Why the Battleground segment should end now, or null to stay. s: {start, lastTurnAt, game (the
