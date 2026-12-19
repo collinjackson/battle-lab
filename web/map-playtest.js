@@ -1,0 +1,180 @@
+// The map playtest page (/maps/playtest; server/playtest.py). Without ?id: the request form (Twitch
+// sign-in needed). With ?id=ID: that playtest, queued, running or finished, with its report. The API
+// is on this site's own address (/playtest/api/..., passed to the relay), so the sign-in cookie is ours.
+const $ = (id) => document.getElementById(id);
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter((k) => k != null && k !== '')); return e; };
+const q = new URLSearchParams(location.search);
+const API = '/playtest/api';
+const NS = 'http://www.w3.org/2000/svg';
+const svg = (tag, attrs = {}) => { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
+const num = (n) => Math.round(n).toLocaleString();
+const pct = (x) => `${Math.round(x * 100)}%`;
+const when = (t) => (t ? new Date(t * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '');
+
+async function getJSON(url, opts) {
+  const r = await fetch(url, { cache: 'no-store', credentials: 'same-origin', ...opts });
+  let d = null; try { d = await r.json(); } catch {}
+  return { ok: r.ok, status: r.status, d: d ?? {} };
+}
+
+// ---------- the request form ----------
+async function requestPage() {
+  $('request').hidden = false;
+  const { d: me } = await getJSON(`${API}/me`);
+  document.querySelector('.caveat-text').textContent = me.caveat || "Bots don't play like humans: treat this as a first look at balance, not a verdict.";
+  for (const name of ['co1', 'co2']) {
+    const s = document.querySelector(`select[name=${name}]`);
+    for (const c of me.cos ?? ['Andy']) s.append(el('option', { value: c, textContent: c, selected: c === 'Andy' }));
+  }
+  const back = encodeURIComponent('/maps/playtest');
+  const fs = $('fs'), who = $('who'), note = $('formnote');
+  if (q.get('signin') === 'failed') $('formerr').textContent = 'Twitch sign-in didn’t go through. Try again.';
+  if (!me.signin_ready) {
+    fs.disabled = true; note.hidden = false;
+    note.textContent = 'Requests open soon: Twitch sign-in is being set up. Results of playtests already run stay public.';
+    who.textContent = '';
+  } else if (!me.user) {
+    fs.disabled = true;
+    who.replaceChildren(el('a', { className: 'btn go', href: `/auth/twitch/start?back=${back}`, textContent: 'Sign in with Twitch to request a playtest' }));
+  } else {
+    const out = el('button', { className: 'btn', type: 'button', textContent: 'Sign out' });
+    out.onclick = async () => { await fetch('/auth/logout', { method: 'POST', credentials: 'same-origin' }); location.reload(); };
+    who.replaceChildren(`Signed in as ${me.user.login} `, out);
+    $('left').textContent = `${me.left_today} of ${me.daily} left today · ${me.waiting} of ${me.cap} in the queue`;
+    if (!me.left_today) { fs.disabled = true; note.hidden = false; note.textContent = 'You’ve used today’s playtests. Come back tomorrow (UTC).'; }
+  }
+  $('form').onsubmit = async (e) => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    $('formerr').textContent = ''; $('go').disabled = true; $('go').textContent = 'Checking the map…';
+    const { ok, d } = await getJSON(`${API}/new`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ map: f.get('map'), cos: [f.get('co1'), f.get('co2')], games: Number(f.get('games')) }) });
+    if (ok && d.id) { location.href = `/maps/playtest?id=${d.id}`; return; }
+    $('formerr').textContent = d.error || 'Something went wrong. Try again.';
+    $('go').disabled = false; $('go').textContent = 'Start playtest';
+  };
+}
+
+// ---------- a playtest ----------
+const seatName = (p, i) => p.map?.armies?.[i]?.country || `Seat ${i + 1}`;
+
+function lineChart(title, days, series, fmt, names) {
+  const W = 400, H = 190, L = 44, R = 14, T = 10, B = 26;
+  const box = el('div', { className: 'chart' }, el('h4', { textContent: title }));
+  const legend = el('div', { className: 'legend' });
+  names.forEach((n, i) => legend.append(el('span', {}, Object.assign(el('i'), { style: `background:var(--seat${i + 1})` }), n)));
+  box.append(legend);
+  const all = series.flat().filter((v) => v != null);
+  // A round top and step for the axis: 1, 2 or 5 times a power of ten, four or five steps.
+  const raw = Math.max(1, ...all) / 4, mag = 10 ** Math.floor(Math.log10(raw));
+  const tick = [1, 2, 5, 10].map((m) => m * mag).find((t) => t >= raw);
+  const max = Math.ceil(Math.max(1, ...all) / tick) * tick;
+  const x = (i) => L + (days.length < 2 ? 0 : (i / (days.length - 1)) * (W - L - R));
+  const y = (v) => T + (1 - v / max) * (H - T - B);
+  const s = svg('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `${title} by day for ${names.join(' and ')}` });
+  for (let v = 0; v <= max + 1e-9; v += tick) {
+    const yy = y(v);
+    s.append(svg('line', { x1: L, x2: W - R, y1: yy, y2: yy, class: 'grid' }));
+    const t = svg('text', { x: L - 6, y: yy + 4, 'text-anchor': 'end' }); t.textContent = fmt(v); s.append(t);
+  }
+  const step = Math.max(1, Math.ceil(days.length / 8));
+  const last = days.length - 1;
+  days.forEach((d, i) => { if ((i % step === 0 && last - i >= step / 2) || i === last) { const t = svg('text', { x: x(i), y: H - 8, 'text-anchor': 'middle' }); t.textContent = `Day ${d}`; s.append(t); } });
+  series.forEach((vals, si) => {
+    const pts = vals.map((v, i) => (v == null ? null : `${x(i)},${y(v)}`)).filter(Boolean);
+    s.append(svg('polyline', { points: pts.join(' '), fill: 'none', stroke: `var(--seat${si + 1})`, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
+  });
+  const cross = svg('line', { y1: T, y2: H - B, stroke: 'var(--muted)', 'stroke-width': 1, visibility: 'hidden' });
+  const dots = series.map((_, si) => svg('circle', { r: 4, fill: `var(--seat${si + 1})`, stroke: 'var(--panel)', 'stroke-width': 2, visibility: 'hidden' }));
+  s.append(cross, ...dots);
+  const tip = el('div', { className: 'tip', hidden: true });
+  const hit = svg('rect', { x: L, y: T, width: W - L - R, height: H - T - B, fill: 'transparent' });
+  hit.addEventListener('pointermove', (e) => {
+    const r = s.getBoundingClientRect(), px = ((e.clientX - r.left) / r.width) * W;
+    const i = Math.max(0, Math.min(days.length - 1, Math.round(((px - L) / (W - L - R)) * (days.length - 1))));
+    cross.setAttribute('x1', x(i)); cross.setAttribute('x2', x(i)); cross.setAttribute('visibility', 'visible');
+    series.forEach((vals, si) => { const v = vals[i]; dots[si].setAttribute('visibility', v == null ? 'hidden' : 'visible'); if (v != null) { dots[si].setAttribute('cx', x(i)); dots[si].setAttribute('cy', y(v)); } });
+    tip.replaceChildren(el('b', { textContent: `Day ${days[i]}` }), ...series.map((vals, si) => el('div', {}, Object.assign(el('i'), { style: `display:inline-block;width:10px;height:3px;margin-right:5px;vertical-align:middle;background:var(--seat${si + 1})` }), `${names[si]}: ${vals[i] == null ? '–' : fmt(vals[i])}`)));
+    tip.hidden = false;
+    const bx = box.getBoundingClientRect();
+    tip.style.left = `${Math.min(e.clientX - bx.left + 12, bx.width - 170)}px`; tip.style.top = `${e.clientY - bx.top + 12}px`;
+  });
+  hit.addEventListener('pointerleave', () => { tip.hidden = true; cross.setAttribute('visibility', 'hidden'); dots.forEach((d) => d.setAttribute('visibility', 'hidden')); });
+  s.append(hit);
+  box.append(s, tip);
+  // The same numbers as a table.
+  const tb = el('table', { className: 't' }, el('tr', {}, el('th', { textContent: 'Day' }), ...names.map((n) => el('th', { textContent: n }))));
+  days.forEach((d, i) => tb.append(el('tr', {}, el('td', { textContent: d }), ...series.map((v) => el('td', { textContent: v[i] == null ? '–' : fmt(v[i]) })))));
+  box.append(el('details', {}, el('summary', { textContent: 'Table' }), tb));
+  return box;
+}
+
+function stat(k, v, s) { return el('div', { className: 'stat' }, el('div', { className: 'k', textContent: k }), el('div', { className: 'v', textContent: v }), s ? el('div', { className: 's', textContent: s }) : null); }
+
+function render(p) {
+  const out = $('result');
+  out.hidden = false;
+  const names = [seatName(p, 0), seatName(p, 1)];
+  document.title = `${p.map?.name ?? 'Map'} playtest · Battle Lab`;
+  const head = el('div', {},
+    el('h2', { textContent: `${p.map?.name ?? 'Map'} playtest` }),
+    el('p', { className: 'lead' }, `${p.map?.author ? `Map by ${p.map.author} · ` : ''}`,
+      p.map?.id ? el('a', { href: `https://awbw.amarriner.com/prevmaps.php?maps_id=${p.map.id}`, target: '_blank', rel: 'noopener', textContent: `AWBW map ${p.map.id} ↗` }) : null,
+      ` · ${p.map?.width}x${p.map?.height} · ${p.games} games · ${p.cos?.[0]} (${names[0]}) vs ${p.cos?.[1]} (${names[1]}) · requested by ${p.by ?? 'someone'} · ${when(p.created)}`),
+    el('div', { className: 'caveat' }, el('b', { textContent: 'Read this first' }), p.caveat));
+  const done = p.slots.filter((s) => s.state === 'done').length;
+  const st = el('div', { className: 'card status' });
+  if (p.status === 'queued') st.append(el('span', { className: 'pill', textContent: 'Queued' }), `Waiting to start${p.queue_place ? `: number ${p.queue_place} in line` : ''}. This page updates by itself.`);
+  else if (p.status === 'running') st.append(el('span', { className: 'pill', textContent: 'Running' }), `${done} of ${p.games} games played.`);
+  else if (p.status === 'done') st.append(el('span', { className: 'pill', textContent: 'Finished' }), `${done} of ${p.games} games played${p.finished ? `, finished ${when(p.finished)}` : ''}.`);
+  else st.append(el('span', { className: 'pill', textContent: 'Failed' }), p.error || 'The games couldn’t be played.');
+  if (p.feature?.state === 'live') st.append(el('span', { className: 'pill live', textContent: 'Live' }), el('a', { className: 'btn', href: '/arena', textContent: 'Watch game 1 live in the Arena' }));
+  else if (p.feature?.state === 'waiting' && p.status !== 'done') st.append(el('span', { className: 'muted', textContent: 'Game 1 may be shown live in the Arena if the stream has room.' }));
+  if (p.error && p.status === 'done') st.append(el('span', { className: 'err', textContent: p.error }));
+  const parts = [head, st];
+  const r = p.report;
+  if (r) {
+    const w1 = r.wins['1'], w2 = r.wins['2'], dr = r.wins.draw;
+    parts.push(el('div', { className: 'stats' },
+      stat('Wins by seat', `${w1} – ${w2}`, `${names[0]} (first) – ${names[1]} (second)${dr ? ` · ${dr} drawn` : ''}`),
+      stat('First player wins', pct(r.first_player_rate), `${r.first_player_wins} of ${r.games} games`),
+      stat('Average ending day', String(r.avg_day), `days: ${r.days.join(', ')}`)));
+    const ds = r.series.days;
+    parts.push(el('div', { className: 'charts', style: 'margin-top:12px' },
+      lineChart('Income per day (average over games)', ds, [r.series.income['1'], r.series.income['2']], num, names),
+      lineChart('Properties owned (average over games)', ds, [r.series.properties['1'], r.series.properties['2']], (v) => (Math.round(v * 10) / 10).toString(), names)));
+    if (r.contested?.length) {
+      const tb = el('table', { className: 't' }, el('tr', {}, el('th', { textContent: 'Property' }), el('th', { textContent: 'Tile (x, y)' }), el('th', { textContent: 'Captures' })));
+      for (const c of r.contested) tb.append(el('tr', {}, el('td', { textContent: c.terrain }), el('td', { textContent: `${c.x}, ${c.y}` }), el('td', { textContent: c.captures })));
+      parts.push(el('div', { className: 'card' }, el('h3', { textContent: 'Most contested properties', style: 'margin:0 0 6px;font-size:1rem' }),
+        el('p', { className: 'muted', style: 'margin:0 0 6px', textContent: 'Captures over all games, counting each change of owner (first captures included).' }), tb));
+    }
+  }
+  const games = el('table', { className: 't' }, el('tr', {}, el('th', { textContent: 'Game' }), el('th', { textContent: 'Result' }), el('th', { textContent: 'Day' }), el('th', { textContent: 'Replay' })));
+  for (const s of p.slots) {
+    const res = s.state === 'done' ? (s.winner ? `${names[Number(s.winner) - 1]} wins${s.reason ? ` (${s.reason})` : ''}` : `Draw${s.reason ? ` (${s.reason})` : ''}`)
+      : s.state === 'claimed' ? (s.by === 'stream' ? 'Playing live in the Arena' : 'Playing') : s.state === 'failed' ? 'Couldn’t be played' : 'Waiting';
+    const link = s.state === 'done' ? el('a', { href: `/replay?game=${encodeURIComponent(`/playtest/api/p/${p.id}/game/${s.n}.json`)}&kind=arena`, textContent: 'Replay' })
+      : s.state === 'claimed' && s.by === 'stream' ? el('a', { href: '/arena', textContent: 'Watch live' }) : '';
+    games.append(el('tr', {}, el('td', { textContent: `${s.n + 1}` }), el('td', { textContent: res }), el('td', { textContent: s.day ?? '' }), el('td', {}, link)));
+  }
+  parts.push(el('div', { className: 'card' }, el('h3', { textContent: 'Games', style: 'margin:0 0 6px;font-size:1rem' }), games));
+  parts.push(el('p', { className: 'muted' }, 'Permanent link: ', el('a', { href: location.href, textContent: location.href }), ' · ', el('a', { href: '/maps/playtest', textContent: 'Playtest another map' })));
+  out.replaceChildren(...parts);
+}
+
+async function playtestPage(id) {
+  let last = '';
+  for (;;) {
+    const { ok, status, d } = await getJSON(`${API}/p/${encodeURIComponent(id)}.json`);
+    if (!ok) { $('result').hidden = false; $('result').replaceChildren(el('h2', { textContent: status === 404 ? 'No such playtest' : 'Couldn’t load this playtest' }), el('p', {}, el('a', { href: '/maps/playtest', textContent: 'Playtest a map' }))); if (status === 404) return; }
+    else {
+      const key = JSON.stringify(d);
+      if (key !== last) { last = key; render(d); }
+      if (d.status === 'done' || d.status === 'failed') return;
+    }
+    await new Promise((ok2) => setTimeout(ok2, 15000));
+  }
+}
+
+if (q.get('id')) playtestPage(q.get('id')); else requestPage();

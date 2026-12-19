@@ -1,0 +1,168 @@
+import asyncio, gzip, json, sys, urllib.parse
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "server"))
+import app as appmod  # noqa: E402
+import playtest as pt  # noqa: E402
+import twitch_session as ts  # noqa: E402
+
+# A tiny made-up terrain table: 1 plain, 2 Orange Star HQ, 3 Blue Moon HQ, 4 a neutral City, 5 OS City.
+TERRAIN = {"1": {"name": "Plain"}, "2": {"name": "Orange Star HQ", "building": "HQ"}, "3": {"name": "Blue Moon HQ", "building": "HQ"},
+           "4": {"name": "Neutral City", "building": "City"}, "5": {"name": "Orange Star City", "building": "City"}}
+MAP = {"Name": "Test Map", "Author": "someone", "Terrain Map": [[2, 1], [4, 1], [3, 1]], "Predeployed Units": []}
+CHECK = {"ok": True, "width": 3, "height": 2, "errors": [], "armies": [
+    {"code": "os", "country": "Orange Star", "hq": 1, "properties": 1, "units": 0},
+    {"code": "bm", "country": "Blue Moon", "hq": 1, "properties": 1, "units": 0}]}
+
+
+def board(day, current, city_owner, over=None):
+    b = {"day": day, "start": {"day": day, "current": current, "funds_per_property": 1000,
+                               "players": [{"id": 1}, {"id": 2}],
+                               "buildings": [[0, 0, {"owner": 1, "terrain": 2}], [1, 0, {"owner": city_owner, "terrain": 4}],
+                                             [2, 0, {"owner": 2, "terrain": 3}]]}}
+    if over:
+        b["over"] = over
+    return b
+
+
+def game(winner="1", last_day=3):
+    turns = [board(1, 1, None), board(1, 2, None), board(2, 1, 1), board(2, 2, 2), board(3, 1, 1, {"winners": [winner], "message": "HQ captured"})]
+    return gzip.compress(json.dumps({"format": "libaw-game", "turns": turns[: 2 * last_day - 1]}).encode())
+
+
+def make(tmp_path, t=None):
+    t = t or [1_000_000.0]
+    async def fetch(mid):
+        return MAP if mid == 7 else None
+    p = pt.Playtests(appmod.LocalStore(tmp_path), "awbw-replay", fetch_map=fetch, terrain=TERRAIN, cos=["Andy", "Sami", "No CO"],
+                     clock=lambda: t[0], log=lambda *a: None)
+    p.map_check = lambda m: CHECK
+    return p, t
+
+
+def test_map_ids_from_links():
+    assert pt.map_id_of("https://awbw.amarriner.com/prevmaps.php?maps_id=58207") == 58207
+    assert pt.map_id_of("58207") == 58207
+    assert pt.map_id_of(" https://awbw.amarriner.com/design.php?maps_id=12&x=1 ") == 12
+    assert pt.map_id_of("hello") is None
+
+
+def test_policy():
+    assert pt.policy(CHECK) is None
+    assert "1 vs 1" in pt.policy({**CHECK, "armies": CHECK["armies"] * 2})
+    assert "can't play" in pt.policy({**CHECK, "errors": ["terrain the engine doesn't know: 999"]})
+    assert "up to" in pt.policy({**CHECK, "width": 50})
+    no_hq = {**CHECK, "armies": [CHECK["armies"][0], {**CHECK["armies"][1], "hq": 0, "units": 0}]}
+    assert "no HQ" in pt.policy(no_hq)
+
+
+def test_stats_and_report():
+    st = pt.game_stats(json.loads(gzip.decompress(game())), pt.terrain_kinds(TERRAIN))
+    assert st["winner"] == "1" and st["day"] == 3 and st["reason"] == "HQ captured"
+    assert st["series"]["1"] == {"1": [1, 1000], "2": [1, 1000]}
+    assert st["series"]["2"] == {"1": [2, 2000], "2": [1, 1000]}
+    assert st["captures"] == [[1, 0, 3, 4]]   # neutral -> 1 -> 2 -> 1
+    rec = {"slots": [{"state": "done", "stats": st}, {"state": "done", "stats": {**st, "winner": None, "day": 5}}]}
+    r = pt.report(rec, {4: "Neutral City"})
+    assert r["wins"] == {"1": 1, "2": 0, "draw": 1} and r["first_player_rate"] == 0.5 and r["avg_day"] == 4.0
+    assert r["contested"][0] == {"x": 1, "y": 0, "captures": 6, "terrain": "Neutral City"}
+    assert r["series"]["days"] == [1, 2, 3] and r["series"]["income"]["1"] == [1000, 2000, 2000]
+
+
+def test_queue_claims_results_and_limits(tmp_path):
+    async def go():
+        p, t = make(tmp_path)
+        u = {"id": "42", "login": "ada"}
+        rec, err = await p.create(u, "1.2.3.4", {"map": "https://awbw.amarriner.com/prevmaps.php?maps_id=7", "cos": ["Sami", "Andy"], "games": 2})
+        assert err is None and rec["map"]["name"] == "Test Map" and rec["by"] == {"twitch_id": "42", "login": "ada"}
+        assert json.loads(p.store.read("awbw/maps/7.json"))["Name"] == "Test Map"   # fetched once, kept
+        assert (await p.create(u, "1.2.3.4", {"map": "7", "cos": ["Nobody", "Andy"]}))[1][0] == 400
+        assert (await p.create(u, "1.2.3.4", {"map": "8"}))[1][0] == 502            # AWBW has no such map
+        # Game 1 (slot 1) goes offline; slot 0 waits for the stream.
+        j = await p.claim("offline")
+        assert j["n"] == 1 and j["swap"] and j["cos"] == ["Sami", "Andy"] and j["map"]["Name"] == "Test Map"
+        assert await p.claim("offline") is None
+        js = await p.claim("stream", game=123)
+        assert js["n"] == 0 and js["featured"] and p.get(rec["id"])["feature"] == {"state": "live", "game": 123}
+        assert p.public(p.get(rec["id"]))["by"] == "ada"
+        assert (await p.result(rec["id"], 1, game("2")))[0]
+        assert (await p.result(rec["id"], 0, game("1")))[0]
+        done = p.get(rec["id"])
+        assert done["status"] == "done" and done["report"]["wins"] == {"1": 1, "2": 1, "draw": 0}
+        assert rec["id"] not in p.recs and p.store.read_bytes(f"playtest/g/{rec['id']}-0.json.gz")
+        # Second of the day, then the daily limit.
+        assert (await p.create(u, "1.2.3.4", {"map": "7"}))[1] is None
+        assert (await p.create(u, "5.6.7.8", {"map": "7"}))[1][0] == 429
+        # A restart picks up what's still queued.
+        again, _ = make(tmp_path, t)
+        again.load()
+        assert len(again.recs) == 1
+    asyncio.run(go())
+
+
+def test_feature_slot_goes_offline_after_the_wait_and_queue_cap(tmp_path):
+    async def go():
+        p, t = make(tmp_path)
+        recs = []
+        for i in range(pt.QUEUE_CAP):
+            rec, err = await p.create({"id": str(i), "login": f"u{i}"}, f"ip{i}", {"map": "7", "games": 2})
+            assert err is None
+            recs.append(rec)
+        assert (await p.create({"id": "x", "login": "x"}, "ipx", {"map": "7"}))[1][0] == 503
+        a = await p.claim("offline")
+        assert (a["id"], a["n"]) == (recs[0]["id"], 1)
+        b = await p.claim("offline")
+        assert (b["id"], b["n"]) == (recs[1]["id"], 1)       # the first's game 0 waits for the stream
+        t[0] += pt.FEATURE_WAIT + 1
+        c = await p.claim("offline")
+        assert (c["id"], c["n"]) == (recs[0]["id"], 0) and not c["featured"]
+        # A claim never answered goes back in the queue.
+        t[0] += pt.CLAIM_TTL["offline"] + 1
+        d = await p.claim("offline")
+        assert d["id"] == recs[0]["id"]
+        assert await p.fail(d["id"], d["n"], "boom")
+    asyncio.run(go())
+
+
+def test_session_cookie_and_back():
+    c = ts.make_cookie("k", "42", "ada", now=1000)
+    assert ts.read_cookie("k", c, now=1001) == {"id": "42", "login": "ada"}
+    assert ts.read_cookie("other", c, now=1001) is None
+    assert ts.read_cookie("k", c, now=1000 + ts.SESSION_DAYS * 86400 + 1) is None
+    assert ts.read_cookie("k", c[:-1] + ("0" if c[-1] != "0" else "1"), now=1001) is None
+    assert ts.back_of("/maps/playtest?id=abc") == "/maps/playtest?id=abc"
+    assert ts.back_of("https://evil.example/maps/playtest") == "/maps/playtest"
+    assert ts.back_of("//evil.example") == "/maps/playtest"
+
+
+def test_routes_signin_redirect_and_closed_form(tmp_path):
+    from aiohttp.test_utils import TestClient, TestServer
+    async def go():
+        a = appmod.make_app(store=appmod.LocalStore(tmp_path), background=False)
+        async with TestClient(TestServer(a)) as c:
+            me = await (await c.get("/playtest/api/me")).json()
+            assert me["signin_ready"] is False and me["user"] is None and me["cap"] == pt.QUEUE_CAP
+            r = await c.post("/playtest/api/new", json={"map": "7"})
+            assert r.status == 401
+            assert (await c.get("/playtest/api/p/0123456789.json")).status == 404
+            assert (await c.post("/playtest/work/claim", json={"worker": "offline"})).status == 401
+            assert (await c.get("/maps/playtest")).status == 200
+    asyncio.run(go())
+
+
+def test_twitch_start_redirects_with_fixed_callback(tmp_path, monkeypatch):
+    from aiohttp import web
+    from aiohttp.test_utils import TestClient, TestServer
+    async def go():
+        a = web.Application()
+        ts.setup(a, "k", "cid", "csecret", origin="https://battlelab.tv")
+        async with TestClient(TestServer(a)) as c:
+            r = await c.get("/auth/twitch/start?back=/maps/playtest", allow_redirects=False)
+            assert r.status == 302
+            loc = r.headers["Location"]
+            assert loc.startswith("https://id.twitch.tv/oauth2/authorize?")
+            assert "redirect_uri=https://battlelab.tv/auth/twitch/callback" in urllib.parse.unquote(loc) and "csecret" not in loc
+            assert "bl_oauth=" in r.headers.get("Set-Cookie", "")
+            bad = await c.get("/auth/twitch/callback?code=x&state=nope", allow_redirects=False)
+            assert bad.status == 302 and bad.headers["Location"] == "/maps/playtest?signin=failed"
+    asyncio.run(go())

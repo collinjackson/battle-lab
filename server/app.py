@@ -21,6 +21,9 @@
   GET  /exhibition-game.json  the exhibition game so far as a libaw game storyboard ({"format":
                       "libaw-game", "turns": [each turn's last board], "meta": {game, map, players,
                       day, over}}), gzipped: the replay page's ?arena=live, which then follows /ws
+  GET  /maps/playtest  map playtests (web/map-playtest.html; server/playtest.py): bots play a set on an AWBW
+                      map; /playtest/api/... (public results, Twitch-signed-in requests), /playtest/work/... (workers,
+                      EXHIBITION_TOKEN), /auth/twitch/... (sign-in, server/twitch_session.py)
   GET  /arena         the Arena page (web/exhibition.html): bot games played off AWBW; /exhibition redirects here
   GET  /plan          Plan this turn (web/plan.html): a turn of an AWBW game from the Spectate page, in libaw's planner
   GET  /campaign      the Campaign page (web/campaign.html): libaw's practice page, the engine in the page
@@ -100,6 +103,8 @@ import hosted_bot  # noqa: E402
 import campaign_stats  # noqa: E402
 import campaign_board  # noqa: E402
 import fog_view  # noqa: E402
+import playtest  # noqa: E402
+import twitch_session  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / "web"
@@ -1637,6 +1642,23 @@ def make_app(store=None, background=True):
     app.router.add_get("/campaign/board.json", campaign_board_json)
     app.router.add_get("/campaign/leaderboard", page_file("leaderboard.html"))
     app.router.add_get("/board.js", page_file("board.js"))
+    # Map playtests (server/playtest.py, /maps/playtest): bots play a set on an AWBW map; requests need
+    # Twitch sign-in (server/twitch_session.py), whose form stays off until requests are opened (the
+    # callback must be registered in the Twitch app first): requests open when the store's
+    # playtest/signin.json is {"open": true}.
+    tw_id, tw_secret = os.environ.get("TWITCH_CLIENT_ID"), os.environ.get("TWITCH_CLIENT_SECRET")
+    session = twitch_session.setup(app, app["market_secret"], tw_id, tw_secret, log=log)
+    try:
+        terrain = json.loads((LIBAW_WEB / "data/terrain.json").read_text())
+        cos = list(json.loads((LIBAW_WEB / "data/cos.json").read_text()))
+    except (OSError, ValueError):
+        terrain, cos = {}, ["Andy"]
+    app["playtest"] = playtest.Playtests(app["hub"].store, BIN, fetch_map=app["awbw"].fetch_map_info, terrain=terrain, cos=cos, log=log)
+    app["playtest"].load()
+    playtest.routes(app, app["playtest"], session, worker_token=EXHIBITION_TOKEN,
+                    signin_ready=lambda: bool(tw_id and tw_secret) and app["playtest"].signin_flag())
+    app.router.add_get("/maps/playtest", page_file("map-playtest.html"))
+    app.router.add_get("/map-playtest.js", page_file("map-playtest.js"))
     app.on_startup.append(start_stats)
     app.on_cleanup.append(stop_stats)
     app.router.add_get("/health", healthz)

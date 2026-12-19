@@ -21,6 +21,7 @@ cp -R $HERE/vendor/libaw $OUT/libaw
 cp $HERE/web/editor.html $HERE/web/editor.js $HERE/web/map-core.js $HERE/web/map-image.js $HERE/web/map-check.js $HERE/web/map-png.js $OUT/   # the map editor (/editor)
 mkdir -p $OUT/sfx $OUT/music && cp -R $HERE/web/sfx/cc0 $OUT/sfx/cc0 && cp -R $HERE/web/music/cc0 $OUT/music/cc0   # the CC0 effects and music (their READMEs)
 mkdir -p $OUT/campaign && cp $HERE/web/leaderboard.html $OUT/campaign/leaderboard.html   # /campaign/leaderboard (unlisted, like the campaign)
+mkdir -p $OUT/maps && cp $HERE/web/map-playtest.html $OUT/maps/playtest.html && cp $HERE/web/map-playtest.js $OUT/   # /maps/playtest (unlisted, noindex): bots playtest an AWBW map
 cp $HERE/web/playtest.html $OUT/campaign/playtest.html   # /campaign/playtest (unlisted, noindex): every mission, for playtesting
 cp $HERE/web/replay.html $OUT/spectate.html    # /spectate: the replay page with its Load AWBW game box (/custom redirects here)
 cp $HERE/web/exhibition.html $OUT/arena.html   # the Arena page's address; /exhibition redirects to it
@@ -38,17 +39,20 @@ for pair in ${=HB}; do
   [[ $name =~ '^[a-z0-9_-]+$' && $origin =~ '^https://[A-Za-z0-9.-]+(/[A-Za-z0-9._/-]*)?$' ]] || { echo "bad hosted bot $pair" >&2; exit 1; }
   REWRITES+="${REWRITES:+,}{ \"source\": \"/bots/$name/:path(act|health)\", \"destination\": \"${origin%/}/:path\" }"
 done
+# Map playtests' API and Twitch sign-in go to the relay on this site's own address, so the session
+# cookie is battlelab.tv's (server/twitch_session.py; the Twitch app's callback is https://battlelab.tv/auth/twitch/callback).
+OWN_REWRITES="{ \"source\": \"/playtest/api/:path*\", \"destination\": \"$RELAY/playtest/api/:path*\" }, { \"source\": \"/auth/twitch/:path*\", \"destination\": \"$RELAY/auth/twitch/:path*\" }, { \"source\": \"/auth/logout\", \"destination\": \"$RELAY/auth/logout\" }"
 [[ -n $REWRITES ]] || echo "web.sh: no hosted bots (HOSTED_BOTS or deploy/hosted-bots.env): /bots/* won't be served" >&2
 cat > $OUT/vercel.json <<JSON
 { "cleanUrls": true,
-  "rewrites": [$REWRITES],
+  "rewrites": [$OWN_REWRITES${REWRITES:+,}$REWRITES],
   "redirects": [{ "source": "/exhibition", "destination": "/arena", "permanent": true },
     { "source": "/custom", "has": [{ "type": "query", "key": "practice" }], "destination": "/campaign", "permanent": false },
     { "source": "/practice", "destination": "/campaign", "permanent": false },
     { "source": "/custom", "destination": "/spectate", "permanent": true }],
   "headers": [
   { "source": "/(index.html|arena|arena.html|battleground|battleground.html|exhibition|exhibition.html|lab.js|lab.css|exhibition.js|arena-market.js|recaps.js|map-credit.js|recap-text.js|registry.js|replay|replay.html|spectate|spectate.html|replay.js|campaign|campaign.html|campaign.js|practice-frame.js|board.js|campaign/leaderboard|campaign/leaderboard.html|campaign/playtest|campaign/playtest.html|plan|plan.html|plan.js|plan-core.js|plan-button.js|controls.js|boardbar.js|arena-game.js|season.js|sound.js|tab-memory.js|commentary.js|battleground.js|bg-stream.js|stream-rotation.js|config.js)?", "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }] }
-  ,{ "source": "/(editor|editor.html|editor.js|map-core.js|map-image.js|map-check.js|map-png.js)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }] }
+  ,{ "source": "/(maps/playtest|maps/playtest.html|map-playtest.js|editor|editor.html|editor.js|map-core.js|map-image.js|map-check.js|map-png.js)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }] }
 ] }
 JSON
 cd $OUT && vercel deploy --prod --yes

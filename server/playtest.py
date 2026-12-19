@@ -1,0 +1,542 @@
+"""Map playtests (/maps/playtest): bots play a short mirrored set on an AWBW map, and the page shows a report.
+
+Someone signed in with Twitch pastes an AWBW map link. The relay takes the map from its store
+(awbw/maps/ID.json, AWBW's map_info, kept once fetched: the same copy the replay page keeps), or
+fetches it from AWBW once, politely (the replay fetcher's pacer), then checks it with libaw
+(`awbw-replay --map-check`): two armies, each with an HQ or units, at most MAX_SIDE tiles a side and
+MAX_AREA in all, and only terrain and units the engine knows. Then the playtest waits in a queue.
+
+A playtest is GAMES games (2 or 4) of the same bot on both sides, the same CO for each seat (Andy
+vs Andy unless picked), standard rules, the bots' seats swapped every other game. Games are played
+off AWBW, by workers that ask this relay for work (bearer EXHIBITION_TOKEN, the Arena runner's
+token; they hold no other key):
+
+  POST /playtest/work/claim   {"worker": "offline"} or {"worker": "stream", "game": GID}
+        -> {"job": {"id", "n", "map": map_info, "name", "cos", "seed", "max_days", "swap",
+           "featured"}} or {"job": null}
+  POST /playtest/work/result?id=ID&n=N   the game's libaw game storyboard (gzipped JSON body)
+  POST /playtest/work/fail?id=ID&n=N     {"error": "..."}
+
+Game 0 of each playtest is offered to the stream (the Arena runner asks between Arena games) for
+FEATURE_WAIT s after the playtest starts; until then the offline worker plays the others, and after
+it, game 0 too. A claim not answered within CLAIM_TTL goes back in the queue (at most TRIES times).
+
+Public, no sign-in:
+  GET /playtest/api/p/ID.json        the playtest: status, queue place, each game, and the report
+  GET /playtest/api/p/ID/game/N.json  game N's replay (a libaw game storyboard, gzipped)
+Signed in (the session cookie, server/twitch_session.py):
+  GET  /playtest/api/me             {"signin_ready", "user", "left_today", "waiting", "cap"}
+  POST /playtest/api/new            {"map": link or id, "cos": [co, co], "games": 2|4} -> {"id"}
+
+Limits: DAILY per Twitch account a UTC day, IP_DAILY per address (a backstop), and at most
+QUEUE_CAP playtests waiting to start. Records: playtest/p/ID.json, replays playtest/g/ID-N.json.gz,
+day counts playtest/limits/DAY.json. Only the requester's Twitch id and login are kept.
+"""
+import asyncio, gzip, hashlib, hmac, json, os, re, secrets, subprocess, tempfile, time
+from datetime import datetime, timezone
+from pathlib import Path
+
+from aiohttp import web
+
+GAMES = (2, 4)
+DAILY = 2
+IP_DAILY = 4
+QUEUE_CAP = 5
+MAX_SIDE = 40
+MAX_AREA = 1000
+MAX_DAYS = 30
+FEATURE_WAIT = 20 * 60
+CLAIM_TTL = {"offline": 90 * 60, "stream": 3 * 3600}
+TRIES = 3
+MAP_FAIL_FOR = 3600
+CAVEAT = "Bots don't play like humans: treat this as a first look at balance, not a verdict."
+INCOME = {"HQ", "City", "Base", "Airport", "Port"}
+ID = re.compile(r"^[0-9a-f]{10}$")
+MAP_ID = re.compile(r"(?:maps_id=|^)(\d{1,7})(?:\D|$)")
+
+
+def today(now=None):
+    return datetime.fromtimestamp(now if now is not None else time.time(), timezone.utc).strftime("%Y-%m-%d")
+
+
+def map_id_of(text):
+    """The AWBW map id in a link (…prevmaps.php?maps_id=N, …design.php?maps_id=N) or a bare number."""
+    m = MAP_ID.search(str(text or "").strip())
+    return int(m.group(1)) if m else None
+
+
+def policy(check):
+    """Why the map can't be playtested (a sentence), or None. check: `awbw-replay --map-check`'s answer."""
+    if not check or check.get("errors"):
+        return "This map has something the engine can't play yet: " + "; ".join((check or {}).get("errors") or ["it couldn't be read"]) + "."
+    w, h = check.get("width", 0), check.get("height", 0)
+    if max(w, h) > MAX_SIDE or w * h > MAX_AREA:
+        return f"This map is {w}x{h}: playtests take maps up to {MAX_SIDE} tiles a side and {MAX_AREA} tiles in all."
+    armies = check.get("armies") or []
+    if len(armies) != 2:
+        return f"This map has {len(armies)} armies: playtests are 1 vs 1 for now."
+    for a in armies:
+        if not a.get("hq") and not a.get("units"):
+            return f"{a.get('country') or a.get('code')} has no HQ and no units."
+    return None
+
+
+# ---------- the report ----------
+
+def terrain_kinds(terrain):
+    """terrain.json -> {id: building kind} for properties."""
+    return {int(k): v.get("building") for k, v in terrain.items() if v.get("building")}
+
+
+def game_stats(doc, kinds):
+    """What one finished game's storyboard says: winner (a player id, or None), day, reason, each
+    player's properties and income at the start of each day, and each tile's captures."""
+    turns = [t for t in doc.get("turns") or [] if isinstance(t, dict) and isinstance(t.get("start"), dict)]
+    if not turns:
+        return None
+    last = turns[-1]
+    over = last.get("over") or {}
+    winners = [str(w) for w in over.get("winners") or []]
+    series = {}   # day -> {pid: [props, income]}
+    caps, prev = {}, None
+    for t in turns:
+        s = t["start"]
+        fpp = s.get("funds_per_property") or 1000
+        owners = {}
+        for b in s.get("buildings") or []:
+            if len(b) >= 3 and isinstance(b[2], dict):
+                owners[(b[0], b[1])] = (b[2].get("owner"), b[2].get("terrain"))
+        if prev is not None:
+            for xy, (o, tid) in owners.items():
+                if o is not None and prev.get(xy, (None,))[0] != o and kinds.get(tid) not in (None, "PipeSeam", "Missile"):
+                    caps[xy] = caps.get(xy, 0) + 1
+        prev = owners
+        day = s.get("day")
+        if day is not None and day not in series:
+            row = {}
+            for p in s.get("players") or []:
+                pid = str(p.get("id"))
+                props = sum(1 for o, tid in owners.values() if str(o) == pid and kinds.get(tid) in INCOME)
+                allp = sum(1 for o, tid in owners.values() if str(o) == pid and kinds.get(tid) not in (None, "PipeSeam", "Missile"))
+                row[pid] = [allp, props * fpp]
+            series[day] = row
+    return {"winner": winners[0] if len(winners) == 1 else None, "day": last.get("day") or last["start"].get("day"),
+            "reason": str(over.get("message") or "")[:120] or None,
+            "series": {str(d): r for d, r in sorted(series.items())},
+            "captures": [[x, y, n, owners_tid(prev, (x, y))] for (x, y), n in sorted(caps.items())]}
+
+
+def owners_tid(owners, xy):
+    return (owners or {}).get(xy, (None, None))[1]
+
+
+def report(rec, terrain_names=None):
+    """The set's report from its finished games' stats."""
+    done = [s for s in rec["slots"] if s.get("state") == "done" and s.get("stats")]
+    if not done:
+        return None
+    wins = {"1": 0, "2": 0, "draw": 0}
+    days = []
+    sums = {}   # day -> pid -> [props sum, income sum, n]
+    caps = {}
+    for s in done:
+        st = s["stats"]
+        wins[st["winner"] if st.get("winner") in ("1", "2") else "draw"] += 1
+        days.append(st.get("day") or 0)
+        for d, row in st.get("series", {}).items():
+            for pid, (props, inc) in row.items():
+                a = sums.setdefault(int(d), {}).setdefault(pid, [0, 0, 0])
+                a[0] += props; a[1] += inc; a[2] += 1
+        for x, y, n, tid in st.get("captures") or []:
+            c = caps.setdefault((x, y), [0, tid])
+            c[0] += n
+    dlist = sorted(sums)
+    series = {"days": dlist, "properties": {}, "income": {}}
+    for pid in ("1", "2"):
+        series["properties"][pid] = [round(sums[d][pid][0] / sums[d][pid][2], 1) if pid in sums[d] else None for d in dlist]
+        series["income"][pid] = [round(sums[d][pid][1] / sums[d][pid][2]) if pid in sums[d] else None for d in dlist]
+    top = sorted(caps.items(), key=lambda kv: (-kv[1][0], kv[0]))[:8]
+    n = len(done)
+    return {"games": n, "wins": wins, "first_player_wins": wins["1"], "first_player_rate": round(wins["1"] / n, 3),
+            "avg_day": round(sum(days) / n, 1), "days": days, "series": series,
+            "contested": [{"x": x, "y": y, "captures": c, "terrain": terrain_names.get(tid) if terrain_names else tid} for (x, y), (c, tid) in top]}
+
+
+# ---------- the queue ----------
+
+class Playtests:
+    def __init__(self, store, bin_path, fetch_map=None, terrain=None, cos=None, clock=time.time, log=print):
+        self.store, self.bin, self.fetch_map, self.clock, self.log = store, bin_path, fetch_map, clock, log
+        terrain = terrain or {}
+        self.kinds = terrain_kinds(terrain)
+        # A property by its kind ("City", "Base", "Com Tower"): its owner changes, its kind doesn't.
+        self.tnames = {int(k): {"HQ": "HQ", "ComTower": "Com Tower", "PipeSeam": "Pipe Seam"}.get(v["building"], v["building"])
+                       for k, v in terrain.items() if v.get("building")}
+        # Every CO but No CO and the one whose name is a word Battle Lab never shows (as replay.js).
+        self.cos = [c for c in (cos or ["Andy"]) if c not in ("No CO", "Fl" + "ak")]
+        self.recs = {}          # active playtests (queued or running), by id
+        self.done_cache = {}    # finished ones read back, by id (small)
+        self.map_fail = {}      # map id -> (until, message)
+        self.lock = asyncio.Lock()
+        self.limits = None      # (day, {"user": {id: n}, "ip": {hash: n}})
+
+    # store ---------------------------------------------------------------
+    def load(self):
+        for name in self.store.list("playtest/p/"):
+            try:
+                r = json.loads(self.store.read(name) or "null")
+            except ValueError:
+                continue
+            if isinstance(r, dict) and r.get("status") in ("queued", "running"):
+                self.recs[r["id"]] = r
+        if self.recs:
+            self.log(f"playtest: {len(self.recs)} active")
+
+    def _save(self, rec):
+        self.store.write(f"playtest/p/{rec['id']}.json", json.dumps(rec))
+
+    def get(self, pid):
+        if pid in self.recs:
+            return self.recs[pid]
+        if pid in self.done_cache:
+            return self.done_cache[pid]
+        raw = self.store.read(f"playtest/p/{pid}.json")
+        r = json.loads(raw) if raw else None
+        if r:
+            if len(self.done_cache) > 50:
+                self.done_cache.pop(next(iter(self.done_cache)))
+            self.done_cache[pid] = r
+        return r
+
+    def _limits(self):
+        d = today(self.clock())
+        if not self.limits or self.limits[0] != d:
+            raw = self.store.read(f"playtest/limits/{d}.json")
+            self.limits = (d, json.loads(raw) if raw else {"user": {}, "ip": {}})
+        return self.limits[1]
+
+    @staticmethod
+    def ip_key(ip):
+        return hashlib.sha256(("playtest:" + (ip or "")).encode()).hexdigest()[:16]
+
+    def left_today(self, user_id):
+        return max(0, DAILY - self._limits()["user"].get(str(user_id), 0))
+
+    def signin_flag(self):
+        """Whether requests are open: the store's playtest/signin.json says {"open": true} (set once the
+        Twitch app has the callback registered; kept across deploys). Reread at most once a minute."""
+        now = self.clock()
+        if not hasattr(self, "_flag") or now - self._flag[0] > 60:
+            try:
+                v = bool(json.loads(self.store.read("playtest/signin.json") or "{}").get("open"))
+            except (ValueError, AttributeError, OSError):
+                v = False
+            self._flag = (now, v)
+        return self._flag[1]
+
+    def waiting(self):
+        return sum(1 for r in self.recs.values() if r["status"] == "queued")
+
+    def public(self, rec):
+        out = {k: rec.get(k) for k in ("id", "created", "map", "cos", "games", "status", "started", "finished", "error", "feature", "report")}
+        out["by"] = (rec.get("by") or {}).get("login")
+        out["caveat"] = CAVEAT
+        out["slots"] = [{"n": s["n"], "state": s["state"], "by": s.get("by"), "swap": s["n"] % 2 == 1,
+                         **({k: s["stats"].get(k) for k in ("winner", "day", "reason")} if s.get("stats") else {})}
+                        for s in rec["slots"]]
+        if rec["status"] == "queued":
+            ahead = [r for r in self.recs.values() if r["status"] in ("queued", "running") and r["created"] < rec["created"]]
+            out["queue_place"] = len(ahead) + 1
+        return out
+
+    # maps ----------------------------------------------------------------
+    async def map_info(self, mid):
+        loop = asyncio.get_running_loop()
+        raw = await loop.run_in_executor(None, self.store.read, f"awbw/maps/{mid}.json")
+        if raw:
+            return json.loads(raw)
+        fail = self.map_fail.get(mid)
+        if fail and fail[0] > self.clock():
+            raise ValueError(fail[1])
+        m = await self.fetch_map(mid) if self.fetch_map else None
+        if not (m or {}).get("Terrain Map"):
+            msg = "Battle Lab couldn't get that map from AWBW. Check the link, or try again later."
+            self.map_fail[mid] = (self.clock() + MAP_FAIL_FOR, msg)
+            raise ValueError(msg)
+        await loop.run_in_executor(None, self.store.write, f"awbw/maps/{mid}.json", json.dumps(m))
+        return m
+
+    def map_check(self, m):
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
+            json.dump(m, f)
+            path = f.name
+        try:
+            out = subprocess.run([self.bin, "--map-check", path], capture_output=True, text=True, timeout=30)
+            return json.loads(out.stdout) if out.returncode == 0 else None
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            return None
+        finally:
+            os.unlink(path)
+
+    # requests ------------------------------------------------------------
+    async def create(self, user, ip, body):
+        """(record, None) or (None, (status, message))."""
+        if not isinstance(body, dict):
+            return None, (400, "A JSON object is needed.")
+        mid = map_id_of(body.get("map"))
+        if not mid:
+            return None, (400, "Paste an AWBW map link (prevmaps.php?maps_id=…) or a map number.")
+        games = body.get("games", 4)
+        if games not in GAMES:
+            return None, (400, "A playtest is 2 or 4 games.")
+        cos = body.get("cos") or ["Andy", "Andy"]
+        if isinstance(cos, str):
+            cos = [cos, cos]
+        if not (isinstance(cos, list) and len(cos) == 2 and all(c in self.cos for c in cos)):
+            return None, (400, "Pick a CO for each side from the list.")
+        async with self.lock:
+            lim = self._limits()
+            if lim["user"].get(str(user["id"]), 0) >= DAILY:
+                return None, (429, f"You've asked for {DAILY} playtests today. Come back tomorrow (UTC).")
+            if lim["ip"].get(self.ip_key(ip), 0) >= IP_DAILY:
+                return None, (429, "Too many playtests from this address today. Come back tomorrow (UTC).")
+            if self.waiting() >= QUEUE_CAP:
+                return None, (503, f"The queue is full ({QUEUE_CAP} waiting). Try again in a while.")
+        try:
+            m = await self.map_info(mid)
+        except ValueError as e:
+            return None, (502, str(e))
+        check = await asyncio.get_running_loop().run_in_executor(None, self.map_check, m)
+        why = policy(check)
+        if why:
+            return None, (422, why)
+        async with self.lock:
+            lim = self._limits()
+            if lim["user"].get(str(user["id"]), 0) >= DAILY or self.waiting() >= QUEUE_CAP:
+                return None, (429, "Limit reached while checking the map. Try again later.")
+            lim["user"][str(user["id"])] = lim["user"].get(str(user["id"]), 0) + 1
+            k = self.ip_key(ip)
+            lim["ip"][k] = lim["ip"].get(k, 0) + 1
+            now = int(self.clock())
+            rec = {"id": secrets.token_hex(5), "created": now, "status": "queued", "games": games, "cos": cos,
+                   "map": {"id": mid, "name": str(m.get("Name") or f"Map {mid}")[:80], "author": str(m.get("Author") or "")[:40] or None,
+                           "width": check["width"], "height": check["height"],
+                           "armies": [{"code": a["code"], "country": a["country"]} for a in check["armies"]]},
+                   "by": {"twitch_id": str(user["id"]), "login": str(user["login"])[:40]},
+                   "slots": [{"n": n, "state": "pending", "by": None, "at": None, "tries": 0, "seed": secrets.randbelow(2**31)} for n in range(games)],
+                   "feature": {"state": "waiting", "game": None}, "started": None, "finished": None, "error": None, "report": None}
+            self.recs[rec["id"]] = rec
+            loop = asyncio.get_running_loop()
+            await loop.run_in_executor(None, self._save, rec)
+            await loop.run_in_executor(None, self.store.write, f"playtest/limits/{self.limits[0]}.json", json.dumps(lim))
+        self.log(f"playtest {rec['id']}: {rec['map']['name']} ({mid}) for {rec['by']['login']}, {games} games")
+        return rec, None
+
+    def _expire(self, now):
+        for rec in self.recs.values():
+            for s in rec["slots"]:
+                if s["state"] == "claimed" and now - (s.get("at") or 0) > CLAIM_TTL.get(s.get("by"), 5400):
+                    s["tries"] += 1
+                    if s.get("by") == "stream":
+                        rec["feature"]["state"] = "offline"
+                    s.update(state="pending" if s["tries"] < TRIES else "failed", by=None, at=None)
+                    self._finish_if_done(rec)
+
+    def _job(self, rec, s, featured):
+        m = self.store.read(f"awbw/maps/{rec['map']['id']}.json")
+        return {"id": rec["id"], "n": s["n"], "map": json.loads(m) if m else None, "name": rec["map"]["name"],
+                "maps_id": rec["map"]["id"], "cos": rec["cos"], "seed": s["seed"], "max_days": MAX_DAYS,
+                "swap": s["n"] % 2 == 1, "featured": featured}
+
+    async def claim(self, worker, game=None):
+        async with self.lock:
+            now = int(self.clock())
+            self._expire(now)
+            order = sorted((r for r in self.recs.values() if r["status"] in ("queued", "running")), key=lambda r: r["created"])
+            pick = None
+            for rec in order:
+                for s in rec["slots"]:
+                    if s["state"] != "pending":
+                        continue
+                    if worker == "stream":
+                        if s["n"] == 0 and rec["feature"]["state"] == "waiting":
+                            pick = (rec, s)
+                    elif s["n"] != 0 or rec["feature"]["state"] != "waiting" or (
+                            rec.get("started") and now - rec["started"] > FEATURE_WAIT
+                            and all(x["state"] != "pending" for x in rec["slots"] if x["n"] != 0)):
+                        pick = (rec, s)
+                    if pick:
+                        break
+                if pick:
+                    break
+            if not pick:
+                return None
+            rec, s = pick
+            s.update(state="claimed", by=worker, at=now)
+            if worker == "stream":
+                rec["feature"] = {"state": "live", "game": game}
+            elif s["n"] == 0 and rec["feature"]["state"] == "waiting":
+                rec["feature"]["state"] = "offline"
+            if rec["status"] == "queued":
+                rec.update(status="running", started=now)
+            job = await asyncio.get_running_loop().run_in_executor(None, self._job, rec, s, worker == "stream")
+            await asyncio.get_running_loop().run_in_executor(None, self._save, rec)
+        self.log(f"playtest {rec['id']}: game {s['n']} to {worker}")
+        return job
+
+    def _finish_if_done(self, rec):
+        if all(s["state"] in ("done", "failed") for s in rec["slots"]):
+            ok = [s for s in rec["slots"] if s["state"] == "done"]
+            rec.update(status="done" if ok else "failed", finished=int(self.clock()), report=report(rec, self.tnames))
+            if len(ok) < len(rec["slots"]):
+                rec["error"] = f"{len(rec['slots']) - len(ok)} of {len(rec['slots'])} games couldn't be played."
+            if rec["feature"]["state"] == "live":
+                rec["feature"]["state"] = "done"
+            return True
+        return False
+
+    async def result(self, pid, n, data):
+        """data: the game storyboard, gzipped. (ok, message)."""
+        try:
+            doc = json.loads(gzip.decompress(data))
+        except (OSError, ValueError, EOFError):
+            return False, "a gzipped game storyboard is needed"
+        stats = game_stats(doc, self.kinds)
+        if not stats:
+            return False, "the storyboard has no turns"
+        async with self.lock:
+            rec = self.recs.get(pid)
+            s = rec["slots"][n] if rec and 0 <= n < len(rec["slots"]) else None
+            if not s or s["state"] == "done":
+                return False, "no such game waiting"
+            loop = asyncio.get_running_loop()
+            await loop.run_in_executor(None, self.store.write_bytes, f"playtest/g/{pid}-{n}.json.gz", data)
+            s.update(state="done", stats=stats, at=int(self.clock()))
+            if n == 0 and rec["feature"]["state"] == "live":
+                rec["feature"]["state"] = "done"
+            fin = self._finish_if_done(rec)
+            if not fin:
+                rec["report"] = report(rec, self.tnames)
+            await loop.run_in_executor(None, self._save, rec)
+            if fin:
+                self.recs.pop(pid, None)
+                self.done_cache[pid] = rec
+        self.log(f"playtest {pid}: game {n} done (day {stats['day']}, winner {stats['winner']})" + (" - set finished" if fin else ""))
+        return True, None
+
+    async def fail(self, pid, n, error):
+        async with self.lock:
+            rec = self.recs.get(pid)
+            s = rec["slots"][n] if rec and 0 <= n < len(rec["slots"]) else None
+            if not s or s["state"] != "claimed":
+                return False
+            s["tries"] += 1
+            if s.get("by") == "stream":
+                rec["feature"]["state"] = "offline"
+            s.update(state="pending" if s["tries"] < TRIES else "failed", by=None, at=None, last_error=str(error)[:200])
+            fin = self._finish_if_done(rec)
+            await asyncio.get_running_loop().run_in_executor(None, self._save, rec)
+            if fin:
+                self.recs.pop(pid, None)
+        self.log(f"playtest {pid}: game {n} failed: {str(error)[:200]}")
+        return True
+
+
+# ---------- routes ----------
+
+def _json(doc, status=200):
+    return web.json_response(doc, status=status, headers={"Cache-Control": "no-store"})
+
+
+def client_ip(r):
+    return (r.headers.get("X-Forwarded-For") or r.remote or "").split(",")[0].strip()
+
+
+def routes(app, pt, session, worker_token=None, signin_ready=lambda: False):
+    """session(r) -> {"id", "login"} or None (server/twitch_session.py); signin_ready() -> whether requests are open."""
+
+    def worker_ok(r):
+        got = r.headers.get("Authorization", "")
+        return bool(worker_token) and hmac.compare_digest(got.encode(), f"Bearer {worker_token}".encode())
+
+    async def me(r):
+        u = session(r)
+        return _json({"signin_ready": signin_ready(), "user": {"login": u["login"]} if u else None,
+                      "left_today": pt.left_today(u["id"]) if u else None, "daily": DAILY,
+                      "waiting": pt.waiting(), "cap": QUEUE_CAP, "cos": pt.cos, "games": list(GAMES), "caveat": CAVEAT})
+
+    async def new(r):
+        u = session(r)
+        if not u and worker_ok(r):
+            u = {"id": "operator", "login": (r.query.get("as") or "battle-lab-test")[:40]}   # the operator's test playtests
+        if not u or (u["id"] != "operator" and not signin_ready()):
+            return _json({"error": "Sign in with Twitch first." if not u else "Requests aren't open yet."}, 401)
+        try:
+            body = await r.json()
+        except Exception:
+            body = None
+        rec, err = await pt.create(u, client_ip(r), body)
+        if err:
+            return _json({"error": err[1]}, err[0])
+        return _json({"id": rec["id"], "url": f"/maps/playtest?id={rec['id']}"})
+
+    async def get_one(r):
+        pid = r.match_info["pid"]
+        rec = pt.get(pid) if ID.match(pid) else None
+        if not rec:
+            return _json({"error": "no such playtest"}, 404)
+        return _json(pt.public(rec))
+
+    async def game(r):
+        pid, n = r.match_info["pid"], r.match_info["n"]
+        if not ID.match(pid) or not n.isdigit():
+            raise web.HTTPNotFound()
+        data = await asyncio.get_running_loop().run_in_executor(None, pt.store.read_bytes, f"playtest/g/{pid}-{int(n)}.json.gz")
+        if not data:
+            raise web.HTTPNotFound()
+        return web.Response(body=data, content_type="application/json",
+                            headers={"Content-Encoding": "gzip", "Cache-Control": "public, max-age=86400", "Access-Control-Allow-Origin": "*"})
+
+    async def claim(r):
+        if not worker_ok(r):
+            return _json({"error": "unauthorized"}, 401)
+        try:
+            body = await r.json()
+        except Exception:
+            body = {}
+        w = body.get("worker") if isinstance(body, dict) else None
+        if w not in ("offline", "stream"):
+            return _json({"error": "worker: offline or stream"}, 400)
+        return _json({"job": await pt.claim(w, body.get("game"))})
+
+    def slot(r):
+        pid, n = r.query.get("id", ""), r.query.get("n", "")
+        return (pid, int(n)) if ID.match(pid) and n.isdigit() else (None, None)
+
+    async def result(r):
+        if not worker_ok(r):
+            return _json({"error": "unauthorized"}, 401)
+        pid, n = slot(r)
+        if pid is None:
+            return _json({"error": "id and n"}, 400)
+        ok, msg = await pt.result(pid, n, await r.read())
+        return _json({"ok": ok, **({"error": msg} if msg else {})}, 200 if ok else 409)
+
+    async def fail(r):
+        if not worker_ok(r):
+            return _json({"error": "unauthorized"}, 401)
+        pid, n = slot(r)
+        try:
+            body = await r.json()
+        except Exception:
+            body = {}
+        ok = pid is not None and await pt.fail(pid, n, (body or {}).get("error", "unknown"))
+        return _json({"ok": ok}, 200 if ok else 409)
+
+    app.router.add_get("/playtest/api/me", me)
+    app.router.add_post("/playtest/api/new", new)
+    app.router.add_get("/playtest/api/p/{pid}.json", get_one)
+    app.router.add_get("/playtest/api/p/{pid}/game/{n}.json", game)
+    app.router.add_post("/playtest/work/claim", claim)
+    app.router.add_post("/playtest/work/result", result)
+    app.router.add_post("/playtest/work/fail", fail)

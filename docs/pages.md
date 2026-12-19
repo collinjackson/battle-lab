@@ -98,6 +98,24 @@ The optional path arrows and cursor follow
   libaw's planner (engine in the browser): the player to move acts, the others pass or libaw's
   greedy bot replies; undo/redo, reset, luck, end turn, a copyable summary. Nothing is sent to AWBW.
 
+## Map playtest
+
+- **Playtest** (`/maps/playtest`, unlisted): paste an AWBW map link and bots play a short mirrored
+  set on it: 2 or 4 games, the same bot and the same COs on both sides (Andy vs Andy unless you
+  pick), standard rules, the bots' seats swapped every other game. Asking needs Sign in with Twitch
+  (2 playtests a day per account; at most 5 waiting). The map is checked by libaw first: two armies,
+  each with an HQ or units, at most 40 tiles a side and 1,000 in all, only terrain and units the
+  engine knows. The relay fetches each map from AWBW once and keeps it.
+- The first game is shown live in the Arena when the stream has room (between two Arena games,
+  unrated); the rest are played offline at full speed.
+- Each playtest has a permanent page (`/maps/playtest?id=…`), public with no sign-in: queued or
+  running, then the report: wins by seat and how often the first player wins, the average ending day,
+  income and properties per seat over the days, the most captured properties, and a replay of every
+  game. Bots don't play like humans: it's a first look at balance, not a verdict.
+- Internals: server/playtest.py (queue, limits, report, the workers' API) and
+  server/twitch_session.py (the sign-in cookie). The games are played by workers that ask the relay
+  for work with the Arena runner's token.
+
 ## Arena extras
 
 - **Fog cloud** (Arena fog games, Settings → Board → Fog cloud, on by default): the board shows
