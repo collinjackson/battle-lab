@@ -5,71 +5,116 @@
 # (Battleground's feed, the AWBW walker) must run between requests. The season log lives in
 # gs://$BUCKET/battle-lab/.
 #   deploy/relay.sh          (BUILD_ONLY=1: build the image locally and stop)
+# awbw-replay (Rust) is built only when the libaw files it's made from change: its image is tagged
+# battle-lab-replay:<hash of them>, and a deploy whose hash is already built only builds the Python
+# image, on Cloud Build's default machine (no wait for a bigger one). The gcloud lookups and IAM
+# bindings run side by side, the bindings during the build.
 set -euo pipefail
 export CLOUDSDK_ACTIVE_CONFIG_NAME=${GCLOUD_CONFIG:-com-tower}
 P=${PROJECT:-comtower} R=${REGION:-us-central1} SVC=battle-lab BUCKET=${BUCKET:-comtower-battle-lab}
 HERE=${0:A:h:h} LIBAW=${LIBAW:-$HOME/repos/libaw}
+SA=battle-lab@$P.iam.gserviceaccount.com
+REPO=$R-docker.pkg.dev/$P/cloud-run-source-deploy
+CTX=$(mktemp -d)
+JOBS=()
+bg() { "$@" >/dev/null & JOBS+=($!) }                # a gcloud call that must succeed, run alongside
+waitall() { local p; for p in $JOBS; do wait $p; done; JOBS=() }
+
+# awbw-replay's inputs: the crates it reaches by path dependency, the data and metrics/ lists they
+# compile in, the workspace manifest and lockfile, and the Dockerfile that builds it.
+CRATES=(replay) i=1
+while (( i <= ${#CRATES} )); do
+  for d in $(sed -n 's/.*path *= *"\.\.\/\([^"]*\)".*/\1/p' $LIBAW/crates/$CRATES[i]/Cargo.toml); do
+    (( ${CRATES[(Ie)$d]} )) || CRATES+=($d)
+  done
+  (( i++ ))
+done
+METRICS=($(cd $LIBAW && grep -rhoE 'metrics/[A-Za-z0-9._-]+' ${CRATES/#/crates/} --include '*.rs' | sort -u || true))
+REPLAY_HASH=$( { (cd $LIBAW && find Cargo.toml Cargo.lock ${CRATES/#/crates/} data $METRICS -name target -prune -o -type f -print |
+  LC_ALL=C sort | xargs shasum -a 256); shasum -a 256 < ${0:A:h}/replay.Dockerfile; } | shasum -a 256 | cut -c1-16)
+REPLAY=$REPO/$SVC-replay:$REPLAY_HASH
+
+if [[ -z ${BUILD_ONLY:-} ]]; then
+  # One-time setup (the account and the bucket) and every lookup, side by side while the context is made.
+  { gcloud iam service-accounts describe $SA --project $P >/dev/null 2>&1 ||
+      gcloud iam service-accounts create battle-lab --project $P --display-name "battle-lab relay" >/dev/null } &
+  JOBS+=($!)
+  { gcloud storage buckets describe gs://$BUCKET --project $P >/dev/null 2>&1 ||
+      gcloud storage buckets create gs://$BUCKET --project $P --location $R --uniform-bucket-level-access >/dev/null } &
+  JOBS+=($!)
+  { gcloud secrets list --project $P --format 'value(name.basename())' > $CTX/secrets.txt 2>/dev/null || : } &
+  { gcloud run services list --project $P --region $R --format 'value(metadata.name,status.url)' > $CTX/services.txt 2>/dev/null || : } &
+  SAI_P=${SEARCH_AI_PROJECT:-awbw-eval-1162} SAI_SECRET=search-ai-act-token
+  { gcloud secrets describe $SAI_SECRET --project $SAI_P --format 'value(name)' > $CTX/sai.txt 2>/dev/null || : } &
+  { gcloud artifacts docker images describe $REPLAY --project $P >/dev/null 2>&1 && touch $CTX/have-replay || : } &
+fi
+
 $HERE/tools/vendor_libaw.sh
 # The campaign's maps, the only ones Search AI's route accepts (server/campaign-maps.json, from
 # libaw's web/pkg; not committed). Without them the route refuses every map.
 node $HERE/tools/campaign_maps.mjs $LIBAW $HERE/server/campaign-maps.json || exit 1
 WATER=$HERE/web/awbw-water.json   # AWBW sprite-sheet coordinates: made locally, never committed
 grep -q '"version": *3[,}]' $WATER 2>/dev/null || python3 -I $HERE/tools/awbw_water.py   # remade when missing or made by an older awbw_water.py (VERSION)
-CTX=$(mktemp -d)
-mkdir -p $CTX/libaw $CTX/app
-cp $LIBAW/Cargo.toml $LIBAW/Cargo.lock $CTX/libaw/
-rsync -a --exclude target $LIBAW/crates $LIBAW/data $CTX/libaw/
-# libaw compiles some lists in from metrics/ (e.g. map-edited-games.txt): copy it too (empty if absent).
-mkdir -p $CTX/libaw/metrics; [[ -d $LIBAW/metrics ]] && rsync -a $LIBAW/metrics/ $CTX/libaw/metrics/
+mkdir -p $CTX/app
 rsync -a --exclude __pycache__ $HERE/server $HERE/web $HERE/vendor $HERE/requirements.txt $CTX/app/
-cp ${0:A:h}/Dockerfile $CTX/
-if [[ -n ${BUILD_ONLY:-} ]]; then docker build -t $SVC $CTX; rm -rf $CTX; exit; fi
-SA=battle-lab@$P.iam.gserviceaccount.com
-gcloud iam service-accounts describe $SA --project $P >/dev/null 2>&1 ||
-  gcloud iam service-accounts create battle-lab --project $P --display-name "battle-lab relay" >/dev/null
-gcloud storage buckets describe gs://$BUCKET --project $P >/dev/null 2>&1 ||
-  gcloud storage buckets create gs://$BUCKET --project $P --location $R --uniform-bucket-level-access >/dev/null
-gcloud storage buckets add-iam-policy-binding gs://$BUCKET --member serviceAccount:$SA --role roles/storage.objectAdmin >/dev/null
+cp ${0:A:h}/Dockerfile ${0:A:h}/replay.Dockerfile ${0:A:h}/cloudbuild.yaml $CTX/
+libaw_context() {   # the libaw half of the context, for building awbw-replay
+  mkdir -p $CTX/libaw
+  cp $LIBAW/Cargo.toml $LIBAW/Cargo.lock $CTX/libaw/
+  rsync -a --exclude target $LIBAW/crates $LIBAW/data $CTX/libaw/
+  # libaw compiles some lists in from metrics/ (e.g. map-edited-games.txt): copy it too (empty if absent).
+  mkdir -p $CTX/libaw/metrics; [[ -d $LIBAW/metrics ]] && rsync -a $LIBAW/metrics/ $CTX/libaw/metrics/
+}
+if [[ -n ${BUILD_ONLY:-} ]]; then
+  libaw_context
+  docker build -t $SVC-replay -f $CTX/replay.Dockerfile $CTX
+  docker build -t $SVC --build-arg REPLAY=$SVC-replay $CTX; rm -rf $CTX; exit
+fi
+waitall   # the setup jobs
+wait      # and the lookups
+has_secret() { grep -qx -- "$1" $CTX/secrets.txt }
+service_url() { awk -v s="$1" '$1 == s { print $2 }' $CTX/services.txt }
+
+bg gcloud storage buckets add-iam-policy-binding gs://$BUCKET --member serviceAccount:$SA --role roles/storage.objectAdmin
 # The exhibition's push token (POST /exhibition/ingest), if its secret exists. The runner's copy
 # lives on its own host, root-only; it is never in a repo.
 TOKEN_SECRET=battle-lab-exhibition-token SECRETS=()
-if gcloud secrets describe $TOKEN_SECRET --project $P >/dev/null 2>&1; then
-  gcloud secrets add-iam-policy-binding $TOKEN_SECRET --project $P --member serviceAccount:$SA \
-    --role roles/secretmanager.secretAccessor >/dev/null
+if has_secret $TOKEN_SECRET; then
+  bg gcloud secrets add-iam-policy-binding $TOKEN_SECRET --project $P --member serviceAccount:$SA \
+    --role roles/secretmanager.secretAccessor
   SECRETS=("EXHIBITION_TOKEN=${TOKEN_SECRET}:latest")
 fi
 # Live commentary on the stream game: the turn-card service (its URL, and its bearer token from
 # Secret Manager), when both exist. Boards then go out 15 s late, so each line is ready in time.
 CARDS_SVC=arena-turn-cards CARD_SECRET=arena-card-token
 ENVS=(STORE=gs://$BUCKET/battle-lab SEASON=season-1 SEASON_START=14508)
-CARDS_URL=$(gcloud run services describe $CARDS_SVC --project $P --region $R --format 'value(status.url)' 2>/dev/null || true)
-if [[ -n $CARDS_URL ]] && gcloud secrets describe $CARD_SECRET --project $P >/dev/null 2>&1; then
-  gcloud secrets add-iam-policy-binding $CARD_SECRET --project $P --member serviceAccount:$SA \
-    --role roles/secretmanager.secretAccessor >/dev/null
+CARDS_URL=$(service_url $CARDS_SVC)
+if [[ -n $CARDS_URL ]] && has_secret $CARD_SECRET; then
+  bg gcloud secrets add-iam-policy-binding $CARD_SECRET --project $P --member serviceAccount:$SA \
+    --role roles/secretmanager.secretAccessor
   SECRETS+=("TURN_CARD_TOKEN=${CARD_SECRET}:latest")
   ENVS+=("TURN_CARDS=$CARDS_URL/turn-card")
 fi
 # Recap Shorts (server/recaps.py): the recap service's POST /short, its token, and Cloud Run's
 # invoker role for this relay's account (the call carries the relay's Google identity token).
 REEL_SVC=flakintelligence-reel REEL_SECRET=reel-token
-REEL_URL=$(gcloud run services describe $REEL_SVC --project $P --region $R --format 'value(status.url)' 2>/dev/null || true)
-if [[ -n $REEL_URL ]] && gcloud secrets describe $REEL_SECRET --project $P >/dev/null 2>&1; then
-  gcloud secrets add-iam-policy-binding $REEL_SECRET --project $P --member serviceAccount:$SA \
-    --role roles/secretmanager.secretAccessor >/dev/null
-  gcloud run services add-iam-policy-binding $REEL_SVC --project $P --region $R --member serviceAccount:$SA \
-    --role roles/run.invoker >/dev/null
+REEL_URL=$(service_url $REEL_SVC)
+if [[ -n $REEL_URL ]] && has_secret $REEL_SECRET; then
+  bg gcloud secrets add-iam-policy-binding $REEL_SECRET --project $P --member serviceAccount:$SA \
+    --role roles/secretmanager.secretAccessor
+  bg gcloud run services add-iam-policy-binding $REEL_SVC --project $P --region $R --member serviceAccount:$SA \
+    --role roles/run.invoker
   SECRETS+=("REEL_TOKEN=${REEL_SECRET}:latest")
   ENVS+=("SHORTS_URL=$REEL_URL/short" "SHORT_NARRATOR=${SHORT_NARRATOR:-booth}")
 fi
 # Search AI for the practice page (server/hosted_bot.py, POST /practice/bot/search-ai): its act-v1
 # endpoint from deploy/hosted-bots.env (not committed) or SEARCH_AI_URL, and its bearer token from
 # Secret Manager in the bot's project, read by this relay only (never in the page, git or a log).
-SAI_P=${SEARCH_AI_PROJECT:-awbw-eval-1162} SAI_SECRET=search-ai-act-token
 SAI_URL=${SEARCH_AI_URL:-$( [[ -f $HERE/deploy/hosted-bots.env ]] && sed -n 's/^search-ai=//p' $HERE/deploy/hosted-bots.env || true)}
-SAI_REF=$(gcloud secrets describe $SAI_SECRET --project $SAI_P --format 'value(name)' 2>/dev/null || true)
+SAI_REF=$(cat $CTX/sai.txt)
 if [[ $SAI_URL == https://* && -n $SAI_REF ]]; then
-  gcloud secrets add-iam-policy-binding $SAI_SECRET --project $SAI_P --member serviceAccount:$SA \
-    --role roles/secretmanager.secretAccessor >/dev/null
+  bg gcloud secrets add-iam-policy-binding $SAI_SECRET --project $SAI_P --member serviceAccount:$SA \
+    --role roles/secretmanager.secretAccessor
   SECRETS+=("SEARCH_AI_TOKEN=${SAI_REF}:latest")
   ENVS+=("SEARCH_AI_URL=$SAI_URL")
 else
@@ -82,33 +127,30 @@ fi
 # for /stats/traffic; without it that answers 404. TOURNAMENT_KEY (battle-lab-tournament-key) lets the operator
 # set tournament games and read their passwords (server/tournament.py).
 for pair in TWITCH_CLIENT_ID=market-twitch-client-id TWITCH_CLIENT_SECRET=market-twitch-client-secret MARKET_SECRET=market-secret ANALYTICS_KEY=battle-lab-analytics-key TOURNAMENT_KEY=battle-lab-tournament-key; do
-  if gcloud secrets describe ${pair#*=} --project $P >/dev/null 2>&1; then
-    gcloud secrets add-iam-policy-binding ${pair#*=} --project $P --member serviceAccount:$SA \
-      --role roles/secretmanager.secretAccessor >/dev/null
+  if has_secret ${pair#*=}; then
+    bg gcloud secrets add-iam-policy-binding ${pair#*=} --project $P --member serviceAccount:$SA \
+      --role roles/secretmanager.secretAccessor
     SECRETS+=("${pair%%=*}=${pair#*=}:latest")
   fi
 done
-# Tournament events to Com Tower (server/tournament_feed.py): its worker's POST /tournament/event and the shared
-# bearer (battle-lab-tournament-events), when both exist. Com Tower holds what it gets until its TOURNAMENT_DRY_RUN=0.
-CT_URL=$(gcloud run services describe ${COM_TOWER_SVC:-com-tower-worker} --project $P --region $R --format 'value(status.url)' 2>/dev/null || true)
-if [[ -n $CT_URL ]] && gcloud secrets describe battle-lab-tournament-events --project $P >/dev/null 2>&1; then
-  gcloud secrets add-iam-policy-binding battle-lab-tournament-events --project $P --member serviceAccount:$SA \
-    --role roles/secretmanager.secretAccessor >/dev/null
-  SECRETS+=("TOURNAMENT_EVENTS_SECRET=battle-lab-tournament-events:latest")
-  ENVS+=("TOURNAMENT_EVENTS_URL=$CT_URL/tournament/event")
-fi
 [[ -n ${RELAY_ORIGIN:-} ]] && ENVS+=("MARKET_ORIGIN=$RELAY_ORIGIN")
 # Map playtests' offline games (server/playtest.py): on Cloud Run Jobs (awbw-bot deploy/playtest-job/,
 # every game of a set at once), or PLAYTEST_BACKEND=vm PLAYTEST_LANES=2 for the bot VM's worker (2 at once).
 # PLAYTEST_GAME_MINUTES: a game's usual length there, for the form's expected duration.
 ENVS+=("PLAYTEST_BACKEND=${PLAYTEST_BACKEND:-cloudrun}" "PLAYTEST_LANES=${PLAYTEST_LANES:-8}" "PLAYTEST_GAME_MINUTES=${PLAYTEST_GAME_MINUTES:-15}")
 if (( ${#SECRETS[@]} )); then SECRETS=(--set-secrets "${(j:,:)SECRETS}"); fi
-# Build with BuildKit + a registry layer cache (cloudbuild.yaml), then deploy the image.
-REPO=$R-docker.pkg.dev/$P/cloud-run-source-deploy
+# Build with BuildKit + registry layer caches (cloudbuild.yaml), then deploy the image. awbw-replay
+# only when its image isn't there yet, on an 8-CPU machine (Rust); otherwise the default machine,
+# which starts at once (an 8-CPU one takes ~50 s to come up).
 IMAGE=$REPO/$SVC:$(date +%Y%m%d-%H%M%S)
-cp ${0:A:h}/cloudbuild.yaml $CTX/
-gcloud builds submit $CTX --project $P --region $R --config $CTX/cloudbuild.yaml \
-  --substitutions _IMAGE=$IMAGE,_CACHE=$REPO/$SVC-cache --quiet
+MACHINE=()
+if [[ ! -e $CTX/have-replay ]]; then
+  echo "relay.sh: building awbw-replay $REPLAY_HASH (libaw changed)" >&2
+  libaw_context; MACHINE=(--machine-type e2-highcpu-8)
+fi
+gcloud builds submit $CTX --project $P --region $R --config $CTX/cloudbuild.yaml "${MACHINE[@]}" \
+  --substitutions _IMAGE=$IMAGE,_REPLAY=$REPLAY,_CACHE=$REPO/$SVC-cache --quiet
+waitall   # the IAM bindings, before the revision needs them
 gcloud run deploy $SVC --project $P --region $R --image $IMAGE --service-account $SA \
   --allow-unauthenticated --min-instances 1 --max-instances 1 --no-cpu-throttling \
   --cpu 1 --memory 512Mi --concurrency 250 --timeout 3600 \
@@ -119,6 +161,7 @@ rm -rf $CTX
 # revision but the one serving traffic.
 LIVE=$(gcloud run services describe $SVC --project $P --region $R --format 'value(status.traffic[0].revisionName)')
 for rev in $(gcloud run revisions list --service $SVC --project $P --region $R --format 'value(metadata.name)'); do
-  [[ $rev == $LIVE ]] || gcloud run revisions delete $rev --project $P --region $R --quiet
+  [[ $rev == $LIVE ]] || gcloud run revisions delete $rev --project $P --region $R --quiet --async
 done
 gcloud run services describe $SVC --project $P --region $R --format 'value(status.url)'
+echo "relay.sh: deployed in ${SECONDS} s" >&2

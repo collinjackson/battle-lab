@@ -16,6 +16,7 @@
   restarting still counts.
 """
 import json, time
+from concurrent.futures import ThreadPoolExecutor
 
 UA = "battle-lab/0.1 (AWBW Battleground viewer)"
 BG_STATE = "https://api.awbwbg.otw.gg/v1/state"
@@ -214,14 +215,20 @@ class Season:
 
     def reload(self):
         """Pick up rows written by another instance (or seeded by hand)."""
+        new = []
         for key in self.store.list(self.name + "/"):
             try:
                 mid = int(key.rsplit("/", 1)[-1].removesuffix(".json"))
             except ValueError:
                 continue
-            if mid in self.ids:
-                continue
-            r = json.loads(self.store.read(key) or "null")
+            if mid not in self.ids:
+                new.append((mid, key))
+        # Read them side by side (10, the storage client's connection pool): at start the whole season
+        # (~1000 rows) is new, and one at a time that took a minute before the relay listened.
+        with ThreadPoolExecutor(10) as pool:
+            texts = list(pool.map(lambda mk: self.store.read(mk[1]), new))
+        for (mid, _), text in zip(new, texts):
+            r = json.loads(text or "null")
             if isinstance(r, dict) and r.get("market_id") == mid:
                 self.results.append(r); self.ids.add(mid)
         self.results.sort(key=lambda r: r["market_id"])

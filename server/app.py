@@ -182,22 +182,29 @@ class LocalStore:
 class GcsStore:
     def __init__(self, url):
         from google.cloud import storage
+        from google.api_core.exceptions import NotFound
+        self.NotFound = NotFound
         bucket, _, prefix = url[5:].partition("/")
         self.b, self.prefix = storage.Client().bucket(bucket), prefix.strip("/")
 
     def _blob(self, name):
         return self.b.blob(f"{self.prefix}/{name}" if self.prefix else name)
 
+    # One request per read: a missing object answers 404 (NotFound), with no exists() round trip first.
     def read(self, name):
-        bl = self._blob(name)
-        return bl.download_as_text() if bl.exists() else None
+        try:
+            return self._blob(name).download_as_text()
+        except self.NotFound:
+            return None
 
     def write(self, name, text):
         self._blob(name).upload_from_string(text, content_type="application/json")
 
     def read_bytes(self, name):
-        bl = self._blob(name)
-        return bl.download_as_bytes() if bl.exists() else None
+        try:
+            return self._blob(name).download_as_bytes()
+        except self.NotFound:
+            return None
 
     def write_bytes(self, name, data):
         # Opaque bytes (no Content-Encoding), so a download gets them as stored.
