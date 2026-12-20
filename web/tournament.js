@@ -41,7 +41,6 @@ function rulesChips(r) {
   if (r.fog === false) out.push('Fog off'); else if (r.fog) out.push('Fog on');
   out.push(r.powers === false ? 'CO powers off' : 'CO powers on');
   if (r.weather) out.push(`Weather: ${r.weather}`);
-  if ((r.banned || []).length) out.push(`Banned: ${r.banned.join(', ')}`);
   const lab = Array.isArray(r.lab_units) ? r.lab_units.join(', ') : r.lab_units;
   if (lab) out.push(`Lab only: ${lab}`);
   if (r.clock) out.push(`Clock: ${r.clock.initial_minutes} min + ${r.clock.increment_minutes} min a turn, at most ${r.clock.max_days_per_turn} days a turn`);
