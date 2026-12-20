@@ -115,6 +115,7 @@ import playtest  # noqa: E402
 import predict  # noqa: E402
 import twitch_session  # noqa: E402
 import tournament  # noqa: E402
+import tournament_feed  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / "web"
@@ -1846,6 +1847,8 @@ def make_app(store=None, background=True):
     if background:
         app.on_startup.append(start_background)
         app.on_cleanup.append(stop_background)
+        # Tournament events to Com Tower (server/tournament_feed.py): off without TOURNAMENT_EVENTS_URL/_SECRET.
+        tournament_feed.attach(app)
     return app
 
 

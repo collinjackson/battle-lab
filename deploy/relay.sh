@@ -88,6 +88,15 @@ for pair in TWITCH_CLIENT_ID=market-twitch-client-id TWITCH_CLIENT_SECRET=market
     SECRETS+=("${pair%%=*}=${pair#*=}:latest")
   fi
 done
+# Tournament events to Com Tower (server/tournament_feed.py): its worker's POST /tournament/event and the shared
+# bearer (battle-lab-tournament-events), when both exist. Com Tower holds what it gets until its TOURNAMENT_DRY_RUN=0.
+CT_URL=$(gcloud run services describe ${COM_TOWER_SVC:-com-tower-worker} --project $P --region $R --format 'value(status.url)' 2>/dev/null || true)
+if [[ -n $CT_URL ]] && gcloud secrets describe battle-lab-tournament-events --project $P >/dev/null 2>&1; then
+  gcloud secrets add-iam-policy-binding battle-lab-tournament-events --project $P --member serviceAccount:$SA \
+    --role roles/secretmanager.secretAccessor >/dev/null
+  SECRETS+=("TOURNAMENT_EVENTS_SECRET=battle-lab-tournament-events:latest")
+  ENVS+=("TOURNAMENT_EVENTS_URL=$CT_URL/tournament/event")
+fi
 [[ -n ${RELAY_ORIGIN:-} ]] && ENVS+=("MARKET_ORIGIN=$RELAY_ORIGIN")
 if (( ${#SECRETS[@]} )); then SECRETS=(--set-secrets "${(j:,:)SECRETS}"); fi
 # Build with BuildKit + a registry layer cache (cloudbuild.yaml), then deploy the image.

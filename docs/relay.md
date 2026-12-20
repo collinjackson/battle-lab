@@ -87,6 +87,18 @@ The header's speaker and Settings (theme, the board's look, Ghost Input, sound a
 `web/controls.js`, on all three pages, the replay/Spectate page (`web/replay.js`) included: the same
 settings, kept in the browser under the same keys, applied to its board at the moment shown.
 
+## Tournament events
+
+`server/tournament_feed.py` tells a chat bot (Com Tower) what happens in a tournament (`/t/<slug>`):
+the schedule, each game once its AWBW id is recorded (with the game's password, for the two
+players' DMs), each result, the standings after it, and the final table. It posts one JSON event
+per request to `TOURNAMENT_EVENTS_URL` (HTTPS only) with `Authorization: Bearer
+$TOURNAMENT_EVENTS_SECRET`, and only for a tournament whose definition has `"announce": true`.
+Events wait in the store (`tournament-feed/<slug>.json`) until the receiver answers 2xx; ids are
+stable, so the receiver drops repeats. Passwords go only into the request body, never into a log
+or the page's JSON. `deploy/relay.sh` wires both settings in when Com Tower's worker and the
+`battle-lab-tournament-events` secret exist. The module's docstring lists the events and fields.
+
 ## Development
 
 Tests: `.venv/bin/python -m pytest -q tests`, and the page modules' `for t in tests/*.test.mjs; do node $t; done`. After changing libaw, rerun `tools/vendor_libaw.sh`,
