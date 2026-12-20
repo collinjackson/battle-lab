@@ -65,6 +65,13 @@
   details summary { cursor: pointer; font-size: .85rem; color: var(--muted); }
   :root { --seat1: #d0612a; --seat2: #2e6bd1; }
   :root[data-theme=dark] { --seat1: #e07a3a; --seat2: #5b8ff0; }
+  .provisional { display: flex; align-items: center; gap: 8px; margin: 12px 0 6px; padding: 8px 12px; border-radius: 8px; background: color-mix(in srgb, #f2c94c 18%, transparent); font-weight: 600; }
+  .provisional-box { opacity: .75; }
+  .provisional-box > * { border-style: dashed !important; }
+  .dot-live { width: 10px; height: 10px; border-radius: 50%; background: #e0705f; flex: none; animation: pt-pulse 1.4s ease-in-out infinite; }
+  .pill.running::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: #e0705f; animation: pt-pulse 1.4s ease-in-out infinite; }
+  @keyframes pt-pulse { 50% { opacity: .25; } }
+  @media (prefers-reduced-motion: reduce) { .dot-live, .pill.running::before { animation: none; } }
 </style>
 </head>
 <body data-page="map-playtest">
