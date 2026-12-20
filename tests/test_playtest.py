@@ -91,13 +91,14 @@ def test_queue_claims_results_and_limits(tmp_path):
         done = p.get(rec["id"])
         assert done["status"] == "done" and done["report"]["wins"] == {"1": 1, "2": 1, "draw": 0}
         assert rec["id"] not in p.recs and p.store.read_bytes(f"playtest/g/{rec['id']}-0.json.gz")
-        # Second of the day, then the daily limit.
-        assert (await p.create(u, "1.2.3.4", {"map": "7"}))[1] is None
+        # The rest of the day's allowance, then the daily limit.
+        for _ in range(pt.DAILY - 1):
+            assert (await p.create(u, "1.2.3.4", {"map": "7"}))[1] is None
         assert (await p.create(u, "5.6.7.8", {"map": "7"}))[1][0] == 429
         # A restart picks up what's still queued.
         again, _ = make(tmp_path, t)
         again.load()
-        assert len(again.recs) == 1
+        assert len(again.recs) == pt.DAILY - 1
     asyncio.run(go())
 
 

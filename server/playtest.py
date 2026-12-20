@@ -69,9 +69,9 @@ UNITS = ("Infantry", "Mech", "Md.Tank", "Tank", "Recon", "APC", "Artillery", "Ro
          "Carrier", "Stealth", "Neotank", "Piperunner", "Black Bomb", "Mega Tank")
 DEFAULT_BANS = ["Stealth", "Black Bomb"]
 DEFAULT_LAB = []   # funds per property: AWBW's standard 1000, and High Funds
-DAILY = 2
-IP_DAILY = 4
-QUEUE_CAP = 5
+DAILY = 10
+IP_DAILY = 20
+QUEUE_CAP = 12
 MAX_SIDE = 40
 MAX_AREA = 1000
 MAX_DAYS = 30

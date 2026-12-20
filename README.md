@@ -37,7 +37,7 @@ The site has three sections.
      player wins, the average day the games ended, income and properties by side over time, the
      most contested properties, and a replay of every game.
 
-  Each Twitch account can ask for 2 playtests a day. Results are public and have a permanent link.
+  Each Twitch account can ask for 10 playtests a day. Results are public and have a permanent link.
   The games run on Battle Lab's servers, never on AWBW. Bots don't play like people, so treat the
   report as a first look at balance, not a verdict.
 
