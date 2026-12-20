@@ -1,6 +1,6 @@
 // node tests/sound.test.mjs: theme and effect choices (as Improved AWBW Music Player makes them).
 import assert from 'assert/strict';
-import { themeURL, stepSounds, sfxURL } from '../web/sound.js';
+import { themeFiles, themeURL, stepSounds, sfxURL } from '../web/sound.js';
 import { existsSync as exists } from 'fs';
 import { fileURLToPath as toPath } from 'url';
 
@@ -55,17 +55,23 @@ for (const g of ['cc0-march', 'cc0-retro']) {
   for (const u of [play, cop]) assert.ok(exists(toPath(u)), u);
 }
 assert.equal(themeURL(null, null, 'cc0-march'), null);
-// Endless: a theme per CO (listed or hashed), its own CO power and super CO power themes; files exist.
+// Endless: a set of three themes per CO (listed or hashed), the first its own; a pair per kind of
+// power; every file exists, and all 18 play themes are used.
 {
   const g = 'cc0-endless', u = (co, pw = null) => themeURL(co, pw, g);
-  assert.ok(u('Drake').endsWith('/music/cc0/endless-naval-tide.mp3'));
+  const files = (co, pw) => themeFiles(u(co, pw));
+  assert.ok(files('Drake')[0].endsWith('/music/cc0/endless-naval-tide.mp3') && files('Drake').length === 3);
   assert.notEqual(u('Andy'), u('Sami'));
-  assert.equal(u('Andy'), u('Kanbei'));
-  assert.ok(u('Max', 'cop').endsWith('/endless-co-power.mp3') && u('Max', 'scop').endsWith('/endless-super-co-power.mp3'));
-  assert.ok(u('Some New CO').includes('/endless-') && u('Some New CO') === u('some new co'));
-  const all = new Set(['Andy', 'Jake', 'Max', 'Eagle', 'Drake', 'Sonja', 'Lash', 'Colin', 'Some New CO'].map((c) => u(c)));
-  assert.equal(all.size, 8, 'all eight play themes are used');
-  for (const x of [...all, u('Max', 'cop'), u('Max', 'scop')]) assert.ok(exists(toPath(x)), x);
+  assert.equal(files('Andy')[0], files('Kanbei')[0]);
+  assert.ok(files('Max', 'cop')[0].endsWith('/endless-co-power.mp3') && files('Max', 'scop')[0].endsWith('/endless-super-co-power.mp3'));
+  assert.equal(files('Max', 'cop').length, 2);
+  assert.ok(u('Some New CO').includes('/endless-') && u('Some New CO') === u('some new co') && files('Some New CO').length === 3);
+  const cos = ['Andy', 'Kanbei', 'Olaf', 'Jake', 'Sami', 'Grit', 'Jess', 'Max', 'Grimm', 'Sturm', 'Jugger', 'Von Bolt', 'Flak', 'Eagle', 'Sensei',
+    'Rachel', 'Drake', 'Javier', 'Sonja', 'Adder', 'Kindle', 'Lash', 'Koal', 'Hawke', 'Colin', 'Hachi', 'Nell', 'Sasha', 'Some New CO'];
+  const all = new Set(cos.flatMap((c) => files(c)));
+  assert.equal(all.size, 18, 'all 18 play themes are used');
+  for (const x of [...all, ...files('Max', 'cop'), ...files('Max', 'scop')]) assert.ok(exists(toPath(x)), x);
+  assert.deepEqual(themeFiles('https://x/aw-ds/t-andy.ogg'), ['https://x/aw-ds/t-andy.ogg']);   // other soundtracks: one file
   assert.equal(u(null), null);
 }
 assert.ok(themeURL('Sami', null, 'DS').startsWith(B));

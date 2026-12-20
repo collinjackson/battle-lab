@@ -13,7 +13,7 @@ class FakeAudio {
 }
 FakeAudio.made = [];
 globalThis.Audio = FakeAudio;
-const { Sound } = await import('../web/sound.js');
+const { Sound, themeFiles } = await import('../web/sound.js');
 
 test('wholeTracks: a new theme waits for the end of the track playing, even after its first play', () => {
   const s = new Sound(); s.enabled = true; s.wholeTracks = true;
@@ -37,4 +37,33 @@ test('default: after the first play a new theme takes over at once (the other pa
   s.playTheme('/a.mp3', true); FakeAudio.made.at(-1)._through = true;
   s.playTheme('/b.mp3');
   assert.equal(FakeAudio.made.at(-1).url, '/b.mp3');
+});
+
+test('a set of themes (Endless): each ends and the next follows; a new turn starts further along', () => {
+  FakeAudio.made.length = 0;
+  const s = new Sound(); s.enabled = true;
+  const set = 'https://x/music/cc0/endless-march.mp3#set=march,forward-base,victory-road';
+  s.playTheme(set, true);
+  const a = FakeAudio.made.at(-1);
+  assert.ok(a.url.endsWith('/endless-march.mp3')); assert.equal(a.loop, false, 'plays once, then moves on');
+  s.playTheme(set);                        // the same CO's next turn: it carries on
+  assert.equal(FakeAudio.made.length, 1);
+  a.fire('ended');
+  assert.ok(FakeAudio.made.at(-1).url.endsWith('/endless-forward-base.mp3'));
+  assert.equal(s.trackURL, set, 'still the same theme');
+  FakeAudio.made.at(-1).fire('ended'); FakeAudio.made.at(-1).fire('ended');
+  assert.ok(FakeAudio.made.at(-1).url.endsWith('/endless-march.mp3'), 'round again');
+  s.playTheme('/b.mp3');                   // another CO, after a theme has played through: at once
+  assert.equal(FakeAudio.made.at(-1).url, '/b.mp3');
+  s.playTheme(set, true);                  // back to the set: one further along
+  assert.ok(FakeAudio.made.at(-1).url.endsWith('/endless-forward-base.mp3'));
+});
+
+test('a reload resumes the file of the set that was playing', () => {
+  FakeAudio.made.length = 0;
+  const s = new Sound(); s.enabled = true;
+  const set = 'https://x/music/cc0/endless-march.mp3#set=march,forward-base,victory-road';
+  s.resume = { url: set, file: themeFiles(set)[2], t: 12 };
+  s.playTheme(set, true);
+  assert.ok(FakeAudio.made.at(-1).url.endsWith('/endless-victory-road.mp3'));
 });

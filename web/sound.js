@@ -34,28 +34,45 @@ const CC0_MUSIC = { 'cc0-march': 'toy-soldiers', 'cc0-retro': 'retro-level-1' };
 const CC0_POWER = 'battle-loop';
 
 // The Endless soundtrack (synth-only tracks made for this page, CC0; see web/music/cc0's README):
-// each CO gets one of eight themes, picked to suit them, plus one theme per kind of power.
-const ENDLESS = ['march', 'front-line', 'iron-will', 'air-command', 'naval-tide', 'night-recon', 'desert-ops', 'supply-lines'];
+// each CO gets a set of three themes picked to suit them, the first its own, and each kind of
+// power a pair. A set plays in turn: when a theme ends, the next in the set follows (one theme
+// looping for a whole game got repetitive, 2026-12-19).
+const ENDLESS = ['march', 'front-line', 'iron-will', 'air-command', 'naval-tide', 'night-recon', 'desert-ops', 'supply-lines',
+  'forward-base', 'mountain-pass', 'blitz', 'harbor-watch', 'war-room', 'sky-patrol', 'convoy', 'rainfront', 'victory-road', 'dark-silo'];
 const ENDLESS_CO = {
-  andy: 0, kanbei: 0, olaf: 0, jake: 1, sami: 1, grit: 1, jess: 1, max: 2, grimm: 2, sturm: 2, jugger: 2,
-  vonbolt: 2, flak: 2, eagle: 3, sensei: 3, rachel: 3, drake: 4, javier: 4, sonja: 5, adder: 5, kindle: 5,
-  lash: 6, koal: 6, hawke: 6, colin: 7, hachi: 7, nell: 7, sasha: 7,
+  andy: 'march forward-base victory-road', kanbei: 'march victory-road mountain-pass', olaf: 'march mountain-pass rainfront',
+  jake: 'front-line blitz forward-base', sami: 'front-line blitz convoy', grit: 'front-line desert-ops rainfront',
+  jess: 'front-line convoy forward-base', max: 'iron-will mountain-pass blitz', grimm: 'iron-will blitz war-room',
+  sturm: 'iron-will dark-silo war-room', jugger: 'iron-will dark-silo blitz', vonbolt: 'iron-will dark-silo war-room',
+  flak: 'iron-will dark-silo mountain-pass', eagle: 'air-command sky-patrol victory-road', sensei: 'air-command sky-patrol mountain-pass',
+  rachel: 'air-command forward-base victory-road', drake: 'naval-tide harbor-watch rainfront', javier: 'naval-tide mountain-pass victory-road',
+  sonja: 'night-recon war-room rainfront', adder: 'night-recon dark-silo blitz', kindle: 'night-recon dark-silo war-room',
+  lash: 'desert-ops blitz war-room', koal: 'desert-ops convoy dark-silo', hawke: 'desert-ops dark-silo war-room',
+  colin: 'supply-lines convoy forward-base', hachi: 'supply-lines harbor-watch convoy', nell: 'supply-lines forward-base sky-patrol',
+  sasha: 'supply-lines convoy harbor-watch',
 };
-function endlessTheme(c) {
-  let i = ENDLESS_CO[c];
-  if (i === undefined) { i = 0; for (const ch of c) i = (i * 31 + ch.charCodeAt(0)) % ENDLESS.length; }   // a CO not listed
-  return `endless-${ENDLESS[i]}`;
+const ENDLESS_POWER = { cop: ['co-power', 'co-power-2'], scop: ['super-co-power', 'super-co-power-2'] };
+function endlessSet(c) {
+  if (ENDLESS_CO[c]) return ENDLESS_CO[c].split(' ');
+  let i = 0; for (const ch of c) i = (i * 31 + ch.charCodeAt(0)) % ENDLESS.length;   // a CO not listed
+  return [0, 7, 13].map((k) => ENDLESS[(i + k) % ENDLESS.length]);
+}
+const endlessFile = (name) => new URL(`music/cc0/endless-${name}.mp3`, import.meta.url).href;
+/** The files a theme URL plays in turn: an Endless set (its #set= fragment), else just itself. */
+export function themeFiles(url) {
+  const m = /#set=([a-z0-9,-]+)$/.exec(String(url ?? ''));
+  return m ? m[1].split(',').map(endlessFile) : [url];
 }
 
 /** The theme's URL for a CO (power: null | 'cop' | 'scop'), on soundtrack 'DS' or 'AW2' (the
  *  Music Player's), 'cc0-march' / 'cc0-retro' (the same for every CO), or 'cc0-endless' (a
- *  theme per CO, and one per kind of power). */
+ *  set of themes per CO, and a pair per kind of power, played in turn: see themeFiles). */
 export function themeURL(co, power = null, game = 'DS') {
   const c = coKey(co);
   if (!c) return null;
   if (game === 'cc0-endless') {
-    const f = power === 'scop' ? 'endless-super-co-power' : power ? 'endless-co-power' : endlessTheme(c);
-    return new URL(`music/cc0/${f}.mp3`, import.meta.url).href;
+    const set = power ? ENDLESS_POWER[power === 'scop' ? 'scop' : 'cop'] : endlessSet(c);
+    return `${endlessFile(set[0])}#set=${set.join(',')}`;
   }
   if (CC0_MUSIC[game]) return new URL(`music/cc0/${power ? CC0_POWER : CC0_MUSIC[game]}.mp3`, import.meta.url).href;
   let dir = game === 'AW2' && !DS_ONLY.has(c) ? 'aw2' : 'aw-ds';
@@ -117,13 +134,14 @@ export class Sound {
     this.enabled = false; this.vol = { music, sfx }; this.game = game;
     this.effects = effects === 'cc0' ? 'cc0' : 'game';   // which effects: the game's, or CC0 stand-ins
     this.track = null; this.trackURL = null;
+    this.setAt = new Map();   // theme URL -> how far along its set (themeFiles) it has got
     this.pending = null;   // the theme to play once the one playing has played through (playTheme)
     this.wholeTracks = false;   // true: a new theme (not forced) always waits for the end of the track playing, never cutting in mid-track
     this.ctx = null; this.gain = null; this.buffers = new Map(); this.live = new Set();
     this.pool = []; this.useElements = false;
     this.recent = new Map();   // effect name -> when it last started (play: no pile-ups)
     this.stats = { played: 0, failed: 0 };   // for checking from the console / tests
-    this.resume = null;   // {url, t}: where a theme was when the page went away (a reload)
+    this.resume = null;   // {url, file, t}: where a theme was when the page went away (a reload)
     this.onBlocked = () => {};   // (blocked: boolean) the browser is holding sound back until a click
   }
 
@@ -164,7 +182,7 @@ export class Sound {
    *  cuts in at once). Turns can be far shorter than a theme (the Arena's bots, 8 seats: each
    *  seat's CO theme came on for a few seconds, 2026-12-05). */
   playTheme(url, force = false) {
-    if (url && url === this.trackURL && this.pending) { this.pending = null; if (this.track) this.track.loop = true; }   // back to the one playing: it carries on
+    if (url && url === this.trackURL && this.pending) { this.pending = null; if (this.track) this.track.loop = themeFiles(url).length < 2; }   // back to the one playing: it carries on
     if (url && url !== this.trackURL && !force && this.enabled && this.track && !this.track.paused && !isPowerTheme(url) && (this.wholeTracks || this.firstPlayLeft() > 0)) {
       this.pending = url; this.track.loop = false;   // 'ended' (below) plays it
       return;
@@ -172,22 +190,39 @@ export class Sound {
     if (!url || (url === this.trackURL && !force && this.track && !this.track.paused)) { this.trackURL = url; return; }
     this.trackURL = url; this.pending = null;
     if (!this.enabled || !this.vol.music) return;   // music at 0 (the stream's kiosk view): no player at all
+    // A set's themes play in turn, and each start of the set begins one further along it.
+    const files = themeFiles(url);
+    const back = this.resume?.url === url ? files.indexOf(this.resume.file) : -1;   // a reload: the file that was playing
+    const k = back >= 0 ? back : (this.setAt.get(url) ?? -1) + 1;
+    this.setAt.set(url, k);
+    this.startFile(url, files[k % files.length]);
+  }
+
+  /** Play one file of the theme `url` (the theme stays this.trackURL). */
+  startFile(url, file) {
     const old = this.track;
-    const a = new Audio(url);
-    a.loop = true; a.volume = this.vol.music;
+    const a = new Audio(file);
+    a.loop = themeFiles(url).length < 2; a.volume = this.vol.music;
     // Whether it has played through once yet (looping wraps currentTime back to the start).
     a._last = 0; a._through = false;
     a.addEventListener('timeupdate', () => { if (a.currentTime < a._last - 1) a._through = true; a._last = a.currentTime; });
     a.addEventListener('ended', () => {
       if (this.track !== a) return;
       const next = this.pending; this.pending = null;
-      if (next) this.playTheme(next, true); else { a.loop = true; a.play().catch(() => {}); }
+      if (next) return this.playTheme(next, true);
+      const files = themeFiles(this.trackURL);   // the set's next theme, or the same one again
+      if (files.length > 1) {
+        const k = (this.setAt.get(this.trackURL) ?? 0) + 1;
+        this.setAt.set(this.trackURL, k);
+        this.startFile(this.trackURL, files[k % files.length]);
+        this.track._through = true;   // the set has played through a theme: a new one may take over
+      } else { a.loop = true; a.play().catch(() => {}); }
     });
     a.onerror = () => {   // no such theme on this soundtrack: try the other one, then stay quiet
       if (url.includes('/aw-ds/')) this.playTheme(url.replace('/aw-ds/', '/aw2/'), true);
     };
     // Pick up where the same theme was before a reload.
-    if (this.resume?.url === url && this.resume.t > 0) {
+    if (this.resume?.url === url && (!this.resume.file || this.resume.file === file) && this.resume.t > 0) {
       const t = this.resume.t;
       a.addEventListener('loadedmetadata', () => { try { a.currentTime = t % (a.duration || Infinity); } catch {} }, { once: true });
     }

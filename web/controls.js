@@ -173,7 +173,7 @@ export function initSound({ boardTheme = () => {} } = {}) {
   // Where the theme was, so a reload carries on from there (per tab, like sound on/off).
   try { sound.resume = JSON.parse(sessionStorage.getItem('battle-lab-theme-at') || 'null'); } catch {}
   addEventListener('pagehide', () => {
-    try { sessionStorage.setItem('battle-lab-theme-at', JSON.stringify(sound.track && !sound.track.paused ? { url: sound.trackURL, t: sound.track.currentTime } : null)); } catch {}
+    try { sessionStorage.setItem('battle-lab-theme-at', JSON.stringify(sound.track && !sound.track.paused ? { url: sound.trackURL, file: sound.track.src, t: sound.track.currentTime } : null)); } catch {}
   });
   // A click on the speaker while sound is held back resumes it rather than turning it off.
   $('speaker').onclick = (e) => {
