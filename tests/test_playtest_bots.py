@@ -60,6 +60,20 @@ def test_refusal_follows_the_bots_rules():
     assert "isn't taking" in pb.refusal({**e, "enabled": False}, std, (5, 5), ["Andy", "Andy"])
 
 
+def test_a_hidden_bot_is_off_the_list_and_for_the_operator_only(tmp_path):
+    async def go():
+        p, t, reg = setup(tmp_path)
+        reg.upsert({**ENTRY, "hidden": True})
+        assert reg.get("stub")["hidden"] and reg.public() == []
+        rec, err = await p.create(USER, "1.1.1.1", {"map": "7", "bot": "stub"})
+        assert err == (400, "No such bot.")
+        rec, err = await p.create({"id": "operator", "login": "battle-lab-test"}, "1.1.1.1", {"map": "7", "bot": "stub", "games": 2})
+        assert err is None and rec["bot"]["name"] == "stub" and rec["visibility"] == "unlisted"
+        reg.upsert(ENTRY)
+        assert not reg.get("stub")["hidden"] and [b["name"] for b in reg.public()] == ["stub"]
+    asyncio.run(go())
+
+
 def test_a_playtest_names_a_bot_within_its_rules_and_only_hosted_workers_take_it(tmp_path):
     async def go():
         p, t, reg = setup(tmp_path)

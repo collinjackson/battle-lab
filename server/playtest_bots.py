@@ -2,13 +2,14 @@
 compute cap. server/playtest.py keeps the queue and the report; this module adds:
 
 Registry (store playtest/bots.json, written only by the operator):
-  {"bots": {NAME: {"name", "author", "link", "endpoint", "version", "enabled", "think_ms",
+  {"bots": {NAME: {"name", "author", "link", "endpoint", "version", "enabled", "hidden", "think_ms",
                     "reply": "act", "token_secret", "arena" (false unless the author lets it play
                     Arena games: server/arena_schedule.py),
                     "rules": {"max_side", "max_area", "fog", "funds": [..], "cos": [..] | null},
                     "caps": {"at_once", "per_day"}}},
    "usage": {"day": "YYYY-MM-DD", "games": {NAME: n}}, "played": {NAME: games finished}}
-  A playtest may name a registered bot ("bot": NAME in POST /playtest/api/new); both seats are that
+  "hidden": true keeps an enabled bot off the public list and out of everyone's playtests but the
+  operator's (a bot being set up). A playtest may name a registered bot ("bot": NAME in POST /playtest/api/new); both seats are that
   bot (mirrored, as with the built-in one). Only playtests inside the bot's rules are accepted, and the
   page offers a bot only for those. The bot's bearer token is in Secret Manager (`token_secret`, in
   the relay's project, PLAYTEST_BOT_SECRET_PROJECT) and is read by the relay at run time, never kept in
@@ -167,7 +168,7 @@ def clean_entry(e, funds_all, cos_all, max_side, max_area, allow_http=False):
     if not re.match(r"^[A-Za-z0-9_-]{1,255}$", secret):
         raise ValueError("token_secret: a Secret Manager secret name")
     return {"name": name, "author": author, "link": link or None, "mode": mode, "endpoint": ep, "version": str(e.get("version") or "")[:40] or None,
-            "enabled": e.get("enabled", True) is not False, "think_ms": think, "reply": "act", "token_secret": secret,
+            "enabled": e.get("enabled", True) is not False, "hidden": e.get("hidden") is True, "think_ms": think, "reply": "act", "token_secret": secret,
             "arena": e.get("arena") is True,
             "rules": rules, "caps": caps}
 
@@ -256,7 +257,7 @@ class Registry:
     def public(self):
         out = []
         for e in sorted(self.doc["bots"].values(), key=lambda e: e["name"]):
-            if not e.get("enabled"):
+            if not e.get("enabled") or e.get("hidden"):
                 continue
             h = self.health.get(e["name"])
             out.append({**credit_of(e), "rules": e["rules"], "caps": e["caps"], "games": self.doc["played"].get(e["name"], 0),

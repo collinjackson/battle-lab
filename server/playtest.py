@@ -634,7 +634,7 @@ class Playtests:
                 lineup.append({"house": FLAKBOT, "variant": FLAKBOT_VARIANT})
             elif x in HOUSE_BOTS and user["id"] == "operator":   # the variants: the operator only
                 lineup.append({"house": x})
-            elif self.bots and self.bots.get(x):
+            elif self.bots and self.bots.get(x) and (not self.bots.get(x).get("hidden") or user["id"] == "operator"):   # hidden: the operator only
                 lineup.append({"outside": x})
             else:
                 return None, (400, "No such bot.")

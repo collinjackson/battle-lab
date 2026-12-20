@@ -136,7 +136,9 @@ curl -sS -X DELETE "$RELAY/playtest/admin/bots?name=NAME" -H "$OP"     # remove 
 the author has said yes to the Arena, not just to playtests. A bot whose author agreed to playtests
 only can never get it (`NEVER_ARENA`).
 
-`"enabled": false` keeps an entry but stops offering it. `token_secret` defaults to
+`"enabled": false` keeps an entry but stops offering it. `"hidden": true` keeps an enabled entry off
+`GET /playtest/api/bots` (so the page doesn't offer it) and refuses it in anyone's playtest but the
+operator's: a bot being set up, tested through operator playtests. `token_secret` defaults to
 `playtest-bot-NAME` (in `PLAYTEST_BOT_SECRET_PROJECT`, default the relay's project). Locally,
 `PLAYTEST_BOT_TOKEN_NAME` (upper case, `-` as `_`) stands in for the secret.
 
