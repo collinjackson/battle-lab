@@ -104,7 +104,7 @@ strike is a line of the store's `playtest/strikes/ID.jsonl`, for debugging rules
 between engines:
 
 ```json
-{"at": 1766246400, "playtest": "d4f3405673", "game": 1, "day": 6, "seat": "2", "bot": "JuggerMaster (B)",
+{"at": 1766246400, "playtest": "d4f3405673", "game": 1, "day": 6, "seat": "2", "bot": "ExampleBot (B)",
  "kind": "illegal", "message": "unit 12 can't reach (4, 7)", "action": {"type": "move", ...}, "legal": 38,
  "ref": {"game": "playtest/g/d4f3405673-1.json.gz", "turn": 11, "step": 3}, "state": {"gameState": {...}}}
 ```
