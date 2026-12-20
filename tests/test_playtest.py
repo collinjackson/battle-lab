@@ -191,8 +191,9 @@ def test_high_funds_and_fog_options(tmp_path):
         assert err is None and rec["rules"] == {"funds": 5000, "fog": True}
         assert p.public(p.get(rec["id"]))["rules"] == {"funds": 5000, "fog": True}
         # Both games, seats swapped, carry the same rules (the mirrored set); the stream's too.
-        a = await p.claim("offline")
-        b = await p.claim("stream", game=1)
+        assert await p.claim("offline") is None and await p.claim("stream", game=1, rules=["funds"]) is None   # old workers
+        a = await p.claim("offline", rules=["funds", "fog"])
+        b = await p.claim("stream", game=1, rules=["funds", "fog"])
         assert (a["n"], a["swap"], b["n"], b["swap"]) == (1, True, 0, False)
         assert all((j["funds"], j["fog"]) == (5000, True) for j in (a, b))
         # Default: standard funds, no fog; a record from before the options reads the same.

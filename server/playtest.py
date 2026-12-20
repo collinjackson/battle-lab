@@ -12,7 +12,9 @@ or fog, the same rules for both seats, the bots' seats swapped every other game.
 off AWBW, by workers that ask this relay for work (bearer EXHIBITION_TOKEN, the Arena runner's
 token; they hold no other key):
 
-  POST /playtest/work/claim   {"worker": "offline"} or {"worker": "stream", "game": GID}
+  POST /playtest/work/claim   {"worker": "offline"} or {"worker": "stream", "game": GID}, with "rules":
+                              ["funds", "fog"] from a worker that plays those options (without it,
+                              only standard playtests are handed out)
         -> {"job": {"id", "n", "map": map_info, "name", "cos", "seed", "max_days", "swap",
            "featured", "funds", "fog"}} or {"job": null}
         funds: funds per property (starting funds stay 0; the first player gets day 1's income, as
@@ -145,6 +147,12 @@ def rules_of(rec):
     """A playtest's rules (a record from before the options: standard funds, no fog)."""
     r = rec.get("rules") or {}
     return {"funds": r.get("funds", 1000), "fog": bool(r.get("fog", False))}
+
+
+def needs(rec):
+    """The options a worker must support to play this playtest."""
+    r = rules_of(rec)
+    return {k for k, on in (("funds", r["funds"] != 1000), ("fog", r["fog"])) if on}
 
 
 def visibility_of(rec):
@@ -407,13 +415,17 @@ class Playtests:
                 "maps_id": rec["map"]["id"], "cos": rec["cos"], "seed": s["seed"], "max_days": MAX_DAYS,
                 "swap": s["n"] % 2 == 1, "featured": featured, **rules_of(rec)}
 
-    async def claim(self, worker, game=None):
+    async def claim(self, worker, game=None, rules=()):
+        """rules: the options the worker can play ("funds", "fog"); a playtest needing others waits for
+        a worker that can (a worker from before the options sends none and gets standard ones only)."""
         async with self.lock:
             now = int(self.clock())
             self._expire(now)
             order = sorted((r for r in self.recs.values() if r["status"] in ("queued", "running")), key=lambda r: r["created"])
             pick = None
             for rec in order:
+                if not needs(rec) <= set(rules or ()):
+                    continue
                 for s in rec["slots"]:
                     if s["state"] != "pending":
                         continue
@@ -572,7 +584,8 @@ def routes(app, pt, session, worker_token=None, signin_ready=lambda: False):
         w = body.get("worker") if isinstance(body, dict) else None
         if w not in ("offline", "stream"):
             return _json({"error": "worker: offline or stream"}, 400)
-        return _json({"job": await pt.claim(w, body.get("game"))})
+        rules = body.get("rules") if isinstance(body.get("rules"), list) else ()
+        return _json({"job": await pt.claim(w, body.get("game"), [x for x in rules if isinstance(x, str)])})
 
     def slot(r):
         pid, n = r.query.get("id", ""), r.query.get("n", "")
