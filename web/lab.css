@@ -495,7 +495,7 @@ th.num.sortable { padding-left: 10px; }
 .mk-open .num:last-child { width: 64px; }
 
 /* ?stream=1: the 24/7 stream's kiosk view (deploy/stream/), 1280x720, dark, nothing to click. The
-   layout is grid areas only, so another size (a portrait 720x1280, ?portrait=1) is a new template. */
+   layout is grid areas only, so another size is a new template: the phone view (1080x1920, &layout=vertical) is at the end. */
 html.stream { --sx-side: 392px; --sx-foot: 30px; cursor: none; overflow: hidden; }
 html.stream body { width: 100vw; height: 100vh; overflow: hidden; display: grid; grid-template-rows: minmax(0, 1fr) var(--sx-foot); font-size: 15px; }
 html.stream *, html.stream iframe { cursor: none !important; }
@@ -622,3 +622,27 @@ html.bgstream .sx-cta { flex: none; margin-top: auto; }
 @keyframes mk-flash { 0%, 100% { box-shadow: 0 0 0 0 transparent; } 30% { box-shadow: 0 0 0 4px var(--accent, #f5b400); } }
 .mk-flash { animation: mk-flash 0.6s ease-in-out 3; }
 @media (prefers-reduced-motion: reduce) { .mk-flash { animation: none; outline: 3px solid var(--accent, #f5b400); } }
+/* ?stream=1&layout=vertical: the stream's phone view, 1080x1920 (stream-layout.js). The header (the link to watch,
+   the mode) on top, the board full width under it in its own shape (a wide map takes less height and leaves
+   more to the panel; a tall one is held to half the screen, letterboxed), then the panel. The panel, header
+   and cards are the 1280x720 view's, zoomed to phone-sized type; the standings table is left out. */
+html.stream.vertical { --sx-foot: 44px; }
+html.stream.vertical main { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); grid-template-areas: "head" "board" "side"; gap: 14px; padding: 16px 16px 0; }
+html.stream.vertical #stage { aspect-ratio: var(--board-ar, 1); width: 100%; max-height: 48vh; min-height: 28vh; }
+html.stream.vertical #stage > #view-board { flex: 1; }
+.sx-head { grid-area: head; display: none; }
+html.stream.vertical .sx-head { display: flex; flex-direction: column; gap: 8px; zoom: 1.9; }
+html.stream.vertical .sx-head .sx-top { padding: 0 2px; }
+html.stream.vertical .sx-head .sx-mode { margin: 0; }
+html.stream.vertical .sx-head .sx-day { font-size: 14px; }
+html.stream.vertical .sx { zoom: 1.75; gap: 8px; }
+html.stream.vertical .sx-stand { display: none !important; }
+html.stream.vertical .sx-foot { zoom: 1.6; justify-content: center; text-align: center; }
+html.stream.vertical .sx-foot > span + span { display: none; }
+html.stream.vertical .sx-open, html.stream.vertical .sx-result { zoom: 1.7; }
+html.stream.vertical .sx-result { min-width: 420px; }
+html.stream.vertical .sx-note { -webkit-line-clamp: 3; }
+.sx-line { display: none; }
+html.stream.vertical .sx-line:not([hidden]) { display: block; border-left: 4px solid var(--army, var(--accent)); flex: none; }
+html.stream.vertical .sx-line small { display: block; color: var(--muted); font-size: 12px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; }
+html.stream.vertical .sx-line p { margin: 2px 0 0; font-size: 15px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }

@@ -21,7 +21,7 @@ export const OVER_MS = 20000;     // after a Battleground game's end: its game-o
 // The live view runs this far behind (minutes; ?delay=N, 0 to 10): Battleground's own Twitch stream lags
 // AWBW by minutes, and ours mustn't show a move before theirs does. The relay keeps 10 minutes of boards.
 export const DELAY_MIN = 5;
-const KEPT = ['segmin', 'idlemin', 'fast', 'delay', 'bgtest'];   // carried between the two pages (rotate=now isn't: it would loop)
+const KEPT = ['segmin', 'idlemin', 'fast', 'delay', 'bgtest', 'layout'];   // layout=vertical: the phone view stays vertical   // carried between the two pages (rotate=now isn't: it would loop)
 
 export function params(search) {
   const q = new URLSearchParams(search);

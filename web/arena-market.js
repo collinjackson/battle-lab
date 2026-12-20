@@ -737,6 +737,7 @@ if (STREAM) {
   let seatsRaf = 0;   // the seats change with each step: redraw them (and refit) once a frame at most
   addEventListener('arena:seats', () => { if (!seatsRaf) seatsRaf = requestAnimationFrame(() => { seatsRaf = 0; streamDraw(); }); });
   addEventListener('lab:shownover', () => streamDraw());
+  addEventListener('stream:refit', () => streamFit());   // the phone view's commentary line (stream-layout.js)
   setInterval(streamStage, 1000);
   streamDraw();
   rotate();

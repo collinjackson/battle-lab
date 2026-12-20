@@ -52,6 +52,8 @@ export function commentary({ prefix, lines: linesOf, armyOfPid, max = 40, reel =
       const k = `${C.game}:${C.on}:${l.at}`;
       if (!C.said.has(k)) { C.said.add(k); fresh.push(l); }
     }
+    // The newest line reached, for the stream's phone view (stream-layout.js).
+    if (fresh.length) dispatchEvent(new CustomEvent('lab:said', { detail: { prefix, line: fresh.at(-1), color: armyOfPid?.(card.pid) } }));
     // Only lines reached live get a mark on the board (not a backlog on opening).
     if (fresh.length === 1 && C.done !== Infinity) markTile(fresh[0].tile);
     if (end || (card.final !== false && lines.length && C.done >= lines.at(-1).at)) offer(card, true);

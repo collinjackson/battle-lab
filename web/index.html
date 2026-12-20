@@ -16,6 +16,7 @@
 <script>try { const t = localStorage.getItem('battle-lab-theme'), r = document.documentElement, P = { os: 'light', yc: 'light', bm: 'dark', ge: 'dark', bh: 'dark', nord: 'dark', tokyo: 'dark' }; if (t === 'light' || t === 'dark') r.dataset.theme = t; else if (P[t]) { r.dataset.theme = P[t]; r.dataset.palette = t; } if (JSON.parse(localStorage.getItem('battle-lab-look') || '{}').dim) r.dataset.dim = '1'; } catch {}
 // ?stream=1: a Battleground segment of the 24/7 stream (bg-stream.js, stream-rotation.js), as on the Arena's ?stream=1.
 if (/[?&]stream=1(&|$)/.test(location.search)) { const r = document.documentElement; r.classList.add('stream', 'bgstream'); r.dataset.theme = 'dark'; delete r.dataset.palette;
+  if (/[?&]layout=vertical(&|$)/.test(location.search)) r.classList.add('vertical');   // the phone view (stream-layout.js)
   try { localStorage.setItem('battle-lab-theme', 'dark'); sessionStorage.setItem('battle-lab-sound-on', '1');
     localStorage.setItem('battle-lab-sound', JSON.stringify({ v: 2, music: 0, sfx: 1, game: 'cc0-endless', effects: 'game' })); } catch {} }</script>
 </head>
@@ -86,6 +87,7 @@ if (/[?&]stream=1(&|$)/.test(location.search)) { const r = document.documentElem
 </main>
 <footer class="sx-foot" id="sx-foot" hidden><span>AWBW Battleground's stream game, live on AWBW · on battlelab.tv between Arena games</span><span id="sx-lag"></span></footer>
 <script src="/config.js"></script>
+<script type="module" src="/stream-layout.js"></script>
 <script type="module" src="/lab.js"></script>
 <script type="module" src="/battleground.js"></script>
 <script type="module" src="/bg-stream.js"></script>

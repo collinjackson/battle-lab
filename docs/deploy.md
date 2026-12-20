@@ -31,6 +31,17 @@ standings (gold, rank, 24 h and 7 day profit), a result card between games, and 
 The QR code is drawn by [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) 1.4.4
 (MIT), loaded from cdnjs with SRI. The layout is CSS grid areas, so another size is a new template.
 
+The phone view, `/arena?stream=1&layout=vertical` (1080x1920, `web/stream-layout.js`), is the same page in a
+9:16 template: the link to watch (battlelab.tv/arena, or twitch.tv/awbwbattleground in a Battleground segment) and
+the mode on top, the board full width in its own shape (letterboxed, at most half the height), then the seats with
+their odds, the odds bars, the desk's picks and the newest commentary line, in big type, and the same result card.
+The rotation carries `layout` between the two pages. A vertical page never posts `/stream-mode`: the 1280x720 page
+stays the one that tells the relay what the stream shows. It isn't streamed yet. Twitch shows phone viewers a vertical
+feed only through Dual Format, which is Enhanced Broadcasting (one multitrack E-RTMP connection whose tracks
+Twitch's GetClientConfiguration picks for the sending app and GPU). It is made for OBS 32+ (with Aitum Vertical),
+Streamlabs Desktop or XSplit on a machine with a hardware encoder. It has no second stream key and no plain
+ffmpeg recipe, and the VM's ffmpeg 6.1 can't write multitrack FLV.
+
 A small VM runs it (`deploy/stream/`): Xvfb, PulseAudio with a null sink, Chrome in kiosk mode on the
 page, and ffmpeg capturing the display at 30 fps (libx264 veryfast, CBR 2500k, keyframes every 2 s;
 AAC 160k) and the page's effects from the sink, mixed (effects at half level, `SFX_GAIN`) with the Endless

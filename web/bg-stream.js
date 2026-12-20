@@ -6,8 +6,11 @@
 // in the stream's chat only then. Nothing here runs outside ?stream=1.
 import { esc, gold, RELAY, COS, meter, portrait, armyOf } from './lab.js';
 import { params, segmentEnd, arenaUrl, segmentStopped, fogSafe, bgFog } from './stream-rotation.js';
+import { layoutOf } from './stream-layout.js';
 
 const STREAM = document.documentElement.classList.contains('stream');
+// The phone view (layout=vertical) follows the 1280x720 page: it never tells the relay the stream's mode.
+const FOLLOWER = layoutOf(location.search) === 'vertical';
 const $ = (id) => document.getElementById(id);
 const P = params(location.search);
 const T = { start: P.start ?? Date.now(), lastTurnAt: Date.now(), turnKey: '', game: null, market: null, over: false, overAt: null,
@@ -152,12 +155,12 @@ function leave(why) {
   T.left = true;
   try { sessionStorage.setItem('battle-lab-bg-back', String(Date.now())); } catch {}
   console.info('battle-lab: stream: back to the Arena:', why);
-  fetch(RELAY + '/stream-mode', { method: 'POST', body: JSON.stringify({ mode: 'arena' }), keepalive: true }).catch(() => {});
+  if (!FOLLOWER) fetch(RELAY + '/stream-mode', { method: 'POST', body: JSON.stringify({ mode: 'arena' }), keepalive: true }).catch(() => {});
   setTimeout(() => location.replace(arenaUrl(location.search)), 300);
 }
 
 function beacon() {
-  if (T.left || !T.game) return;
+  if (T.left || !T.game || FOLLOWER) return;
   fetch(RELAY + '/stream-mode', { method: 'POST', body: JSON.stringify({ mode: 'battleground', game: T.game, market: T.market, delay: P.delayS }) }).catch(() => {});
 }
 
@@ -172,6 +175,7 @@ if (STREAM) {
     T.lostAt = down ? (T.lostAt ?? Date.now()) : null;
   }, 5000);
   setInterval(tick, 1000);
+  addEventListener('stream:refit', () => fit());   // the phone view's commentary line (stream-layout.js)
   setInterval(draw, 30000);
   setInterval(beacon, 30000);
   setInterval(loadPicks, 20000); setTimeout(loadPicks, 4000);
