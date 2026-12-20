@@ -219,7 +219,9 @@ function render(p) {
     if (partial) parts.push(el('p', { className: 'provisional' }, el('span', { className: 'dot-live' }),
       `So far: ${r.games} of ${p.games} games. These numbers will change as the rest finish.`));
     parts.push(el('div', { className: partial ? 'stats provisional-box' : 'stats' },
-      stat('Wins by seat', `${w1} – ${w2}`, `${names[0]} (first) – ${names[1]} (second)${dr ? ` · ${dr} drawn` : ''}`),
+      el('div', { className: 'stat' }, el('div', { className: 'k', textContent: 'Wins' }),
+        el('div', { className: 'v wins' }, el('div', { textContent: `${names[0]}: ${w1}` }), el('div', { textContent: `${names[1]}: ${w2}` })),
+        dr ? el('div', { className: 's', textContent: `${dr} drawn` }) : null),
       stat('First player wins', pct(r.first_player_rate), `${r.first_player_wins} of ${r.games} games`),
       stat('Average ending day', String(r.avg_day), `days: ${r.days.join(', ')}`),
       stat('Rules', (p.rules?.funds ?? 1000) === 1000 ? 'Standard' : 'High Funds', `${num(p.rules?.funds ?? 1000)} per property · ${p.rules?.fog ? 'fog' : 'no fog'}${unitsText(p.rules) ? ` · ${unitsText(p.rules)}` : ''}`)));
