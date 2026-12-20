@@ -1798,6 +1798,13 @@ def make_app(store=None, background=True):
     app.router.add_get("/tournament.js", page_file("tournament.js"))
     app.on_startup.append(start_stats)
     app.on_cleanup.append(stop_stats)
+    if app["playtest"].backend == "cloudrun":   # the offline games as Cloud Run Job tasks (playtest.CloudRunner)
+        async def start_cloudrun(app):
+            async def run():
+                async with ClientSession(timeout=ClientTimeout(total=30)) as http:
+                    await playtest.CloudRunner(app["playtest"], playtest.cloud_run_job(http), log=log).loop()
+            app["playtest_cloudrun"] = asyncio.create_task(supervise("playtest-cloudrun", run))
+        app.on_startup.append(start_cloudrun)
     app.router.add_get("/health", healthz)
     app.router.add_get("/", index)
     app.router.add_get("/battleground", index)   # the nav's Battleground link (the web's home page is the Arena)

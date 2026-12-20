@@ -25,6 +25,16 @@ token; they hold no other key):
   POST /playtest/work/progress?id=ID&n=N  the game so far (gzipped storyboard, meta.live): served as its
                                           replay (never cached) until the result replaces it
   POST /playtest/work/cancel?id=ID        the operator cancels a playtest (status "cancelled")
+  POST /playtest/work/job?id=ID&n=N       the job of a game already claimed (as claim gave it), or
+                                          {"job": null}: for a runner that plays a claimed game elsewhere
+                                          (flakintelligence playtest_worker.py --task, in a container)
+
+Where the offline games run (PLAYTEST_BACKEND): "vm" (the default), the bot VM's worker claims them
+(worker "offline", PLAYTEST_PARALLEL at once); "cloudrun", this relay claims them itself (worker
+"cloudrun", at most CLOUD_MAX in flight) and starts one execution of the Cloud Run Job CLOUDRUN_JOB per
+playtest, a task per game, all at once (CloudRunner). Each task is a container that fetches its game
+(POST /playtest/work/job) and reports like any worker. The VM worker's claims then get nothing; the
+stream's game 0 is the Arena runner's either way. Back to the VM: PLAYTEST_BACKEND=vm (relay.sh).
 
 Game 0 of each playtest is offered to the stream (the Arena runner asks between Arena games) for
 FEATURE_WAIT s after the playtest starts; until then the offline worker plays the others, and after
@@ -86,8 +96,13 @@ MAX_AREA = 1000
 MAX_DAYS = 30
 RECENT = 20
 FEATURE_WAIT = 20 * 60
-CLAIM_TTL = {"offline": 200 * 60, "stream": 3 * 3600}   # offline: past the worker's 180-min game timeout
+CLAIM_TTL = {"offline": 200 * 60, "cloudrun": 200 * 60, "stream": 3 * 3600}   # offline: past the worker's 180-min game timeout
 TRIES = 3
+BACKEND = os.environ.get("PLAYTEST_BACKEND", "vm")
+CLOUDRUN_JOB = os.environ.get("PLAYTEST_CLOUDRUN_JOB", "projects/awbw-eval-1162/locations/us-central1/jobs/playtest-game")
+CLOUD_MAX = int(os.environ.get("PLAYTEST_CLOUD_MAX", "8"))   # Cloud Run games in flight at once
+CLOUD_TIMEOUT_S = 195 * 60   # a task's limit: the worker's 180-min game, start-up and upload; under CLAIM_TTL
+ALL_RULES = ("funds", "fog", "units")
 MAP_FAIL_FOR = 3600
 CAVEAT = "Bots don't play like humans: treat this as a first look at balance, not a verdict."
 INCOME = {"HQ", "City", "Base", "Airport", "Port"}
@@ -276,8 +291,9 @@ def report(rec, terrain_names=None):
 # ---------- the queue ----------
 
 class Playtests:
-    def __init__(self, store, bin_path, fetch_map=None, terrain=None, cos=None, clock=time.time, log=print):
+    def __init__(self, store, bin_path, fetch_map=None, terrain=None, cos=None, clock=time.time, log=print, backend=None):
         self.store, self.bin, self.fetch_map, self.clock, self.log = store, bin_path, fetch_map, clock, log
+        self.backend = backend or BACKEND
         terrain = terrain or {}
         self.kinds = terrain_kinds(terrain)
         # A property by its kind ("City", "Base", "Com Tower"): its owner changes, its kind doesn't.
@@ -511,9 +527,20 @@ class Playtests:
                 "maps_id": rec["map"]["id"], "cos": rec["cos"], "seed": s["seed"], "max_days": MAX_DAYS,
                 "swap": s["n"] % 2 == 1, "featured": featured, **rules_of(rec)}
 
+    async def job_of(self, pid, n):
+        """The job of game n, if it is claimed (a runner elsewhere fetching what the dispatcher claimed)."""
+        async with self.lock:
+            rec = self.recs.get(pid)
+            s = rec["slots"][n] if rec and 0 <= n < len(rec["slots"]) else None
+            if not s or s["state"] != "claimed":
+                return None
+            return await asyncio.get_running_loop().run_in_executor(None, self._job, rec, s, s.get("by") == "stream")
+
     async def claim(self, worker, game=None, rules=()):
         """rules: the options the worker can play ("funds", "fog"); a playtest needing others waits for
         a worker that can (a worker from before the options sends none and gets standard ones only)."""
+        if worker == "offline" and self.backend == "cloudrun":
+            return None   # this relay runs the offline games on Cloud Run (CloudRunner)
         async with self.lock:
             now = int(self.clock())
             self._expire(now)
@@ -653,6 +680,61 @@ class Playtests:
         return True
 
 
+# ---------- the Cloud Run backend ----------
+
+class CloudRunner:
+    """PLAYTEST_BACKEND=cloudrun: claims games (worker "cloudrun") while fewer than max_games are in
+    flight, and starts run_job(pid, [n, ...]) once per playtest. A game whose start fails goes back in
+    the queue (fail: TRIES as for any worker). In flight: the claimed slots, so a restart loses nothing."""
+
+    def __init__(self, pt, run_job, max_games=CLOUD_MAX, log=print):
+        self.pt, self.run_job, self.max, self.log = pt, run_job, max_games, log
+
+    def in_flight(self):
+        return sum(1 for r in self.pt.recs.values() for s in r["slots"] if s["state"] == "claimed" and s.get("by") == "cloudrun")
+
+    async def tick(self):
+        got = []
+        while self.in_flight() < self.max:
+            j = await self.pt.claim("cloudrun", rules=ALL_RULES)
+            if not j:
+                break
+            got.append((j["id"], j["n"]))
+        by = {}
+        for pid, n in got:
+            by.setdefault(pid, []).append(n)
+        for pid, ns in by.items():
+            try:
+                name = await self.run_job(pid, ns)
+                self.log(f"playtest {pid}: games {ns} on Cloud Run ({str(name).rsplit('/', 1)[-1]})")
+            except Exception as e:
+                self.log(f"playtest {pid}: Cloud Run start failed: {type(e).__name__}: {str(e)[:200]}")
+                for n in ns:
+                    await self.pt.fail(pid, n, f"Cloud Run start: {type(e).__name__}")
+
+    async def loop(self, every=20):
+        while True:
+            await self.tick()
+            await asyncio.sleep(every)
+
+
+def cloud_run_job(http, job=CLOUDRUN_JOB):
+    """run_job for CloudRunner: one execution of the job (Cloud Run Admin API v2, this relay's own
+    service account from the metadata server; it holds only the run-with-overrides role on that job)."""
+    async def run(pid, ns):
+        async with http.get("http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token",
+                            headers={"Metadata-Flavor": "Google"}) as r:
+            token = (await r.json())["access_token"]
+        body = {"overrides": {"containerOverrides": [{"env": [{"name": "PLAYTEST_TASKS", "value": f"{pid}:{','.join(map(str, ns))}"}]}],
+                              "taskCount": len(ns), "timeout": f"{CLOUD_TIMEOUT_S}s"}}
+        async with http.post(f"https://run.googleapis.com/v2/{job}:run", json=body, headers={"Authorization": f"Bearer {token}"}) as r:
+            out = await r.json(content_type=None)
+            if r.status >= 300:
+                raise RuntimeError(f"HTTP {r.status}: {str((out or {}).get('error', {}).get('message'))[:160]}")
+        return ((out or {}).get("metadata") or {}).get("name") or (out or {}).get("name")
+    return run
+
+
 # ---------- routes ----------
 
 def _json(doc, status=200):
@@ -776,6 +858,14 @@ def routes(app, pt, session, worker_token=None, signin_ready=lambda: False):
         ok, msg = await pt.progress(pid, n, await r.read())
         return _json({"ok": ok, **({"error": msg} if msg else {})}, 200 if ok else 409)
 
+    async def job(r):
+        if not worker_ok(r):
+            return _json({"error": "unauthorized"}, 401)
+        pid, n = slot(r)
+        if pid is None:
+            return _json({"error": "id and n"}, 400)
+        return _json({"job": await pt.job_of(pid, n)})
+
     async def cancel(r):
         if not worker_ok(r):
             return _json({"error": "unauthorized"}, 401)
@@ -806,3 +896,4 @@ def routes(app, pt, session, worker_token=None, signin_ready=lambda: False):
     app.router.add_post("/playtest/work/fail", fail)
     app.router.add_post("/playtest/work/progress", progress)
     app.router.add_post("/playtest/work/cancel", cancel)
+    app.router.add_post("/playtest/work/job", job)

@@ -413,3 +413,47 @@ def test_game_counts_mirrored_pairs_and_daily_cost(tmp_path):
         op = {"id": "operator", "login": "battle-lab-test"}
         assert (await p.create(op, "vm", {"map": "7", "games": 8}))[1] is None                  # the operator: no limit
     asyncio.run(go())
+
+
+def test_job_of_a_claimed_game(tmp_path):
+    async def go():
+        p, t = make(tmp_path)
+        op = {"id": "operator", "login": "battle-lab-test"}
+        rec, _ = await p.create(op, "vm", {"map": "7", "games": 4})
+        assert await p.job_of(rec["id"], 1) is None                 # not claimed yet
+        j = await p.claim("offline")
+        got = await p.job_of(rec["id"], j["n"])
+        assert got == j and got["map"]["Name"] == "Test Map"
+        assert await p.job_of(rec["id"], 9) is None and await p.job_of("0000000000", 1) is None
+    asyncio.run(go())
+
+
+def test_cloudrun_backend_claims_and_starts_one_execution_per_playtest(tmp_path):
+    async def go():
+        p, t = make(tmp_path)
+        p.backend = "cloudrun"
+        op = {"id": "operator", "login": "battle-lab-test"}
+        a, _ = await p.create(op, "vm", {"map": "7", "games": 8, "visibility": "unlisted"})   # unlisted: no stream game
+        b, _ = await p.create(op, "vm", {"map": "7", "games": 4, "visibility": "unlisted", "fog": True})
+        assert await p.claim("offline") is None                     # the VM worker gets nothing
+        runs = []
+        async def run(pid, ns):
+            runs.append((pid, ns))
+            return f"executions/{pid}"
+        cr = pt.CloudRunner(p, run, max_games=10, log=lambda *x: None)
+        await cr.tick()
+        assert runs == [(a["id"], list(range(8))), (b["id"], [0, 1])] and cr.in_flight() == 10
+        await cr.tick()
+        assert len(runs) == 2                                        # full: nothing more until games finish
+        assert (await p.result(a["id"], 3, game("1")))[0]
+        await cr.tick()
+        assert runs[-1] == (b["id"], [2]) and cr.in_flight() == 10
+        assert await p.job_of(b["id"], 2) is not None
+        # A failed start puts the games back in the queue.
+        async def broken(pid, ns):
+            raise RuntimeError("403")
+        assert (await p.result(a["id"], 4, game("1")))[0]
+        await pt.CloudRunner(p, broken, max_games=10, log=lambda *x: None).tick()
+        s = p.get(b["id"])["slots"][3]
+        assert s["state"] == "pending" and s["tries"] == 1
+    asyncio.run(go())
