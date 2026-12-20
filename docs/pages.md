@@ -124,6 +124,37 @@ The optional path arrows and cursor follow
   server/twitch_session.py (the sign-in cookie). The games are played by workers that ask the relay
   for work with the Arena runner's token.
 
+## Tournaments
+
+- **A tournament's page** (`/t/SLUG`, unlisted: noindex, not in the nav): the rules (funds, fog, powers,
+  weather, banned units, Lab units), standings (wins; ties go to head-to-head wins among the tied
+  players, then fewest total days in games won), a grid of who plays whom (blank where a pair doesn't
+  meet), the tier list with each tier's map, and every game: its tier and map, who moves first, who
+  creates it on AWBW, the settings to create it with, and once it has an AWBW id, its status ("In
+  progress, day N", the winner) with links to watch it here (`/spectate?awbw=ID`) and on AWBW.
+  Games are played on AWBW; Battle Lab only organizes them (server/tournament.py).
+- **The schedule** is made from the player list: one game per pairing, at most `max_games` each
+  (everyone plays everyone when that fits, else the first rounds of the circle method), each player
+  with at least one game of every tier not marked `fill`, each moving first in half their games.
+  It follows the definition until the first game gets an AWBW id or a result, then it's locked.
+- **Polling AWBW:** once a game has an id, the relay asks AWBW's replay API about it, one request at a
+  time through the live games' pacer: at most once every 10 minutes while the page had a viewer in the
+  last hour, else every 30 minutes, never after it's finished, and not at all for an hour after a 429.
+
+To run one (the operator):
+
+1. Write its definition, like [tournament-example.json](tournament-example.json): `name`, `players`
+   (AWBW usernames; `"playing": false` leaves one out before the schedule is locked, `"dropped": true`
+   cancels a player's games after), `tiers` (each `{tier, map: {id, name, labs}}`, `"fill": true` for a
+   tier that only tops up), `tier_rules`, `max_games`, `alternates` and `rules`. Upload it:
+   `gcloud storage cp DEF.json gs://comtower-battle-lab/battle-lab/tournaments/SLUG.json`
+   (`CLOUDSDK_ACTIVE_CONFIG_NAME=com-tower`). The page picks it up within a minute; no deploy.
+2. Open `/t/SLUG#key=TOURNAMENT_KEY` once (Secret Manager `battle-lab-tournament-key`, project comtower):
+   each game then shows its AWBW password (made by the relay, never on the public page) and a form for
+   its AWBW id, creator, a forfeit's winner, or Cancelled. The same with curl:
+   `curl -X POST -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' -d '{"players": ["A", "B"], "awbw": 1234567}' $RELAY/tournament/SLUG/game`;
+   `GET $RELAY/tournament/SLUG/secrets.json` (same key) lists every game's password.
+
 ## Arena extras
 
 - **Fog cloud** (Arena fog games, Settings → Board → Fog cloud, on by default): the board shows

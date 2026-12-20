@@ -114,6 +114,7 @@ import fog_view  # noqa: E402
 import playtest  # noqa: E402
 import predict  # noqa: E402
 import twitch_session  # noqa: E402
+import tournament  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / "web"
@@ -915,6 +916,7 @@ async def start_background(app):
             await asyncio.sleep(60)
     extra = [asyncio.create_task(supervise("exhibition", lambda: hub.exhibition_loop(http)))] if EXHIBITION_FEED else []
     extra.append(asyncio.create_task(supervise("recaps", hub.recaps.run)))
+    extra.append(asyncio.create_task(supervise("tournaments", app["tournaments"].run)))
     extra.append(asyncio.create_task(supervise("market", app["market"].save_loop)))
     if hub.market_preview:
         extra.append(asyncio.create_task(supervise("market-preview", hub.market_preview.save_loop)))
@@ -1621,7 +1623,7 @@ async def config_js(r):
 async def cors(request, handler):
     """The page is served from elsewhere (Vercel): let it read the board and the season."""
     resp = await handler(request)
-    if request.path.endswith(".json") or request.path == "/health" or request.path.startswith(("/practice/bot/", "/practice/count", "/stream-mode", "/stream-picks", "/campaign/run", "/analytics/", "/music/vote", "/market/v1/", "/market/preview/v1/", "/market/agent/")):
+    if request.path.endswith(".json") or request.path == "/health" or request.path.startswith(("/practice/bot/", "/practice/count", "/stream-mode", "/stream-picks", "/campaign/run", "/analytics/", "/music/vote", "/market/v1/", "/market/preview/v1/", "/market/agent/", "/tournament/")):
         resp.headers["Access-Control-Allow-Origin"] = "*"
         if request.method == "OPTIONS":
             resp.headers["Access-Control-Allow-Methods"] = "POST, GET, DELETE, OPTIONS"
@@ -1671,6 +1673,23 @@ def house_model():
         log("market: no House model:", type(e).__name__, e)
         return None
     return lambda board: house.win_probs(board, units, terrain)
+
+
+def tournament_fetch(app):
+    """One replay-API request for a tournament game, through the live games' pacer and session."""
+    async def fetch(payload):
+        live = app["live"]
+        if time.time() < live.cool_until:
+            raise tournament.RateLimited()
+        http = await live.session()
+        async def go():
+            async with http.post(relay.AWBW_REPLAY, json=payload, headers=live_games.HEADERS) as r:
+                if r.status == 429:
+                    raise tournament.RateLimited()
+                r.raise_for_status()
+                return await r.json(content_type=None)
+        return await live.pacer.run("awbw.amarriner.com", go)
+    return fetch
 
 
 def make_app(store=None, background=True):
@@ -1769,6 +1788,13 @@ def make_app(store=None, background=True):
                    signin_ready=lambda: bool(tw_id and tw_secret) and app["playtest"].signin_flag())
     app.router.add_get("/predict", page_file("predict.html"))
     app.router.add_get("/predict.js", page_file("predict.js"))
+    # Tournaments (server/tournament.py, /t/SLUG, unlisted): a round robin's schedule, standings and AWBW games;
+    # TOURNAMENT_KEY (a secret) lets the operator set each game's AWBW id.
+    app["tournaments"] = tournament.Tournaments(app["hub"].store, fetch=None if EXHIBITION_ONLY_ENV() else tournament_fetch(app),
+                                                key=os.environ.get("TOURNAMENT_KEY", "").strip() or None)
+    tournament.routes(app, app["tournaments"])
+    app.router.add_get("/t/{slug}", page_file("tournament.html"))
+    app.router.add_get("/tournament.js", page_file("tournament.js"))
     app.on_startup.append(start_stats)
     app.on_cleanup.append(stop_stats)
     app.router.add_get("/health", healthz)
@@ -1791,6 +1817,8 @@ def make_app(store=None, background=True):
     app.router.add_get("/recaps.js", page_file("recaps.js"))
     app.router.add_get("/map-credit.js", page_file("map-credit.js"))
     app.router.add_get("/controls.js", page_file("controls.js"))
+    app.router.add_get("/nav.js", page_file("nav.js"))
+    app.router.add_get("/page-sound.js", page_file("page-sound.js"))
     app.router.add_get("/boardbar.js", page_file("boardbar.js"))
     app.router.add_get("/arena-game.js", page_file("arena-game.js"))
     app.router.add_get("/season.js", page_file("season.js"))

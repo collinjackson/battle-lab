@@ -1,0 +1,624 @@
+"""Tournaments: an unlisted page per tournament (/t/<slug>), its schedule, standings and games.
+
+A tournament is a JSON definition in the store, tournaments/<slug>.json (docs/tournament-example.json):
+name, players (AWBW usernames; "maybe" or "tbd" marks one, "playing": false leaves one out), the tiers
+(each with its map; a tier marked "fill" only tops up), tier_rules (a tier's own rule, e.g. a unit ban),
+max_games (per player) and rules.
+The schedule is made from it (make_schedule): one game per pairing, each player in at most max_games
+games (everyone plays everyone when that fits; else the first max_games rounds of the circle method),
+every player with at least one game of each non-fill tier, and each player moving first in half their
+games. It's regenerated whenever the definition changes, until the first game gets an AWBW id or a
+result: then it's locked (kept in the state) so later edits can't move a game that's begun.
+
+The games' state is kept apart, in tournament-state/<slug>.json: each game's AWBW game id (set by
+an operator: POST /tournament/<slug>/game with the TOURNAMENT_KEY bearer) and what AWBW last said
+about it. The relay asks AWBW about an unfinished game with an id at most once every POLL_VIEWED s
+while the page had a viewer within VIEWED_FOR s, else once every POLL_IDLE s: one replay-API request
+a poll (turn 0 for the turns listed and the players; then the last turn for a GameOver), through the
+live games' pacer. A finished game is never asked about again. A 429 stops polling for COOL_OFF s.
+
+Games are played on AWBW. Each game has a password for its AWBW game, made by the relay and kept in
+tournament-secrets/<slug>.json: only the operator key reads it (the operator's page; Com Tower DMs it
+to the two players). The game's creator is the player who moves first unless the operator says otherwise.
+
+  GET  /tournament/<slug>.json        the page's document (definition, games, standings; never passwords)
+  POST /tournament/<slug>/game        {"players": [a, b], "awbw"?: id or link or null, "winner"?: name or null,
+                                      "creator"?: name or null, "cancelled"?: bool}   (operator key)
+A cancelled game (or any game of a player marked "dropped" in the definition) is shown as cancelled
+and left out of the standings; it isn't rescheduled.
+  GET  /tournament/<slug>/secrets.json  {"passwords": {game key: password}}   (operator key)
+"""
+import asyncio, hmac, json, re, secrets, time
+
+import relay
+
+SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{0,47}$")
+POLL_VIEWED = 600       # s between requests about one game while the page has viewers
+POLL_IDLE = 1800        # ... and while it hasn't
+VIEWED_FOR = 3600       # s a page view counts as "has viewers"
+COOL_OFF = 3600         # s no game is polled after AWBW answers 429
+LOOP_EVERY = 60         # s between looks at what's due
+DEF_TTL = 60            # s a definition is cached
+TIEBREAK = "Ties: head-to-head wins among the tied players, then fewest total days in games won."
+
+# AWBW's Standard tier list (strongest first). A Tn game allows COs of tier n and weaker; T0 never.
+_F = "Fl" "ak"
+CO_TIERS = {
+    "T0": ["Colin", "Grit", "Hachi", "Kanbei", "Sensei", "Sturm"],
+    "T1": ["Hawke", "Javier", "Nell", "Sasha", "Von Bolt"],
+    "T2": ["Eagle", "Kindle", "Max", "Olaf", "Sami"],
+    "T3": ["Andy", "Drake", "Lash", "Rachel"],
+    "T4": ["Adder", _F, "Grimm", "Jake", "Jess", "Jugger", "Koal", "Sonja"],
+}
+MAP_PAGE = "https://awbw.amarriner.com/prevmaps.php?maps_id={mid}"
+GAME_PAGE = "https://awbw.amarriner.com/game.php?games_id={gid}"
+
+
+def log(*a):
+    print(time.strftime("%H:%M:%S"), "tournament:", *a, flush=True)
+
+
+class RateLimited(Exception):
+    pass
+
+
+def norm(name):
+    return str(name or "").strip().lower()
+
+
+def players_of(defn, everyone=False):
+    """[{name, maybe, tbd, dropped, label, playing}] from the definition's players (strings or objects). A
+    player with "playing": false is left out of the schedule (unless everyone): a regenerate, for before
+    the first game. "dropped": true keeps the schedule and cancels that player's games."""
+    out = []
+    for p in defn.get("players") or []:
+        p = {"name": p} if isinstance(p, str) else dict(p)
+        if p.get("name"):
+            e = {"name": str(p["name"]), "maybe": bool(p.get("maybe")), "tbd": bool(p.get("tbd")), "dropped": bool(p.get("dropped")),
+                 "playing": p.get("playing", True) is not False,
+                 **({"label": str(p["label"])} if p.get("label") else {})}
+            if everyone or e["playing"]:
+                out.append(e)
+    return out
+
+
+def tiers_of(defn):
+    """[{tier, fill, map}]: each player gets at least one game of every tier without "fill"; fill tiers top up."""
+    return [{"tier": str(t["tier"]), "fill": bool(t.get("fill")), "map": t.get("map") or {}}
+            for t in defn.get("tiers") or [] if t.get("tier")]
+
+
+def game_key(a, b):
+    """One game per pairing: the key is the pair."""
+    x, y = sorted([norm(a), norm(b)])
+    return f"{x}:{y}"
+
+
+def rounds(names):
+    """The circle method's rounds (each a list of pairs), every pair once; a bye (None) left out."""
+    arr = list(names) + ([None] if len(names) % 2 else [])
+    m, out = len(arr), []
+    for _ in range(m - 1):
+        out.append([(arr[i], arr[m - 1 - i]) for i in range(m // 2) if arr[i] is not None and arr[m - 1 - i] is not None])
+        arr = [arr[0], arr[-1]] + arr[1:-1]
+    return out
+
+
+def pairings(names, max_games):
+    """(rounds used, pairs): one game per pairing, each player in at most max_games games.
+    Fewer players than max_games + 2: everyone plays everyone. Else the first rounds of the circle
+    method (an even count: exactly max_games games each, every player skipping the same number of opponents)."""
+    rs = rounds(names)
+    if len(names) <= max_games + 1:
+        return rs, [p for r in rs for p in r]
+    rs = rs[:max_games]
+    return rs, [p for r in rs for p in r]
+
+
+def assign_tiers(names, rs, tiers):
+    """{pair: tier} so every player has each non-fill tier at least once. Rounds map straight to tiers
+    when that works (an even number of players: one game a round, so one of each tier); else a search
+    that maximizes distinct tiers per player, then uses fill tiers least. None if it can't be done."""
+    ids = [t["tier"] for t in tiers]
+    need = [t["tier"] for t in tiers if not t["fill"]]
+    fill = {t["tier"] for t in tiers if t["fill"]}
+    pairs = [p for r in rs for p in r]
+    def ok(assign):
+        have = {n: set() for n in names}
+        for (a, b), t in assign.items():
+            have[a].add(t); have[b].add(t)
+        return all(set(need) <= have[n] for n in names)
+    if len(rs) <= len(ids):
+        by_round = {p: ids[i] for i, r in enumerate(rs) for p in r}
+        counts = {n: sum(n in p for p in pairs) for n in names}
+        if ok(by_round) and all(counts[n] == len(rs) for n in names):
+            return by_round
+    if not ids:
+        return None
+    left = {n: sum(n in p for p in pairs) for n in names}
+    have = {n: {} for n in names}
+    best = [None, None]
+    cur = {}
+    budget = [200_000]
+    def score():
+        return (sum(len(h) for h in have.values()), -sum(t in fill for t in cur.values()))
+    def dfs(i):
+        budget[0] -= 1
+        if budget[0] < 0:
+            return
+        if i == len(pairs):
+            sc = score()
+            if best[0] is None or sc > best[0]:
+                best[0], best[1] = sc, dict(cur)
+            return
+        a, b = pairs[i]
+        if best[0] is not None:   # bound: every remaining game adds at most 2 distinct
+            if sum(len(h) for h in have.values()) + 2 * (len(pairs) - i) < best[0][0]:
+                return
+        left[a] -= 1; left[b] -= 1
+        for t in ids:
+            cur[(a, b)] = t
+            for n in (a, b):
+                have[n][t] = have[n].get(t, 0) + 1
+            if all(len([x for x in need if x not in have[n]]) <= left[n] for n in (a, b)):
+                dfs(i + 1)
+            for n in (a, b):
+                have[n][t] -= 1
+                if not have[n][t]:
+                    del have[n][t]
+            del cur[(a, b)]
+        left[a] += 1; left[b] += 1
+    dfs(0)
+    return best[1]
+
+
+def orient(names, pairs):
+    """{pair: first player}: each player first in half their games (one off for an odd count),
+    by walking Euler circuits (odd-degree players joined to a dummy first)."""
+    adj = {n: [] for n in names + [None]}
+    edges = []
+    for a, b in pairs:
+        edges.append((a, b))
+    deg = {n: sum(n in p for p in pairs) for n in names}
+    for n in names:
+        if deg[n] % 2:
+            edges.append((n, None))
+    for i, (a, b) in enumerate(edges):
+        adj[a].append((b, i)); adj[b].append((a, i))
+    used, first = set(), {}
+    for start in [None] + names:
+        stack, path = [start], []
+        while stack:
+            v = stack[-1]
+            while adj[v] and adj[v][-1][1] in used:
+                adj[v].pop()
+            if adj[v]:
+                w, i = adj[v].pop()
+                used.add(i)
+                if i < len(pairs):
+                    first[pairs[i]] = v   # the walk goes v -> w: v moves first
+                stack.append(w)
+            else:
+                path.append(stack.pop())
+    return first
+
+
+def make_schedule(defn):
+    """Every game: [{key, tier, fill, map, players: [a, b], first, round}], or [] if the tiers can't be met."""
+    ps, tiers = players_of(defn), tiers_of(defn)
+    names = [p["name"] for p in ps]
+    max_games = int(defn.get("max_games") or len(tiers) or 4)
+    rs, pairs = pairings(names, max_games)
+    tier_of = assign_tiers(names, rs, tiers)
+    if tier_of is None:
+        return []
+    first = orient(names, pairs)
+    by = {t["tier"]: t for t in tiers}
+    games = []
+    for ri, r in enumerate(rs):
+        for a, b in r:
+            t = by[tier_of[(a, b)]]
+            games.append({"key": game_key(a, b), "tier": t["tier"], "fill": t["fill"], "map": t["map"],
+                          "players": [a, b], "first": first[(a, b)], "round": ri + 1})
+    order = {t["tier"]: i for i, t in enumerate(tiers)}
+    games.sort(key=lambda g: (order[g["tier"]], g["round"]))
+    return games
+
+
+_memo = {}
+
+
+def schedule(defn):
+    k = json.dumps([[x["name"] for x in players_of(defn)], defn.get("tiers"), defn.get("max_games")], sort_keys=True)
+    if k not in _memo:
+        _memo[k] = make_schedule(defn)
+    return [dict(g) for g in _memo[k]]
+
+
+def standings(players, games):
+    """Rows sorted by wins, then the tiebreak (TIEBREAK). A game counts once it has a winner."""
+    rows = {p["name"]: {"name": p["name"], "wins": 0, "losses": 0, "draws": 0, "left": 0, "win_days": 0}
+            for p in players}
+    beat = {}   # (winner, loser) -> wins
+    for g in games:
+        a, b = g["players"]
+        w = g.get("winner")
+        if w in (a, b):
+            l = b if w == a else a
+            rows[w]["wins"] += 1
+            rows[l]["losses"] += 1
+            rows[w]["win_days"] += int(g.get("days") or 0)
+            beat[(w, l)] = beat.get((w, l), 0) + 1
+        elif g.get("status") == "cancelled":
+            continue
+        elif g.get("status") == "draw":
+            rows[a]["draws"] += 1
+            rows[b]["draws"] += 1
+        else:
+            for p in (a, b):
+                rows[p]["left"] += 1
+    out = []
+    by_wins = {}
+    for r in rows.values():
+        by_wins.setdefault(r["wins"], []).append(r)
+    for w in sorted(by_wins, reverse=True):
+        group = by_wins[w]
+        names = {r["name"] for r in group}
+        for r in group:
+            r["h2h"] = sum(n for (x, y), n in beat.items() if x == r["name"] and y in names)
+        group.sort(key=lambda r: (-r["h2h"], r["win_days"] if r["wins"] else 0, r["losses"], norm(r["name"])))
+        out += group
+    for i, r in enumerate(out):
+        r["rank"] = i + 1
+    return out
+
+
+def turns_listed(rec):
+    out = []
+    for s in (rec or {}).get("daySelector") or []:
+        d, _, p = str(s).partition("_")
+        if d.isdigit() and p.isdigit():
+            out.append((int(d), int(p)))
+    return out
+
+
+def awbw_players(rec):
+    """players_id -> {name, co, order} from a replay-API record's gameState."""
+    gs = (rec or {}).get("gameState") or {}
+    ps = gs.get("players") or []
+    ps = ps.values() if isinstance(ps, dict) else ps
+    out = {}
+    for p in ps:
+        if isinstance(p, dict) and p.get("players_id") is not None:
+            out[str(p["players_id"])] = {"name": p.get("users_username"), "co": p.get("co_name"),
+                                         "order": int(p.get("players_order") or 0)}
+    return out
+
+
+class Tournaments:
+    def __init__(self, store, fetch=None, key=None, clock=time.time):
+        """fetch(payload) -> a replay-API record (awaitable), raising RateLimited on a 429; None: no polling."""
+        self.store, self.fetch, self.key, self.clock = store, fetch, key, clock
+        self.defs = {}        # slug -> (read at, definition or None)
+        self.states = {}      # slug -> state
+        self.viewed = {}      # slug -> last page view
+        self.cool_until = 0.0
+        self.lock = asyncio.Lock()
+
+    # Storage ---------------------------------------------------------------------------------
+    def _read(self, name):
+        try:
+            t = self.store.read(name)
+            return json.loads(t) if t else None
+        except Exception as e:
+            log(name, "unreadable:", type(e).__name__, e)
+            return None
+
+    def definition(self, slug):
+        if not SLUG.match(slug or ""):
+            return None
+        at, d = self.defs.get(slug, (None, None))
+        if at is None or self.clock() - at > DEF_TTL:
+            d = self._read(f"tournaments/{slug}.json")
+            self.defs[slug] = (self.clock(), d)
+        return d
+
+    def state(self, slug):
+        if slug not in self.states:
+            self.states[slug] = self._read(f"tournament-state/{slug}.json") or {"games": {}}
+        return self.states[slug]
+
+    def save(self, slug):
+        self.store.write(f"tournament-state/{slug}.json", json.dumps(self.states[slug], indent=1, sort_keys=True))
+
+    def slugs(self):
+        out = []
+        for n in self.store.list("tournaments/"):
+            m = re.match(r"^tournaments/([a-z0-9-]+)\.json$", n)
+            if m and SLUG.match(m.group(1)):
+                out.append(m.group(1))
+        return out
+
+    # The page's document ---------------------------------------------------------------------
+    def doc(self, slug):
+        d = self.definition(slug)
+        if not d:
+            return None
+        self.viewed[slug] = self.clock()
+        st = self.state(slug)["games"]
+        sched, locked = self.games_of(slug, d)
+        in_play = {p for g in sched for p in g["players"]}
+        everyone = players_of(d, everyone=True)
+        known = {p["name"] for p in everyone}
+        dropped = {p["name"] for p in everyone if p["dropped"]}
+        players = [p for p in everyone if p["name"] in in_play] + [
+            {"name": n, "maybe": False, "tbd": False, "playing": True} for n in sorted(in_play - known)]
+        games = []
+        for g in sched:
+            s = st.get(g["key"]) or {}
+            g = {**g, "status": "unset", "creator": s.get("creator") or g["first"]}
+            mid = (g["map"] or {}).get("id")
+            if mid:
+                g["map"] = {**g["map"], "url": MAP_PAGE.format(mid=int(mid))}
+            if s.get("awbw"):
+                gid = int(s["awbw"])
+                g.update({"awbw": gid, "awbw_url": GAME_PAGE.format(gid=gid), "replay_url": f"/spectate?awbw={gid}",
+                          "status": s.get("status") or "pending", "day": s.get("day"), "days": s.get("days"),
+                          "checked": s.get("checked"), "awbw_players": s.get("awbw_players")})
+            if s.get("cancelled") or any(p in dropped for p in g["players"]):
+                g["status"] = "cancelled"
+                g.pop("winner", None)
+            elif s.get("winner"):
+                g["winner"] = s["winner"]
+                g["status"] = "finished"
+            elif s.get("status") == "draw":
+                g["status"] = "draw"
+            games.append(g)
+        return {"slug": slug, "name": d.get("name") or slug, "format": d.get("format") or "round-robin",
+                "players": players, "out": [p for p in everyone if p["name"] not in in_play], "locked": locked,
+                "max_games": int(d.get("max_games") or len(tiers_of(d)) or 4), "tiers": tiers_of(d), "rules": d.get("rules") or {},
+                "alternates": [{**m, "url": MAP_PAGE.format(mid=int(m["id"]))} for m in d.get("alternates") or [] if m.get("id")],
+                "notes": d.get("notes"), "tier_rules": d.get("tier_rules") or {}, "co_tiers": d.get("co_tiers") or CO_TIERS, "games": games,
+                "standings": standings(players, games), "tiebreak": TIEBREAK}
+
+    def games_of(self, slug, d):
+        """(schedule, locked): the locked schedule once a game has begun, else made from the definition."""
+        st = self.state(slug)
+        if st.get("locked"):
+            return [dict(g) for g in st["locked"]], True
+        return schedule(d), False
+
+    # The operator ----------------------------------------------------------------------------
+    def authorized(self, header):
+        return bool(self.key) and hmac.compare_digest((header or "").encode(), f"Bearer {self.key}".encode())
+
+    def set_game(self, slug, body):
+        """(status, doc): sets or clears one game's AWBW id (and optionally its winner, for a forfeit)."""
+        d = self.definition(slug)
+        if not d:
+            return 404, {"error": "no such tournament"}
+        if not isinstance(body, dict):
+            return 400, {"error": "body must be a JSON object"}
+        ps = body.get("players") or []
+        if len(ps) != 2:
+            return 400, {"error": "players: two names"}
+        key = game_key(ps[0], ps[1])
+        sched, locked = self.games_of(slug, d)
+        game = next((g for g in sched if g["key"] == key), None)
+        if not game:
+            return 404, {"error": "no such game: those two don't meet"}
+        st = self.state(slug)
+        cur = st["games"].get(key) or {}
+        if "awbw" in body:
+            a = body["awbw"]
+            if a in (None, "", 0):
+                cur = {}
+            else:
+                m = re.search(r"(\d{4,9})", str(a))
+                if not m:
+                    return 400, {"error": "awbw: a game id or link"}
+                if int(m.group(1)) != cur.get("awbw"):
+                    cur = {"awbw": int(m.group(1)), "status": "pending"}
+        if "creator" in body:
+            c = body["creator"]
+            if c in (None, ""):
+                cur.pop("creator", None)
+            else:
+                match = [p for p in game["players"] if norm(p) == norm(c)]
+                if not match:
+                    return 400, {"error": "creator: one of the game's players"}
+                cur["creator"] = match[0]
+        if "cancelled" in body:
+            if body["cancelled"]:
+                cur["cancelled"] = True
+            else:
+                cur.pop("cancelled", None)
+        if "winner" in body:
+            w = body["winner"]
+            if w in (None, ""):
+                cur.pop("winner", None)
+                cur.pop("manual", None)
+            else:
+                match = [p for p in game["players"] if norm(p) == norm(w)]
+                if not match:
+                    return 400, {"error": "winner: one of the game's players"}
+                cur.update({"winner": match[0], "status": "finished", "manual": True})
+        if cur:
+            st["games"][key] = cur
+        else:
+            st["games"].pop(key, None)
+        begun = any(e.get("awbw") or e.get("winner") for e in st["games"].values())
+        if begun and not locked:
+            st["locked"] = sched           # a game has begun: the schedule stays as it is
+        elif not begun:
+            st.pop("locked", None)         # nothing begun any more: follow the definition again
+        self.save(slug)
+        return 200, {"key": key, "game": cur}
+
+    def passwords(self, slug):
+        """{game key: password} for every game in the schedule, made once and kept (never in the public doc)."""
+        d = self.definition(slug)
+        if not d:
+            return None
+        name = f"tournament-secrets/{slug}.json"
+        sec = self._read(name) or {"passwords": {}}
+        sched, _ = self.games_of(slug, d)
+        made = False
+        for g in sched:
+            if g["key"] not in sec["passwords"]:
+                sec["passwords"][g["key"]] = "".join(secrets.choice("abcdefghjkmnpqrstuvwxyz23456789") for _ in range(8))
+                made = True
+        if made:
+            self.store.write(name, json.dumps(sec, indent=1, sort_keys=True))
+        keys = {g["key"] for g in sched}
+        return {k: v for k, v in sec["passwords"].items() if k in keys}
+
+    # Polling AWBW ----------------------------------------------------------------------------
+    def due(self, slug):
+        """[(key, entry)] of the games that may be asked about now."""
+        now = self.clock()
+        gap = POLL_VIEWED if now - self.viewed.get(slug, -1e18) < VIEWED_FOR else POLL_IDLE
+        out = []
+        for k, s in self.state(slug)["games"].items():
+            if s.get("awbw") and s.get("status") not in ("finished", "draw") and not s.get("winner") and not s.get("cancelled"):
+                if now - float(s.get("checked") or 0) >= gap:
+                    out.append((k, s))
+        return out
+
+    async def poll_once(self):
+        """One look at every tournament: each due game gets one request. Returns requests made."""
+        if not self.fetch or self.clock() < self.cool_until:
+            return 0
+        n = 0
+        loop = asyncio.get_running_loop()
+        for slug in await loop.run_in_executor(None, self.slugs):
+            d = self.definition(slug)
+            if not d:
+                continue
+            players = [p["name"] for p in players_of(d, everyone=True)]
+            changed = False
+            for key, s in self.due(slug):
+                try:
+                    n += 1
+                    async with self.lock:
+                        await self.poll_game(s, players)
+                    changed = True
+                except RateLimited:
+                    self.cool_until = self.clock() + COOL_OFF
+                    log("AWBW answered 429: polling stops for", COOL_OFF, "s")
+                    s["checked"] = self.clock()
+                    await loop.run_in_executor(None, self.save, slug)
+                    return n
+                except Exception as e:
+                    s["checked"] = self.clock()
+                    changed = True
+                    log(slug, key, f"poll failed: {type(e).__name__} {str(e)[:200]}")
+            if changed:
+                await loop.run_in_executor(None, self.save, slug)
+        return n
+
+    async def poll_game(self, s, players):
+        """One request: turn 0 (the turns listed, the players) or, once more than one turn is listed, the last turn."""
+        gid = int(s["awbw"])
+        s["checked"] = self.clock()
+        listed = [tuple(x) for x in s.get("listed") or []]
+        if s.get("next") == "last" and len(listed) > 1:
+            n = len(listed) - 1
+            rec = await self.fetch({"gameId": gid, "turn": n, "turnDay": listed[n][0], "turnPId": listed[n][1], "initial": False})
+            s["next"] = "first"
+            self._over(s, relay.game_over(rec) if isinstance(rec, dict) else None, players)
+            return
+        rec = await self.fetch({"gameId": gid, "turn": 0, "turnDay": 1, "turnPId": None, "initial": True})
+        if not isinstance(rec, dict) or not isinstance(rec.get("gameState"), dict):
+            s["status"] = "not_found"
+            return
+        listed = turns_listed(rec)
+        ap = awbw_players(rec)
+        if ap:
+            s["pids"] = {pid: p["name"] for pid, p in ap.items()}
+            s["awbw_players"] = [{"name": p["name"], "co": p["co"]} for p in sorted(ap.values(), key=lambda p: p["order"])]
+        if not listed and not rec.get("actions"):
+            s["status"] = "not_started"
+            return
+        s["listed"] = listed
+        s["day"] = listed[-1][0] if listed else 1
+        s["status"] = "in_progress"
+        if len(listed) <= 1:
+            self._over(s, relay.game_over(rec), players)
+        else:
+            s["next"] = "last"
+
+    def _over(self, s, over, players):
+        if not over:
+            return
+        names = s.get("pids") or {}
+        winners = [names.get(str(w), str(w)) for w in over.get("winners") or []]
+        s["days"] = over.get("day") or s.get("day")
+        hit = [p for p in players for w in winners if norm(p) == norm(w)]
+        if len(winners) == 1 and hit:
+            s["winner"], s["status"] = hit[0], "finished"
+        elif winners:
+            s["status"], s["awbw_winner"] = "finished_unknown", winners   # a winner who isn't in this pairing
+        else:
+            s["status"] = "draw"
+
+    async def run(self):
+        while True:
+            try:
+                await self.poll_once()
+            except Exception as e:
+                log("poll:", type(e).__name__, e)
+            await asyncio.sleep(LOOP_EVERY)
+
+
+def routes(app, t):
+    from aiohttp import web
+
+    def _json(doc, status=200, cache="no-store"):
+        return web.json_response(doc, status=status, headers={"Cache-Control": cache})
+
+    async def get(r):
+        slug = r.match_info["slug"]
+        d = await asyncio.get_running_loop().run_in_executor(None, t.doc, slug)
+        if not d:
+            return _json({"error": "no such tournament"}, 404)
+        return _json(d, cache="no-cache")
+
+    async def set_game(r):
+        if not t.key:
+            raise web.HTTPNotFound()
+        if not t.authorized(r.headers.get("Authorization")):
+            return _json({"error": "key"}, 401)
+        try:
+            body = await r.json()
+        except Exception:
+            body = None
+        async with t.lock:
+            status, doc = await asyncio.get_running_loop().run_in_executor(None, t.set_game, r.match_info["slug"], body)
+        return _json(doc, status)
+
+    async def secrets_json(r):
+        if not t.key:
+            raise web.HTTPNotFound()
+        if not t.authorized(r.headers.get("Authorization")):
+            return _json({"error": "key"}, 401)
+        async with t.lock:
+            pw = await asyncio.get_running_loop().run_in_executor(None, t.passwords, r.match_info["slug"])
+        if pw is None:
+            return _json({"error": "no such tournament"}, 404)
+        return _json({"passwords": pw})
+
+    async def auth_check(r):
+        if not t.key:
+            raise web.HTTPNotFound()
+        return _json({"ok": t.authorized(r.headers.get("Authorization"))}, 200 if t.authorized(r.headers.get("Authorization")) else 401)
+
+    app.router.add_get("/tournament/{slug}.json", get)
+    app.router.add_post("/tournament/{slug}/game", set_game)
+    app.router.add_get("/tournament/{slug}/secrets.json", secrets_json)
+    app.router.add_get("/tournament/key-check", auth_check)
+    async def options(r):
+        return web.Response(status=204)
+
+    app.router.add_route("OPTIONS", "/tournament/{slug}/game", options)
+    app.router.add_route("OPTIONS", "/tournament/key-check", options)

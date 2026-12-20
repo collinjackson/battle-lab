@@ -1,0 +1,78 @@
+{
+  "name": "Example Round Robin",
+  "max_games": 4,
+  "players": [
+    "player-one",
+    "player-two",
+    "player-three",
+    {
+      "name": "player-four",
+      "maybe": true,
+      "playing": true
+    },
+    {
+      "name": "Player Five",
+      "tbd": true,
+      "label": "AWBW name to come"
+    }
+  ],
+  "tiers": [
+    {
+      "tier": "T1",
+      "map": {
+        "id": 128505,
+        "name": "Malachite Trail",
+        "labs": "2 each"
+      }
+    },
+    {
+      "tier": "T2",
+      "map": {
+        "id": 116014,
+        "name": "Data Downer",
+        "labs": "1 each"
+      }
+    },
+    {
+      "tier": "T3",
+      "map": {
+        "id": 74931,
+        "name": "Mists of Avelorn",
+        "labs": "1 each, 2 neutral"
+      }
+    },
+    {
+      "tier": "T4",
+      "map": {
+        "id": 132144,
+        "name": "Dragon Blood Reboiled",
+        "labs": "2 each"
+      },
+      "fill": true
+    }
+  ],
+  "tier_rules": {
+    "T3": "Mega Tank: TBD (lab-only or banned)"
+  },
+  "alternates": [
+    {
+      "id": 82657,
+      "name": "Viridia Aqua"
+    },
+    {
+      "id": 115558,
+      "name": "Cylindrical tubes"
+    }
+  ],
+  "rules": {
+    "funds": 2000,
+    "fog": false,
+    "powers": true,
+    "weather": "Clear",
+    "banned": [
+      "Stealth",
+      "Black Bomb"
+    ],
+    "lab_units": "TBD"
+  }
+}
