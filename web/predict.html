@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Battle Lab · Who predicts AWBW games best?</title>
+<meta name="robots" content="noindex, nofollow">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/lab.css">
+<script>try { const t = localStorage.getItem('battle-lab-theme'), r = document.documentElement, P = { os: 'light', yc: 'light', bm: 'dark', ge: 'dark', bh: 'dark', nord: 'dark', tokyo: 'dark' }; if (t === 'light' || t === 'dark') r.dataset.theme = t; else if (P[t]) { r.dataset.theme = P[t]; r.dataset.palette = t; } } catch {}</script>
+<style>
+  main.pr { display: block; max-width: 980px; margin: 0 auto; padding: 18px 16px 48px; }
+  main.pr h2 { margin: 0 0 4px; }
+  main.pr h3 { margin: 22px 0 6px; font-size: 1rem; }
+  .muted, p.lead { color: var(--muted); font-size: .9rem; }
+  .card { border: 1px solid var(--line); background: var(--panel); border-radius: 10px; padding: 12px 14px; margin: 12px 0; }
+  .exp { display: inline-block; font-size: .7rem; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); vertical-align: middle; }
+  table.t { border-collapse: collapse; width: 100%; font-size: .85rem; font-variant-numeric: tabular-nums; }
+  table.t th, table.t td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  table.t th { font-size: .72rem; color: var(--muted); text-transform: uppercase; letter-spacing: .4px; }
+  table.t td.n { text-align: right; } table.t th.n { text-align: right; }
+  table.t tr.sel td { background: color-mix(in srgb, var(--accent, #3b6fd4) 10%, transparent); }
+  table.t tr { cursor: pointer; }
+  .se { color: var(--muted); font-size: .78rem; }
+  .tag { font-size: .7rem; color: var(--muted); }
+  .grid2 { display: grid; grid-template-columns: minmax(280px, 360px) 1fr; gap: 14px; align-items: start; }
+  @media (max-width: 760px) { .grid2 { grid-template-columns: 1fr; } }
+  .chart { position: relative; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+  .chart h4 { margin: 0 0 2px; font-size: .9rem; }
+  .chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+  .chart svg text { fill: var(--muted); font-size: 11px; }
+  .chart .grid { stroke: var(--line); stroke-width: 1; }
+  .tip { position: absolute; pointer-events: none; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font-size: .78rem; box-shadow: 0 4px 14px rgba(0,0,0,.18); white-space: nowrap; }
+  .btn { display: inline-flex; align-items: center; gap: 6px; min-height: 38px; padding: 6px 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: inherit; font: inherit; font-weight: 600; text-decoration: none; cursor: pointer; }
+  .btn.go { background: var(--accent, #3b6fd4); color: #fff; border-color: transparent; }
+  form.up { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
+  form.up label { display: grid; gap: 4px; font-size: .8rem; font-weight: 600; }
+  form.up input { font: inherit; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: transparent; color: inherit; min-height: 36px; }
+  .err { color: #c0392b; font-size: .9rem; } .ok { font-size: .9rem; }
+  ul.rules { margin: 6px 0; padding-left: 20px; font-size: .88rem; } ul.rules li { margin: 3px 0; }
+  code { font-size: .85em; }
+</style>
+</head>
+<body data-page="predict">
+<header>
+  <h1><a href="/" style="color:inherit;text-decoration:none">Battle Lab</a></h1>
+</header>
+<main class="pr">
+  <h2>Who predicts AWBW games best? <span class="exp">Experiment</span></h2>
+  <p class="lead">Win-chance models read the board before every turn and give each side's chance of winning. They run
+    sandboxed (WebAssembly with no network and no clock), so they can't look up results, and they're scored only on
+    games that finished <b>after</b> they were entered: human games on Advance Wars By Web and bot games in the Arena.
+    Lower log loss is better; even odds score 0.693.</p>
+  <p class="muted" id="stamp"></p>
+
+  <h3>Ranked</h3>
+  <div id="ranked"></div>
+
+  <h3>Reference and exhibition <span class="tag">(not ranked)</span></h3>
+  <div id="exhib"></div>
+
+  <div class="grid2" style="margin-top:16px">
+    <div class="chart" id="calchart"><h4 id="caltitle">Calibration</h4><p class="muted" style="margin:0 0 6px;font-size:.78rem">Predicted chance vs how often those sides won. On the diagonal is perfectly calibrated.</p></div>
+    <div class="card" style="margin:0">
+      <b>How it's scored</b>
+      <ul class="rules">
+        <li>Every turn: log loss, −ln p(winner), and Brier. A game's score is its turns' mean; an entrant's is the mean over games, ± one standard error.</li>
+        <li>Only games that finished after the entry: human games ending at least two days after it, Arena games starting after it. Never a game in the public replay dataset.</li>
+        <li>Ranked after <span id="mingames">50</span> games. Faults (a crash, no answer, running out of fuel) count as even odds.</li>
+        <li>Reference models are sandboxed baselines; exhibition entries aren't sandboxed and are shown for comparison.</li>
+      </ul>
+      <p class="muted" style="margin:6px 0 0">Spec and baselines: <a href="https://github.com/collinjackson/libaw-arena/blob/main/docs/predict-abi.md">docs/predict-abi.md</a> · data: <a href="/predict/api/results.json">results.json</a></p>
+    </div>
+  </div>
+
+  <h3>Enter a model</h3>
+  <div class="card">
+    <p style="margin:0 0 8px;font-size:.9rem">Open a pull request adding <code>models/NAME/model.wasm</code> to
+      <a href="https://github.com/collinjackson/libaw-arena">libaw-arena</a>, or upload it here. Your module stays private; its name, sha256, entry time and scores are shown.</p>
+    <div id="upload"></div>
+  </div>
+
+  <h3>Games scored</h3>
+  <p class="muted" id="gamesline"></p>
+</main>
+<script type="module" src="/predict.js"></script>
+</body>
+</html>

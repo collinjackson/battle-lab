@@ -20,7 +20,7 @@ COOKIE = "bl_session"
 STATE_COOKIE = "bl_oauth"
 SESSION_DAYS = 30
 STATE_TTL = 600
-BACKS = ("/maps/playtest",)
+BACKS = ("/maps/playtest", "/predict")
 
 
 def _b64(b):

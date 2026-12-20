@@ -1,0 +1,106 @@
+import asyncio, json, sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "server"))
+import app as appmod  # noqa: E402
+import predict as pr  # noqa: E402
+
+from aiohttp import web  # noqa: E402
+from aiohttp.test_utils import TestClient, TestServer  # noqa: E402
+
+
+def leb(n):
+    out = bytearray()
+    while True:
+        b = n & 0x7F
+        n >>= 7
+        out.append(b | (0x80 if n else 0))
+        if not n:
+            return bytes(out)
+
+
+def name(s):
+    return leb(len(s)) + s.encode()
+
+
+def section(i, body):
+    return bytes([i]) + leb(len(body)) + body
+
+
+def module(imports=(), exports=(("memory", 2), ("predict_alloc", 0), ("predict", 0))):
+    m = b"\0asm\x01\0\0\0"
+    if imports:
+        m += section(2, leb(len(imports)) + b"".join(name(a) + name(b) + b"\x00\x00" for a, b in imports))
+    m += section(7, leb(len(exports)) + b"".join(name(n) + bytes([k]) + leb(0) for n, k in exports))
+    return m
+
+
+def test_check_module():
+    assert pr.check_module(module()) is None
+    assert "may import nothing" in pr.check_module(module(imports=[("wasi_snapshot_preview1", "clock_time_get")]))
+    assert "predict_alloc" in pr.check_module(module(exports=[("memory", 2), ("predict", 0)]))
+    assert pr.check_module(b"hello") == "not a WebAssembly module"
+    assert pr.check_module(module()[:-3]) is not None
+
+
+def run(tmp_path, user, ready=True):
+    t = [1_800_000_000.0]
+    p = pr.Predict(appmod.LocalStore(tmp_path), log=lambda *a: None, clock=lambda: t[0])
+    p.load()
+    a = web.Application()
+    pr.routes(a, p, lambda r: user, worker_token="tok", signin_ready=lambda: ready)
+    return a, p, t
+
+
+def test_upload_flow_and_worker_routes(tmp_path):
+    async def go():
+        a, p, t = run(tmp_path, {"id": "42", "login": "someone"})
+        async with TestClient(TestServer(a)) as c:
+            r = await c.post("/predict/api/submit?name=my-model&note=hi", data=module())
+            d = await r.json()
+            assert r.status == 200 and d["name"] == "my-model" and len(d["sha256"]) == 64
+            assert d["submitted"].endswith("Z") and "twitch_id" not in d
+            # the same module again, a bad name, a module with imports
+            assert (await c.post("/predict/api/submit?name=again", data=module())).status == 409
+            assert (await c.post("/predict/api/submit?name=Bad Name", data=module(exports=[("memory", 2), ("predict_alloc", 0), ("predict", 0), ("x", 0)]))).status == 400
+            r = await c.post("/predict/api/submit?name=sneaky", data=module(imports=[("env", "now")]))
+            assert r.status == 400 and "import nothing" in (await r.json())["error"]
+            me = await (await c.get("/predict/api/me")).json()
+            assert me["user"]["login"] == "someone" and len(me["uploads"]) == 1 and me["left_today"] == 2
+            # the scoring job
+            assert (await c.get("/predict/work/uploads.json")).status == 401
+            h = {"Authorization": "Bearer tok"}
+            ups = await (await c.get("/predict/work/uploads.json", headers=h)).json()
+            assert ups[0]["wasm"].startswith("uploads/") and "twitch_id" not in ups[0]
+            w = await c.get(f"/predict/work/wasm/{ups[0]['sha256']}.wasm", headers=h)
+            assert await w.read() == module()
+            assert (await c.post("/predict/work/results", json={"nope": 1}, headers=h)).status == 400
+            doc = {"format": "libaw-predict-results", "entrants": [{"name": "uniform"}], "games": [{"id": 1}]}
+            assert (await c.post("/predict/work/results", json=doc, headers=h)).status == 200
+            got = await (await c.get("/predict/api/results.json")).json()
+            assert got["entrants"][0]["name"] == "uniform"
+        # kept across a restart
+        p2 = pr.Predict(appmod.LocalStore(tmp_path))
+        p2.load()
+        assert p2.results["games"] == [{"id": 1}] and p2.uploads[0]["name"] == "my-model"
+    asyncio.run(go())
+
+
+def test_upload_needs_signin_and_daily_limit(tmp_path):
+    async def go():
+        a, p, t = run(tmp_path, None)
+        async with TestClient(TestServer(a)) as c:
+            assert (await c.post("/predict/api/submit?name=x1", data=module())).status == 401
+            assert (await (await c.get("/predict/api/results.json")).json())["entrants"] == []
+        a, p, t = run(tmp_path, {"id": "7", "login": "u"}, ready=False)
+        async with TestClient(TestServer(a)) as c:
+            assert (await c.post("/predict/api/submit?name=x1", data=module())).status == 401
+        a, p, t = run(tmp_path, {"id": "7", "login": "u"})
+        async with TestClient(TestServer(a)) as c:
+            for i in range(3):
+                m = module(exports=[("memory", 2), ("predict_alloc", 0), ("predict", 0), (f"v{i}", 0)])
+                assert (await c.post(f"/predict/api/submit?name=m{i}", data=m)).status == 200
+            m = module(exports=[("memory", 2), ("predict_alloc", 0), ("predict", 0), ("v9", 0)])
+            assert (await c.post("/predict/api/submit?name=m9", data=m)).status == 429
+            assert (await c.post("/predict/api/submit?name=uniform", data=module())).status in (409, 429)
+    asyncio.run(go())

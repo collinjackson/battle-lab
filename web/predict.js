@@ -1,0 +1,125 @@
+// The win-chance models page (/predict; server/predict.py). Reads the scoring job's results and
+// takes uploads by Twitch sign-in. The API is on this site's own address (/predict/api/...).
+const $ = (id) => document.getElementById(id);
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter((k) => k != null && k !== '')); return e; };
+const NS = 'http://www.w3.org/2000/svg';
+const svg = (tag, attrs = {}) => { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
+const API = '/predict/api';
+const f3 = (x) => (x == null ? '–' : x.toFixed(3));
+const day = (s) => (s ? String(s).slice(0, 10) : '–');
+let RES = null, SEL = null;
+
+async function getJSON(url, opts) {
+  const r = await fetch(url, { cache: 'no-store', credentials: 'same-origin', ...opts });
+  let d = null; try { d = await r.json(); } catch {}
+  return { ok: r.ok, status: r.status, d: d ?? {} };
+}
+
+function kindLabel(e) {
+  if (e.kind === 'baseline') return 'reference (sandboxed)';
+  if (e.kind === 'exhibition') return 'exhibition (not sandboxed)';
+  return e.ranked ? '' : `needs ${RES.config?.min_games ?? 50} games`;
+}
+
+function table(rows, ranked) {
+  if (!rows.length) return el('p', { className: 'muted', textContent: ranked ? 'No entries yet. Be the first: enter a model below.' : 'None yet.' });
+  const head = el('tr', {}, ...['#', 'Entrant', 'Games', 'Log loss ± SE', 'Brier', 'Faults', 'Entered'].map((h, i) => el('th', { className: i >= 2 && i <= 5 ? 'n' : '', textContent: h })));
+  const body = rows.map((e, i) => {
+    const by = Object.entries(e.by_source || {}).map(([s, v]) => `${s === 'awbw' ? 'human' : s} ${v.games}: ${f3(v.log_loss)}`).join(' · ');
+    const tr = el('tr', { className: e.name === SEL ? 'sel' : '' },
+      el('td', { textContent: ranked ? String(i + 1) : '' }),
+      el('td', {}, el('b', { textContent: e.name }), e.author ? el('span', { className: 'tag', textContent: ` by ${e.author}` }) : null,
+        el('div', { className: 'tag', textContent: [kindLabel(e), e.note].filter(Boolean).join(' · ') }),
+        by ? el('div', { className: 'tag', textContent: by }) : null,
+        e.error ? el('div', { className: 'err', textContent: e.error }) : null),
+      el('td', { className: 'n', textContent: String(e.games ?? 0) }),
+      el('td', { className: 'n' }, f3(e.log_loss), e.log_loss_se != null ? el('span', { className: 'se', textContent: ` ± ${f3(e.log_loss_se)}` }) : null),
+      el('td', { className: 'n', textContent: f3(e.brier) }),
+      el('td', { className: 'n', textContent: String(e.faults ?? 0) }),
+      el('td', { textContent: day(e.submitted), title: e.sha256 ? `sha256 ${e.sha256}` : '' }));
+    tr.onclick = () => { SEL = e.name; draw(); };
+    return tr;
+  });
+  return el('table', { className: 't' }, el('thead', {}, head), el('tbody', {}, ...body));
+}
+
+function calibration(e) {
+  const box = $('calchart');
+  box.querySelector('svg')?.remove(); box.querySelector('.tip')?.remove(); box.querySelector('.cnote')?.remove();
+  $('caltitle').textContent = e ? `Calibration: ${e.name}` : 'Calibration';
+  const pts = (e?.calibration || []).filter((b) => b.predicted != null && b.weight > 0);
+  const W = 320, H = 300, L = 36, B = 30, T = 8, R = 8;
+  const x = (p) => L + p * (W - L - R), y = (p) => H - B - p * (H - B - T);
+  const s = svg('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'Calibration plot' });
+  for (const g of [0, 0.25, 0.5, 0.75, 1]) {
+    s.append(svg('line', { x1: L, x2: W - R, y1: y(g), y2: y(g), class: 'grid' }));
+    s.append(Object.assign(svg('text', { x: L - 6, y: y(g) + 4, 'text-anchor': 'end' }), { textContent: `${g * 100}%` }));
+    s.append(Object.assign(svg('text', { x: x(g), y: H - B + 16, 'text-anchor': 'middle' }), { textContent: `${g * 100}%` }));
+  }
+  s.append(Object.assign(svg('text', { x: (L + W - R) / 2, y: H - 2, 'text-anchor': 'middle' }), { textContent: 'predicted' }));
+  s.append(svg('line', { x1: x(0), y1: y(0), x2: x(1), y2: y(1), stroke: 'var(--muted)', 'stroke-width': 1, 'stroke-dasharray': '4 4' }));
+  if (pts.length) {
+    s.append(svg('polyline', { points: pts.map((b) => `${x(b.predicted)},${y(b.observed)}`).join(' '), fill: 'none', stroke: 'var(--accent, #3b6fd4)', 'stroke-width': 2 }));
+    const maxw = Math.max(...pts.map((b) => b.weight));
+    const tip = el('div', { className: 'tip', hidden: true });
+    for (const b of pts) {
+      const c = svg('circle', { cx: x(b.predicted), cy: y(b.observed), r: 4 + 4 * Math.sqrt(b.weight / maxw), fill: 'var(--accent, #3b6fd4)', stroke: 'var(--panel)', 'stroke-width': 2 });
+      const hit = svg('circle', { cx: x(b.predicted), cy: y(b.observed), r: 14, fill: 'transparent' });
+      hit.onmouseenter = () => { tip.hidden = false; tip.textContent = `predicted ${(b.predicted * 100).toFixed(0)}% · won ${(b.observed * 100).toFixed(0)}% · ${b.weight.toFixed(1)} games' worth`; tip.style.left = `${(x(b.predicted) / W) * 100}%`; tip.style.top = `${(y(b.observed) / H) * 100}%`; };
+      hit.onmouseleave = () => { tip.hidden = true; };
+      s.append(c, hit);
+    }
+    box.append(s, tip);
+  } else {
+    box.append(s, el('p', { className: 'muted cnote', textContent: 'No games scored yet.' }));
+  }
+}
+
+function draw() {
+  const ents = RES.entrants || [];
+  const ranked = ents.filter((e) => e.ranked).sort((a, b) => a.log_loss - b.log_loss);
+  const rest = ents.filter((e) => !e.ranked).sort((a, b) => (a.kind === 'entry') - (b.kind === 'entry') || (a.log_loss ?? 9) - (b.log_loss ?? 9));
+  if (!SEL) SEL = (ranked[0] || rest.find((e) => e.games) || {}).name;
+  $('ranked').replaceChildren(table(ranked, true));
+  $('exhib').replaceChildren(table(rest, false));
+  calibration(ents.find((e) => e.name === SEL));
+  $('mingames').textContent = RES.config?.min_games ?? 50;
+  const g = RES.games || [];
+  const human = g.filter((x) => x.source === 'awbw').length, arena = g.length - human;
+  $('stamp').textContent = RES.generated ? `Updated ${new Date(RES.generated).toLocaleString()} · ${g.length} games scored (${human} human, ${arena} Arena)` +
+    (RES.config?.public_dataset_snapshot ? ` · public dataset snapshot ${RES.config.public_dataset_snapshot}` : '') : 'Not scored yet.';
+  const recent = g.filter((x) => x.source === 'awbw').slice(-12).reverse();
+  $('gamesline').replaceChildren(`${human} human games and ${arena} Arena games. Latest human games: `,
+    ...recent.flatMap((x, i) => [i ? ', ' : '', el('a', { href: x.link, textContent: `#${x.id}`, rel: 'noopener' })]), recent.length ? '. Every id is in results.json.' : '');
+}
+
+async function upload() {
+  const box = $('upload');
+  const { d: me } = await getJSON(`${API}/me`);
+  const back = encodeURIComponent('/predict');
+  if (!me.signin_ready) { box.replaceChildren(el('p', { className: 'muted', textContent: 'Uploads open soon. Pull requests work now.' })); return; }
+  if (!me.user) { box.replaceChildren(el('a', { className: 'btn go', href: `/auth/twitch/start?back=${back}`, textContent: 'Sign in with Twitch to upload' })); return; }
+  const msg = el('div');
+  const form = el('form', { className: 'up' },
+    el('label', {}, 'Name', el('input', { name: 'name', required: true, pattern: '[a-z0-9][a-z0-9_-]{1,31}', placeholder: 'my-model' })),
+    el('label', {}, 'One line about it', el('input', { name: 'note', maxLength: 140, size: 34 })),
+    el('label', {}, 'model.wasm', el('input', { name: 'file', type: 'file', accept: '.wasm', required: true })),
+    el('button', { className: 'btn go', type: 'submit', textContent: 'Enter it' }));
+  form.onsubmit = async (ev) => {
+    ev.preventDefault();
+    const file = form.file.files[0]; if (!file) return;
+    const q = new URLSearchParams({ name: form.name.value, note: form.note.value });
+    const r = await getJSON(`${API}/submit?${q}`, { method: 'POST', body: await file.arrayBuffer(), headers: { 'Content-Type': 'application/wasm' } });
+    msg.replaceChildren(r.ok ? el('p', { className: 'ok', textContent: `Entered ${r.d.name} at ${r.d.submitted} (sha256 ${r.d.sha256.slice(0, 16)}…). Games that finish from now on count; scores update nightly.` })
+      : el('p', { className: 'err', textContent: r.d.error || `Upload failed (${r.status}).` }));
+    if (r.ok) upload();
+  };
+  const mine = (me.uploads || []).map((e) => el('li', { textContent: `${e.name}, entered ${e.submitted}, sha256 ${e.sha256.slice(0, 16)}…` }));
+  box.replaceChildren(el('p', { className: 'muted', textContent: `Signed in as ${me.user.login}. ${me.left_today} uploads left today.` }), form, msg, mine.length ? el('ul', { className: 'rules' }, ...mine) : null);
+}
+
+(async () => {
+  const { d } = await getJSON(`${API}/results.json`);
+  RES = d; draw();
+  upload();
+})();

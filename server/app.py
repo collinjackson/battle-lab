@@ -21,6 +21,8 @@
   GET  /exhibition-game.json  the exhibition game so far as a libaw game storyboard ({"format":
                       "libaw-game", "turns": [each turn's last board], "meta": {game, map, players,
                       day, over}}), gzipped: the replay page's ?arena=live, which then follows /ws
+  GET  /predict        win-chance models (web/predict.html; server/predict.py, unlisted): who predicts AWBW games best;
+                       /predict/api/... (results, Twitch-signed-in uploads), /predict/work/... (the scoring job)
   GET  /maps/playtest  map playtests (web/map-playtest.html; server/playtest.py): bots play a set on an AWBW
                       map; /playtest/api/... (public results, Twitch-signed-in requests), /playtest/work/... (workers,
                       EXHIBITION_TOKEN), /auth/twitch/... (sign-in, server/twitch_session.py)
@@ -110,6 +112,7 @@ import analytics  # noqa: E402
 import campaign_board  # noqa: E402
 import fog_view  # noqa: E402
 import playtest  # noqa: E402
+import predict  # noqa: E402
 import twitch_session  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -1758,6 +1761,14 @@ def make_app(store=None, background=True):
                     signin_ready=lambda: bool(tw_id and tw_secret) and app["playtest"].signin_flag())
     app.router.add_get("/maps/playtest", page_file("map-playtest.html"))
     app.router.add_get("/map-playtest.js", page_file("map-playtest.js"))
+    # Win-chance models (server/predict.py, /predict, unlisted): the nightly scoring's results, and uploads
+    # by Twitch sign-in, open when playtest requests are (the same sign-in).
+    app["predict"] = predict.Predict(app["hub"].store, log=log)
+    app["predict"].load()
+    predict.routes(app, app["predict"], session, worker_token=EXHIBITION_TOKEN,
+                   signin_ready=lambda: bool(tw_id and tw_secret) and app["playtest"].signin_flag())
+    app.router.add_get("/predict", page_file("predict.html"))
+    app.router.add_get("/predict.js", page_file("predict.js"))
     app.on_startup.append(start_stats)
     app.on_cleanup.append(stop_stats)
     app.router.add_get("/health", healthz)
