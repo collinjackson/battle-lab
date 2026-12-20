@@ -66,7 +66,14 @@ Signed in (the session cookie, server/twitch_session.py):
   POST /playtest/api/new            {"map": link or id, "cos": [co, co], "games": 2|4|6|8, "feature": bool,
                                      "funds": 1000|2000|3000|5000|9000, "fog": bool, "banned": [unit],
                                      "lab_units": [unit] (used only on a map with a Lab),
-                                     "visibility": "public"|"unlisted"|"private"} -> {"id"}
+                                     "visibility": "public"|"unlisted"|"private",
+                                     "seeds": [luck, bot] (game n: + n) or [[luck, bot], ...] a game} -> {"id"}
+                                    {"rerun": ID, "visibility"?}: the finished playtest ID again (map, rules,
+                                    lineup, each game's seeds), so its games replay move for move.
+                                    Seeds: luck rolls the damage, bot picks among near-equal moves; a
+                                    game's pair is in its public slot ("seeds") only once it's done, never
+                                    in Arena sets. Bots never see the luck seed; an outside bot's act
+                                    "game" ends in "~" + a one-way hash of the bot seed (game_key).
                                     public (the default): may be featured on the stream, and listed;
                                     unlisted: never featured (feature state "off") or listed, open to
                                     anyone with the link; private: never featured or listed, and the
@@ -319,6 +326,44 @@ def needs(rec):
     r = rules_of(rec)
     units = r["banned"] != DEFAULT_BANS or bool(r["lab_units"])
     return {k for k, on in (("funds", r["funds"] != 1000), ("fog", r["fog"]), ("units", units)) if on}
+
+
+SEED_MAX = 2**31
+
+
+def slot_seeds(s):
+    """(luck seed, bot seed) of a slot. The luck seed rolls the damage; the bot seed picks among a bot's
+    near-equal moves. A slot from before the split used one seed for both."""
+    return s["seed"], s.get("bot_seed", s["seed"])
+
+
+def bot_tag(bot_seed):
+    """A one-way, domain-separated hash of a bot seed: what an outside bot gets for its own variety
+    (inside the game key), never the seed itself, and never anything of the luck seed."""
+    return hashlib.sha256(f"battle-lab playtest bot seed v1\x00{int(bot_seed)}".encode()).hexdigest()[:16]
+
+
+def game_key(pid, n, s):
+    """act v1's "game" for a playtest game: unique to the game, and ending in "~" + bot_tag, so a bot can
+    seed its variety from the part after "~" and replay the same game from the same seeds."""
+    return f"playtest-{pid}-{n}~{bot_tag(slot_seeds(s)[1])}"
+
+
+def seeds_in(v, games):
+    """A request's "seeds": [luck, bot] (game n plays luck + n, bot + n; either may be null: random) or
+    one [luck, bot] per game.
+    A list of (luck, bot) per game, None for none given, or a str: why it's refused."""
+    if v is None or v == "" or v == [] or v == [None, None]:
+        return None
+    ok = lambda x: isinstance(x, int) and not isinstance(x, bool) and 0 <= x < SEED_MAX   # noqa: E731
+    pair = lambda p: isinstance(p, list) and len(p) == 2 and all(ok(x) for x in p)   # noqa: E731
+    if isinstance(v, list) and len(v) == 2 and all(x is None or ok(x) for x in v) and v != [None, None]:
+        # The form's two fields; a blank one (None) is random.
+        base = [secrets.randbelow(SEED_MAX) if x is None else x for x in v]
+        return [((base[0] + n) % SEED_MAX, (base[1] + n) % SEED_MAX) for n in range(games)]
+    if isinstance(v, list) and len(v) == games and all(pair(p) for p in v):
+        return [tuple(p) for p in v]
+    return f"Seeds are two whole numbers under {SEED_MAX:,} (luck, bot), or one pair for each game."
 
 
 def lineup_of(rec):
@@ -611,7 +656,9 @@ class Playtests:
         out["slots"] = [{"n": s["n"], "state": s["state"], "by": s.get("by"), "swap": s["n"] % 2 == 1,
                          **({"arena_game": s["game"]} if rec.get("arena") and s.get("game") else {}),
                          **({"live_day": s.get("live_day"), "live_odds": s.get("live_odds")} if s["state"] == "claimed" and s.get("live_day") else {}),
-                         **({k: s["stats"].get(k) for k in ("winner", "day", "reason")} if s.get("stats") else {})}
+                         **({k: s["stats"].get(k) for k in ("winner", "day", "reason")} if s.get("stats") else {}),
+                         # Only once the game is over: a bot in a game still playing could read its rolls ahead.
+                         **({"seeds": dict(zip(("luck", "bot"), slot_seeds(s)))} if s["state"] == "done" and not rec.get("arena") else {})}
                         for s in rec["slots"]]
         if rec["status"] == "queued":
             ahead = [r for r in self.recs.values() if r["status"] in ("queued", "running") and r["created"] < rec["created"]
@@ -655,6 +702,10 @@ class Playtests:
         """(record, None) or (None, (status, message))."""
         if not isinstance(body, dict):
             return None, (400, "Bad request.")
+        if body.get("rerun"):
+            body, why = self.rerun_body(user, body)
+            if why:
+                return None, (400 if why != "No such playtest." else 404, why)
         mid = map_id_of(body.get("map"))
         if not mid:
             return None, (400, "Paste an AWBW map link (prevmaps.php?maps_id=…) or a map number.")
@@ -665,6 +716,10 @@ class Playtests:
         if isinstance(games, bool) or (games not in GAMES and not big):
             return None, (400, "A playtest is 2, 4, 6 or 8 games" + (", or 10 to 100 (even) with credits." if self.credits else "."))
         charge = games - FREE_GAMES if big else 0
+        seeds = seeds_in(body.get("seeds"), games)
+        if isinstance(seeds, str):
+            return None, (400, seeds)
+        seeds = seeds or [(secrets.randbelow(SEED_MAX), secrets.randbelow(SEED_MAX)) for _ in range(games)]
         if charge and self.credits.balance(user["login"]) < charge and user["id"] != "operator":
             return None, (402, f"{games} games take {charge} credits (1 a game above {FREE_GAMES}); you have {self.credits.balance(user['login'])}.")
         # The two bots: "bots": [A, B] (each a HOUSE_BOTS id or a registered bot's name), or "bot": X
@@ -725,6 +780,8 @@ class Playtests:
                 return None, (400, f"{hb['label']} plays standard funds only.")
         if not (len(houses) == 2 and set(houses) == {"search"} and lineup[0] == lineup[1]):
             feature_ok = False   # the stream plays the search AI on both seats only
+        if body.get("seeds") not in (None, "", [], [None, None]):
+            feature_ok = False   # the stream's game plays at its own pace and wouldn't replay: seeded runs stay offline
         async with self.lock:
             lim = self._limits()
             op = user["id"] == "operator"   # the operator's test playtests (worker token): no daily limits
@@ -772,12 +829,15 @@ class Playtests:
                            "width": check["width"], "height": check["height"],
                            "armies": [{"code": a["code"], "country": a["country"]} for a in check["armies"]]},
                    "by": {"twitch_id": str(user["id"]), "login": str(user["login"])[:40]},
-                   "slots": [{"n": n, "state": "pending", "by": None, "at": None, "tries": 0, "seed": secrets.randbelow(2**31)} for n in range(games)],
+                   "slots": [{"n": n, "state": "pending", "by": None, "at": None, "tries": 0, "seed": seeds[n][0], "bot_seed": seeds[n][1]}
+                             for n in range(games)],
                    "feature": {"state": "waiting" if feature_ok else "off", "game": None}, "started": None, "finished": None, "error": None, "report": None}
             # The requester's own choice (public), kept apart from whether this set's lineup can be
             # featured: the Arena's scheduler (server/arena_schedule.py) plays only maps marked so.
             rec["featurable"] = vis == "public"
             rec["lineup"] = lineup
+            if body.get("rerun"):
+                rec["rerun_of"] = body["rerun"]
             if entry:
                 import playtest_bots
                 rec["bot" if bot else "outside"] = playtest_bots.credit_of(entry)
@@ -790,6 +850,26 @@ class Playtests:
         self.log(f"playtest {rec['id']}: {rec['map']['name']} ({mid}) for {rec['by']['login']}, {games} games, {funds} funds{', fog' if fog else ''}"
                  + ", " + " vs ".join(label_of(x) for x in lineup) + (f", {charge} credits" if charge else ""))
         return rec, None
+
+    def rerun_body(self, user, body):
+        """POST /playtest/api/new {"rerun": ID}: a new playtest of a finished one's map, rules, lineup and
+        every game's seeds (its games replay move for move); "visibility" may be given, else the source's.
+        (body, None) or (None, why)."""
+        src = self.recs.get(str(body["rerun"])) or self.get(str(body["rerun"]))
+        if not src or not may_see(src, user, operator=user["id"] == "operator"):
+            return None, "No such playtest."
+        if src.get("arena"):
+            return None, "Arena games can't be rerun with their seeds."
+        if src.get("status") not in ("done", "failed") or any(s["state"] not in ("done", "failed") for s in src["slots"]):
+            return None, "That playtest isn't finished yet."
+        pick = []
+        for x in lineup_of(src):
+            pick.append(FLAKBOT if x.get("house") == FLAKBOT else x.get("house") or x.get("outside"))
+        r = rules_of(src)
+        return {"map": src["map"]["id"], "games": len(src["slots"]), "cos": src["cos"], "bots": pick,
+                "funds": r["funds"], "fog": r["fog"], "banned": r["banned"], "lab_units": r["lab_units"],
+                "visibility": body.get("visibility") or visibility_of(src), "rerun": src["id"],
+                "seeds": [list(slot_seeds(s)) for s in src["slots"]]}, None
 
     def _expire(self, now):
         for rec in self.recs.values():
@@ -804,7 +884,7 @@ class Playtests:
     def _job(self, rec, s, featured):
         m = self.store.read(f"awbw/maps/{rec['map']['id']}.json")
         return {"id": rec["id"], "n": s["n"], "map": json.loads(m) if m else None, "name": rec["map"]["name"],
-                "maps_id": rec["map"]["id"], "cos": rec["cos"], "seed": s["seed"], "max_days": rec.get("max_days") or MAX_DAYS,
+                "maps_id": rec["map"]["id"], "cos": rec["cos"], "seed": s["seed"], "bot_seed": slot_seeds(s)[1], "max_days": rec.get("max_days") or MAX_DAYS,
                 "swap": s["n"] % 2 == 1, "featured": featured, **rules_of(rec),
                 **({"arena": True, "map_author": rec["map"].get("author")} if rec.get("arena") else {}),
                 "lineup": [spec_public(x, job=True) for x in lineup_of(rec)],
@@ -967,7 +1047,7 @@ class Playtests:
             return None, "no such bot"
         if rec.get("arena") and not playtest_bots.arena_ok(entry):
             return None, "not allowed in the Arena"
-        action, why = await self.runner.ask(entry, playtest_bots.act_body(body, f"playtest-{pid}-{n}", entry["think_ms"]))
+        action, why = await self.runner.ask(entry, playtest_bots.act_body(body, game_key(pid, n, s), entry["think_ms"]))
         s["calls"] = s.get("calls", 0) + 1
         if action is None:
             s["strikes"] = s.get("strikes", 0) + 1

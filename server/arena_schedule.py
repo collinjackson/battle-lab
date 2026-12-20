@@ -231,7 +231,8 @@ class Arena:
                "rules": {k: rules[k] for k in ("funds", "fog", "banned", "lab_units")}, "visibility": "unlisted", "featurable": False,
                "arena": {"source": c["source"], "pool": c["id"] in cfg["pool"]}, "max_days": cfg["max_days"],
                "map": m, "by": {"twitch_id": "operator", "login": "arena"},
-               "slots": [{"n": n, "state": "pending", "by": None, "at": None, "tries": 0, "seed": secrets.randbelow(2**31)} for n in range(cfg["games"])],
+               "slots": [{"n": n, "state": "pending", "by": None, "at": None, "tries": 0, "seed": secrets.randbelow(2**31),
+                          "bot_seed": secrets.randbelow(2**31)} for n in range(cfg["games"])],
                "feature": {"state": "off", "game": None}, "started": None, "finished": None, "error": None, "report": None,
                "lineup": lineup}
         outs = [x["outside"] for x in lineup if "outside" in x]

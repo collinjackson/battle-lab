@@ -75,10 +75,13 @@ async function requestPage() {
   $('form').onsubmit = async (e) => {
     e.preventDefault();
     const f = new FormData(e.target);
+    const seed = (k) => (String(f.get(k) ?? '').trim() === '' ? null : Number(f.get(k)));
+    const seeds = [seed('luck_seed'), seed('bot_seed')];
     $('formerr').textContent = ''; $('go').disabled = true; $('go').textContent = 'Checking the map…';
     const { ok, d } = await getJSON(`${API}/new`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ map: f.get('map'), cos: [f.get('co1'), f.get('co2')], games: Number(f.get('games')), visibility: f.get('visibility') || 'public',
         funds: Number(f.get('funds')), fog: f.get('fog') === 'on', banned: f.getAll('ban'), bots: pickedBots(),
+        ...(seeds.some((x) => x !== null) ? { seeds } : {}),
         ...($('labs').hidden ? {} : { lab_units: f.getAll('lab') }) }) });
     if (ok && d.id) { location.href = `/maps/playtest?id=${d.id}&new=1`; return; }
     $('formerr').textContent = d.error || 'Something went wrong. Try again.';
@@ -538,7 +541,8 @@ function render(p) {
     const caps = r.captured ?? r.contested;
     if (caps?.length) parts.push(heatCard(p, caps));
   }
-  const games = el('table', { className: 't' }, el('tr', {}, el('th', { textContent: 'Game' }), el('th', { textContent: 'Status' }), el('th', { textContent: 'Day' }), el('th', { className: 'go', 'aria-label': 'Replay' })));
+  const games = el('table', { className: 't' }, el('tr', {}, el('th', { textContent: 'Game' }), el('th', { textContent: 'Status' }), el('th', { textContent: 'Day' }),
+    el('th', { textContent: 'Luck seed' }), el('th', { textContent: 'Bot seed' }), el('th', { className: 'go', 'aria-label': 'Replay' })));
   games.classList.add('games');
   for (const s of p.slots) {
     // Two different bots: who played the winning seat (bot A is player 1 unless the game is swapped).
@@ -553,9 +557,22 @@ function render(p) {
     const link = s.state === 'done' ? el('a', { href: replay, textContent: 'Replay' })
       : s.state === 'claimed' && s.by === 'stream' ? el('a', { href: '/arena', textContent: 'Watch live' })
       : s.state === 'claimed' && s.live_day ? el('a', { href: replay, textContent: 'Watch live' }) : '';
-    games.append(el('tr', {}, el('td', { textContent: `${s.n + 1}` }), el('td', { textContent: res }), el('td', { textContent: s.day ?? (s.state === 'claimed' ? s.live_day ?? '' : '') }), el('td', { className: 'go' }, link)));
+    games.append(el('tr', {}, el('td', { textContent: `${s.n + 1}` }), el('td', { textContent: res }), el('td', { textContent: s.day ?? (s.state === 'claimed' ? s.live_day ?? '' : '') }),
+      el('td', { textContent: s.seeds ? String(s.seeds.luck) : '' }), el('td', { textContent: s.seeds ? String(s.seeds.bot) : '' }), el('td', { className: 'go' }, link)));
   }
   parts.splice(gamesAt, 0, el('div', { className: 'card', style: 'margin-top:12px' }, el('h3', { textContent: 'Games', style: 'margin:0 0 6px;font-size:1rem' }), games));
+  if ((p.status === 'done' || p.status === 'failed') && !p.arena && p.slots.some((s) => s.seeds)) {
+    // The same map, rules, bots and every game's seeds: the games replay move for move.
+    const btn = el('button', { className: 'btn', type: 'button', textContent: 'Rerun with these seeds' });
+    const err = el('span', { className: 'err' });
+    btn.onclick = async () => {
+      btn.disabled = true; err.textContent = '';
+      const { ok, d } = await getJSON(`${API}/new`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rerun: p.id }) });
+      if (ok && d.id) { location.href = `/maps/playtest?id=${d.id}&new=1`; return; }
+      err.textContent = ` ${d?.error || 'Something went wrong. Try again.'}`; btn.disabled = false;
+    };
+    parts.push(el('p', { style: 'margin-top:12px' }, btn, err));
+  }
   parts.push(el('p', { className: 'muted pt-foot' }, el('a', { href: '/maps/playtest', textContent: 'Playtest another map' })));
   out.replaceChildren(...parts);
 }

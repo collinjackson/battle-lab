@@ -547,7 +547,8 @@ class Game:
 
     def __init__(self, entry, token, job):
         self.entry, self.token, self.job = entry, token, job
-        self.game = f"playtest-{job['id']}-{job['n']}"
+        import playtest
+        self.game = playtest.game_key(job["id"], job["n"], {"seed": job["seed"], "bot_seed": job.get("bot_seed", job["seed"])})
         self.calls = self.failed = self.in_a_row = self.ms = 0
         self.fails = []     # each failed call's reason, in order (the referee's "error" strikes)
         self.abort = None

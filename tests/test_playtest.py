@@ -520,3 +520,44 @@ def test_cloudrun_backend_leaves_vm_only_bots_to_the_vm(tmp_path):
         assert c["id"] == s["id"]
         assert await p.claim("cloudrun", rules=pt.ALL_RULES, bots=pt.CLOUD_BOTS) is None
     asyncio.run(go())
+
+
+def test_seeds_luck_and_bot_split_shown_when_done_and_rerun(tmp_path):
+    async def go():
+        p, t = make(tmp_path)
+        u = {"id": "42", "login": "ada"}
+        rec, err = await p.create(u, "ip", {"map": "7", "games": 2, "seeds": [10, 20], "feature": False})
+        assert err is None and [(s["seed"], s["bot_seed"]) for s in rec["slots"]] == [(10, 20), (11, 21)]
+        assert rec["feature"]["state"] == "off"
+        assert (await p.create(u, "ip", {"map": "7", "games": 2, "seeds": [1]}))[1][0] == 400
+        assert (await p.create(u, "ip", {"map": "7", "games": 2, "seeds": [[1, 2]]}))[1][0] == 400
+        assert (await p.create(u, "ip", {"map": "7", "games": 2, "seeds": [-1, 2]}))[1][0] == 400
+        half, _ = await p.create(u, "ip", {"map": "7", "games": 2, "seeds": [None, 5]})   # a blank field: random
+        assert [s["bot_seed"] for s in half["slots"]] == [5, 6] and half["slots"][1]["seed"] == (half["slots"][0]["seed"] + 1) % pt.SEED_MAX
+        assert (await p.cancel(half["id"]))
+        j = await p.claim("offline")
+        assert j["seed"] == 10 + j["n"] and j["bot_seed"] == 20 + j["n"]
+        # A game's seeds appear only once it's done (a bot in a game still playing could read its rolls).
+        assert all("seeds" not in s for s in p.public(p.get(rec["id"]))["slots"])
+        assert (await p.result(rec["id"], j["n"], game("1")))[0]
+        pub = p.public(p.get(rec["id"]))["slots"]
+        assert pub[j["n"]]["seeds"] == {"luck": 10 + j["n"], "bot": 20 + j["n"]} and "seeds" not in pub[1 - j["n"]]
+        assert (await p.create(u, "ip", {"rerun": rec["id"]}))[1] == (400, "That playtest isn't finished yet.")
+        j2 = await p.claim("offline")
+        assert (await p.result(rec["id"], j2["n"], game("2")))[0]
+        again, err = await p.create(u, "ip", {"rerun": rec["id"], "visibility": "private"})
+        assert err is None and again["rerun_of"] == rec["id"] and again["visibility"] == "private"
+        assert [(s["seed"], s["bot_seed"]) for s in again["slots"]] == [(10, 20), (11, 21)]
+        assert again["map"]["id"] == 7 and again["cos"] == rec["cos"] and again["feature"]["state"] == "off"
+        # Someone else can't rerun a private one.
+        assert (await p.create({"id": "7", "login": "bob"}, "ip2", {"rerun": again["id"]}))[1][0] == 404
+        # An outside bot's game key carries a one-way hash of the bot seed only.
+        k = pt.game_key("abc", 1, {"seed": 5, "bot_seed": 6})
+        assert k.startswith("playtest-abc-1~") and k.split("~")[1] == pt.bot_tag(6) != pt.bot_tag(5)
+        assert pt.game_key("zzz", 0, {"seed": 99, "bot_seed": 6}).split("~")[1] == pt.bot_tag(6)
+        # A slot from before the split: one seed for both.
+        assert pt.slot_seeds({"seed": 3}) == (3, 3)
+        # The Arena's sets never show seeds.
+        arena = {**p.get(rec["id"]), "arena": {"source": None}}
+        assert all("seeds" not in s for s in p.public(arena)["slots"])
+    asyncio.run(go())

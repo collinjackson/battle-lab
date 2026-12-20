@@ -280,7 +280,9 @@ def test_a_hosted_bot_plays_a_playtest_end_to_end(tmp_path, monkeypatch):
         assert reg.doc["played"]["stub"] == 2 and reg.used_today("stub") == 2
         # Every request was act v1, with the token, the seat's view and nothing else.
         assert seen and all(set(b) == {"state", "game", "powers", "dives", "banned", "think_ms"} for b in seen)
-        assert {b["game"] for b in seen} == {f"playtest-{rec['id']}-0", f"playtest-{rec['id']}-1"}
+        assert {b["game"].split("~")[0] for b in seen} == {f"playtest-{rec['id']}-0", f"playtest-{rec['id']}-1"}
+        assert all(b["game"].split("~")[1] == pt.bot_tag(s["bot_seed"]) for b in seen for s in p.get(rec["id"])["slots"]
+                   if b["game"].split("~")[0].endswith(f"-{s['n']}"))
         assert all(b["powers"] and b["think_ms"] == 2000 for b in seen)
         g = json.loads(gzip.decompress(p.store.read_bytes(f"playtest/g/{rec['id']}-0.json.gz")))
         assert g["format"] == "libaw-game" and g["meta"]["bot"]["name"] == "stub"
@@ -387,7 +389,7 @@ def test_a_bot_per_seat_in_house_and_against_an_outside_bot(tmp_path):
 
         class Runner:
             async def ask(self, entry, body):
-                assert entry["name"] == "stub" and body["game"] == f"playtest-{vs['id']}-{j['n']}" and body["think_ms"] == 2000
+                assert entry["name"] == "stub" and body["game"] == f"playtest-{vs['id']}-{j['n']}~{pt.bot_tag(j['bot_seed'])}" and "seed" not in body and "bot_seed" not in body and body["think_ms"] == 2000
                 return ({"type": "end_turn"}, None) if body["state"] else (None, "not an action")
         p.runner = Runner()
         assert await p.outside_act(vs["id"], j["n"], {"state": {"x": 1}}) == ({"type": "end_turn"}, None)

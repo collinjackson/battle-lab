@@ -162,6 +162,14 @@
             <div class="muted" id="lab-note">Enter a map to set them.</div>
             <div class="ugrid" id="labs" hidden></div>
           </details>
+          <details class="units seeds">
+            <summary>Seeds <span class="muted">blank: random</span></summary>
+            <div class="row" style="margin-top:6px">
+              <label>Luck seed<input name="luck_seed" type="number" min="0" max="2147483647" step="1" inputmode="numeric"></label>
+              <label>Bot seed<input name="bot_seed" type="number" min="0" max="2147483647" step="1" inputmode="numeric"></label>
+            </div>
+            <div class="muted">Game n uses each seed + n. Luck: damage rolls. Bot: picks between close moves.</div>
+          </details>
           <fieldset class="vis">
             <legend>Visibility</legend>
             <label class="opt"><input type="radio" name="visibility" value="public" checked><span><b>Public</b><span class="muted">listed with your Twitch name; may be shown on stream</span></span></label>
