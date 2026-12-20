@@ -27,6 +27,8 @@ to the two players). The game's creator is the player who moves first unless the
 A cancelled game (or any game of a player marked "dropped" in the definition) is shown as cancelled
 and left out of the standings; it isn't rescheduled.
   GET  /tournament/<slug>/secrets.json  {"passwords": {game key: password}}   (operator key)
+  POST /tournament/<slug>/reschedule  the schedule made again from the definition, even if locked; refused
+                                      if a begun game would vanish or change tier   (operator key)
 """
 import asyncio, hmac, json, re, secrets, time
 
@@ -37,6 +39,7 @@ POLL_VIEWED = 600       # s between requests about one game while the page has v
 POLL_IDLE = 1800        # ... and while it hasn't
 VIEWED_FOR = 3600       # s a page view counts as "has viewers"
 COOL_OFF = 3600         # s no game is polled after AWBW answers 429
+WAITING_FOR = 7 * 86400  # s a game AWBW has no turns for counts as waiting for players after its id is set
 LOOP_EVERY = 60         # s between looks at what's due
 DEF_TTL = 60            # s a definition is cached
 TIEBREAK = "Ties: head-to-head wins among the tied players, then fewest total days in games won."
@@ -325,11 +328,11 @@ class Tournaments:
             log(name, "unreadable:", type(e).__name__, e)
             return None
 
-    def definition(self, slug):
+    def definition(self, slug, fresh=False):
         if not SLUG.match(slug or ""):
             return None
         at, d = self.defs.get(slug, (None, None))
-        if at is None or self.clock() - at > DEF_TTL:
+        if fresh or at is None or self.clock() - at > DEF_TTL:
             d = self._read(f"tournaments/{slug}.json")
             self.defs[slug] = (self.clock(), d)
         return d
@@ -435,7 +438,7 @@ class Tournaments:
                 if not m:
                     return 400, {"error": "awbw: a game id or link"}
                 if int(m.group(1)) != cur.get("awbw"):
-                    cur = {"awbw": int(m.group(1)), "status": "pending"}
+                    cur = {"awbw": int(m.group(1)), "status": "pending", "set_at": self.clock()}
         if "creator" in body:
             c = body["creator"]
             if c in (None, ""):
@@ -471,6 +474,32 @@ class Tournaments:
             st.pop("locked", None)         # nothing begun any more: follow the definition again
         self.save(slug)
         return 200, {"key": key, "game": cur}
+
+    def reschedule(self, slug):
+        """(status, doc): the schedule made again from the definition, replacing a locked one. Every game
+        already begun (an AWBW id or a result) must still be in it, at the same tier (pin it with "fixed")."""
+        d = self.definition(slug, fresh=True)
+        if not d:
+            return 404, {"error": "no such tournament"}
+        new = schedule(d)
+        if not new:
+            return 409, {"error": "the definition's tiers can't be met"}
+        st = self.state(slug)
+        old = {g["key"]: g for g in st.get("locked") or []}
+        by = {g["key"]: g for g in new}
+        for k, e in st["games"].items():
+            if e.get("awbw") or e.get("winner"):
+                if k not in by:
+                    return 409, {"error": f"begun game {k} isn't in the new schedule"}
+                if k in old and old[k]["tier"] != by[k]["tier"]:
+                    return 409, {"error": f"begun game {k} would move from {old[k]['tier']} to {by[k]['tier']}: pin it with fixed"}
+        begun = any(e.get("awbw") or e.get("winner") for e in st["games"].values())
+        if begun:
+            st["locked"] = new
+        else:
+            st.pop("locked", None)
+        self.save(slug)
+        return 200, {"games": [{"tier": g["tier"], "players": g["players"]} for g in new], "locked": begun}
 
     def passwords(self, slug):
         """{game key: password} for every game in the schedule, made once and kept (never in the public doc)."""
@@ -547,7 +576,8 @@ class Tournaments:
             return
         rec = await self.fetch({"gameId": gid, "turn": 0, "turnDay": 1, "turnPId": None, "initial": True})
         if not isinstance(rec, dict) or not isinstance(rec.get("gameState"), dict):
-            s["status"] = "not_found"
+            # AWBW has no turns for a game nobody has joined yet: waiting for players, for a week after the id was set
+            s["status"] = "not_started" if self.clock() - float(s.get("set_at") or self.clock()) < WAITING_FOR else "not_found"
             return
         listed = turns_listed(rec)
         ap = awbw_players(rec)
@@ -625,6 +655,15 @@ def routes(app, t):
             return _json({"error": "no such tournament"}, 404)
         return _json({"passwords": pw})
 
+    async def reschedule(r):
+        if not t.key:
+            raise web.HTTPNotFound()
+        if not t.authorized(r.headers.get("Authorization")):
+            return _json({"error": "key"}, 401)
+        async with t.lock:
+            status, doc = await asyncio.get_running_loop().run_in_executor(None, t.reschedule, r.match_info["slug"])
+        return _json(doc, status)
+
     async def auth_check(r):
         if not t.key:
             raise web.HTTPNotFound()
@@ -633,6 +672,7 @@ def routes(app, t):
     app.router.add_get("/tournament/{slug}.json", get)
     app.router.add_post("/tournament/{slug}/game", set_game)
     app.router.add_get("/tournament/{slug}/secrets.json", secrets_json)
+    app.router.add_post("/tournament/{slug}/reschedule", reschedule)
     app.router.add_get("/tournament/key-check", auth_check)
     async def options(r):
         return web.Response(status=204)

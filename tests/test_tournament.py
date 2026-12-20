@@ -276,3 +276,28 @@ def test_five_players_three_tiers_one_repeat_each_and_fixed():
     # 4 players, 3 tiers: one of each.
     games = tm.make_schedule({"players": names[:4], "tiers": three})
     assert all(sorted(g["tier"] for g in games if p in g["players"]) == ["T1", "T2", "T3"] for p in names[:4])
+
+
+def test_reschedule_keeps_begun_games_and_waiting(tmp_path):
+    async def fetch(payload):
+        return {"error": "no such game"}            # AWBW: no turns yet (nobody joined)
+    store, tour, t = setup(tmp_path, fetch)
+    four = {**EXAMPLE, "tiers": EXAMPLE["tiers"] + [{"tier": "T4", "fill": True, "map": {"id": 1, "name": "X"}}], "fixed": []}
+    store.write("tournaments/ex.json", json.dumps(four))
+    g = next(g for g in tour.doc("ex")["games"] if g["tier"] == "T2")
+    tour.set_game("ex", {"players": g["players"], "awbw": 1782191})
+    assert any(x["tier"] == "T4" for x in tour.state("ex")["locked"])
+    asyncio.run(tour.poll_once())
+    assert tour.doc("ex")["games"][[x["key"] for x in tour.doc("ex")["games"]].index(g["key"])]["status"] == "not_started"
+    # The definition drops T4: a reschedule without pinning the begun game's tier may be refused; pinned, it goes through.
+    three = {**EXAMPLE, "fixed": [{"players": g["players"], "tier": "T2"}]}
+    store.write("tournaments/ex.json", json.dumps(three))
+    status, out = tour.reschedule("ex")
+    assert status == 200 and out["locked"] and not any(x["tier"] == "T4" for x in out["games"])
+    d = tour.doc("ex")
+    assert next(x for x in d["games"] if x["key"] == g["key"])["awbw"] == 1782191
+    assert next(x for x in d["games"] if x["key"] == g["key"])["tier"] == "T2"
+    # A week on, still no turns: not found.
+    t[0] += tm.WAITING_FOR + tm.POLL_IDLE
+    asyncio.run(tour.poll_once())
+    assert next(x for x in tour.doc("ex")["games"] if x["key"] == g["key"])["status"] == "not_found"

@@ -53,7 +53,7 @@ function status(g) {
     case 'draw': return { text: 'Draw', cls: 'done' };
     case 'cancelled': return { text: 'Cancelled', cls: 'off' };
     case 'in_progress': return { text: `In progress, day ${g.day || 1}`, cls: 'live' };
-    case 'not_started': return { text: 'Waiting for players on AWBW', cls: '' };
+    case 'not_started': return { text: 'Waiting for players', cls: '' };
     case 'pending': return { text: 'Checking AWBW', cls: '' };
     case 'not_found': return { text: 'Not found on AWBW', cls: '' };
     case 'finished_unknown': return { text: 'Over on AWBW; winner not in this pairing', cls: '' };
@@ -118,6 +118,7 @@ function tableCard(d) {
     else if (g.winner) { cls = g.winner === r.name ? 'won' : 'lost'; res = g.winner === r.name ? 'W' : 'L'; }
     else if (g.status === 'in_progress') { cls = 'live'; res = `day ${g.day || 1}`; }
     else if (g.status === 'draw') res = 'D';
+    else if (g.status === 'not_started') res = 'open';
     return `<td class="${cls}"><button type="button" class="cell" data-game="${esc(g.key)}" aria-label="${esc(`${g.tier}, ${g.map.name || ''}: ${r.name} vs ${c}${res ? `, ${res}` : ''}`)}" title="${esc(`${g.tier} · ${g.map.name || ''}`)}"><span class="tier${g.fill ? ' fill' : ''}">${esc(g.tier)}</span><span class="mapn">${esc(g.map.name || '')}</span><span class="res">${esc(res)}</span></button></td>`;
   }).join('')}<td class="n">${r.wins}–${r.losses}${draws ? `–${r.draws}` : ''}</td><td class="n">${r.left}</td></tr>`).join('');
   return `<section class="card"><h3>Standings</h3>
@@ -160,7 +161,8 @@ function opForm(g) {
 
 function dialogHtml(d, g) {
   const st = status(g), [a, b] = pair(g), cos = allowed(d, g), rules = mapRules(d, g);
-  const links = g.awbw ? `<div class="acts">${ext(g.awbw_url, 'Open on AWBW')}<a class="btn" href="${esc(g.replay_url)}">Watch on Battle Lab</a></div>` : '';
+  const join = g.awbw && g.status === 'not_started' ? ext(`https://awbw.amarriner.com/join.php?games_id=${g.awbw}`, 'Join on AWBW') : '';
+  const links = g.awbw ? `<div class="acts">${join}${ext(g.awbw_url, 'Open on AWBW')}${g.status === 'not_started' ? '' : `<a class="btn" href="${esc(g.replay_url)}">Watch on Battle Lab</a>`}</div>` : '';
   return `<div class="dhead"><span class="tier${g.fill ? ' fill' : ''}">${esc(g.tier)}</span><h3 id="gd-title">${esc(a)} vs ${esc(b)}</h3>
       <button type="button" class="x" data-close aria-label="Close">×</button></div>
     <p class="st ${st.cls}">${esc(st.text)}</p>
