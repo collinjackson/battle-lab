@@ -3,7 +3,7 @@
 // frame address. The planner plays it with libaw's engine in the browser: nothing goes to AWBW.
 export const PLAN_KEY = 'battle-lab-plan';
 export const PLAN_PAGE = '/libaw/web/practice.html';
-const SCHEMES = { light: 'light', dark: 'dark', os: 'light', yc: 'light', bm: 'dark', ge: 'dark', bh: 'dark', nord: 'dark', tokyo: 'dark' };
+const SCHEMES = { light: 'light', dark: 'dark', os: 'light', yc: 'light', bm: 'dark', ge: 'dark', bh: 'dark', nord: 'dark', tokyo: 'dark', classic: 'light' };
 
 /** The plan at the viewer's place: G is libaw's viewer (window.__game: game, at). The turn's start
  *  and the steps already played up to the place shown. Throws for a fog game (Battle Lab never

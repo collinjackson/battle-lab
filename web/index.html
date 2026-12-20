@@ -13,7 +13,8 @@
 <meta property="og:url" content="https://battlelab.tv/battleground">
 <meta name="twitter:card" content="summary">
 <link rel="stylesheet" href="/lab.css">
-<script>try { const t = localStorage.getItem('battle-lab-theme'), r = document.documentElement, P = { os: 'light', yc: 'light', bm: 'dark', ge: 'dark', bh: 'dark', nord: 'dark', tokyo: 'dark' }; if (t === 'light' || t === 'dark') r.dataset.theme = t; else if (P[t]) { r.dataset.theme = P[t]; r.dataset.palette = t; } if (JSON.parse(localStorage.getItem('battle-lab-look') || '{}').dim) r.dataset.dim = '1'; } catch {}
+<link rel="stylesheet" href="/theme-classic.css">
+<script>try { const t = localStorage.getItem('battle-lab-theme'), r = document.documentElement, P = { os: 'light', yc: 'light', bm: 'dark', ge: 'dark', bh: 'dark', nord: 'dark', tokyo: 'dark', classic: 'light' }; if (t === 'light' || t === 'dark') r.dataset.theme = t; else if (P[t]) { r.dataset.theme = P[t]; r.dataset.palette = t; } if (JSON.parse(localStorage.getItem('battle-lab-look') || '{}').dim) r.dataset.dim = '1'; } catch {}
 // ?stream=1: a Battleground segment of the 24/7 stream (bg-stream.js, stream-rotation.js), as on the Arena's ?stream=1.
 if (/[?&]stream=1(&|$)/.test(location.search)) { const r = document.documentElement; r.classList.add('stream', 'bgstream'); r.dataset.theme = 'dark'; delete r.dataset.palette;
   if (/[?&]layout=vertical(&|$)/.test(location.search)) r.classList.add('vertical');   // the phone view (stream-layout.js)

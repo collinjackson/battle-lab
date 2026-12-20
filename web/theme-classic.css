@@ -1,0 +1,144 @@
+/* Classic (Settings > Board > Theme > Classic): a late-90s desktop look. Gray panels with 2px
+   bevels, navy title bars, pressed-in buttons, sunken fields, square corners, no soft shadows or
+   blur, system fonts only. Everything here is scoped to :root[data-palette="classic"], so the other
+   themes never see it. The board itself (libaw's frame) is left as it is; this styles the page
+   around it. Text is WCAG AA (4.5:1 or better) on the gray and on the title bars. */
+:root[data-palette="classic"] { color-scheme: light;
+  --bg: #c0c0c0; --panel: #c0c0c0; --ink: #000000; --muted: #3b3b3b; --line: #808080;
+  --accent: #000080; --accent-ink: #ffffff; --up: #005f00; --down: #8b0000; --chip: #c0c0c0;
+  --bar: #ffffff; --bar-lead: #000080; --link: #000080; --board: #ffffff;
+  --cl-face: #c0c0c0; --cl-light: #ffffff; --cl-hi: #dfdfdf; --cl-shade: #808080; --cl-dark: #000000;
+  --cl-title: linear-gradient(90deg, #000080, #1460aa);
+  --cl-font: Tahoma, Verdana, "MS Sans Serif", "Segoe UI", Arial, sans-serif;
+  /* The bevels, as hard 1px inset lines (no blur): raised (a button, a window) and sunken (a field). */
+  --cl-raised: inset -1px -1px var(--cl-dark), inset 1px 1px var(--cl-light), inset -2px -2px var(--cl-shade), inset 2px 2px var(--cl-hi);
+  --cl-sunken: inset -1px -1px var(--cl-light), inset 1px 1px var(--cl-shade), inset -2px -2px var(--cl-hi), inset 2px 2px var(--cl-dark);
+  --cl-well: inset -1px -1px var(--cl-light), inset 1px 1px var(--cl-shade);
+  scrollbar-color: #808080 #dfdfdf;
+}
+
+/* Type: small, crisp system sans; code keeps its monospace. */
+:root[data-palette="classic"] body { font: 14px/1.4 var(--cl-font); background: var(--bg); }
+:root[data-palette="classic"] body :where(:not(code, pre, kbd, samp, textarea.mono, .mono)) { font-family: var(--cl-font); }
+
+/* Square corners and no soft shadows, blur or transitions on the chrome. The status dot, radio
+   buttons and the army color swatches stay round; the board's frame is untouched. */
+:root[data-palette="classic"] body *:not(.dot, .asw, input[type=radio], .cutin, .cutin *, .gameover, .gameover *) { border-radius: 0 !important; }
+:root[data-palette="classic"] .menu, :root[data-palette="classic"] html.menu-open .menu, :root[data-palette="classic"] .armypop,
+:root[data-palette="classic"] .tip, :root[data-palette="classic"] nav.pages a[aria-current="page"] { box-shadow: none; }
+:root[data-palette="classic"] * { text-shadow: none !important; backdrop-filter: none !important; }
+:root[data-palette="classic"].menu-open #side { filter: none; opacity: 1; }
+
+/* Focus: a dotted black ring, easy to see on gray and white; white on the navy title bar. */
+:root[data-palette="classic"] :focus-visible { outline: 2px dotted #000 !important; outline-offset: 1px !important; }
+:root[data-palette="classic"] header :focus-visible { outline-color: #fff !important; }
+:root[data-palette="classic"] header .nav-sec :focus-visible, :root[data-palette="classic"] header .controls :focus-visible,
+:root[data-palette="classic"] header .menu :focus-visible { outline-color: #000 !important; outline-offset: -4px !important; }
+
+/* The header is the window's title bar: navy to blue, white bold title, gray toolbar buttons. */
+:root[data-palette="classic"] header { background: var(--cl-title); align-items: center; color: #fff; border-bottom: 2px solid var(--cl-dark); padding: 6px 10px; }
+:root[data-palette="classic"] header h1, :root[data-palette="classic"] header h1 a { color: #fff; font-weight: 700; font-size: 16px; letter-spacing: 0; text-decoration: none; }
+:root[data-palette="classic"] header .sub, :root[data-palette="classic"] header .live, :root[data-palette="classic"] header a.sub:hover { color: #fff; }
+:root[data-palette="classic"] header .live.warn, :root[data-palette="classic"] header .live.bad { color: #ffe680; }
+:root[data-palette="classic"] header .gh { background: var(--cl-face); color: #000; border: 0; box-shadow: var(--cl-raised); padding: 3px 8px; }
+:root[data-palette="classic"] header .gh:active { box-shadow: var(--cl-sunken); }
+:root[data-palette="classic"] header .menu, :root[data-palette="classic"] header .armypop { color: var(--ink); }
+
+/* The site nav: toolbar buttons; the page you're on is pressed in. */
+:root[data-palette="classic"] nav.pages, :root[data-palette="classic"] nav.site-nav .nav-sec { background: transparent; padding: 0; gap: 2px; }
+:root[data-palette="classic"] nav.pages a, :root[data-palette="classic"] nav.site-nav .nav-panel a { background: var(--cl-face); color: #000; box-shadow: var(--cl-raised); padding: 3px 9px; font-weight: 400; }
+:root[data-palette="classic"] nav.pages a:hover, :root[data-palette="classic"] nav.site-nav a:hover { color: #000; text-decoration: underline; }
+:root[data-palette="classic"] nav.pages a[aria-current="page"], :root[data-palette="classic"] nav.site-nav a[aria-current="page"],
+:root[data-palette="classic"] nav.pages a:active { background: var(--cl-hi); color: #000; font-weight: 700; box-shadow: var(--cl-sunken); padding: 4px 8px 2px 10px; }
+:root[data-palette="classic"] nav.site-nav .nav-badge { background: #ffff80; color: #000; border: 1px solid #000; }
+:root[data-palette="classic"] nav.site-nav .nav-toggle { background: var(--cl-face); color: #000; border: 0; box-shadow: var(--cl-raised); }
+:root[data-palette="classic"] nav.site-nav .nav-toggle:active, :root[data-palette="classic"] nav.site-nav .nav-toggle[aria-expanded="true"] { box-shadow: var(--cl-sunken); }
+@media (max-width: 720px) {   /* the phone's nav panel drops down as a menu window */
+  :root[data-palette="classic"] nav.site-nav .nav-panel { background: var(--cl-face); color: #000; border: 0; box-shadow: var(--cl-raised); }
+  :root[data-palette="classic"] nav.site-nav .nav-panel .nav-h { color: #000; }
+}
+
+/* Windows: cards, the board's frame and the Settings menu are raised gray panels with a 2px bevel. */
+:root[data-palette="classic"] :is(.card, #stage, .menu, .armypop, .chart, dialog) { border: 0; box-shadow: var(--cl-raised); }
+:root[data-palette="classic"] :is(.card, .menu, .armypop, dialog) { background: var(--cl-face); }
+:root[data-palette="classic"] #stage { padding: 3px; background: var(--cl-face); }
+:root[data-palette="classic"] #stage > .view { box-shadow: var(--cl-well); }
+/* The bar under the board: a status bar. */
+:root[data-palette="classic"] .bbar { background: var(--cl-face); border-top: 0; color: var(--ink); }
+/* The stats charts keep their white plot area and data colors inside the window. */
+:root[data-palette="classic"] .chart { background: var(--surface, #fff); }
+
+/* Title bars: a card named by aria-label shows its name, a card or chart whose first child is a
+   heading wears that heading, and the Settings menu says Settings. The bar sits inside the bevel
+   (3px), so its side margins are the panel's side padding less 3px. */
+:root[data-palette="classic"] .card { padding: 10px 12px; }
+:root[data-palette="classic"] :is(.card[aria-label]:not(#rload, .sx-seats), .card:has(> h3:first-child)) { padding-top: 3px; }
+:root[data-palette="classic"] .chart:has(> h2:first-child) { padding-top: 3px; }
+:root[data-palette="classic"] :is(.card[aria-label]:not(#rload, .sx-seats), .menu)::before, :root[data-palette="classic"] :is(.card > h3:first-child, .chart > h2:first-child) {
+  display: block; margin: 0 -9px 8px !important; padding: 2px 6px !important; min-height: 22px;
+  background: var(--cl-title); color: #fff; font: 700 13px/18px var(--cl-font) !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+:root[data-palette="classic"] .card[aria-label]:not(#rload, .sx-seats)::before { content: attr(aria-label); }
+:root[data-palette="classic"] .chart > h2:first-child { margin: 0 -13px 10px !important; }
+:root[data-palette="classic"] .menu { padding: 3px 10px 10px; }
+:root[data-palette="classic"] .menu::before { content: "Settings"; margin: 0 -7px 0 !important; }
+
+/* Buttons: raised, pressed in while held. Primary buttons get the default button's black frame. */
+:root[data-palette="classic"] :is(button, input[type=button], input[type=submit], .btn, a.play, .mk-buy):not(.cbar, .asw, .rules-i, [role=tab], .mtabs button, .tabs button, .seg button, nav button.nav-toggle, .vote-menu button, .bbar button, .icon) {
+  background: var(--cl-face); color: #000; border: 0 !important; box-shadow: var(--cl-raised); font-family: var(--cl-font); }
+:root[data-palette="classic"] :is(button, input[type=button], input[type=submit], .btn, a.play, .mk-buy):not(.cbar, .asw, .rules-i, [role=tab], .mtabs button, .tabs button, .seg button, nav button.nav-toggle, .vote-menu button, .bbar button, .icon):is(:active, [aria-expanded="true"]):not([disabled]) {
+  box-shadow: var(--cl-sunken); transform: translate(1px, 1px); }
+:root[data-palette="classic"] :is(.primary, .go, #r-play, a.play, .mk-buy, [type=submit]):not([disabled]) { box-shadow: 0 0 0 1px #000, var(--cl-raised); font-weight: 700; }
+:root[data-palette="classic"] :is(button, .btn)[disabled] { color: #808080; opacity: 1; text-shadow: 1px 1px #fff !important; }
+:root[data-palette="classic"] .icon { background: var(--cl-face); color: #000; border: 0; box-shadow: var(--cl-raised); }
+:root[data-palette="classic"] .icon:hover { color: #000; }
+:root[data-palette="classic"] .icon:active, :root[data-palette="classic"] .icon[aria-expanded="true"], :root[data-palette="classic"] .speaker[aria-pressed="true"] { box-shadow: var(--cl-sunken); color: #000; }
+:root[data-palette="classic"] header .controls .icon:hover, :root[data-palette="classic"] header .controls .icon[aria-expanded="true"] { color: #000; }
+:root[data-palette="classic"] .bbar button { color: #000; }
+:root[data-palette="classic"] .bbar button:hover:not([disabled]) { background: var(--cl-face); border-color: transparent; box-shadow: var(--cl-raised); }
+:root[data-palette="classic"] .bbar button:active:not([disabled]) { box-shadow: var(--cl-sunken); }
+:root[data-palette="classic"] .rules-i { color: var(--ink); }
+
+/* Segmented choices (Bet / Trade / ...): a row of buttons, the chosen one pressed in. */
+:root[data-palette="classic"] .seg { border: 0; gap: 2px; overflow: visible; }
+:root[data-palette="classic"] .seg button { background: var(--cl-face); color: #000; box-shadow: var(--cl-raised); border: 0 !important; }
+:root[data-palette="classic"] .seg button[aria-pressed="true"] { background: var(--cl-hi); color: #000; box-shadow: var(--cl-sunken); font-weight: 700; }
+:root[data-palette="classic"] .seg button:active { box-shadow: var(--cl-sunken); }
+
+/* Tabs: raised tabs on a ridge; the chosen one is lighter, bold and joins the page below. */
+:root[data-palette="classic"] :is(#panes, #xpanes) .tabs, :root[data-palette="classic"] .mtabs { border-bottom: 0; box-shadow: inset 0 -1px var(--cl-light); gap: 1px; padding-top: 4px; }
+:root[data-palette="classic"] :is(.tabs, .mtabs) button { color: #000; background: var(--cl-face); box-shadow: inset 1px 1px var(--cl-light), inset -1px 0 var(--cl-dark), inset -2px 0 var(--cl-shade); border: 0; margin-bottom: 1px; }
+:root[data-palette="classic"] :is(.tabs, .mtabs) button[aria-selected="true"], :root[data-palette="classic"] :is(#panes, #xpanes) .tabs button[aria-selected="true"] {
+  color: #000; font-weight: 700; background: var(--cl-hi); box-shadow: inset 1px 1px var(--cl-light), inset -1px 0 var(--cl-dark), inset -2px 0 var(--cl-shade), inset 0 2px #000080; margin-bottom: 0; padding-bottom: 8px; }
+:root[data-palette="classic"] :is(#panes, #xpanes) .tabs [role=tab]:hover { color: #000; }
+
+/* Fields: sunken and white. */
+:root[data-palette="classic"] :is(input:not([type=checkbox], [type=radio], [type=range], [type=button], [type=submit], [type=color], [type=file]), textarea, select) {
+  background-color: #fff; color: #000; border: 0 !important; box-shadow: var(--cl-sunken); font-family: var(--cl-font); }
+:root[data-palette="classic"] select { background-image: linear-gradient(45deg, transparent 50%, #000 50%), linear-gradient(135deg, #000 50%, transparent 50%);
+  background-position: calc(100% - 13px) 55%, calc(100% - 8px) 55%; background-size: 5px 5px; background-repeat: no-repeat; }
+:root[data-palette="classic"] :is(input, textarea)::placeholder { color: #595959; }
+:root[data-palette="classic"] :is(input, textarea, select)[disabled] { background-color: var(--cl-face); color: #595959; }
+/* Checkboxes: a sunken white square with a black check. Radios keep their round shape, in navy. */
+:root[data-palette="classic"] input[type=checkbox] { -webkit-appearance: none; appearance: none; width: 13px; height: 13px; margin: 0; flex: none; background: #fff; box-shadow: var(--cl-sunken); border: 0; vertical-align: -2px; }
+:root[data-palette="classic"] input[type=checkbox]:checked { background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 13 13'%3E%3Cpath d='M3 6l2 2 5-5v2l-5 5-2-2z' fill='black'/%3E%3C/svg%3E") center / 13px no-repeat; }
+:root[data-palette="classic"] input[type=checkbox][disabled] { background-color: var(--cl-face); }
+:root[data-palette="classic"] input[type=radio], :root[data-palette="classic"] input[type=range] { accent-color: #000080; }
+
+/* Tables and lists: plain rules; sticky headers on the gray. */
+:root[data-palette="classic"] th { color: #000; background: var(--cl-face); font-weight: 700; }
+:root[data-palette="classic"] th, :root[data-palette="classic"] td { border-bottom-color: #a0a0a0; }
+:root[data-palette="classic"] .seats .team, :root[data-palette="classic"] .seats .team b { background: var(--cl-face); color: #000; }
+:root[data-palette="classic"] .seat.on { background: #fff; box-shadow: var(--cl-well); }
+:root[data-palette="classic"] .tag, :root[data-palette="classic"] .seats .binfo, :root[data-palette="classic"] .unranked { border-color: #808080; color: #000; background: transparent; }
+:root[data-palette="classic"] .verified { color: #005f00; background: #fff; border-color: #005f00; }
+
+/* Progress-style bars (the odds tug of war, market bars): a sunken white well. */
+:root[data-palette="classic"] .tug .rope { box-shadow: var(--cl-well); background: #fff; }
+
+/* Popups: tooltips are pale yellow boxes with a black line. */
+:root[data-palette="classic"] .tip { background: #ffffe1; color: #000; border: 1px solid #000; }
+:root[data-palette="classic"] .tip :is(.tt, .tl) { color: #3b3b3b; }
+
+/* hr, details and plain panels. */
+:root[data-palette="classic"] hr { border: 0 !important; border-top: 1px solid var(--cl-shade) !important; border-bottom: 1px solid var(--cl-light) !important; }
+:root[data-palette="classic"] .menu hr { margin: 2px 0 !important; }

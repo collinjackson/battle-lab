@@ -3,7 +3,7 @@
 // scheme and the tileset, plus the page's own ?co= and ?target_co= (CO names) when given. No DOM here,
 // so tests/practice.test.mjs runs it.
 export const PRACTICE_PAGE = '/libaw/web/practice.html';
-const SCHEMES = { light: 'light', dark: 'dark', os: 'light', yc: 'light', bm: 'dark', ge: 'dark', bh: 'dark', nord: 'dark', tokyo: 'dark' };
+const SCHEMES = { light: 'light', dark: 'dark', os: 'light', yc: 'light', bm: 'dark', ge: 'dark', bh: 'dark', nord: 'dark', tokyo: 'dark', classic: 'light' };
 
 /** theme: Battle Lab's theme choice ('auto', 'light', 'dark', a palette, 'army'); art: 'awbw' | 'libaw';
  *  search: the page's location.search; bot: the relay's Search AI route (searchAiRoute). */

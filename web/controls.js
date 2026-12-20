@@ -18,9 +18,9 @@ export const CONTROLS = `      <span id="vote" class="vote" hidden><button id="v
           <div class="pane" data-pane="look">
           <label class="row">Theme <select id="s-theme"><option value="auto">System</option><option value="light">Light</option><option value="dark">Dark</option>
             <optgroup label="Armies"><option value="os">Orange Star</option><option value="bm">Blue Moon</option><option value="ge">Green Earth</option><option value="yc">Yellow Comet</option><option value="bh">Black Hole</option><option value="army">Auto (army to move)</option></optgroup>
-            <optgroup label="More"><option value="nord">Nord</option><option value="tokyo">Tokyo Night</option></optgroup></select></label>
+            <optgroup label="More"><option value="nord">Nord</option><option value="tokyo">Tokyo Night</option><option value="classic">Classic</option></optgroup></select></label>
           <label class="row" title="A darker, GBA-like tone">Dim map <input type="checkbox" id="s-dim"></label>
-          <p class="hint">Alt+T toggles. From <a href="https://greasyfork.org/en/scripts/608154-awbw-colorschemes-themes" title="AWBW Colorschemes &amp; Themes by TheFineMelody (MIT)">TheFineMelody's themes</a> (MIT).</p>
+          <p class="hint">Alt+T toggles. Army, Nord and Tokyo Night from <a href="https://greasyfork.org/en/scripts/608154-awbw-colorschemes-themes" title="AWBW Colorschemes &amp; Themes by TheFineMelody (MIT)">TheFineMelody's themes</a> (MIT).</p>
           <hr style="border:0;border-top:1px solid var(--line);margin:2px 0">
           <label class="row">Tileset <select id="s-art"><option value="awbw">AWBW</option><option value="libaw">libaw</option></select></label>
           <label class="row">Animate <input type="checkbox" id="s-anim"></label>
@@ -82,7 +82,7 @@ let onTheme = () => {};
  *  same theme for their menus, tips and captions. */
 // Palettes (lab.css data-palette): each with its scheme, which libaw's viewers and the board's
 // margin take. 'army' follows the army to move (followArmy) in the system's scheme.
-export const PALETTES = { os: 'light', yc: 'light', bm: 'dark', ge: 'dark', bh: 'dark', nord: 'dark', tokyo: 'dark' };
+export const PALETTES = { os: 'light', yc: 'light', bm: 'dark', ge: 'dark', bh: 'dark', nord: 'dark', tokyo: 'dark', classic: 'light' };
 // Every army's nearest of the five army palettes, for Auto (army to move).
 const ARMY_PALETTE = { os: 'os', rf: 'os', ab: 'os', pc: 'os', bd: 'yc', yc: 'yc', uw: 'yc', bm: 'bm', ci: 'bm', aa: 'bm', tg: 'bm',
   ge: 'ge', js: 'ge', ar: 'ge', bh: 'bh', pl: 'bh', ne: 'bh', gs: 'bh', sc: 'bh', wn: 'bh' };
