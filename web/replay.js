@@ -315,6 +315,9 @@ async function recap() {
       const doc = await fetch(url, { cache: 'no-store' }).then((x) => x.json());
       const m = doc.meta;
       if (m) Object.assign(r, { players: (m.players ?? []).map((p) => ({ name: p.name, co: p.co, team: p.team ?? String(p.id ?? '') })), map: m.map, days: m.day, playtest: m.playtest ?? null });
+      // A playtest's seats are named by country (as on its report), the bot in small text.
+      if (m?.playtest) await fetch(`${RELAY}/playtest/api/p/${encodeURIComponent(m.playtest)}.json`).then((x) => x.json())
+        .then((pt) => (pt.map?.armies ?? []).forEach((a, k) => { if (a?.country) COUNTRY.set(k + 1, a.country); })).catch(() => {});
       // A game still being played (a map playtest's, "live": true): the board follows it as it grows.
       if (m?.live) {
         LIVE.doc = doc; r.live = true;
@@ -331,6 +334,7 @@ async function recap() {
 // The game's card: where it's from, the map, its size and day, and links to its Short and its AWBW
 // page. The players are their own cards (seats), drawn at each moment shown.
 let RESULT = null;
+const COUNTRY = new Map();   // a playtest's player id -> country ("Orange Star")
 const BRAIN = new Map();   // player name -> brain (Arena bots), shown on their card
 function card(r) {
   const arena = r.kind === 'arena', aw = r.kind === 'awbw';
@@ -784,9 +788,10 @@ function seatsHtml(i, won, state, pic) {
   const row = (p) => {
     const st = seatStats(state, p.id), hidden = p.funds == null;
     const x = { ...st, income: p.income, unitCount: hidden ? null : st.unitCount, armyValue: hidden ? null : st.armyValue };
-    const on = won.length ? won.includes(p) : p.now, co = coName(p.co), brain = BRAIN.get(p.name);
-    return seatCard({ army: p.colour, on, toMove: on && !won.length, won: won.includes(p), out: p.out, pic: co ? pic(co) : '', name: p.name, co: co ?? '',
-      after: brain ? `<small>${brainTag(brain, '')}</small>` : '', funds: p.funds, meter: co && !p.out ? meterHtml(x, STARS[co]) : '', stats: statsLine(x) });
+    const on = won.length ? won.includes(p) : p.now, co = coName(p.co), brain = BRAIN.get(p.name), country = COUNTRY.get(p.id);
+    const bot = country ? `<small class="sx-bot">${esc(String(p.name).replace(/ \([AB]\)$/, ''))}</small>` : '';
+    return seatCard({ army: p.colour, on, toMove: on && !won.length, won: won.includes(p), out: p.out, pic: co ? pic(co) : '', name: country || p.name, co: co ?? '',
+      after: (brain ? `<small>${brainTag(brain, '')}</small>` : '') + bot, funds: p.funds, meter: co && !p.out ? meterHtml(x, STARS[co]) : '', stats: statsLine(x) });
   };
   const teams = [...new Set(i.players.map((p) => p.team ?? ''))];
   const teamGame = i.players.some((p) => p.team && i.players.filter((o) => o.team === p.team).length > 1);
