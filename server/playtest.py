@@ -256,7 +256,7 @@ def policy(check):
         return f"This map is {w}x{h}; playtests take up to {MAX_SIDE} a side and {MAX_AREA:,} tiles."
     armies = check.get("armies") or []
     if len(armies) != 2:
-        return f"This map has {len(armies)} armies: playtests are 1 vs 1 for now."
+        return f"This map has {len(armies)} players; playtests take 2-player maps only for now."
     for a in armies:
         if not a.get("hq") and not a.get("labs") and not a.get("units"):
             return f"{a.get('country') or a.get('code')} has no HQ, no Lab and no units."
@@ -561,6 +561,7 @@ class Playtests:
         self.done_cache = {}    # finished ones read back, by id (small)
         self.index = {}         # every playtest's summary (summary_of), by id: Your playtests, Recent
         self.map_fail = {}      # map id -> (until, message)
+        self.checks = {}        # map id -> map_check's answer for the cached map (the form's lookup; this engine build)
         self.lock = asyncio.Lock()
         self.strike_lock = asyncio.Lock()
         self.limits = None      # (day, {"user": {id: n}, "ip": {hash: n}})
@@ -736,6 +737,14 @@ class Playtests:
         finally:
             os.unlink(path)
 
+    async def checked(self, mid, m):
+        """map_check's answer for map mid (its JSON m), kept for this process: the form asks on every edit."""
+        if mid not in self.checks:
+            if len(self.checks) > 500:
+                self.checks.clear()
+            self.checks[mid] = await asyncio.get_running_loop().run_in_executor(None, self.map_check, m)
+        return self.checks[mid]
+
     # requests ------------------------------------------------------------
     async def create(self, user, ip, body):
         """(record, None) or (None, (status, message))."""
@@ -842,7 +851,7 @@ class Playtests:
             m = await self.map_info(mid)
         except ValueError as e:
             return None, (502, str(e))
-        check = await asyncio.get_running_loop().run_in_executor(None, self.map_check, m)
+        check = await self.checked(mid, m)
         why = policy(check)
         if why:
             return None, (422, why)
@@ -1355,9 +1364,13 @@ def routes(app, pt, session, worker_token=None, signin_ready=lambda: False):
             m = await pt.map_info(mid)
         except ValueError as e:
             return _json({"error": str(e)}, 502)
+        # armies: the seats in order (code, country); problem: why the request route would refuse it, or None.
+        check = await pt.checked(mid, m)
         return _json({"id": mid, "name": str(m.get("Name") or "")[:80], "author": str(m.get("Author") or "")[:40] or None,
                       "lab": has_lab(m, pt.kinds), "width": len(m.get("Terrain Map") or []),
-                      "height": max((len(c) for c in m.get("Terrain Map") or []), default=0)})
+                      "height": max((len(c) for c in m.get("Terrain Map") or []), default=0),
+                      "armies": [{"code": a.get("code"), "country": a.get("country")} for a in (check or {}).get("armies") or []],
+                      "problem": policy(check)})
 
     async def recent(r):
         return _json({"playtests": pt.recent()})

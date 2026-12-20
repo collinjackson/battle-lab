@@ -50,7 +50,7 @@ def test_map_ids_from_links():
 
 def test_policy():
     assert pt.policy(CHECK) is None
-    assert "1 vs 1" in pt.policy({**CHECK, "armies": CHECK["armies"] * 2})
+    assert pt.policy({**CHECK, "armies": CHECK["armies"] * 2}) == "This map has 4 players; playtests take 2-player maps only for now."
     assert "can't play" in pt.policy({**CHECK, "errors": ["terrain the engine doesn't know: 999"]})
     assert "up to" in pt.policy({**CHECK, "width": 50})
     no_hq = {**CHECK, "armies": [CHECK["armies"][0], {**CHECK["armies"][1], "hq": 0, "units": 0}]}
@@ -373,6 +373,30 @@ def test_map_route_says_whether_there_is_a_lab(tmp_path):
     asyncio.run(go())
 
 
+def test_map_route_names_the_seats_and_refuses_four_players(tmp_path):
+    from aiohttp import web
+    from aiohttp.test_utils import TestClient, TestServer
+    four = {**CHECK, "armies": CHECK["armies"] + [{"code": "ge", "country": "Green Earth", "hq": 1}, {"code": "yc", "country": "Yellow Comet", "hq": 1}]}
+    async def go():
+        p, t = make(tmp_path)
+        runs = []
+        p.map_check = lambda m: runs.append(m["Name"]) or (four if m["Name"] == "Lab Map" else CHECK)
+        a = web.Application()
+        pt.routes(a, p, lambda r: {"id": "1", "login": "a"}, worker_token="tok", signin_ready=lambda: True)
+        async with TestClient(TestServer(a)) as c:
+            d = await (await c.get("/playtest/api/map?m=https://awbw.amarriner.com/prevmaps.php?maps_id=7")).json()
+            assert d["name"] == "Test Map" and d["author"] == "someone" and d["problem"] is None
+            assert d["armies"] == [{"code": "os", "country": "Orange Star"}, {"code": "bm", "country": "Blue Moon"}]
+            await c.get("/playtest/api/map?m=7")
+            assert runs == ["Test Map"]   # checked once
+            d = await (await c.get("/playtest/api/map?m=9")).json()
+            assert len(d["armies"]) == 4 and d["problem"] == "This map has 4 players; playtests take 2-player maps only for now."
+            r = await c.post("/playtest/api/new", json={"map": "9", "games": 2})
+            assert r.status == 422 and (await r.json())["error"] == d["problem"]
+            assert (await c.get("/playtest/api/map?m=hello")).status == 400
+    asyncio.run(go())
+
+
 def test_progress_then_result_and_cancel(tmp_path):
     async def go():
         p, t = make(tmp_path)
@@ -586,3 +610,43 @@ def test_luck_secret_depends_on_the_luck_seed_and_the_private_key_only(tmp_path)
     assert again.luck_secret(555001) == a
     other, _ = make(tmp_path / "x") if (tmp_path / "x").mkdir() is None else (None, None)
     assert other.luck_secret(555001) != a           # another key: another secret
+
+
+# ---------- ghost units, with the real map check ----------
+
+def _real_bin():
+    import os
+    for c in (os.environ.get("AWBW_REPLAY_BIN"), Path(__file__).resolve().parents[2] / "libaw/target/release/awbw-replay"):
+        if c and Path(c).exists() and b"ghost_units" in Path(c).read_bytes():
+            return str(c)
+    return None
+
+
+def test_ghost_units_are_not_players(tmp_path):
+    """A predeployed unit of a country owning no property (a ghost: AWBW removes it at the start) is no
+    seat: the lookup names the property owners only, and the map stays a 2-player map (libaw's haunted.rs map)."""
+    import pytest
+    b = _real_bin()
+    if not b:
+        pytest.skip("needs libaw's awbw-replay with --map-check ghost_units (AWBW_REPLAY_BIN)")
+    terrain = json.loads((Path(b).parents[2] / "data/terrain.json").read_text())
+    t = {v["name"]: int(k) for k, v in terrain.items()}
+    plain, sea = t["Plain"], t["Sea"]
+    ghost = {"Name": "Haunted", "Author": "test", "Size X": 5, "Size Y": 3,
+             "Terrain Map": [[t["Orange Star HQ"], t["Orange Star Base"], plain], [t["Neutral Base"], t["Neutral Airport"], t["Neutral Port"]],
+                             [t["Neutral City"], plain, sea], [t["Orange Star Base"], t["Neutral Base"], t["Neutral Lab"]],
+                             [t["Blue Moon HQ"], t["Blue Moon Base"], plain]],
+             "Predeployed Units": [{"Unit ID": 1, "Unit X": x, "Unit Y": y, "Unit HP": 10, "Country Code": c}
+                                   for x, y, c in [(0, 1, "os"), (1, 0, "ge"), (1, 1, "ge"), (1, 2, "js"), (2, 0, "ge"), (4, 1, "bm")]]}
+    from aiohttp import web
+    from aiohttp.test_utils import TestClient, TestServer
+    async def go():
+        async def fetch(mid):
+            return ghost
+        p = pt.Playtests(appmod.LocalStore(tmp_path), b, fetch_map=fetch, terrain=TERRAIN, cos=["Andy"], log=lambda *a: None)
+        a = web.Application()
+        pt.routes(a, p, lambda r: {"id": "1", "login": "a"}, worker_token="tok", signin_ready=lambda: True)
+        async with TestClient(TestServer(a)) as c:
+            d = await (await c.get("/playtest/api/map?m=5")).json()
+            assert [x["code"] for x in d["armies"]] == ["os", "bm"] and d["problem"] is None, d
+    asyncio.run(go())

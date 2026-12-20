@@ -30,7 +30,9 @@
   form.req .ask-big { align-self: flex-end; padding-bottom: 10px; font-size: .85rem; }
   form.req .bot-note, .bot-credit { font-size: .85rem; margin: 6px 0 0; }
   form.req .player { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
-  form.req .player .p-label { font-weight: 600; min-width: 64px; padding-bottom: 10px; }
+  form.req .player .p-label { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; min-width: 140px; padding-bottom: 10px; }
+  form.req .map-facts { font-size: .85rem; margin-top: -4px; }
+  form.req .map-facts.bad { color: var(--bad, #c0392b); font-weight: 600; }
   form.req .co-face { width: 48px; height: 48px; image-rendering: pixelated; border-radius: 6px; background: var(--card2, rgba(127,127,127,.12)); }
   form.req .co-face:not([src]) { visibility: hidden; }
   /* One grid for both rows, so the portrait, CO and bot line up whatever the country's length. */
@@ -146,6 +148,7 @@
       <form class="req" id="form">
         <fieldset id="fs">
           <label>AWBW map link or number<input name="map" required placeholder="https://awbw.amarriner.com/prevmaps.php?maps_id=12345" autocomplete="off"></label>
+          <div id="map-facts" class="map-facts muted" aria-live="polite" hidden></div>
           <div class="player" style="margin-top:10px">
             <span class="p-label">Player 1</span>
             <img class="co-face" data-for="co1" alt="" width="48" height="48">

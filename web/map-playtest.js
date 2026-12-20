@@ -311,17 +311,41 @@ function units(me) {
   let timer = null, last = '';
   const look = async () => {
     const m = document.querySelector('input[name=map]').value.trim();
-    if (!m || m === last) return;
+    if (m === last) return;
     last = m;
-    const { ok, d } = await getJSON(`${API}/map?m=${encodeURIComponent(m)}`);
+    if (!MAP_ID.test(m)) { mapFacts(m ? { error: 'Not an AWBW map link or number.' } : null); return; }
+    const { ok, status, d } = await getJSON(`${API}/map?m=${encodeURIComponent(m)}`);
     if (m !== last) return;
+    // The lookup is advice: when it's unavailable (signed out, relay down) the form still submits.
+    mapFacts(ok ? d : status === 401 ? null : { error: d.error || 'Couldn’t look up this map; the request checks it again.' });
     MAP_SIZE = ok && d.width ? [d.width, d.height] : null;
     document.dispatchEvent(new Event('playtest-map'));
     $('labs').hidden = !(ok && d.lab);
     $('lab-note').hidden = !!(ok && d.lab);
     $('lab-note').textContent = ok ? `${d.name || 'This map'} has no Lab.` : 'Enter a map to set them.';
   };
-  document.querySelector('input[name=map]').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(look, 700); });
+  document.querySelector('input[name=map]').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(look, 400); });
+}
+// The map field's id (as server/playtest.py's MAP_ID: …maps_id=N or a bare number).
+const MAP_ID = /(?:maps_id=|^)(\d{1,7})(?:\D|$)/;
+// Under the map field: its name and author (linked to AWBW), or why it can't be played; the player rows
+// take the map's countries in seat order. d: GET /playtest/api/map's answer, { error }, or null to clear.
+function mapFacts(d) {
+  const box = $('map-facts'), go = $('go');
+  const armies = d && !d.error && !d.problem && d.armies?.length === 2 ? d.armies : null;
+  document.querySelectorAll('form.req .player .p-label').forEach((lab, i) => {
+    const p = { map: { armies: armies || [] } };
+    lab.replaceChildren(...(armies ? [seatBadge(p, i), armies[i].country] : [`Player ${i + 1}`]));
+    lab.title = `Player ${i + 1}`;
+  });
+  if (armies) seatColors({ map: { armies } });
+  go.disabled = !!d?.problem;
+  box.classList.toggle('bad', !!(d?.problem || d?.error));
+  box.hidden = !d;
+  if (!d) return box.replaceChildren();
+  if (d.error) return box.replaceChildren(d.error);
+  const name = el('a', { href: `https://awbw.amarriner.com/prevmaps.php?maps_id=${d.id}`, target: '_blank', rel: 'noopener', textContent: d.name || `Map ${d.id}` });
+  box.replaceChildren(name, d.author ? ` by ${d.author}` : '', ` · ${d.width}×${d.height}`, ...(d.problem ? [el('div', { textContent: d.problem })] : []));
 }
 const unitsText = (r) => [
   r?.banned && r.banned.join(',') !== DEFAULT_BANS.join(',') ? `banned: ${r.banned.join(', ') || 'none'}` : null,
