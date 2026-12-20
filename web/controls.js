@@ -159,7 +159,13 @@ export function initSound({ boardTheme = null } = {}) {
     $('speaker').innerHTML = on ? SPK_ON : SPK_OFF;
     $('s-sound').checked = on;
     try { sessionStorage.setItem('battle-lab-sound-on', on ? '1' : ''); } catch {}
-    if (on) boardTheme();
+    if (on) {
+      // Carry on the track that was playing on the last page (this tab), from the same spot; this page's
+      // own theme waits for it to end (playTheme holds a new theme until the first play is through).
+      const r = sound.resume;
+      if (r?.url && r.t > 0 && !sound.track) sound.playTheme(r.url, true);
+      boardTheme();
+    }
   }
   // Sound on or off is remembered per tab (a reload keeps it). Browsers hold audio back until the
   // page is touched, so after a reload it starts with the first click or key.
