@@ -149,7 +149,10 @@ export function initSound({ boardTheme = null } = {}) {
     if (!saved.v && saved.game === 'DS') delete saved.game;
     Object.assign(soundPrefs, saved);
   } catch {}
-  const sound = new Sound(soundPrefs);
+  // In the shell (nav.js: a page in a frame while the music plays on) the music is the shell's, so it
+  // plays straight through page changes.
+  const host = window.__labHost, shared = host?.sound(soundPrefs) || null;
+  const sound = shared || new Sound(soundPrefs);
   window.__sound = sound;   // for checking from the console
   trackVotes(sound);
   const saveSound = () => { try { localStorage.setItem('battle-lab-sound', JSON.stringify({ v: 2, music: sound.vol.music, sfx: sound.vol.sfx, game: sound.game, effects: sound.effects })); } catch {} };
@@ -204,7 +207,7 @@ export function initSound({ boardTheme = null } = {}) {
   }
   try { if (sessionStorage.getItem('battle-lab-sound-on')) queueMicrotask(() => setSound(true)); } catch {}
   // Where the theme was, so a reload carries on from there (per tab, like sound on/off).
-  try { sound.resume = JSON.parse(sessionStorage.getItem('battle-lab-theme-at') || 'null'); } catch {}
+  if (!sound.track) try { sound.resume = JSON.parse(sessionStorage.getItem('battle-lab-theme-at') || 'null'); } catch {}
   addEventListener('pagehide', () => {
     try { sessionStorage.setItem('battle-lab-theme-at', JSON.stringify(sound.track && !sound.track.paused ? { url: sound.trackURL, file: sound.track.src, t: sound.track.currentTime } : null)); } catch {}
   });
@@ -221,6 +224,7 @@ export function initSound({ boardTheme = null } = {}) {
   $('s-sfx').oninput = () => { sound.setVolume('sfx', +$('s-sfx').value); saveSound(); };
   $('s-game').onchange = () => { sound.game = $('s-game').value; saveSound(); boardTheme(true); };
   $('s-effects').onchange = () => { sound.setEffects($('s-effects').value); saveSound(); };
+  if (shared?.track && !shared.track.paused) queueMicrotask(() => sound.onTrack(shared.track.src));   // the track playing on: its name by the speaker
   return { sound, setSound, wakeSound, hearBoard };
 }
 

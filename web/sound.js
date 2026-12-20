@@ -154,6 +154,7 @@ export class Sound {
   }
 
   on() {
+    const playing = this.enabled && this.track && !this.track.paused;   // already on (a page in nav.js's shell): carry on
     this.enabled = true;
     try {
       this.ctx ??= new (window.AudioContext || window.webkitAudioContext)();
@@ -161,6 +162,7 @@ export class Sound {
       this.gain.gain.value = this.vol.sfx;
       this.ctx.resume?.();
     } catch { this.useElements = true; }
+    if (playing) return;
     const u = this.pending ?? this.trackURL;
     this.pending = null;
     if (u) this.playTheme(u, true);
@@ -254,7 +256,7 @@ export class Sound {
       if (e?.name !== 'NotAllowedError') return;
       this.onBlocked(true);
       if (!tries.length) return;
-      setTimeout(() => { if (this.track === a && this.enabled && a.paused) go(); }, tries.shift());
+      (globalThis.__labNative?.setTimeout ?? setTimeout)(() => { if (this.track === a && this.enabled && a.paused) go(); }, tries.shift());   // nav.js's shell stops the page's own timers
     });
     go();
     if (old) { old.pause(); old.removeAttribute('src'); old.load(); }   // release its player

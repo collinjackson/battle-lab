@@ -26,7 +26,11 @@ The optional path arrows and cursor follow
   takes over (a CO power's theme cuts in at once), so short turns don't flip the music every few
   seconds. Pages with no board (Edit, Playtest, Stats, Predict, the campaign's lists) have the
   speaker too and play the Endless themes in turn. Sound you turn on stays on as you move between
-  pages in the same tab (after a click, if the browser holds it back).
+  pages in the same tab (after a click, if the browser holds it back). While music plays, a click
+  on a link to another page keeps the track going with no gap: the page stays put and shows the
+  next one in a full-size frame, keeping the address, title and back/forward in step (`web/nav.js`).
+  Sign-in, other sites and a reload load the whole tab as before, and so does every link in a
+  browser without the Navigation API.
 - **Settings** (the gear):
   - Board: AWBW's art or libaw's, animated sprites, HP bars, the camera following the action.
   - Moves: Ghost Input-style arrows and cursor.
