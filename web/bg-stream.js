@@ -178,6 +178,6 @@ if (STREAM) {
   setTimeout(beacon, 3000);
   // Whatever happens on this page, the stream never stays here past the segment and a minute.
   setTimeout(() => { if (!T.left) leave('failsafe'); }, P.segMs - (Date.now() - T.start) + 60000);
-  $('sx-lag').textContent = P.delayS ? `Shown ${Math.round(P.delayS / 60 * 10) / 10} min behind, like Battleground's own stream` : '';
+  $('sx-lag').textContent = '';   // the delay still applies; the footer no longer says so (Collin, 2026-12-20)
   draw();
 }
