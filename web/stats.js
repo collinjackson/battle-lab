@@ -316,12 +316,19 @@ C.matchups = S => {
   const idx = groups.flatMap(t => pool.filter(i => tierOf.get(D.cos[i]) === t));
   const N = idx.length, cos = idx.map(i => D.cos[i]), grp = cos.map(c => tierOf.get(c));
   // The most one-sided matchup with enough decided games, for the title.
-  let best = null;
-  for (let a = 0; a < D.cos.length; a++) for (let b = 0; b < D.cos.length; b++)
-    if (D.wr[a][b] != null && (!best || D.wr[a][b] > D.wr[best[0]][best[1]])) best = [a, b];
+  // Headline: the biggest upset, a CO beating one from a stronger tier (widest tier gap first, then
+  // win rate) with enough decided games; T0 beating T4 would be no news.
+  const TI = c => T.indexOf(tierOf.get(c));
+  let best = null, bestKey = null;
+  for (let a = 0; a < D.cos.length; a++) for (let b = 0; b < D.cos.length; b++) {
+    const w = D.wr[a][b], gap = TI(D.cos[a]) - TI(D.cos[b]);
+    if (w == null || w <= .5 || gap <= 0 || TI(D.cos[b]) < 0) continue;
+    const k = gap * 10 + w;
+    if (bestKey == null || k > bestKey) { best = [a, b]; bestKey = k; }
+  }
   const tierNote = `COs grouped by AWBW's current Standard tier list (T0 strongest; ${S.cos.tier_list.source.replace(/^https?:\/\//, '')}, read ${S.cos.tier_list.read}), by pick share within a tier.`;
   const subs = {
-    wr: `Row CO's win rate against the column CO in ${fmt(D.wr_n.reduce((t, row, a) => t + row.reduce((u, n, b) => u + (b > a ? n : 0), 0), 0))} decided mirrored 1v1 games (no mirror matches), ${range(D.dates)}; blue when the row CO wins more than half, orange when less, deeper further from even; blank cells have under ${D.min_games} decided games, and the diagonal (mirror matches) has none. Mostly high-funds league games. ${tierNote}` +
+    wr: `Row CO's win rate against the column CO in ${fmt(D.wr_n.reduce((t, row, a) => t + row.reduce((u, n, b) => u + (b > a ? n : 0), 0), 0))} decided mirrored 1v1 games (no mirror matches), ${range(D.dates)}; blue when the row CO wins more than half, orange when less, deeper further from even; hatched cells have under ${D.min_games} decided games; the grey diagonal is mirror matches. Mostly high-funds league games. ${tierNote}` +
       (CARD ? '' : ' Hover for the 95% interval, the edge against player ratings and the games played.'),
     games: `Games for each pair of COs in ${fmt(D.games)} archived 1v1 games, ${range(D.dates)}; the diagonal is mirror matches, color on a log scale. ${tierNote}`,
   };
@@ -332,7 +339,11 @@ C.matchups = S => {
   const wrBin = v => WR_BINS.filter(t => v >= t).length;
   const sgn = v => `${v >= 0 ? '+' : '−'}${Math.abs(v * 100).toFixed(1)}`;
   return {
-    title: best ? `The most one-sided common matchup: ${D.cos[best[0]]} beats ${D.cos[best[1]]} ${pct(D.wr[best[0]][best[1]])} of the time` : 'CO matchups in 1v1',
+    title: best ? (([a, b]) => {
+      const e = D.edge?.[a]?.[b];
+      return `Upset: ${D.cos[a]} (${tierOf.get(D.cos[a])}) wins ${pct(D.wr[a][b])} of ${fmt(D.wr_n[a][b])} games against ${D.cos[b]} (${tierOf.get(D.cos[b])})` +
+        (e != null && e > 0 ? `, ${Math.round(e * 100)} points over ratings` : '');
+    })(best) : 'CO matchups in 1v1',
     sub: subs.wr,
     draw(box, W, H, fs) {
       const sub = () => box.parentElement?.querySelector('.sub');
@@ -352,8 +363,12 @@ C.matchups = S => {
         W = 760; fs = 12; H = W - fs * 15.2 + 4;   // the grid is as tall as it is wide
       }
       const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: 'img' }, wrap);
+      const hatchId = `hatch-${Math.random().toString(36).slice(2, 8)}`;
       const paint = mode => {
         svg.replaceChildren();
+        const defs = s('defs', {}, svg), pat = s('pattern', { id: hatchId, width: 4, height: 4, patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(45)' }, defs);
+        s('rect', { width: 4, height: 4, fill: css('--surface') }, pat);
+        s('line', { x1: 0, y1: 0, x2: 0, y2: 4, stroke: css('--axis'), 'stroke-width': 1.2 }, pat);
         const g = s('g', {}, svg);
         const tl = fs * 4.2, lab = tl + fs * 5.6 + (FACE && FACE + 4), top = fs * 6.6 + (FACE && FACE + 4), side = Math.min(W - lab - fs * 12, H - top - 2), cell = side / N;
         let color, legendItems, legendTitle;
@@ -382,9 +397,11 @@ C.matchups = S => {
           text(g, lx + sw + 8, y + sw / 2 + fs * .33, l, { 'font-size': fs * .9, fill: css('--ink-2'), class: 'num' });
         });
         if (mode === 'wr') {
-          const y = top + legendItems.length * (sw + 4) + fs * 2.2;
-          s('rect', { x: lx + .5, y: y + .5, width: sw - 1, height: sw - 1, rx: 3, fill: 'none', stroke: css('--axis') }, g);
-          text(g, lx + sw + 8, y + sw / 2 + fs * .33, `under ${D.min_games} games`, { 'font-size': fs * .9, fill: css('--ink-2') });
+          [[css('--mirror'), 'mirror match'], [`url(#${hatchId})`, `under ${D.min_games} games`]].forEach(([f, l], i) => {
+            const y = top + (legendItems.length + i) * (sw + 4) + fs * 2.2;
+            s('rect', { x: lx, y, width: sw, height: sw, rx: 3, fill: f }, g);
+            text(g, lx + sw + 8, y + sw / 2 + fs * .33, l, { 'font-size': fs * .9, fill: css('--ink-2') });
+          });
         }
         cos.forEach((c, i) => {
           text(g, lab - fs * .4 - (FACE && FACE + 4), top + cell * i + cell / 2 + fs * .33, c, { 'text-anchor': 'end', 'font-size': fs * .9, fill: css('--ink') });
@@ -395,12 +412,10 @@ C.matchups = S => {
         });
         for (let a = 0; a < N; a++) for (let b = 0; b < N; b++) {
           const ia = idx[a], ib = idx[b], x = lab + cell * b, y = top + cell * a, fill = color(ia, ib);
-          if (a === b && mode === 'wr') {   // mirror match: no win rate, so no fill; a hairline marks the diagonal
-            s('line', { x1: x + 2, y1: y + cell - 2, x2: x + cell - 2, y2: y + 2, stroke: css('--axis'), 'stroke-width': 1 }, g);
-            continue;
-          }
-          const r = s('rect', fill ? { x: x + 1, y: y + 1, width: Math.max(0, cell - 2), height: Math.max(0, cell - 2), rx: Math.min(3, cell / 6), fill }
-            : { x: x + 1.5, y: y + 1.5, width: Math.max(0, cell - 3), height: Math.max(0, cell - 3), rx: Math.min(3, cell / 6), fill: 'transparent', stroke: css('--grid') }, g);
+          const mirror = a === b && mode === 'wr';
+          // Mirror matches: medium grey; too few games: a light hatch (both apart from the near-50% tints).
+          const r = s('rect', { x: x + 1, y: y + 1, width: Math.max(0, cell - 2), height: Math.max(0, cell - 2), rx: Math.min(3, cell / 6),
+            fill: fill || (mirror ? css('--mirror') : `url(#${hatchId})`) }, g);
           hover(r, ev => {
             const wr = D.wr[ia][ib], n = D.wr_n[ia][ib], ci = D.wr_ci?.[ia]?.[ib], e = D.edge?.[ia]?.[ib], en = D.edge_n?.[ia]?.[ib];
             const rows = [];
@@ -704,7 +719,7 @@ async function main() {
     document.querySelector('header')?.remove();
     document.querySelector('.intro')?.remove();
     // 1600x900: title and subtitle, then the chart; the legend takes a line when present.
-    const small = { strength: [490, 15], cos: [640, 14], co_tiers: [555, 13], matchups: [640, 12] }[CARD] ?? [610, 20];
+    const small = { strength: [490, 15], cos: [640, 14], co_tiers: [555, 13], matchups: [610, 12] }[CARD] ?? [610, 20];
     const card = mount(root, S, CARD, 1500, small[0], small[1]);
     document.body.dataset.ready = card ? '1' : 'none';
     return;
