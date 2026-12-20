@@ -42,6 +42,8 @@ DEF_TTL = 60            # s a definition is cached
 TIEBREAK = "Ties: head-to-head wins among the tied players, then fewest total days in games won."
 
 # AWBW's Standard tier list (strongest first). A Tn game allows COs of tier n and weaker; T0 never.
+# A definition can give its own (co_tiers: {tier: [COs]}); rules.tier_list names which list it is
+# ("hf": AWBW's High Funds tiers, which has no default here: the page says it's to come).
 _F = "Fl" "ak"
 CO_TIERS = {
     "T0": ["Colin", "Grit", "Hachi", "Kanbei", "Sensei", "Sturm"],
@@ -383,7 +385,8 @@ class Tournaments:
                 "players": players, "out": [p for p in everyone if p["name"] not in in_play], "locked": locked,
                 "max_games": int(d.get("max_games") or len(tiers_of(d)) or 4), "tiers": tiers_of(d), "rules": d.get("rules") or {},
                 "alternates": [{**m, "url": MAP_PAGE.format(mid=int(m["id"]))} for m in d.get("alternates") or [] if m.get("id")],
-                "notes": d.get("notes"), "tier_rules": d.get("tier_rules") or {}, "awbw_prefix": d.get("awbw_prefix") or d.get("name") or slug, "co_tiers": d.get("co_tiers") or CO_TIERS, "games": games,
+                "notes": d.get("notes"), "tier_rules": d.get("tier_rules") or {}, "awbw_prefix": d.get("awbw_prefix") or d.get("name") or slug, "co_tiers": d.get("co_tiers") or (None if (d.get("rules") or {}).get("tier_list") == "hf" else CO_TIERS),
+                "tier_list": (d.get("rules") or {}).get("tier_list") or "standard", "games": games,
                 "standings": standings(players, games), "tiebreak": TIEBREAK}
 
     def games_of(self, slug, d):

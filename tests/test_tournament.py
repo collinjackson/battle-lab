@@ -247,3 +247,14 @@ def test_awbw_seat_overrides_planned_first(tmp_path):
     asyncio.run(tour.poll_once())
     g = next(g for g in tour.doc("ex")["games"] if g.get("awbw"))
     assert g["actual_first"] == "player-two" and g["first"] in ("player-one", "player-two")
+
+
+def test_tier_list_from_definition(tmp_path):
+    store, tour, t = setup(tmp_path)
+    hf = {**EXAMPLE, "rules": {**EXAMPLE["rules"], "tier_list": "hf"}}
+    store.write("tournaments/hf.json", json.dumps(hf))
+    d = tour.doc("hf")
+    assert d["tier_list"] == "hf" and d["co_tiers"] is None        # no default High Funds list: "to come"
+    store.write("tournaments/hf2.json", json.dumps({**hf, "co_tiers": {"T1": ["Hawke"], "T2": ["Max"]}}))
+    assert tour.doc("hf2")["co_tiers"] == {"T1": ["Hawke"], "T2": ["Max"]}
+    assert tour.doc("ex")["tier_list"] == "standard" and tour.doc("ex")["co_tiers"]["T1"][0] == "Hawke"

@@ -129,14 +129,14 @@ The optional path arrows and cursor follow
 - **A tournament's page** (`/t/SLUG`, unlisted: noindex, not in the nav): the rules (funds, fog, powers,
   weather, banned units, Lab units), standings (wins; ties go to head-to-head wins among the tied
   players, then fewest total days in games won), a grid of who plays whom (blank where a pair doesn't
-  meet), the tier list with each tier's map, and every game: its tier and map, who's planned to move
-  first (AWBW seats players as they join, so once the game starts its real first seat shows), who
+  meet), the tier list (rules.tier_list, `co_tiers`) with each tier's map, and every game: its tier and map (players pick
+  either seat), who
   creates it on AWBW, the settings to create it with, and once it has an AWBW id, its status ("In
   progress, day N", the winner) with links to watch it here (`/spectate?awbw=ID`) and on AWBW.
   Games are played on AWBW; Battle Lab only organizes them (server/tournament.py).
 - **The schedule** is made from the player list: one game per pairing, at most `max_games` each
   (everyone plays everyone when that fits, else the first rounds of the circle method), each player
-  with at least one game of every tier not marked `fill`, each moving first in half their games.
+  with at least one game of every tier not marked `fill`.
   It follows the definition until the first game gets an AWBW id or a result, then it's locked.
 - **Polling AWBW:** once a game has an id, the relay asks AWBW's replay API about it, one request at a
   time through the live games' pacer: at most once every 10 minutes while the page had a viewer in the
@@ -149,7 +149,9 @@ To run one (the operator):
    cancels a player's games after), `tiers` (each `{tier, map: {id, name, labs}}`, `"fill": true` for a
    tier that only tops up), `tier_rules`, `max_games`, `alternates`, `awbw_prefix` (the start of each
    AWBW game's name) and `rules` (`funds`, `fog`, `powers`, `weather`, `banned`, `lab_units`,
-   `lab_units_by_map` {map id: [units]}, `clock` {initial_minutes, increment_minutes, max_days_per_turn}). Upload it:
+   `lab_units_by_map` and `banned_by_map` {map id: [units]}, `clock` {initial_minutes, increment_minutes,
+   max_days_per_turn}, `tier_list`: "hf" or "standard"), and `co_tiers` {tier: [COs]} for a tier list other than
+   the built-in Standard one. Upload it:
    `gcloud storage cp DEF.json gs://comtower-battle-lab/battle-lab/tournaments/SLUG.json`
    (`CLOUDSDK_ACTIVE_CONFIG_NAME=com-tower`). The page picks it up within a minute; no deploy.
 2. Open `/t/SLUG#key=TOURNAMENT_KEY` once (Secret Manager `battle-lab-tournament-key`, project comtower):

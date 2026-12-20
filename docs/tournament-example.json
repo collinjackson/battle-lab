@@ -72,15 +72,16 @@
       "Black Bomb"
     ],
     "lab_units": [],
-    "lab_units_by_map": {
-      "74931": [
-        "Mega Tank"
-      ]
-    },
+    "lab_units_by_map": {},
     "clock": {
       "initial_minutes": 5,
       "increment_minutes": 2,
       "max_days_per_turn": 7
+    },
+    "banned_by_map": {
+      "74931": [
+        "Mega Tank"
+      ]
     }
   }
 }
