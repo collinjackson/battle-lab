@@ -232,13 +232,19 @@ export function initSound({ boardTheme = null } = {}) {
 export function initLook(onChange = () => {}) {
   // HP bars are off by default (players preferred AWBW's numbers, 2026-11-26). Settings saved before
   // then (v < 2) always had hp: true, so that one is dropped from them.
-  const LOOK_DEFAULT = { art: 'awbw', anim: true, shoals: 'custom', hp: false, camera: false, cloud: true, dim: false, fast: 'auto', ghost: true, tip: true, render: 'svg', v: 2 };
+  const LOOK_DEFAULT = { art: 'awbw', anim: true, shoals: 'custom', hp: false, camera: false, cloud: true, dim: false, fast: 'auto', ghost: true, ghostReplay: false, tip: true, render: 'svg', v: 2 };
+  // Ghost Input has its own setting on the replay page, off by default (a map author's ask: a clean
+  // replay); the live and stream boards keep theirs, on by default.
+  const REPLAY_PAGE = document.body?.dataset.page === 'replay';
   let look = { ...LOOK_DEFAULT };
   try {
     const saved = JSON.parse(localStorage.getItem('battle-lab-look') || '{}');
     if (!(saved.v >= 2)) delete saved.hp;
     Object.assign(look, saved, { v: 2 });
   } catch {}
+  const liveGhost = look.ghost;
+  if (REPLAY_PAGE) look.ghost = look.ghostReplay;
+  const saveLook = () => { try { localStorage.setItem('battle-lab-look', JSON.stringify(REPLAY_PAGE ? { ...look, ghost: liveGhost, ghostReplay: look.ghost } : look)); } catch {} };
   // ?render=canvas (or svg) on the page: that renderer for this visit (the menu's choice is kept).
   const rq = new URLSearchParams(location.search).get('render');
   if (rq === 'canvas' || rq === 'svg') look.render = rq;
@@ -253,7 +259,7 @@ export function initLook(onChange = () => {}) {
   dim();
   for (const [k, c] of Object.entries(ctl)) c.onchange = () => {
     look[k] = c.type === 'checkbox' ? c.checked : c.value;
-    try { localStorage.setItem('battle-lab-look', JSON.stringify(look)); } catch {}
+    saveLook();
     syncMenu();
     if (k === 'dim') return dim();
     // The renderer switches in place in every libaw board on the page: same moment, no reload.
