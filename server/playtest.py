@@ -19,6 +19,9 @@ token; they hold no other key):
                               worker that plays an outside seat through /playtest/work/act; none: "search")
         -> {"job": {"id", "n", "map": map_info, "name", "cos", "seed", "max_days", "swap",
            "featured", "funds", "fog", "banned", "lab_units", "lineup", "bot"}} or {"job": null}
+        The stream may add "arena": true (it also plays the Arena's scheduled sets, after any user's
+        featured game: server/arena_schedule.py) and "avoid": [AWBW map ids it just played]; an Arena
+        job carries "arena": true, "map_author" and the set's own "max_days".
         lineup: bots A and B (A is player 1 unless swap; an in-house entry's "id" is the HOUSE_BOTS
         variant to play, its "label" the name shown); bot: that variant when one plays both seats. The lineup, claims, the act route and the report: docs/playtest-bots.md
   POST /playtest/work/act?id=ID&n=N      one decision of a game's outside seat, sent on to that bot
@@ -537,7 +540,14 @@ class Playtests:
         return self._flag[1]
 
     def waiting(self):
-        return sum(1 for r in self.recs.values() if r["status"] == "queued")
+        """Users' playtests waiting to start (the Arena's scheduled sets never fill the queue)."""
+        return sum(1 for r in self.recs.values() if r["status"] == "queued" and not r.get("arena"))
+
+    async def add(self, rec):
+        """A record made elsewhere (the Arena's scheduler), into the queue."""
+        async with self.lock:
+            self.recs[rec["id"]] = rec
+            await asyncio.get_running_loop().run_in_executor(None, self._save, rec)
 
     def public(self, rec):
         out = {k: rec.get(k) for k in ("id", "created", "map", "cos", "games", "status", "started", "finished", "error", "feature", "report", "bot", "credits")}
@@ -550,12 +560,16 @@ class Playtests:
         out["visibility"] = visibility_of(rec)
         out["by"] = (rec.get("by") or {}).get("login")
         out["caveat"] = CAVEAT
+        if rec.get("arena"):
+            out["arena"] = {"source": (rec["arena"] or {}).get("source") if isinstance(rec["arena"], dict) else None}
         out["slots"] = [{"n": s["n"], "state": s["state"], "by": s.get("by"), "swap": s["n"] % 2 == 1,
+                         **({"arena_game": s["game"]} if rec.get("arena") and s.get("game") else {}),
                          **({"live_day": s.get("live_day"), "live_odds": s.get("live_odds")} if s["state"] == "claimed" and s.get("live_day") else {}),
                          **({k: s["stats"].get(k) for k in ("winner", "day", "reason")} if s.get("stats") else {})}
                         for s in rec["slots"]]
         if rec["status"] == "queued":
-            ahead = [r for r in self.recs.values() if r["status"] in ("queued", "running") and r["created"] < rec["created"]]
+            ahead = [r for r in self.recs.values() if r["status"] in ("queued", "running") and r["created"] < rec["created"]
+                     and (rec.get("arena") or not r.get("arena"))]   # the Arena's sets never stand ahead of a user's
             out["queue_place"] = len(ahead) + 1
         if rec["status"] in ("queued", "running") and rec.get("games", 0) > FREE_GAMES and self.budget and not self.budget.open():
             out["budget_wait"] = self.budget.public()["resets"]   # big runs wait for next month's compute
@@ -714,6 +728,9 @@ class Playtests:
                    "by": {"twitch_id": str(user["id"]), "login": str(user["login"])[:40]},
                    "slots": [{"n": n, "state": "pending", "by": None, "at": None, "tries": 0, "seed": secrets.randbelow(2**31)} for n in range(games)],
                    "feature": {"state": "waiting" if feature_ok else "off", "game": None}, "started": None, "finished": None, "error": None, "report": None}
+            # The requester's own choice (public), kept apart from whether this set's lineup can be
+            # featured: the Arena's scheduler (server/arena_schedule.py) plays only maps marked so.
+            rec["featurable"] = vis == "public"
             rec["lineup"] = lineup
             if entry:
                 import playtest_bots
@@ -733,7 +750,7 @@ class Playtests:
             for s in rec["slots"]:
                 if s["state"] == "claimed" and now - (s.get("at") or 0) > CLAIM_TTL.get(s.get("by"), 5400):
                     s["tries"] += 1
-                    if s.get("by") == "stream":
+                    if s.get("by") == "stream" and not rec.get("arena"):
                         rec["feature"]["state"] = "offline"
                     s.update(state="pending" if s["tries"] < TRIES else "failed", by=None, at=None)
                     self._finish_if_done(rec)
@@ -741,8 +758,9 @@ class Playtests:
     def _job(self, rec, s, featured):
         m = self.store.read(f"awbw/maps/{rec['map']['id']}.json")
         return {"id": rec["id"], "n": s["n"], "map": json.loads(m) if m else None, "name": rec["map"]["name"],
-                "maps_id": rec["map"]["id"], "cos": rec["cos"], "seed": s["seed"], "max_days": MAX_DAYS,
+                "maps_id": rec["map"]["id"], "cos": rec["cos"], "seed": s["seed"], "max_days": rec.get("max_days") or MAX_DAYS,
                 "swap": s["n"] % 2 == 1, "featured": featured, **rules_of(rec),
+                **({"arena": True, "map_author": rec["map"].get("author")} if rec.get("arena") else {}),
                 "lineup": [spec_public(x, job=True) for x in lineup_of(rec)],
                 **({"bot": brain_of(rec)} if brain_of(rec) else {})}
 
@@ -782,24 +800,30 @@ class Playtests:
         if back:
             self.credits.refund((rec.get("by") or {}).get("login"), back, f"playtest {rec['id']}: {back} games not played")
 
-    async def claim(self, worker, game=None, rules=(), bot=None, bots=None):
+    async def claim(self, worker, game=None, rules=(), bot=None, bots=None, arena=False, avoid=()):
         """rules: the options the worker can play ("funds", "fog"); a playtest needing others waits for
         a worker that can (a worker from before the options sends none and gets standard ones only).
         bot: the hosted bot the worker plays (worker "hosted"); every other worker plays in-house bots,
         bots (HOUSE_BOTS variant ids; None: the search AI only, as workers from before the choice), and gets
         only playtests of one of them. Big runs come after every smaller playtest, and wait while the
-        month's compute estimate is past its cap."""
+        month's compute estimate is past its cap.
+        arena: the stream (the Arena runner) also plays the Arena's scheduled sets (rec["arena"],
+        server/arena_schedule.py), after every user's featured game; nobody else ever gets them, so
+        they never hold up a user's playtest. avoid: AWBW map ids the Arena played just now."""
         caps = set(bots if bots is not None else ("search",))
         house = caps & set(HOUSE_BOTS)
-        can_outside = OUTSIDE in caps and worker == "offline"
+        can_outside = OUTSIDE in caps and worker in ("offline", "stream")
+        avoid = {str(x) for x in avoid or ()}
         async with self.lock:
             now = int(self.clock())
             self._expire(now)
             order = sorted((r for r in self.recs.values() if r["status"] in ("queued", "running")),
-                           key=lambda r: (r.get("games", 0) > FREE_GAMES, r["created"]))
+                           key=lambda r: (bool(r.get("arena")), r.get("games", 0) > FREE_GAMES, r["created"]))
             budget_open = self.budget.open() if self.budget else True
             pick = None
             for rec in order:
+                if rec.get("arena") and not (worker == "stream" and arena and budget_open and str(rec["map"]["id"]) not in avoid):
+                    continue   # the Arena's sets: the stream only, while the month's compute lasts
                 if not needs(rec) <= set(rules or ()):
                     continue
                 if (rec.get("bot") or {}).get("name") != bot:
@@ -811,7 +835,9 @@ class Playtests:
                 for s in rec["slots"]:
                     if s["state"] != "pending":
                         continue
-                    if worker == "stream":
+                    if worker == "stream" and rec.get("arena"):
+                        pick = (rec, s)
+                    elif worker == "stream":
                         if s["n"] == 0 and rec["feature"]["state"] == "waiting":
                             pick = (rec, s)
                     elif s["n"] != 0 or rec["feature"]["state"] != "waiting" or (
@@ -829,14 +855,16 @@ class Playtests:
             if worker != "hosted" and self.bots:
                 for o in outside_of(rec):   # an outside seat played by this worker: the bot's daily count
                     await asyncio.get_running_loop().run_in_executor(None, self.bots.count_game, o)
-            if worker == "stream":
+            if rec.get("arena"):
+                s["game"] = game   # the Arena game id it is played as
+            elif worker == "stream":
                 rec["feature"] = {"state": "live", "game": game}
             elif s["n"] == 0 and rec["feature"]["state"] == "waiting":
                 rec["feature"]["state"] = "offline"
             if rec["status"] == "queued":
                 rec.update(status="running", started=now)
             if self.budget:
-                await asyncio.get_running_loop().run_in_executor(None, self.budget.charge, worker)
+                await asyncio.get_running_loop().run_in_executor(None, self.budget.charge, "arena" if rec.get("arena") else worker)
             job = await asyncio.get_running_loop().run_in_executor(None, self._job, rec, s, worker == "stream")
             await asyncio.get_running_loop().run_in_executor(None, self._save, rec)
         self.log(f"playtest {rec['id']}: game {s['n']} to {worker}")
@@ -852,6 +880,10 @@ class Playtests:
         outs = {x["outside"] for x in lu if "outside" in x}
         if not hs <= house:
             return False
+        if worker == "stream" and rec.get("arena"):
+            # An outside bot plays in the Arena only with its registry's "arena": true (never by default).
+            import playtest_bots
+            return not outs or (can_outside and all(playtest_bots.arena_ok(self.bots.get(o) if self.bots else None) and self._outside_free(o) for o in outs))
         if worker == "stream":
             return hs == {"search"} and not outs
         if outs and not (can_outside and all(self._outside_free(o) for o in outs)):
@@ -887,6 +919,8 @@ class Playtests:
         entry = self.bots.get(next(iter(outside_of(rec))))
         if not entry:
             return None, "no such bot"
+        if rec.get("arena") and not playtest_bots.arena_ok(entry):
+            return None, "not allowed in the Arena"
         action, why = await self.runner.ask(entry, playtest_bots.act_body(body, f"playtest-{pid}-{n}", entry["think_ms"]))
         s["calls"] = s.get("calls", 0) + 1
         if action is None:
@@ -991,7 +1025,7 @@ class Playtests:
             if not s or s["state"] != "claimed":
                 return False
             s["tries"] += 1
-            if s.get("by") == "stream":
+            if s.get("by") == "stream" and not rec.get("arena"):
                 rec["feature"]["state"] = "offline"
             s.update(state="pending" if s["tries"] < TRIES else "failed", by=None, at=None, last_error=str(error)[:200])
             fin = self._finish_if_done(rec)
@@ -1161,7 +1195,9 @@ def routes(app, pt, session, worker_token=None, signin_ready=lambda: False):
             return _json({"error": "worker: offline or stream"}, 400)
         rules = body.get("rules") if isinstance(body.get("rules"), list) else ()
         bots = [x for x in body["bots"] if isinstance(x, str)] if isinstance(body.get("bots"), list) else None
-        return _json({"job": await pt.claim(w, body.get("game"), [x for x in rules if isinstance(x, str)], bots=bots)})
+        avoid = [x for x in body.get("avoid") or [] if isinstance(x, (str, int))] if isinstance(body.get("avoid"), list) else ()
+        return _json({"job": await pt.claim(w, body.get("game"), [x for x in rules if isinstance(x, str)], bots=bots,
+                                            arena=body.get("arena") is True and w == "stream", avoid=avoid)})
 
     def slot(r):
         pid, n = r.query.get("id", ""), r.query.get("n", "")

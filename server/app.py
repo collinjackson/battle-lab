@@ -118,6 +118,7 @@ import tournament  # noqa: E402
 import tournament_feed  # noqa: E402
 import lease  # noqa: E402
 import playtest_bots  # noqa: E402
+import arena_schedule  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / "web"
@@ -1915,6 +1916,15 @@ def make_app(store=None, background=True):
                                                         playtest_bots.Tokens(), terrain, unit_table, co_table, log=log)
     playtest_bots.routes(app, ptb, app["playtest"].credits, worker_token=EXHIBITION_TOKEN, runner=app["playtest_runner"])
     app["playtest"].runner = app["playtest_runner"]   # outside seats in workers' games (POST /playtest/work/act)
+    # The Arena's games from playtests (server/arena_schedule.py): small bot vs bot sets on featurable maps and
+    # the Arena's pool, claimed only by the Arena runner; off until the operator turns it on.
+    app["arena_schedule"] = arena_schedule.Arena(app["playtest"], ptb, log=log)
+    app["arena_schedule"].load()
+    arena_schedule.routes(app, app["arena_schedule"], worker_token=EXHIBITION_TOKEN)
+
+    async def start_arena_schedule(app):
+        app["leader"].job("arena-schedule", app["arena_schedule"].loop)
+    app.on_startup.append(start_arena_schedule)
 
     async def start_hosted(app):
         async def run():

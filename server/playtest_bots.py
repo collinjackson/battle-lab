@@ -3,7 +3,8 @@ compute cap. server/playtest.py keeps the queue and the report; this module adds
 
 Registry (store playtest/bots.json, written only by the operator):
   {"bots": {NAME: {"name", "author", "link", "endpoint", "version", "enabled", "think_ms",
-                    "reply": "act", "token_secret",
+                    "reply": "act", "token_secret", "arena" (false unless the author lets it play
+                    Arena games: server/arena_schedule.py),
                     "rules": {"max_side", "max_area", "fog", "funds": [..], "cos": [..] | null},
                     "caps": {"at_once", "per_day"}}},
    "usage": {"day": "YYYY-MM-DD", "games": {NAME: n}}, "played": {NAME: games finished}}
@@ -56,7 +57,12 @@ MONTHLY_USD = float(os.environ.get("PLAYTEST_MONTHLY_USD", "30"))
 # and the stream (already paid for).
 GAME_USD = {"cloudrun": float(os.environ.get("PLAYTEST_GAME_USD_CLOUDRUN", "0.05")),
             "hosted": float(os.environ.get("PLAYTEST_GAME_USD_HOSTED", "0.002")),
+            # The Arena's scheduled games (server/arena_schedule.py) run on the bot VM, already paid
+            # for, but count against the cap at the VM's share of a game, so they can't run forever.
+            "arena": float(os.environ.get("PLAYTEST_GAME_USD_ARENA", "0.002")),
             "offline": 0.0, "stream": 0.0}
+# Bots whose authors agreed to playtests only: never in an Arena game, whatever their entry says.
+NEVER_ARENA = re.compile(r"jugger", re.I)
 NAME = re.compile(r"^[a-z0-9][a-z0-9-]{1,30}$")
 LOGIN = re.compile(r"^[a-z0-9_]{1,40}$")
 GRACE_S = 5             # past think_ms before an answer counts as late
@@ -153,11 +159,16 @@ def clean_entry(e, funds_all, cos_all, max_side, max_area, allow_http=False):
         think = _int(e.get("think_ms"), 100, 60000, 10000)
     except ValueError as x:
         raise ValueError(f"rules, caps and think_ms: {x}")
+    if not isinstance(e.get("arena", False), bool):
+        raise ValueError("arena: true or false (whether the author lets the bot play in Arena games)")
+    if e.get("arena") is True and NEVER_ARENA.search(name):
+        raise ValueError("arena: this bot's author agreed to playtests only")
     secret = str(e.get("token_secret") or f"playtest-bot-{name}")
     if not re.match(r"^[A-Za-z0-9_-]{1,255}$", secret):
         raise ValueError("token_secret: a Secret Manager secret name")
     return {"name": name, "author": author, "link": link or None, "mode": mode, "endpoint": ep, "version": str(e.get("version") or "")[:40] or None,
             "enabled": e.get("enabled", True) is not False, "think_ms": think, "reply": "act", "token_secret": secret,
+            "arena": e.get("arena") is True,
             "rules": rules, "caps": caps}
 
 
@@ -177,6 +188,13 @@ def refusal(entry, rules, size, cos):
     if r["cos"] is not None and any(c not in r["cos"] for c in cos):
         return f"{entry['name']} plays " + ", ".join(r["cos"]) + "."
     return None
+
+
+def arena_ok(entry):
+    """Whether a registered bot may play Arena games: enabled, and its entry says "arena": true (the
+    author's explicit permission; false unless set). Never a bot named in NEVER_ARENA."""
+    return bool(entry and entry.get("enabled") and entry.get("arena") is True
+                and not NEVER_ARENA.search(str(entry.get("name") or "")))
 
 
 def credit_of(entry):

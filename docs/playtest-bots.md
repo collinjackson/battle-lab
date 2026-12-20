@@ -132,6 +132,10 @@ curl -sS "$RELAY/playtest/admin/bots" -H "$OP"                          # the re
 curl -sS -X DELETE "$RELAY/playtest/admin/bots?name=NAME" -H "$OP"     # remove (reports keep the credit)
 ```
 
+`"arena": true` lets the bot play in Arena games (below). It is false unless set: only set it when
+the author has said yes to the Arena, not just to playtests. A bot whose author agreed to playtests
+only can never get it (`NEVER_ARENA`).
+
 `"enabled": false` keeps an entry but stops offering it. `token_secret` defaults to
 `playtest-bot-NAME` (in `PLAYTEST_BOT_SECRET_PROJECT`, default the relay's project). Locally,
 `PLAYTEST_BOT_TOKEN_NAME` (upper case, `-` as `_`) stands in for the secret.
@@ -161,3 +165,40 @@ curl -sS "$RELAY/playtest/admin/credits?login=their_twitch_login" -H "$OP"     #
 - Big-run reports have a **Seats** card: each seat's win rate with a 95% Wilson interval. A verdict
   line says whether the sample separates the seats, which it does when the interval for the first
   seat's share of decided games leaves out 50%.
+
+## Arena games from playtests
+
+The code is `server/arena_schedule.py`. The Arena (the `/arena` page, the stream, its market and
+leaderboard) gets its games from the playtest queue: a scheduler queues small bot vs bot sets
+("arena" sets, `rec["arena"]`), the Arena runner claims them as the stream, and each game is shown as
+an Arena game. A market opens on it as on every Arena game: the market follows whatever game the
+feed shows, so there is no second market system.
+
+- **Maps:** a map whose playtest its requester made public (the form's "may be featured on the
+  stream"; `rec["featurable"]`), or a map in the Arena's pool (`"pool"`: AWBW map ids). The newest
+  public playtest of a map gives the set its COs and rules, when the lineup plays them. Pool maps get
+  random COs from `"cos"` and standard rules. A map is used only if its map_info is already in the
+  store; the scheduler never fetches from AWBW.
+- **Bots:** `"lineups"`, `[A, B]` pairs taken in turn, of in-house variants (`search`, `greedy`,
+  `learned`) and registered bots whose entry has `"arena": true`. The relay checks the flag when a
+  lineup is set, when a set is queued, when the stream claims a game, and on each of the outside
+  seat's moves.
+- **The queue:** Arena sets wait behind every user's playtest. Only the stream claims them, with
+  `"arena": true`, after any user's featured game. The VM worker, Cloud Run and the hosted runner
+  never take them. They don't count toward the queue cap (`QUEUE_CAP`). Each Arena game claimed adds
+  `PLAYTEST_GAME_USD_ARENA` (default $0.002) to the month's compute estimate. Once the month's cap is
+  reached, no Arena set is queued or claimed.
+- **Switches:** the scheduler is off until the operator turns it on. The Arena runner asks for these
+  games only when its own switch says so, and plays its own rotation otherwise.
+
+```sh
+curl -sS "$RELAY/playtest/admin/arena" -H "$OP"     # config, queued sets, candidate maps
+curl -sS -X POST "$RELAY/playtest/admin/arena" -H "$OP" -H 'Content-Type: application/json' -d '{
+  "on": true, "pool": [36927, 77060], "lineups": [["search", "greedy"], ["search", "search"]],
+  "ahead": 2, "games": 2, "max_days": 20}'
+# "maps": {"ID": map_info} stores a pool map's map_info from a copy you keep (never replaces one);
+# "tick": true queues a set now, even with the switch off.
+```
+
+A set's record (`/playtest/api/p/ID.json`, unlisted) lists each game's Arena game id
+(`slots[].arena_game`).
