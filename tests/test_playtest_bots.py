@@ -1,0 +1,323 @@
+"""Outside bots in map playtests, credits and the compute cap (server/playtest_bots.py), and one game
+end to end: claim -> act v1 calls to a stand-in bot (tests/act_stub.py) -> a finished report."""
+import asyncio, gzip, json, os, sys
+from pathlib import Path
+
+import pytest
+from aiohttp import web
+from aiohttp.test_utils import TestClient, TestServer
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent / "server"))
+sys.path.insert(0, str(HERE))
+import app as appmod  # noqa: E402
+import playtest as pt  # noqa: E402
+import playtest_bots as pb  # noqa: E402
+import act_stub  # noqa: E402
+from test_playtest import MAP, CHECK, TERRAIN, game, make  # noqa: E402
+
+TOKEN = "worker-token-for-tests"
+BOT_TOKEN = "stub-bot-token-for-tests-0123456789"
+ENTRY = {"name": "stub", "author": "Someone", "link": "https://example.com/stub", "endpoint": "https://stub.invalid",
+         "rules": {"max_side": 20, "max_area": 200, "fog": False, "funds": [1000], "cos": ["Andy", "Sami"]},
+         "caps": {"at_once": 2, "per_day": 10}, "think_ms": 2000}
+
+
+def run(c):
+    return asyncio.run(c)
+
+
+def setup(tmp_path, allow_http=False, cap=30.0):
+    p, t = make(tmp_path)
+    reg = pb.Registry(p.store, pt.FUNDS, p.cos, pt.MAX_SIDE, pt.MAX_AREA, clock=lambda: t[0], log=lambda *a: None, allow_http=allow_http)
+    p.bots, p.credits, p.budget = reg, pb.Credits(p.store, clock=lambda: t[0]), pb.Budget(p.store, cap=cap, clock=lambda: t[0])
+    return p, t, reg
+
+
+USER = {"id": "42", "login": "mapmaker"}
+
+
+def test_entries_are_checked():
+    ok = pb.clean_entry(ENTRY, pt.FUNDS, ["Andy", "Sami"], 40, 1000)
+    assert ok["token_secret"] == "playtest-bot-stub" and ok["caps"] == {"at_once": 2, "per_day": 10} and ok["reply"] == "act"
+    for bad in ({**ENTRY, "name": "Bad Name"}, {**ENTRY, "endpoint": "http://plain.example"}, {**ENTRY, "author": ""},
+                {**ENTRY, "rules": {"funds": [1234]}}, {**ENTRY, "rules": {"cos": ["Nobody"]}}, {**ENTRY, "caps": {"at_once": 99}},
+                {**ENTRY, "reply": "awbw"}, {**ENTRY, "token_secret": "no spaces"}):
+        with pytest.raises(ValueError):
+            pb.clean_entry(bad, pt.FUNDS, ["Andy", "Sami"], 40, 1000)
+    assert pb.clean_entry({**ENTRY, "endpoint": "http://127.0.0.1:1"}, pt.FUNDS, ["Andy"] + ["Sami"], 40, 1000, allow_http=True)
+
+
+def test_refusal_follows_the_bots_rules():
+    e = pb.clean_entry(ENTRY, pt.FUNDS, ["Andy", "Sami", "Max"], 40, 1000)
+    std = {"funds": 1000, "fog": False}
+    assert pb.refusal(e, std, (10, 10), ["Andy", "Sami"]) is None
+    assert "20 a side" in pb.refusal(e, std, (21, 5), ["Andy", "Andy"])
+    assert "200 tiles" in pb.refusal(e, std, (15, 15), ["Andy", "Andy"])
+    assert "fog" in pb.refusal(e, {"funds": 1000, "fog": True}, (5, 5), ["Andy", "Andy"])
+    assert "funds" in pb.refusal(e, {"funds": 2000, "fog": False}, (5, 5), ["Andy", "Andy"])
+    assert "Andy, Sami" in pb.refusal(e, std, (5, 5), ["Andy", "Max"])
+    assert "isn't taking" in pb.refusal({**e, "enabled": False}, std, (5, 5), ["Andy", "Andy"])
+
+
+def test_a_playtest_names_a_bot_within_its_rules_and_only_hosted_workers_take_it(tmp_path):
+    async def go():
+        p, t, reg = setup(tmp_path)
+        reg.upsert(ENTRY)
+        rec, err = await p.create(USER, "1.1.1.1", {"map": "7", "bot": "nobody"})
+        assert err[0] == 400
+        rec, err = await p.create(USER, "1.1.1.1", {"map": "7", "bot": "stub", "cos": ["Andy", "Max"]})
+        assert err[0] == 400   # Max isn't on this test's CO list at all
+        rec, err = await p.create(USER, "1.1.1.1", {"map": "7", "bot": "stub", "fog": True})
+        assert err == (422, "stub doesn't play fog.")
+        rec, err = await p.create(USER, "1.1.1.1", {"map": "7", "bot": "stub", "games": 2, "cos": ["Sami", "Andy"]})
+        assert err is None and rec["bot"] == {"name": "stub", "author": "Someone", "link": "https://example.com/stub", "version": None}
+        assert rec["feature"]["state"] == "off"
+        assert await p.claim("stream", 5) is None and await p.claim("offline", rules=pt.ALL_RULES) is None
+        assert await p.claim("hosted", rules=pt.ALL_RULES, bot="other") is None
+        assert p.has_pending(bot="stub") and not p.has_pending()
+        j = await p.claim("hosted", rules=pt.ALL_RULES, bot="stub")
+        assert j["cos"] == ["Sami", "Andy"]
+        ok, _ = await p.result(rec["id"], 0, game("1"))
+        assert ok
+        pub = p.public(p.get(rec["id"]))
+        assert pub["bot"]["name"] == "stub" and pub["bot"]["author"] == "Someone"
+        assert p.index[rec["id"]]["bot"] == "stub"
+        await p.release("hosted")   # nothing claimed: no change
+    run(go())
+
+
+def test_credits_pay_for_big_runs_and_come_back_for_games_not_played(tmp_path):
+    async def go():
+        p, t, reg = setup(tmp_path)
+        rec, err = await p.create(USER, "1.1.1.1", {"map": "7", "games": 20})
+        assert err[0] == 402 and "12 credits" in err[1]
+        rec, err = await p.create(USER, "1.1.1.1", {"map": "7", "games": 9})
+        assert err[0] == 400
+        assert p.credits.grant("MapMaker", 15, "league pool") == 15
+        rec, err = await p.create(USER, "1.1.1.1", {"map": "7", "games": 20})
+        assert err is None and rec["credits"] == 12 and len(rec["slots"]) == 20
+        assert p.credits.balance("mapmaker") == 3
+        # Two games played, then the operator cancels: 12 paid, 18 not played -> 12 back.
+        for n in (0, 1):
+            j = await p.claim("offline", rules=pt.ALL_RULES)
+            assert j and j["id"] == rec["id"]
+            await p.result(rec["id"], j["n"], game("1"))
+        await p.cancel(rec["id"])
+        assert p.credits.balance("mapmaker") == 15
+        assert p.credits.all()["mapmaker"]["spent"] == 0
+    run(go())
+
+
+def test_big_runs_wait_behind_small_ones_and_for_the_monthly_cap(tmp_path):
+    async def go():
+        p, t, reg = setup(tmp_path, cap=0.08)
+        p.credits.grant("mapmaker", 100)
+        big, _ = await p.create(USER, "1.1.1.1", {"map": "7", "games": 10, "visibility": "unlisted"})
+        small, _ = await p.create({"id": "43", "login": "other"}, "1.1.1.2", {"map": "7", "games": 2, "visibility": "unlisted"})
+        j = await p.claim("cloudrun", rules=pt.ALL_RULES)
+        assert j["id"] == small["id"]    # the smaller playtest first, though asked for later
+        j = await p.claim("cloudrun", rules=pt.ALL_RULES)
+        assert j["id"] == small["id"]
+        j = await p.claim("cloudrun", rules=pt.ALL_RULES)
+        assert j is None                   # 2 x 0.05 past the 0.08 cap: the big run waits
+        assert p.public(p.get(big["id"]))["budget_wait"] > t[0]
+        small2, _ = await p.create({"id": "44", "login": "third"}, "1.1.1.3", {"map": "7", "games": 2, "visibility": "unlisted"})
+        assert (await p.claim("cloudrun", rules=pt.ALL_RULES))["id"] == small2["id"]   # small runs go on
+        p.budget.clock = lambda: t[0] + 32 * 86400   # next month (claims kept: no time passes for them)
+        assert (await p.claim("cloudrun", rules=pt.ALL_RULES))["id"] == small2["id"]
+        assert (await p.claim("cloudrun", rules=pt.ALL_RULES))["id"] == big["id"]
+    run(go())
+
+
+def test_report_gives_each_seat_an_interval_and_says_when_it_cant_separate_them():
+    lo, hi = pt.wilson(7, 10)
+    assert 0.39 < lo < 0.40 and 0.89 < hi < 0.90
+    s = pt.seats_of({"1": 6, "2": 4, "draw": 0}, 10)
+    assert not s["separates"] and s["1"]["rate"] == 0.6
+    s = pt.seats_of({"1": 75, "2": 25, "draw": 0}, 100)
+    assert s["separates"] and s["1"]["lo"] > 0.6
+    assert not pt.seats_of({"1": 0, "2": 0, "draw": 4}, 4)["separates"]
+
+
+def test_operator_routes_register_bots_and_grant_credits(tmp_path):
+    async def go():
+        p, t, reg = setup(tmp_path)
+        app = web.Application()
+        pb.routes(app, reg, p.credits, worker_token=TOKEN)
+        async with TestClient(TestServer(app)) as c:
+            auth = {"Authorization": f"Bearer {TOKEN}"}
+            assert (await c.post("/playtest/admin/bots", json=ENTRY)).status == 401
+            assert (await c.post("/playtest/admin/credits", json={"login": "x", "add": 1})).status == 401
+            r = await c.post("/playtest/admin/bots", json={**ENTRY, "endpoint": "http://x"}, headers=auth)
+            assert r.status == 400
+            r = await c.post("/playtest/admin/bots", json=ENTRY, headers=auth)
+            assert r.status == 200 and (await r.json())["bot"]["name"] == "stub"
+            pub = await (await c.get("/playtest/api/bots")).json()
+            assert pub["bots"][0]["name"] == "stub" and "endpoint" not in pub["bots"][0] and "token_secret" not in pub["bots"][0]
+            assert pub["bots"][0]["games"] == 0
+            r = await c.post("/playtest/admin/credits", json={"login": "@MapMaker", "add": 30, "note": "league"}, headers=auth)
+            assert (await r.json()) == {"ok": True, "login": "mapmaker", "balance": 30}
+            assert (await (await c.get("/playtest/admin/credits?login=mapmaker", headers=auth)).json())["mapmaker"]["granted"] == 30
+            r = await c.delete("/playtest/admin/bots?name=stub", headers=auth)
+            assert (await r.json())["ok"] and reg.get("stub") is None
+    run(go())
+
+
+def test_start_turn_from_a_map():
+    terrain = {"1": {"name": "Plain"}, "42": {"name": "Orange Star HQ", "building": "HQ"}, "39": {"name": "Orange Star Base", "building": "Base"},
+               "47": {"name": "Blue Moon HQ", "building": "HQ"}, "44": {"name": "Blue Moon Base", "building": "Base"},
+               "35": {"name": "Neutral Base", "building": "Base"}}
+    units = {"Infantry": {"id": 1, "fuel": 99, "ammo": 0}, "Tank": {"id": 4, "fuel": 70, "ammo": 9}}
+    cos = {"Andy": {"cop": {"PowerStars": 3}, "scop": {"PowerStars": 6}}, "Sasha": {"d2d": {"PropertyFundIncrease": 100}, "cop": {"PowerStars": 2}, "scop": {"PowerStars": 6}}}
+    m = {"Terrain Map": [[42, 39, 1], [1, 35, 1], [47, 44, 1]],
+         "Predeployed Units": [{"Unit ID": 4, "Unit X": 0, "Unit Y": 2, "Unit HP": 10, "Country Code": "os"},
+                               {"Unit ID": 1, "Unit X": 1, "Unit Y": 1, "Unit HP": 10, "Country Code": "ge"}]}
+    armies = [{"code": "os", "country": "Orange Star"}, {"code": "bm", "country": "Blue Moon"}]
+    t = pb.start_turn(m, armies, ["Sasha", "Andy"], 2000, terrain, units, cos)
+    gs = t["gameState"]
+    p1, p2 = gs["players"]
+    assert (p1["players_income"], p1["players_funds"], p2["players_funds"]) == (4200, 4200, 0)   # 2 properties x (2000 + Sasha's 100)
+    assert (p2["players_co_max_power"], p2["players_co_max_spower"]) == (270000, 540000)
+    owners = {(b["buildings_x"], b["buildings_y"]): b["buildings_players_id"] for col in gs["buildings"] for b in col}
+    assert owners == {(0, 0): 1, (0, 1): 1, (1, 1): None, (2, 0): 2, (2, 1): 2}
+    assert [(u["units_name"], u["units_players_id"]) for u in gs["units"]] == [("Tank", 1)]   # the Green Earth Infantry is a ghost
+    assert gs["haunted"] == [[1, 1]]
+
+
+def test_act_replies_are_shape_checked_and_awbw_waits_for_its_author():
+    assert pb.parse_reply({"type": "end_turn", "extra": 1}) == {"type": "end_turn"}
+    assert pb.parse_reply({"type": "power", "power": "S"}) == {"type": "power", "power": "S"}
+    assert pb.parse_reply({"type": "power", "power": "X"}) is None
+    assert pb.parse_reply({"type": "move", "unit_id": 3, "path": [[0, 0]], "then": {"type": "wait"}})["unit_id"] == 3
+    assert pb.parse_reply(["end_turn"]) is None
+    assert pb.parse_reply({"action": "Build"}, "awbw") is None   # no AWBW reply format yet
+    b = pb.act_body({"state": {"gameState": {}}, "seed": 9, "bot": "x (A)", "player_id": 1, "powers": True, "dives": True, "banned": ["Stealth"]}, "g", 500)
+    assert b == {"state": {"gameState": {}}, "game": "g", "powers": True, "dives": True, "banned": ["Stealth"], "think_ms": 500}
+
+
+# ---------- end to end ----------
+
+def _bin():
+    for c in (os.environ.get("AWBW_REPLAY_BIN"), HERE.parent.parent / "libaw/target/release/awbw-replay"):
+        if c and Path(c).exists() and b"MATCH_STORYBOARD" in Path(c).read_bytes():
+            return str(c)
+    return None
+
+
+def _libaw_data():
+    for d in (os.environ.get("LIBAW_WEB"), HERE.parent / "vendor/libaw", HERE.parent.parent / "libaw"):
+        if d and (Path(d) / "data/units.json").exists():
+            return Path(d) / "data"
+    return None
+
+
+@pytest.mark.skipif(not (_bin() and _libaw_data()), reason="needs awbw-replay with MATCH_STORYBOARD (libaw) and libaw's data")
+def test_a_hosted_bot_plays_a_playtest_end_to_end(tmp_path, monkeypatch):
+    data = _libaw_data()
+    terrain = json.loads((data / "terrain.json").read_text())
+    units = json.loads((data / "units.json").read_text())
+    co_table = json.loads((data / "cos.json").read_text())
+    # A made-up 6x3 map: each army an HQ and a Base, neutral cities between.
+    tmap = [[42, 39, 1], [1, 1, 1], [34, 1, 34], [1, 1, 34], [1, 1, 1], [47, 44, 1]]
+    m = {"Name": "Stub Field", "Author": "tests", "Terrain Map": tmap, "Predeployed Units": []}
+    monkeypatch.setenv("PLAYTEST_BOT_TOKEN_STUB", BOT_TOKEN)
+    monkeypatch.setattr(pt, "MAX_DAYS", 6)
+    seen = []
+
+    async def go():
+        async def fetch(mid):
+            return m
+        p = pt.Playtests(appmod.LocalStore(tmp_path), _bin(), fetch_map=fetch, terrain=terrain, cos=list(co_table), log=lambda *a: None)
+        reg = pb.Registry(p.store, pt.FUNDS, p.cos, pt.MAX_SIDE, pt.MAX_AREA, log=lambda *a: None, allow_http=True)
+        p.bots, p.credits, p.budget = reg, pb.Credits(p.store), pb.Budget(p.store)
+        async with TestServer(act_stub.make_app(BOT_TOKEN, seen)) as stub:
+            reg.upsert({**ENTRY, "endpoint": str(stub.make_url("")).rstrip("/")})
+            rec, err = await p.create({"id": "operator", "login": "battle-lab-test"}, "127.0.0.1",
+                                      {"map": "7", "bot": "stub", "games": 2, "cos": ["Andy", "Sami"]})
+            assert err is None, err
+            runner = pb.HostedRunner(p, reg, _bin(), 0, None, pb.Tokens(), terrain, units, co_table, log=lambda *a: None)
+            relay = web.Application()
+            relay.router.add_post("/playtest/hosted/{key}/act", runner.act)
+            async with TestServer(relay, host="127.0.0.1") as rs:
+                async with __import__("aiohttp").ClientSession() as http:
+                    runner.http = http
+                    runner.port = rs.port
+                    tasks = await runner.tick()
+                    assert len(tasks) == 2   # both games at once (at_once 2)
+                    await asyncio.wait_for(asyncio.gather(*tasks), 120)
+        done = p.get(rec["id"])
+        assert done["status"] == "done", done
+        rep = done["report"]
+        assert rep["games"] == 2 and rep["seats"]["decided"] + rep["seats"]["draws"] == 2
+        assert rep.get("strikes") == 0
+        assert reg.doc["played"]["stub"] == 2 and reg.used_today("stub") == 2
+        # Every request was act v1, with the token, the seat's view and nothing else.
+        assert seen and all(set(b) == {"state", "game", "powers", "dives", "banned", "think_ms"} for b in seen)
+        assert {b["game"] for b in seen} == {f"playtest-{rec['id']}-0", f"playtest-{rec['id']}-1"}
+        assert all(b["powers"] and b["think_ms"] == 2000 for b in seen)
+        g = json.loads(gzip.decompress(p.store.read_bytes(f"playtest/g/{rec['id']}-0.json.gz")))
+        assert g["format"] == "libaw-game" and g["meta"]["bot"]["name"] == "stub"
+        assert g["meta"]["players"][0]["name"] == "stub (A)" and g["turns"][-1].get("over")
+        assert any(st.get("type") == "build" for t in g["turns"] for st in t.get("steps") or [])
+        g1 = json.loads(gzip.decompress(p.store.read_bytes(f"playtest/g/{rec['id']}-1.json.gz")))
+        assert g1["meta"]["players"][0]["name"] == "stub (B)"   # seats swapped in the second game
+    run(go())
+
+
+@pytest.mark.skipif(not (_bin() and _libaw_data()), reason="needs awbw-replay with MATCH_STORYBOARD (libaw) and libaw's data")
+def test_a_connect_mode_bot_plays_through_the_worker_end_to_end(tmp_path, monkeypatch):
+    """The stand-in bot on stdin/stdout behind tools/playtest-bot-worker.py (a real subprocess, polling
+    the relay's /playtest/api/bot routes): claim -> requests through the worker -> a finished report."""
+    import subprocess
+    data = _libaw_data()
+    terrain = json.loads((data / "terrain.json").read_text())
+    units = json.loads((data / "units.json").read_text())
+    co_table = json.loads((data / "cos.json").read_text())
+    m = {"Name": "Stub Field", "Author": "tests", "Terrain Map": [[42, 39, 1], [1, 1, 1], [34, 1, 34], [1, 1, 1], [47, 44, 1]], "Predeployed Units": []}
+    monkeypatch.setenv("PLAYTEST_BOT_TOKEN_STUB", BOT_TOKEN)
+    monkeypatch.setattr(pt, "MAX_DAYS", 4)
+
+    async def go():
+        async def fetch(mid):
+            return m
+        p = pt.Playtests(appmod.LocalStore(tmp_path), _bin(), fetch_map=fetch, terrain=terrain, cos=list(co_table), log=lambda *a: None)
+        reg = pb.Registry(p.store, pt.FUNDS, p.cos, pt.MAX_SIDE, pt.MAX_AREA, log=lambda *a: None)
+        p.bots, p.credits, p.budget = reg, pb.Credits(p.store), pb.Budget(p.store)
+        entry = {**ENTRY, "mode": "connect", "caps": {"at_once": 1, "per_day": 10}}
+        entry.pop("endpoint")
+        reg.upsert(entry)
+        rec, err = await p.create({"id": "operator", "login": "battle-lab-test"}, "127.0.0.1", {"map": "7", "bot": "stub", "games": 2})
+        assert err is None, err
+        runner = pb.HostedRunner(p, reg, _bin(), 0, None, pb.Tokens(), terrain, units, co_table, log=lambda *a: None)
+        relay = web.Application()
+        pb.routes(relay, reg, p.credits, worker_token=TOKEN, runner=runner)
+        async with TestServer(relay, host="127.0.0.1") as rs:
+            async with __import__("aiohttp").ClientSession() as http:
+                runner.http = runner.tokens.http = http
+                runner.port = rs.port
+                async with http.post(str(rs.make_url("/playtest/api/bot/poll?bot=stub&wait=0")), headers={"Authorization": "Bearer wrong-token-0123456789"}) as r:
+                    assert r.status == 401
+                assert await runner.tick() == []   # no worker polling yet: the bot isn't up
+                env = {**os.environ, "BATTLE_LAB_BOT_TOKEN": BOT_TOKEN}
+                w = subprocess.Popen([sys.executable, "-I", str(HERE.parent / "tools/playtest-bot-worker.py"), "--bot", "stub",
+                                      "--relay", str(rs.make_url("")).rstrip("/"), "--cmd", f"{sys.executable} -I {HERE / 'act_stub.py'} --stdio"],
+                                     env=env, stderr=subprocess.PIPE)
+                try:
+                    for _ in range(100):
+                        if runner.conn("stub").polled:
+                            break
+                        await asyncio.sleep(0.1)
+                    for _ in range(2):   # at_once 1: one game, then the other
+                        tasks = await runner.tick()
+                        assert len(tasks) == 1
+                        await asyncio.wait_for(asyncio.gather(*tasks), 120)
+                finally:
+                    w.terminate()
+                    w.wait(10)
+        done = p.get(rec["id"])
+        assert done["status"] == "done", done
+        assert done["report"]["games"] == 2 and done["report"].get("strikes") == 0
+        g = json.loads(gzip.decompress(p.store.read_bytes(f"playtest/g/{rec['id']}-0.json.gz")))
+        assert g["meta"]["calls"] > 4 and any(st.get("type") == "build" for t in g["turns"] for st in t.get("steps") or [])
+    run(go())

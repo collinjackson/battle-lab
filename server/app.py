@@ -117,6 +117,7 @@ import twitch_session  # noqa: E402
 import tournament  # noqa: E402
 import tournament_feed  # noqa: E402
 import lease  # noqa: E402
+import playtest_bots  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / "web"
@@ -1897,11 +1898,31 @@ def make_app(store=None, background=True):
     session = twitch_session.setup(app, app["market_secret"], tw_id, tw_secret, log=log)
     try:
         terrain = json.loads((LIBAW_WEB / "data/terrain.json").read_text())
-        cos = list(json.loads((LIBAW_WEB / "data/cos.json").read_text()))
+        co_table = json.loads((LIBAW_WEB / "data/cos.json").read_text())
+        unit_table = json.loads((LIBAW_WEB / "data/units.json").read_text())
+        cos = list(co_table)
     except (OSError, ValueError):
-        terrain, cos = {}, ["Andy"]
+        terrain, cos, co_table, unit_table = {}, ["Andy"], {}, {}
     app["playtest"] = playtest.Playtests(app["hub"].store, BIN, fetch_map=app["awbw"].fetch_map_info, terrain=terrain, cos=cos, log=log)
     app["playtest"].load()
+    # Outside bots, credits and the monthly compute cap (server/playtest_bots.py, docs/playtest-bots.md).
+    ptb = playtest_bots.Registry(app["hub"].store, playtest.FUNDS, app["playtest"].cos, playtest.MAX_SIDE, playtest.MAX_AREA, log=log)
+    ptb.load()
+    app["playtest"].bots = ptb
+    app["playtest"].credits = playtest_bots.Credits(app["hub"].store)
+    app["playtest"].budget = playtest_bots.Budget(app["hub"].store)
+    app["playtest_runner"] = playtest_bots.HostedRunner(app["playtest"], ptb, BIN, int(os.environ.get("PORT", "8080")), None,
+                                                        playtest_bots.Tokens(), terrain, unit_table, co_table, log=log)
+    playtest_bots.routes(app, ptb, app["playtest"].credits, worker_token=EXHIBITION_TOKEN, runner=app["playtest_runner"])
+
+    async def start_hosted(app):
+        async def run():
+            async with ClientSession(timeout=ClientTimeout(total=120)) as http:
+                runner = app["playtest_runner"]
+                runner.http = runner.tokens.http = http
+                await runner.loop()
+        app["leader"].job("playtest-hosted", run)
+    app.on_startup.append(start_hosted)
     playtest.routes(app, app["playtest"], session, worker_token=EXHIBITION_TOKEN,
                     signin_ready=lambda: bool(tw_id and tw_secret) and app["playtest"].signin_flag())
     app.router.add_get("/maps/playtest", page_file("map-playtest.html"))

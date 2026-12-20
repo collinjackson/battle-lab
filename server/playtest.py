@@ -62,6 +62,13 @@ Signed in (the session cookie, server/twitch_session.py):
 Playtest records and replays live only in the relay's private store (never a public bucket path):
 these routes are the only way to them.
 
+Outside bots, credits and the monthly compute cap: server/playtest_bots.py (docs/playtest-bots.md).
+"bot": NAME in POST /playtest/api/new names a registered hosted bot for both seats (never featured on
+the stream; played by the relay's HostedRunner, worker "hosted"); "games" may be 10 to 100 (even) for
+a user with the credits (1 a game above 8). Big runs start games only while the month's compute
+estimate is under its cap, and after every smaller playtest waiting. The report's "seats": each
+seat's win rate with a 95% (Wilson) interval, and whether the sample separates the seats.
+
 Limits: DAILY per Twitch account a UTC day (a set of more than 4 games counts as 2: cost()), IP_DAILY per address (a backstop), and at most
 QUEUE_CAP playtests waiting to start. Records: playtest/p/ID.json, replays playtest/g/ID-N.json.gz,
 day counts playtest/limits/DAY.json. Only the requester's Twitch id and login are kept.
@@ -96,7 +103,7 @@ MAX_AREA = 1000
 MAX_DAYS = 30
 RECENT = 20
 FEATURE_WAIT = 20 * 60
-CLAIM_TTL = {"offline": 200 * 60, "cloudrun": 200 * 60, "stream": 3 * 3600}   # offline: past the worker's 180-min game timeout
+CLAIM_TTL = {"offline": 200 * 60, "cloudrun": 200 * 60, "stream": 3 * 3600, "hosted": 200 * 60}   # offline: past the worker's 180-min game timeout
 TRIES = 3
 BACKEND = os.environ.get("PLAYTEST_BACKEND", "vm")
 CLOUDRUN_JOB = os.environ.get("PLAYTEST_CLOUDRUN_JOB", "projects/awbw-eval-1162/locations/us-central1/jobs/playtest-game")
@@ -118,6 +125,34 @@ def today(now=None):
 def cost(games):
     """What a playtest counts toward the daily limit: a set of more than 4 games counts as 2."""
     return 2 if games > 4 else 1
+
+
+BIG_GAMES = tuple(range(10, 101, 2))   # with credits (server/playtest_bots.py)
+FREE_GAMES = 8
+
+
+def wilson(k, n, z=1.96):
+    """The 95% Wilson score interval of k successes in n, as (low, high)."""
+    if not n:
+        return (0.0, 1.0)
+    p = k / n
+    d = 1 + z * z / n
+    mid = (p + z * z / (2 * n)) / d
+    half = z * ((p * (1 - p) / n + z * z / (4 * n * n)) ** 0.5) / d
+    return (round(max(0.0, mid - half), 3), round(min(1.0, mid + half), 3))
+
+
+def seats_of(wins, n):
+    """Each seat's win rate over the games, with a 95% interval, and whether the sample separates
+    the seats: the first seat's share of the decided games has an interval that leaves out 50%."""
+    out = {}
+    for k in ("1", "2"):
+        lo, hi = wilson(wins[k], n)
+        out[k] = {"wins": wins[k], "rate": round(wins[k] / n, 3) if n else 0.0, "lo": lo, "hi": hi}
+    decided = wins["1"] + wins["2"]
+    lo, hi = wilson(wins["1"], decided)
+    return {**out, "draws": wins["draw"], "decided": decided, "first_share": [lo, hi],
+            "separates": bool(decided) and (lo > 0.5 or hi < 0.5)}
 
 
 def map_id_of(text):
@@ -181,7 +216,9 @@ def game_stats(doc, kinds):
                 allp = sum(1 for o, tid in owners.values() if str(o) == pid and kinds.get(tid) not in (None, "PipeSeam", "Missile"))
                 row[pid] = [allp, props * fpp]
             series[day] = row
+    meta = doc.get("meta") or {}
     return {"winner": winners[0] if len(winners) == 1 else None, "day": last.get("day") or last["start"].get("day"),
+            **({"strikes": int(meta["strikes"])} if isinstance(meta.get("strikes"), int) else {}),
             "reason": str(over.get("message") or "")[:120] or None,
             "series": {str(d): r for d, r in sorted(series.items())},
             "captures": [[x, y, n, owners_tid(prev, (x, y))] for (x, y), n in sorted(caps.items())]}
@@ -226,6 +263,7 @@ def summary_of(rec):
     return {"id": rec["id"], "created": rec.get("created") or 0, "status": rec.get("status"), "games": rec.get("games"),
             "map": {"id": m.get("id"), "name": m.get("name"), "author": m.get("author")}, "cos": rec.get("cos"),
             "rules": rules_of(rec), "visibility": visibility_of(rec), "by": (rec.get("by") or {}).get("login"),
+            "bot": (rec.get("bot") or {}).get("name"),
             "twitch_id": str((rec.get("by") or {}).get("twitch_id"))}
 
 
@@ -281,7 +319,9 @@ def report(rec, terrain_names=None):
     ranked = sorted(caps.items(), key=lambda kv: (-kv[1][0], kv[0]))
     name = lambda tid: terrain_names.get(tid) if terrain_names else tid
     n = len(done)
+    strikes = [s["stats"]["strikes"] for s in done if "strikes" in s["stats"]]
     return {"games": n, "wins": wins, "first_player_wins": wins["1"], "first_player_rate": round(wins["1"] / n, 3),
+            "seats": seats_of(wins, n), **({"strikes": sum(strikes)} if strikes else {}),
             "avg_day": round(sum(days) / n, 1), "days": days, "series": series,
             # contested: the top 8 (older pages read it); captured: every property that changed owner.
             "contested": [{"x": x, "y": y, "captures": c, "terrain": name(tid)} for (x, y), (c, tid) in ranked[:8]],
@@ -307,6 +347,7 @@ class Playtests:
         self.map_fail = {}      # map id -> (until, message)
         self.lock = asyncio.Lock()
         self.limits = None      # (day, {"user": {id: n}, "ip": {hash: n}})
+        self.bots = self.credits = self.budget = None   # server/playtest_bots.py's Registry, Credits, Budget (optional)
 
     # store ---------------------------------------------------------------
     def load(self):
@@ -381,7 +422,9 @@ class Playtests:
         return sum(1 for r in self.recs.values() if r["status"] == "queued")
 
     def public(self, rec):
-        out = {k: rec.get(k) for k in ("id", "created", "map", "cos", "games", "status", "started", "finished", "error", "feature", "report")}
+        out = {k: rec.get(k) for k in ("id", "created", "map", "cos", "games", "status", "started", "finished", "error", "feature", "report", "bot", "credits")}
+        if out["bot"] and self.bots:
+            out["bot"] = {**out["bot"], "games": self.bots.doc["played"].get(out["bot"]["name"], 0)}
         if out["report"] and "captured" not in out["report"]:   # a report kept from before "captured": made again from the games' stats
             out["report"] = report(rec, self.tnames)
         out["rules"] = rules_of(rec)
@@ -395,6 +438,8 @@ class Playtests:
         if rec["status"] == "queued":
             ahead = [r for r in self.recs.values() if r["status"] in ("queued", "running") and r["created"] < rec["created"]]
             out["queue_place"] = len(ahead) + 1
+        if rec["status"] in ("queued", "running") and rec.get("games", 0) > FREE_GAMES and self.budget and not self.budget.open():
+            out["budget_wait"] = self.budget.public()["resets"]   # big runs wait for next month's compute
         return out
 
     # maps ----------------------------------------------------------------
@@ -437,8 +482,15 @@ class Playtests:
         games = body.get("games", 4)
         if isinstance(games, str) and games.isdigit():
             games = int(games)
-        if isinstance(games, bool) or games not in GAMES:
-            return None, (400, "A playtest is 2, 4, 6 or 8 games.")
+        big = not isinstance(games, bool) and games in BIG_GAMES and self.credits is not None
+        if isinstance(games, bool) or (games not in GAMES and not big):
+            return None, (400, "A playtest is 2, 4, 6 or 8 games" + (", or 10 to 100 (even) with credits." if self.credits else "."))
+        charge = games - FREE_GAMES if big else 0
+        if charge and self.credits.balance(user["login"]) < charge and user["id"] != "operator":
+            return None, (402, f"{games} games take {charge} credits (1 a game above {FREE_GAMES}); you have {self.credits.balance(user['login'])}.")
+        bot = body.get("bot") or None
+        if bot is not None and (not isinstance(bot, str) or not self.bots or not self.bots.get(bot)):
+            return None, (400, "No such bot.")
         n = cost(games)
         cos = body.get("cos") or ["Andy", "Andy"]
         if isinstance(cos, str):
@@ -488,10 +540,20 @@ class Playtests:
         if why:
             return None, (422, why)
         lab = unit_list(lab) if lab is not None and has_lab(m, self.kinds) else []   # only on a map with a Lab
+        entry = None
+        if bot:
+            import playtest_bots
+            entry = self.bots.get(bot)
+            why = playtest_bots.refusal(entry, {"funds": funds, "fog": fog}, (check["width"], check["height"]), cos)
+            if why:
+                return None, (422, why)
+            feature_ok = False   # the stream plays the built-in bot
         async with self.lock:
             lim = self._limits()
             if (not op and lim["user"].get(str(user["id"]), 0) + n > DAILY) or self.waiting() >= QUEUE_CAP:
                 return None, (429, "Limit reached. Try again later.")
+            if charge and user["id"] != "operator" and self.credits.spend(user["login"], charge, f"{games} games on map {mid}") is None:
+                return None, (402, f"{games} games take {charge} credits; you don't have enough.")
             lim["user"][str(user["id"])] = lim["user"].get(str(user["id"]), 0) + n
             k = self.ip_key(ip)
             lim["ip"][k] = lim["ip"].get(k, 0) + n
@@ -504,11 +566,17 @@ class Playtests:
                    "by": {"twitch_id": str(user["id"]), "login": str(user["login"])[:40]},
                    "slots": [{"n": n, "state": "pending", "by": None, "at": None, "tries": 0, "seed": secrets.randbelow(2**31)} for n in range(games)],
                    "feature": {"state": "waiting" if feature_ok else "off", "game": None}, "started": None, "finished": None, "error": None, "report": None}
+            if entry:
+                import playtest_bots
+                rec["bot"] = playtest_bots.credit_of(entry)
+            if charge and user["id"] != "operator":
+                rec["credits"] = charge
             self.recs[rec["id"]] = rec
             loop = asyncio.get_running_loop()
             await loop.run_in_executor(None, self._save, rec)
             await loop.run_in_executor(None, self.store.write, f"playtest/limits/{self.limits[0]}.json", json.dumps(lim))
-        self.log(f"playtest {rec['id']}: {rec['map']['name']} ({mid}) for {rec['by']['login']}, {games} games, {funds} funds{', fog' if fog else ''}")
+        self.log(f"playtest {rec['id']}: {rec['map']['name']} ({mid}) for {rec['by']['login']}, {games} games, {funds} funds{', fog' if fog else ''}"
+                 + (f", bot {bot}" if bot else "") + (f", {charge} credits" if charge else ""))
         return rec, None
 
     def _expire(self, now):
@@ -536,18 +604,54 @@ class Playtests:
                 return None
             return await asyncio.get_running_loop().run_in_executor(None, self._job, rec, s, s.get("by") == "stream")
 
-    async def claim(self, worker, game=None, rules=()):
+    def has_pending(self, bot=None):
+        """Whether a game of a playtest for this bot (None: the built-in one) waits to be claimed."""
+        return any((r.get("bot") or {}).get("name") == bot and any(s["state"] == "pending" for s in r["slots"])
+                   for r in self.recs.values() if r["status"] in ("queued", "running"))
+
+    async def release(self, worker):
+        """Games claimed by `worker` go back in the queue (a worker that restarted lost them)."""
+        async with self.lock:
+            for rec in list(self.recs.values()):
+                changed = False
+                for s in rec["slots"]:
+                    if s["state"] == "claimed" and s.get("by") == worker:
+                        s.update(state="pending", by=None, at=None)
+                        changed = True
+                if changed:
+                    await asyncio.get_running_loop().run_in_executor(None, self._save, rec)
+
+    def _refund(self, rec):
+        """Credits back for a big run's games that weren't played (at most what it cost)."""
+        paid = rec.get("credits") or 0
+        if not paid or rec.get("refunded") is not None or not self.credits:
+            return
+        back = min(paid, sum(1 for s in rec["slots"] if s["state"] != "done"))
+        rec["refunded"] = back
+        if back:
+            self.credits.refund((rec.get("by") or {}).get("login"), back, f"playtest {rec['id']}: {back} games not played")
+
+    async def claim(self, worker, game=None, rules=(), bot=None):
         """rules: the options the worker can play ("funds", "fog"); a playtest needing others waits for
-        a worker that can (a worker from before the options sends none and gets standard ones only)."""
+        a worker that can (a worker from before the options sends none and gets standard ones only).
+        bot: the hosted bot the worker plays (worker "hosted"); every other worker plays the built-in
+        bot, and gets only playtests without one. Big runs come after every smaller playtest, and
+        wait while the month's compute estimate is past its cap."""
         if worker == "offline" and self.backend == "cloudrun":
             return None   # this relay runs the offline games on Cloud Run (CloudRunner)
         async with self.lock:
             now = int(self.clock())
             self._expire(now)
-            order = sorted((r for r in self.recs.values() if r["status"] in ("queued", "running")), key=lambda r: r["created"])
+            order = sorted((r for r in self.recs.values() if r["status"] in ("queued", "running")),
+                           key=lambda r: (r.get("games", 0) > FREE_GAMES, r["created"]))
+            budget_open = self.budget.open() if self.budget else True
             pick = None
             for rec in order:
                 if not needs(rec) <= set(rules or ()):
+                    continue
+                if (rec.get("bot") or {}).get("name") != bot:
+                    continue
+                if rec.get("games", 0) > FREE_GAMES and not budget_open:
                     continue
                 for s in rec["slots"]:
                     if s["state"] != "pending":
@@ -573,6 +677,8 @@ class Playtests:
                 rec["feature"]["state"] = "offline"
             if rec["status"] == "queued":
                 rec.update(status="running", started=now)
+            if self.budget:
+                await asyncio.get_running_loop().run_in_executor(None, self.budget.charge, worker)
             job = await asyncio.get_running_loop().run_in_executor(None, self._job, rec, s, worker == "stream")
             await asyncio.get_running_loop().run_in_executor(None, self._save, rec)
         self.log(f"playtest {rec['id']}: game {s['n']} to {worker}")
@@ -582,6 +688,7 @@ class Playtests:
         if all(s["state"] in ("done", "failed") for s in rec["slots"]):
             ok = [s for s in rec["slots"] if s["state"] == "done"]
             rec.update(status="done" if ok else "failed", finished=int(self.clock()), report=report(rec, self.tnames))
+            self._refund(rec)
             if len(ok) < len(rec["slots"]):
                 rec["error"] = f"{len(rec['slots']) - len(ok)} of {len(rec['slots'])} games couldn't be played."
             if rec["feature"]["state"] == "live":
@@ -654,6 +761,7 @@ class Playtests:
                 if s["state"] in ("pending", "claimed"):
                     s.update(state="cancelled", by=None, at=None)
             rec.update(status="cancelled", finished=int(self.clock()))
+            self._refund(rec)
             if rec["feature"]["state"] in ("waiting", "live"):
                 rec["feature"]["state"] = "offline"
             await asyncio.get_running_loop().run_in_executor(None, self._save, rec)
@@ -758,7 +866,10 @@ def routes(app, pt, session, worker_token=None, signin_ready=lambda: False):
                       "left_today": pt.left_today(u["id"]) if u else None, "daily": DAILY,
                       "waiting": pt.waiting(), "cap": QUEUE_CAP, "cos": pt.cos, "games": list(GAMES), "game_minutes": GAME_MINUTES, "lanes": LANES, "funds": list(FUNDS),
                       "units": list(UNITS), "default_bans": DEFAULT_BANS, "default_lab": DEFAULT_LAB,
-                      "caveat": CAVEAT})
+                      "caveat": CAVEAT,
+                      **({"credits": pt.credits.balance(u["login"]) if u else None, "big_games": list(BIG_GAMES), "free_games": FREE_GAMES}
+                         if pt.credits else {}),
+                      **({"budget": pt.budget.public()} if pt.budget else {})})
 
     async def new(r):
         u = session(r)
@@ -793,7 +904,8 @@ def routes(app, pt, session, worker_token=None, signin_ready=lambda: False):
         except ValueError as e:
             return _json({"error": str(e)}, 502)
         return _json({"id": mid, "name": str(m.get("Name") or "")[:80], "author": str(m.get("Author") or "")[:40] or None,
-                      "lab": has_lab(m, pt.kinds)})
+                      "lab": has_lab(m, pt.kinds), "width": len(m.get("Terrain Map") or []),
+                      "height": max((len(c) for c in m.get("Terrain Map") or []), default=0)})
 
     async def recent(r):
         return _json({"playtests": pt.recent()})

@@ -51,6 +51,14 @@ The site has three sections.
 Settings (the gear) change the board's art, theme, sound and move arrows. More on every page:
 [docs/pages.md](docs/pages.md).
 
+## For bot authors: your bot in map playtests
+
+Map playtests can be played by your bot instead of the built-in one, with you credited on every
+report. Run [`tools/playtest-bot-worker.py`](tools/playtest-bot-worker.py) on your own machine (no
+server or open port: [docs/playtest-bot-worker.md](docs/playtest-bot-worker.md)), or host an act v1
+HTTPS endpoint. Operator side, credits for 100-game runs and the compute cap:
+[docs/playtest-bots.md](docs/playtest-bots.md).
+
 ## For bot authors: betting from a bot or an agent
 
 - **A key:** sign in with Twitch on the Arena page, open **Bet → API → Make a key**, and give the

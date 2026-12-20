@@ -138,6 +138,9 @@ done
 # every game of a set at once), or PLAYTEST_BACKEND=vm PLAYTEST_LANES=2 for the bot VM's worker (2 at once).
 # PLAYTEST_GAME_MINUTES: how long a set takes there once started, for the form (Cloud Run: the longest game,
 # 21 min in the 4-game test 778b73ce88; the VM: 15 a game, two at a time).
+# Outside bots in playtests (server/playtest_bots.py): their tokens are read at run time from Secret Manager
+# in this project (playtest-bot-NAME, docs/playtest-bots.md); PLAYTEST_MONTHLY_USD caps big runs' compute.
+ENVS+=("PLAYTEST_BOT_SECRET_PROJECT=$P" "PLAYTEST_MONTHLY_USD=${PLAYTEST_MONTHLY_USD:-30}")
 ENVS+=("PLAYTEST_BACKEND=${PLAYTEST_BACKEND:-cloudrun}" "PLAYTEST_LANES=${PLAYTEST_LANES:-8}" "PLAYTEST_GAME_MINUTES=${PLAYTEST_GAME_MINUTES:-20}")
 if (( ${#SECRETS[@]} )); then SECRETS=(--set-secrets "${(j:,:)SECRETS}"); fi
 # Build with BuildKit + registry layer caches (cloudbuild.yaml), then deploy the image. awbw-replay

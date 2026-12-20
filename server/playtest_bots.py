@@ -1,0 +1,826 @@
+"""Outside bots in map playtests (docs/playtest-bots.md), credits for bigger runs, and the monthly
+compute cap. server/playtest.py keeps the queue and the report; this module adds:
+
+Registry (store playtest/bots.json, written only by the operator):
+  {"bots": {NAME: {"name", "author", "link", "endpoint", "version", "enabled", "think_ms",
+                    "reply": "act", "token_secret",
+                    "rules": {"max_side", "max_area", "fog", "funds": [..], "cos": [..] | null},
+                    "caps": {"at_once", "per_day"}}},
+   "usage": {"day": "YYYY-MM-DD", "games": {NAME: n}}, "played": {NAME: games finished}}
+  A playtest may name a registered bot ("bot": NAME in POST /playtest/api/new); both seats are that
+  bot (mirrored, as with the built-in one). Only playtests inside the bot's rules are accepted, and the
+  page offers a bot only for those. The bot's bearer token is in Secret Manager (`token_secret`, in
+  the relay's project, PLAYTEST_BOT_SECRET_PROJECT) and is read by the relay at run time, never kept in
+  the store, the repo, the page or a log. PLAYTEST_BOT_TOKEN_<NAME> (upper case, - as _) overrides it
+  (local runs and tests).
+
+HostedRunner (the relay itself, on the lease holder): claims a hosted-bot game when the bot is under
+its caps and its GET /health answers, then runs libaw's referee (`awbw-replay --match`) with both
+seats as HTTP agents on this relay's own loopback (POST /playtest/hosted/KEY/act, KEY a random secret
+per game). Each request is turned into act v1 (libaw-arena docs/act-v1.md) and sent to the bot's
+ENDPOINT/act with its token; the reply goes back to the referee, which checks it against the legal
+actions of the seat's view. As in act v1: an illegal action, an error status, a reply that isn't an
+action or no reply within think_ms + GRACE_S ends the bot's turn and counts as a strike; the game goes
+on. MAX_ERRORS failed calls in a row (the bot is down) stop the game, which goes back in the queue
+(playtest.TRIES). Waiting on the bot costs no CPU: the referee blocks on a socket and the relay awaits.
+
+Credits (store playtest/credits.json, keyed by Twitch login, lower case): granted by the operator only
+(POST /playtest/admin/credits, the worker token), never bought. A playtest of up to FREE_GAMES games
+costs nothing; BIG_GAMES (10 to 100) cost 1 credit a game above FREE_GAMES, taken when it's asked for
+and given back for games that couldn't be played.
+
+Compute (store playtest/compute/YYYY-MM.json): every game claimed adds its backend's estimated cost
+(GAME_USD). Once the month's estimate reaches PLAYTEST_MONTHLY_USD (default 30), big runs wait in the
+queue until the month (UTC) rolls over; runs of FREE_GAMES or fewer go on as before.
+
+Operator routes (bearer EXHIBITION_TOKEN, as playtest.py's worker routes):
+  GET    /playtest/admin/bots                 the registry, every field
+  POST   /playtest/admin/bots                 an entry (above) to add or replace -> {"ok", "bot"}
+  DELETE /playtest/admin/bots?name=NAME        remove it (its finished playtests keep their credit)
+  GET    /playtest/admin/credits[?login=L]     balances
+  POST   /playtest/admin/credits              {"login", "add": n, "note"} -> {"ok", "login", "balance"}
+Public:
+  GET    /playtest/api/bots                   {"bots": [{name, author, link, version, rules, caps, games, up}]}
+"""
+import asyncio, gzip, hmac, json, os, re, secrets, tempfile, time
+from datetime import datetime, timezone
+from pathlib import Path
+
+from aiohttp import ClientSession, ClientTimeout, web
+
+FREE_GAMES = 8
+BIG_GAMES = tuple(range(10, 101, 2))   # mirrored pairs: an even number of games
+MONTHLY_USD = float(os.environ.get("PLAYTEST_MONTHLY_USD", "30"))
+# A game's estimated compute cost by who plays it: a Cloud Run task (2 vCPU, 1 GiB, ~20 min at
+# us-central1's list price), the relay itself (already running: the referee's CPU only), the bot VM
+# and the stream (already paid for).
+GAME_USD = {"cloudrun": float(os.environ.get("PLAYTEST_GAME_USD_CLOUDRUN", "0.05")),
+            "hosted": float(os.environ.get("PLAYTEST_GAME_USD_HOSTED", "0.002")),
+            "offline": 0.0, "stream": 0.0}
+NAME = re.compile(r"^[a-z0-9][a-z0-9-]{1,30}$")
+LOGIN = re.compile(r"^[a-z0-9_]{1,40}$")
+GRACE_S = 5             # past think_ms before an answer counts as late
+MAX_ERRORS = 10         # failed calls in a row (not illegal moves) that stop a game: the bot is down
+GAME_TIMEOUT_S = 180 * 60
+PROGRESS_S = 60
+HEALTH_TTL = 60
+MAX_BODY = 8 << 20
+MAX_REPLY = 1 << 20
+CREDIT_LOG = 20
+STAR = 90000            # AWBW's power meter per star (data/cos.json PowerStars)
+INCOME = {"HQ", "City", "Base", "Airport", "Port"}
+FACTORIES = {"Base", "Airport", "Port"}
+
+
+async def read_capped(stream, cap):
+    """A body read to its end, or at most cap + 1 bytes (so a caller can tell it's too big)."""
+    buf = bytearray()
+    while len(buf) <= cap:
+        chunk = await stream.read(65536)
+        if not chunk:
+            break
+        buf += chunk
+    return bytes(buf)
+
+
+def today(now):
+    return datetime.fromtimestamp(now, timezone.utc).strftime("%Y-%m-%d")
+
+
+def month(now):
+    return datetime.fromtimestamp(now, timezone.utc).strftime("%Y-%m")
+
+
+def credit_cost(games):
+    """Credits a playtest of `games` games costs."""
+    return max(0, int(games) - FREE_GAMES)
+
+
+# ---------- the registry ----------
+
+def _int(v, lo, hi, default):
+    if v is None:
+        return default
+    if isinstance(v, bool) or not isinstance(v, int) or not lo <= v <= hi:
+        raise ValueError(f"a whole number from {lo} to {hi}")
+    return v
+
+
+def clean_entry(e, funds_all, cos_all, max_side, max_area, allow_http=False):
+    """A registry entry, checked and filled in (ValueError with what's wrong)."""
+    if not isinstance(e, dict):
+        raise ValueError("an entry is a JSON object")
+    name = str(e.get("name") or "")
+    if not NAME.match(name):
+        raise ValueError("name: 2 to 31 of a-z, 0-9 and -, starting with a letter or digit")
+    mode = e.get("mode", "hosted")
+    if mode not in ("hosted", "connect"):
+        raise ValueError('mode: "hosted" (an https endpoint) or "connect" (the author runs tools/playtest-bot-worker.py)')
+    ep = str(e.get("endpoint") or "").rstrip("/")
+    if mode == "connect":
+        ep = None
+    elif not (ep.startswith("https://") or (allow_http and ep.startswith("http://"))) or len(ep) > 300:
+        raise ValueError("endpoint: an https:// URL (its /act and /health are called)")
+    link = str(e.get("link") or "")
+    if link and not (link.startswith("https://") and len(link) <= 300):
+        raise ValueError("link: an https:// URL")
+    author = str(e.get("author") or "").strip()[:60]
+    if not author:
+        raise ValueError("author: who made the bot (shown on every report)")
+    reply = e.get("reply", "act")
+    if reply != "act":
+        # The extension point for an AWBW-shaped reply (parse_reply): its format waits for the first
+        # bot author who wants it.
+        raise ValueError('reply: only "act" (act v1 actions) for now; an AWBW-shaped reply waits for its first author')
+    r = e.get("rules") or {}
+    if not isinstance(r, dict):
+        raise ValueError("rules: an object")
+    funds = r.get("funds", [1000])
+    if not (isinstance(funds, list) and funds and all(f in funds_all for f in funds)):
+        raise ValueError(f"rules.funds: some of {list(funds_all)}")
+    cos = r.get("cos")
+    if cos is not None and not (isinstance(cos, list) and cos and all(c in cos_all for c in cos)):
+        raise ValueError("rules.cos: CO names from the playtest list, or null for every CO")
+    if not isinstance(r.get("fog", False), bool):
+        raise ValueError("rules.fog: true or false")
+    c = e.get("caps") or {}
+    if not isinstance(c, dict):
+        raise ValueError("caps: an object")
+    try:
+        rules = {"max_side": _int(r.get("max_side"), 5, max_side, max_side), "max_area": _int(r.get("max_area"), 25, max_area, max_area),
+                 "fog": r.get("fog", False), "funds": sorted(funds), "cos": cos}
+        caps = {"at_once": _int(c.get("at_once"), 1, 8, 1), "per_day": _int(c.get("per_day"), 1, 1000, 20)}
+        think = _int(e.get("think_ms"), 100, 60000, 10000)
+    except ValueError as x:
+        raise ValueError(f"rules, caps and think_ms: {x}")
+    secret = str(e.get("token_secret") or f"playtest-bot-{name}")
+    if not re.match(r"^[A-Za-z0-9_-]{1,255}$", secret):
+        raise ValueError("token_secret: a Secret Manager secret name")
+    return {"name": name, "author": author, "link": link or None, "mode": mode, "endpoint": ep, "version": str(e.get("version") or "")[:40] or None,
+            "enabled": e.get("enabled", True) is not False, "think_ms": think, "reply": "act", "token_secret": secret,
+            "rules": rules, "caps": caps}
+
+
+def refusal(entry, rules, size, cos):
+    """Why this bot can't play this playtest (a sentence), or None. rules: playtest.rules_of's;
+    size: (width, height); cos: the two COs."""
+    if not entry.get("enabled"):
+        return f"{entry['name']} isn't taking playtests right now."
+    r = entry["rules"]
+    w, h = size
+    if max(w, h) > r["max_side"] or w * h > r["max_area"]:
+        return f"{entry['name']} plays maps up to {r['max_side']} a side and {r['max_area']:,} tiles; this one is {w}x{h}."
+    if rules.get("fog") and not r["fog"]:
+        return f"{entry['name']} doesn't play fog."
+    if rules.get("funds", 1000) not in r["funds"]:
+        return f"{entry['name']} plays with funds of " + ", ".join(f"{f:,}" for f in r["funds"]) + "."
+    if r["cos"] is not None and any(c not in r["cos"] for c in cos):
+        return f"{entry['name']} plays " + ", ".join(r["cos"]) + "."
+    return None
+
+
+def credit_of(entry):
+    """What a playtest keeps of the bot that played it (its report's credit)."""
+    return {k: entry.get(k) for k in ("name", "author", "link", "version")}
+
+
+class Registry:
+    def __init__(self, store, funds_all, cos_all, max_side, max_area, clock=time.time, log=print, allow_http=None):
+        self.store, self.clock, self.log = store, clock, log
+        self.funds_all, self.cos_all, self.max_side, self.max_area = funds_all, cos_all, max_side, max_area
+        self.allow_http = os.environ.get("PLAYTEST_BOTS_ALLOW_HTTP") == "1" if allow_http is None else allow_http
+        self.doc = {"bots": {}, "usage": {}, "played": {}}
+        self.health = {}   # name -> (checked at, up)
+
+    def load(self):
+        try:
+            d = json.loads(self.store.read("playtest/bots.json") or "null")
+        except ValueError:
+            d = None
+        if isinstance(d, dict):
+            self.doc = {"bots": d.get("bots") or {}, "usage": d.get("usage") or {}, "played": d.get("played") or {}}
+
+    def save(self):
+        self.store.write("playtest/bots.json", json.dumps(self.doc))
+
+    def get(self, name):
+        return self.doc["bots"].get(str(name or ""))
+
+    def upsert(self, e):
+        entry = clean_entry(e, self.funds_all, self.cos_all, self.max_side, self.max_area, self.allow_http)
+        self.doc["bots"][entry["name"]] = entry
+        self.save()
+        self.log(f"playtest bots: {entry['name']} registered ({entry['author']})")
+        return entry
+
+    def remove(self, name):
+        if self.doc["bots"].pop(name, None) is None:
+            return False
+        self.save()
+        return True
+
+    def used_today(self, name):
+        u = self.doc["usage"]
+        return (u.get("games") or {}).get(name, 0) if u.get("day") == today(self.clock()) else 0
+
+    def count_game(self, name):
+        d = today(self.clock())
+        if self.doc["usage"].get("day") != d:
+            self.doc["usage"] = {"day": d, "games": {}}
+        g = self.doc["usage"]["games"]
+        g[name] = g.get(name, 0) + 1
+        self.save()
+
+    def count_played(self, name):
+        self.doc["played"][name] = self.doc["played"].get(name, 0) + 1
+        self.save()
+
+    def public(self):
+        out = []
+        for e in sorted(self.doc["bots"].values(), key=lambda e: e["name"]):
+            if not e.get("enabled"):
+                continue
+            h = self.health.get(e["name"])
+            out.append({**credit_of(e), "rules": e["rules"], "caps": e["caps"], "games": self.doc["played"].get(e["name"], 0),
+                        "up": h[1] if h else None})
+        return out
+
+
+# ---------- tokens ----------
+
+class Tokens:
+    """A bot's bearer token: env PLAYTEST_BOT_TOKEN_<NAME>, else Secret Manager (the relay's own
+    service account, from the metadata server), kept in memory for TTL seconds."""
+    TTL = 600
+
+    def __init__(self, http=None, project=None, env=None, clock=time.time):
+        self.http, self.env, self.clock = http, os.environ if env is None else env, clock
+        self.project = project or os.environ.get("PLAYTEST_BOT_SECRET_PROJECT") or os.environ.get("GOOGLE_CLOUD_PROJECT") or "comtower"
+        self.cache = {}
+
+    async def get(self, entry):
+        v = self.env.get("PLAYTEST_BOT_TOKEN_" + entry["name"].upper().replace("-", "_"), "").strip()
+        if v:
+            return v
+        hit = self.cache.get(entry["token_secret"])
+        if hit and self.clock() - hit[0] < self.TTL:
+            return hit[1]
+        if not self.http:
+            return None
+        try:
+            async with self.http.get("http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token",
+                                     headers={"Metadata-Flavor": "Google"}) as r:
+                access = (await r.json())["access_token"]
+            url = f"https://secretmanager.googleapis.com/v1/projects/{self.project}/secrets/{entry['token_secret']}/versions/latest:access"
+            async with self.http.get(url, headers={"Authorization": f"Bearer {access}"}) as r:
+                if r.status != 200:
+                    return None
+                import base64
+                tok = base64.b64decode((await r.json())["payload"]["data"]).decode().strip()
+        except Exception:
+            return None
+        if len(tok) < 16:
+            return None
+        self.cache[entry["token_secret"]] = (self.clock(), tok)
+        return tok
+
+
+# ---------- credits and the monthly cap ----------
+
+class Credits:
+    def __init__(self, store, clock=time.time):
+        self.store, self.clock = store, clock
+
+    def _doc(self):
+        try:
+            d = json.loads(self.store.read("playtest/credits.json") or "null")
+        except ValueError:
+            d = None
+        return d if isinstance(d, dict) else {}
+
+    def balance(self, login):
+        return int((self._doc().get(str(login or "").lower()) or {}).get("balance", 0))
+
+    def all(self):
+        return self._doc()
+
+    def _change(self, login, n, kind, note=""):
+        login = str(login or "").lower()
+        d = self._doc()
+        a = d.setdefault(login, {"balance": 0, "granted": 0, "spent": 0, "log": []})
+        if n < 0 and a["balance"] + n < 0:
+            return None
+        a["balance"] += n
+        if kind == "grant":
+            a["granted"] += n
+        elif kind == "spend":
+            a["spent"] -= n
+        elif kind == "refund":
+            a["spent"] -= n
+        a["log"] = (a.get("log") or [])[-(CREDIT_LOG - 1):] + [{"at": int(self.clock()), "n": n, "kind": kind, "note": str(note)[:80]}]
+        self.store.write("playtest/credits.json", json.dumps(d))
+        return a["balance"]
+
+    def grant(self, login, n, note=""):
+        return self._change(login, n, "grant", note)
+
+    def spend(self, login, n, note=""):
+        """The new balance, or None when there aren't n credits."""
+        return self._change(login, -n, "spend", note)
+
+    def refund(self, login, n, note=""):
+        return self._change(login, n, "refund", note)
+
+
+class Budget:
+    """The month's estimated playtest compute, against MONTHLY_USD."""
+
+    def __init__(self, store, cap=None, clock=time.time):
+        self.store, self.clock = store, clock
+        self.cap = MONTHLY_USD if cap is None else cap
+        self.cache = None   # (month, doc)
+
+    def _doc(self):
+        m = month(self.clock())
+        if not self.cache or self.cache[0] != m:
+            try:
+                d = json.loads(self.store.read(f"playtest/compute/{m}.json") or "null")
+            except ValueError:
+                d = None
+            self.cache = (m, d if isinstance(d, dict) else {"usd": 0.0, "games": {}})
+        return self.cache[1]
+
+    def spent(self):
+        return round(self._doc()["usd"], 4)
+
+    def open(self):
+        """Whether big runs may start games this month."""
+        return self._doc()["usd"] < self.cap
+
+    def charge(self, worker):
+        d = self._doc()
+        d["usd"] = d["usd"] + GAME_USD.get(worker, 0.0)
+        d["games"][worker] = d["games"].get(worker, 0) + 1
+        self.store.write(f"playtest/compute/{self.cache[0]}.json", json.dumps(d))
+
+    def public(self):
+        now = datetime.fromtimestamp(self.clock(), timezone.utc)
+        nxt = datetime(now.year + (now.month == 12), now.month % 12 + 1, 1, tzinfo=timezone.utc)
+        return {"open": self.open(), "resets": int(nxt.timestamp())}
+
+
+# ---------- the start of a game, from AWBW's map_info ----------
+
+def start_turn(m, armies, cos, funds, terrain, units, co_table):
+    """The day-1 AWBW turn file of a map (AWBW's map_info: "Terrain Map"[x][y], "Predeployed
+    Units"), the format libaw's referee starts from (awbw::state_from). armies: [{"code", "country"}]
+    in turn order (`awbw-replay --map-check`); player ids 1, 2, ... in that order, each with its CO.
+    Starting funds 0, but the first player has day 1's income, as on AWBW. Predeployed units of a
+    country that isn't playing are left out (AWBW removes them), and a Base, Airport or Port one
+    stood on is haunted (libaw State::haunted)."""
+    pid = {a["code"]: i + 1 for i, a in enumerate(armies)}
+    by_name = sorted(((a["country"], a["code"]) for a in armies), key=lambda x: -len(x[0]))
+    unit_by_id = {v["id"]: (k, v) for k, v in units.items()}
+    grid = m["Terrain Map"]
+    t_cols, b_cols = [], []
+    income = {i + 1: 0 for i in range(len(armies))}
+    kinds = {}
+    for x, col in enumerate(grid):
+        tc, bc = [], []
+        for y, tid in enumerate(col):
+            tid = int(tid)
+            tc.append({"tiles_x": x, "tiles_y": y, "terrain_id": tid})
+            info = terrain.get(str(tid)) or {}
+            b = info.get("building")
+            if b:
+                kinds[(x, y)] = b
+                owner = next((pid[code] for country, code in by_name if str(info.get("name", "")).startswith(country)), None)
+                bc.append({"buildings_x": x, "buildings_y": y, "terrain_id": tid, "buildings_players_id": owner, "buildings_capture": 20})
+                if owner and b in INCOME:
+                    income[owner] += funds
+        t_cols.append(tc)
+        b_cols.append(bc)
+    units_out, haunted = [], []
+    for u in m.get("Predeployed Units") or []:
+        code, x, y = u.get("Country Code"), int(u.get("Unit X", -1)), int(u.get("Unit Y", -1))
+        if code not in pid:
+            if kinds.get((x, y)) in FACTORIES:
+                haunted.append([x, y])
+            continue
+        name, info = unit_by_id.get(int(u.get("Unit ID", 0)), (None, None))
+        if not name:
+            raise ValueError(f"unknown unit id {u.get('Unit ID')}")
+        units_out.append({"units_id": len(units_out) + 1, "units_players_id": pid[code], "units_name": name, "units_x": x, "units_y": y,
+                          "units_hit_points": int(u.get("Unit HP", 10) or 10), "units_fuel": info.get("fuel", 99), "units_ammo": info.get("ammo", 0),
+                          "units_moved": 0, "units_cargo1_units_id": 0, "units_cargo2_units_id": 0, "units_sub_dive": "N", "countries_code": code})
+    players = []
+    for i, a in enumerate(armies):
+        p, co = i + 1, cos[i % len(cos)]
+        c = co_table.get(co) or {}
+        inc = income[p] + (c.get("d2d") or {}).get("PropertyFundIncrease", 0) * (income[p] // funds if funds else 0)
+        players.append({"players_id": p, "players_team": str(p), "co_name": co, "players_order": p,
+                        "players_funds": inc if p == 1 else 0, "players_income": inc, "players_eliminated": "N",
+                        "players_co_power_on": "N", "players_co_power": 0,
+                        "players_co_max_power": (c.get("cop") or {}).get("PowerStars", 0) * STAR,
+                        "players_co_max_spower": (c.get("scop") or {}).get("PowerStars", 0) * STAR,
+                        "countries_name": a["country"], "countries_code": a["code"], "users_username": f"Player {p}"})
+    return {"day": 1, "players": [{"id": p["players_id"], "funds": p["players_funds"], "order": p["players_order"]} for p in players],
+            "gameState": {"terrain": t_cols, "buildings": b_cols, "units": units_out, "players": players, "haunted": sorted(haunted),
+                          "gameWeather": {"code": "C"}, "currentTurnPId": 1, "fog_array": ""}}
+
+
+# ---------- act v1 ----------
+
+ACTIONS = ("end_turn", "build", "power", "move")
+
+
+def act_reply(doc):
+    """An act v1 action (libaw's contract action), or None when the reply isn't one. Shape only:
+    whether it's legal is the referee's call."""
+    if not isinstance(doc, dict) or doc.get("type") not in ACTIONS:
+        return None
+    t = doc["type"]
+    if t == "build" and not (isinstance(doc.get("unit"), str) and isinstance(doc.get("at"), list)):
+        return None
+    if t == "power" and doc.get("power") not in ("Y", "S"):
+        return None
+    if t == "move" and not (isinstance(doc.get("unit_id"), int) and isinstance(doc.get("path"), list) and isinstance(doc.get("then"), dict)):
+        return None
+    keep = {"end_turn": ("type",), "build": ("type", "at", "unit"), "power": ("type", "power"), "move": ("type", "unit_id", "path", "then")}[t]
+    return {k: doc[k] for k in keep}
+
+
+# Reply formats by registry "reply". The extension point for an AWBW-shaped reply (AWBW's own action
+# records, for a bot that already produces them): add "awbw": awbw_reply(doc, view) -> act v1 action.
+# Its exact shape waits for the first bot author who wants it (docs/playtest-bots.md).
+REPLY_FORMATS = {"act": act_reply}
+
+
+def parse_reply(doc, fmt="act"):
+    f = REPLY_FORMATS.get(fmt)
+    return f(doc) if f else None
+
+
+def act_body(referee_body, game, think_ms):
+    """libaw's referee request -> act v1's body (only act v1's keys: no seeds, no agent names)."""
+    b = referee_body if isinstance(referee_body, dict) else {}
+    return {"state": b.get("state"), "game": game, "powers": bool(b.get("powers")), "dives": bool(b.get("dives")),
+            "banned": [str(x) for x in b.get("banned") or []], "think_ms": think_ms}
+
+
+class Connected:
+    """A connect-mode bot's side of the relay: requests wait in `queue` until its worker polls
+    (POST /playtest/api/bot/poll) and are answered by POST /playtest/api/bot/reply."""
+
+    def __init__(self):
+        self.queue = asyncio.Queue()
+        self.waiting = {}      # request id -> future (the act() call waiting on it)
+        self.polled = 0.0      # when the worker last asked for work
+
+
+class Game:
+    """One hosted-bot game being played: what the loopback route needs, and its counts."""
+
+    def __init__(self, entry, token, job):
+        self.entry, self.token, self.job = entry, token, job
+        self.game = f"playtest-{job['id']}-{job['n']}"
+        self.calls = self.failed = self.in_a_row = self.ms = 0
+        self.abort = None
+
+
+class HostedRunner:
+    """Plays hosted-bot playtest games on this relay (see the module's docstring)."""
+
+    def __init__(self, pt, registry, bin_path, port, http, tokens, terrain, units, co_table, log=print, max_games=None):
+        self.pt, self.reg, self.bin, self.port, self.http, self.tokens = pt, registry, bin_path, port, http, tokens
+        self.terrain, self.units, self.co_table, self.log = terrain, units, co_table, log
+        self.max = int(os.environ.get("PLAYTEST_HOSTED_MAX", "4")) if max_games is None else max_games
+        self.games = {}     # key -> Game
+        self.tasks = set()
+        self.connected = {}  # bot name -> Connected (connect mode)
+
+    def conn(self, name):
+        return self.connected.setdefault(name, Connected())
+
+    def running(self, name=None):
+        return sum(1 for g in self.games.values() if name is None or g.entry["name"] == name)
+
+    async def up(self, entry):
+        now = time.time()
+        if entry.get("mode") == "connect":   # up while its worker polls
+            ok = now - self.conn(entry["name"]).polled < HEALTH_TTL
+            self.reg.health[entry["name"]] = (now, ok)
+            return ok
+        h = self.reg.health.get(entry["name"])
+        if h and now - h[0] < HEALTH_TTL:
+            return h[1]
+        ok = False
+        try:
+            async with self.http.get(entry["endpoint"] + "/health", timeout=ClientTimeout(total=10)) as r:
+                ok = r.status == 200 and (await r.json(content_type=None) or {}).get("ok") is True
+        except Exception:
+            ok = False
+        self.reg.health[entry["name"]] = (now, ok)
+        return ok
+
+    async def tick(self):
+        """Start what may start; the started games' tasks."""
+        started = []
+        for entry in list(self.reg.doc["bots"].values()):
+            name = entry["name"]
+            while (entry.get("enabled") and self.running() < self.max and self.running(name) < entry["caps"]["at_once"]
+                   and self.reg.used_today(name) < entry["caps"]["per_day"] and self.pt.has_pending(bot=name)):
+                if not await self.up(entry):
+                    break
+                token = await self.tokens.get(entry) if entry.get("mode") != "connect" else "-"
+                if not token:
+                    self.log(f"playtest bots: {name} has no token (secret {entry['token_secret']})")
+                    break
+                job = await self.pt.claim("hosted", rules=("funds", "fog", "units"), bot=name)
+                if not job:
+                    break
+                self.reg.count_game(name)
+                key = secrets.token_urlsafe(18)
+                self.games[key] = Game(entry, token, job)   # counted at once, for the caps above
+                t = asyncio.ensure_future(self.play(key))
+                self.tasks.add(t)
+                t.add_done_callback(self.tasks.discard)
+                started.append(t)
+        return started
+
+    async def loop(self, every=15):
+        await self.pt.release("hosted")   # games this relay was playing before it restarted
+        while True:
+            try:
+                await self.tick()
+            except Exception as e:
+                self.log(f"playtest bots: tick: {type(e).__name__}: {str(e)[:200]}")
+            await asyncio.sleep(every)
+
+    # the loopback route ---------------------------------------------------
+    async def act(self, r):
+        g = self.games.get(r.match_info["key"])
+        if not g or r.remote not in ("127.0.0.1", "::1"):
+            raise web.HTTPNotFound()
+        try:
+            body = json.loads(await read_capped(r.content, MAX_BODY))
+        except ValueError:
+            return web.json_response({"error": "bad request"}, status=400)
+        e = g.entry
+        t0 = time.monotonic()
+        ask = self._ask_worker if e.get("mode") == "connect" else self._ask_http
+        action, why = await ask(e, g, act_body(body, g.game, e["think_ms"]))
+        g.calls += 1
+        g.ms += int((time.monotonic() - t0) * 1000)
+        if action is None:
+            g.failed += 1
+            if why != "not an action":
+                g.in_a_row += 1
+                if g.in_a_row >= MAX_ERRORS:
+                    g.abort = f"{e['name']}: {MAX_ERRORS} calls in a row failed ({why})"
+            return web.json_response({"error": why}, status=502)   # the referee ends the turn: a strike
+        g.in_a_row = 0
+        return web.json_response(action)
+
+    async def _ask_http(self, e, g, body):
+        """A hosted request: ENDPOINT/act with the bot's token, answered within think_ms + GRACE_S."""
+        try:
+            async with self.http.post(e["endpoint"] + "/act", data=json.dumps(body),
+                                      timeout=ClientTimeout(total=e["think_ms"] / 1000 + GRACE_S),
+                                      headers={"Authorization": f"Bearer {g.token}", "Content-Type": "application/json"}) as resp:
+                raw = await read_capped(resp.content, MAX_REPLY)
+                if resp.status != 200:
+                    return None, f"status {resp.status}"
+                if len(raw) > MAX_REPLY:
+                    return None, "reply too large"
+                try:
+                    action = parse_reply(json.loads(raw), e.get("reply", "act"))
+                except ValueError:
+                    action = None
+                return action, None if action else "not an action"
+        except asyncio.TimeoutError:
+            return None, "no answer in time"
+        except Exception:   # unreachable: never the exception text (it may hold the URL)
+            return None, "unreachable"
+
+    async def _ask_worker(self, e, g, body):
+        """A connect-mode request: queued for the bot's worker, answered within think_ms + GRACE_S."""
+        c = self.conn(e["name"])
+        rid = secrets.token_hex(8)
+        fut = asyncio.get_running_loop().create_future()
+        c.waiting[rid] = fut
+        await c.queue.put((rid, body, time.monotonic() + e["think_ms"] / 1000 + GRACE_S))
+        try:
+            reply = await asyncio.wait_for(fut, e["think_ms"] / 1000 + GRACE_S)
+        except asyncio.TimeoutError:
+            return None, ("no answer in time" if time.monotonic() - c.polled < HEALTH_TTL else "unreachable")
+        finally:
+            c.waiting.pop(rid, None)
+        if not isinstance(reply, dict) or "action" not in reply:
+            return None, "not an action"   # the worker's bot failed or answered nothing
+        action = parse_reply(reply["action"], e.get("reply", "act"))
+        return action, None if action else "not an action"
+
+    async def poll(self, entry, wait):
+        """The next request for this bot's worker, or None after `wait` seconds."""
+        c = self.conn(entry["name"])
+        c.polled = time.time()
+        end = time.monotonic() + wait
+        while True:
+            left = end - time.monotonic()
+            if left <= 0:
+                return None
+            try:
+                rid, body, deadline = await asyncio.wait_for(c.queue.get(), left)
+            except asyncio.TimeoutError:
+                c.polled = time.time()
+                return None
+            if rid in c.waiting and not c.waiting[rid].done() and deadline > time.monotonic():
+                c.polled = time.time()
+                return {"id": rid, **body, "deadline_ms": int((deadline - time.monotonic() - GRACE_S) * 1000)}
+
+    def answer(self, entry, rid, doc):
+        fut = self.conn(entry["name"]).waiting.get(rid)
+        if not fut or fut.done():
+            return False
+        fut.set_result(doc)
+        return True
+
+    # one game -------------------------------------------------------------
+    def _doc(self, path, g, live, result=None):
+        turns = []
+        try:
+            with open(path) as f:
+                for line in f:
+                    if line.strip():
+                        turns.append(json.loads(line))
+        except (OSError, ValueError):
+            pass
+        if not turns:
+            return None
+        if not live and len(turns) > 1 and turns[-1].get("over") and not turns[-1].get("steps"):
+            over = turns.pop()["over"]   # the day limit: the result goes on the last turn played
+            turns[-1]["over"] = over
+        last = turns[-1]
+        names = last.get("names") or {}
+        players = [{"id": p.get("id"), "name": names.get(str(p.get("id"))), "co": p.get("co"), "team": str(p.get("team") or p.get("id"))}
+                   for p in (last.get("start") or {}).get("players") or []]
+        e = g.entry
+        meta = {"game": g.game, "map": g.job.get("name"), "players": players, "day": last.get("day"), "over": bool(last.get("over")),
+                "live": live, "playtest": g.job["id"], "playtest_game": g.job["n"], "bot": credit_of(e),
+                "calls": g.calls, "strikes": g.failed + sum((result or {}).get("illegal") or [0]),
+                "ms_mean": round(g.ms / g.calls) if g.calls else 0}
+        return {"format": "libaw-game", "turns": turns, "meta": meta}
+
+    async def play(self, key):
+        g = self.games[key]
+        job, entry = g.job, g.entry
+        pid, n = job["id"], job["n"]
+        tmp = tempfile.mkdtemp(prefix="playtest-hosted-")
+        start, sb = os.path.join(tmp, "start.json"), os.path.join(tmp, "game.jsonl")
+        proc = None
+        try:
+            rec = self.pt.get(pid) or {}
+            armies = (rec.get("map") or {}).get("armies") or []
+            with open(start, "w") as f:
+                json.dump(start_turn(job["map"], armies, job["cos"], job.get("funds", 1000), self.terrain, self.units, self.co_table), f)
+            url = f"http://127.0.0.1:{self.port}/playtest/hosted/{key}"
+            a, b = f"{entry['name']} (A)", f"{entry['name']} (B)"
+            seats = [f"{url}#{b}", f"{url}#{a}"] if job.get("swap") else [f"{url}#{a}", f"{url}#{b}"]
+            env = {**os.environ, "MATCH_POWERS": "1", "MATCH_DIVES": "1", "MATCH_BANS": ",".join(job.get("banned") or []),
+                   "MATCH_LAB_UNITS": ",".join(job.get("lab_units") or []), "MATCH_STORYBOARD": sb,
+                   "MATCH_HTTP_TIMEOUT": str(int(entry["think_ms"] / 1000 + GRACE_S + 10))}
+            env.pop("MATCH_FOG", None)
+            if job.get("fog"):
+                env["MATCH_FOG"] = "1"
+            proc = await asyncio.create_subprocess_exec(self.bin, "--match", start, *seats, "1", str(job.get("max_days", 30)), str(job["seed"]),
+                                                        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, env=env)
+            out_task = asyncio.ensure_future(proc.communicate())
+            t0, last_progress = time.monotonic(), time.monotonic()
+            while not out_task.done():
+                await asyncio.wait([out_task], timeout=2)
+                if g.abort or time.monotonic() - t0 > GAME_TIMEOUT_S:
+                    proc.kill()
+                    await out_task
+                    raise RuntimeError(g.abort or "the game took too long")
+                if time.monotonic() - last_progress > PROGRESS_S:
+                    last_progress = time.monotonic()
+                    doc = self._doc(sb, g, live=True)
+                    if doc:
+                        await self.pt.progress(pid, n, gzip.compress(json.dumps(doc, separators=(",", ":")).encode(), 6))
+            stdout, stderr = out_task.result()
+            if proc.returncode != 0:
+                raise RuntimeError(f"referee exit {proc.returncode}: {stderr.decode(errors='replace')[-200:]}")
+            lines = [x for x in stdout.decode().splitlines() if x.strip().startswith("{")]
+            result = json.loads(lines[-1]) if lines else {}
+            doc = self._doc(sb, g, live=False, result=result)
+            if not doc:
+                raise RuntimeError("the referee wrote no turns")
+            ok, msg = await self.pt.result(pid, n, gzip.compress(json.dumps(doc, separators=(",", ":")).encode(), 6))
+            if ok:
+                self.reg.count_played(entry["name"])
+            self.log(f"playtest {pid}: game {n} by {entry['name']}: {g.calls} calls, {doc['meta']['strikes']} strikes" + ("" if ok else f" ({msg})"))
+        except Exception as e:
+            self.log(f"playtest {pid}: game {n} by {entry['name']} failed: {type(e).__name__}: {str(e)[:200]}")
+            await self.pt.fail(pid, n, f"{type(e).__name__}: {str(e)[:160]}")
+        finally:
+            self.games.pop(key, None)
+            if proc and proc.returncode is None:
+                proc.kill()
+            for f in (start, sb):
+                try:
+                    os.unlink(f)
+                except OSError:
+                    pass
+            try:
+                os.rmdir(tmp)
+            except OSError:
+                pass
+
+
+# ---------- routes ----------
+
+def _json(doc, status=200):
+    return web.json_response(doc, status=status, headers={"Cache-Control": "no-store"})
+
+
+def routes(app, registry, credits, worker_token=None, runner=None):
+    def operator(r):
+        got = r.headers.get("Authorization", "")
+        return bool(worker_token) and hmac.compare_digest(got.encode(), f"Bearer {worker_token}".encode())
+
+    async def bots_public(r):
+        return _json({"bots": registry.public()})
+
+    async def bots_admin(r):
+        if not operator(r):
+            return _json({"error": "unauthorized"}, 401)
+        if r.method == "GET":
+            return _json(registry.doc)
+        if r.method == "DELETE":
+            return _json({"ok": registry.remove(r.query.get("name", ""))})
+        try:
+            body = await r.json()
+        except Exception:
+            body = None
+        try:
+            entry = await asyncio.get_running_loop().run_in_executor(None, registry.upsert, body)
+        except ValueError as e:
+            return _json({"error": str(e)}, 400)
+        return _json({"ok": True, "bot": entry})
+
+    async def credits_admin(r):
+        if not operator(r):
+            return _json({"error": "unauthorized"}, 401)
+        if r.method == "GET":
+            d = credits.all()
+            login = r.query.get("login", "").lower()
+            return _json({login: d.get(login)} if login else d)
+        try:
+            body = await r.json()
+        except Exception:
+            body = {}
+        login = str((body or {}).get("login") or "").lower().lstrip("@")
+        n = (body or {}).get("add")
+        if not LOGIN.match(login) or isinstance(n, bool) or not isinstance(n, int) or not -10000 <= n <= 10000 or n == 0:
+            return _json({"error": "login (a Twitch login) and add (a whole number, negative to take back)"}, 400)
+        bal = await asyncio.get_running_loop().run_in_executor(None, credits.grant, login, n, (body or {}).get("note") or "")
+        return _json({"ok": True, "login": login, "balance": bal})
+
+    async def worker_auth(r):
+        """The connect-mode bot named by ?bot=, if the bearer is its token."""
+        entry = registry.get(r.query.get("bot", ""))
+        if not entry or entry.get("mode") != "connect" or runner is None:
+            return None
+        tok = await runner.tokens.get(entry)
+        got = r.headers.get("Authorization", "")
+        return entry if tok and hmac.compare_digest(got.encode(), f"Bearer {tok}".encode()) else None
+
+    async def bot_poll(r):
+        entry = await worker_auth(r)
+        if not entry:
+            return _json({"error": "unauthorized"}, 401)
+        try:
+            wait = max(0.0, min(float(r.query.get("wait", "20")), 25.0))
+        except ValueError:
+            wait = 20.0
+        return _json({"request": await runner.poll(entry, wait), "enabled": bool(entry.get("enabled"))})
+
+    async def bot_reply(r):
+        entry = await worker_auth(r)
+        if not entry:
+            return _json({"error": "unauthorized"}, 401)
+        try:
+            doc = json.loads(await read_capped(r.content, MAX_REPLY))
+        except ValueError:
+            doc = None
+        ok = runner.answer(entry, r.query.get("id", ""), doc)
+        return _json({"ok": ok, **({} if ok else {"error": "no such request waiting (too late?)"})}, 200 if ok else 409)
+
+    app.router.add_get("/playtest/api/bots", bots_public)
+    app.router.add_post("/playtest/api/bot/poll", bot_poll)
+    app.router.add_post("/playtest/api/bot/reply", bot_reply)
+    app.router.add_route("*", "/playtest/admin/bots", bots_admin)
+    app.router.add_route("*", "/playtest/admin/credits", credits_admin)
+    if runner is not None:
+        app.router.add_post("/playtest/hosted/{key}/act", runner.act)

@@ -55,19 +55,21 @@ async function requestPage() {
     const out = el('button', { className: 'btn', type: 'button', textContent: 'Sign out' });
     out.onclick = async () => { await fetch('/auth/logout', { method: 'POST', credentials: 'same-origin' }); location.reload(); };
     who.replaceChildren(`Signed in as ${me.user.login} `, out);
-    $('left').textContent = `${me.left_today} of ${me.daily} left today · queue ${me.waiting}/${me.cap}`;
+    $('left').textContent = `${me.left_today} of ${me.daily} left today · queue ${me.waiting}/${me.cap}${me.credits ? ` · ${me.credits} credits` : ''}`;
     if (!me.left_today) { fs.disabled = true; note.hidden = false; note.textContent = 'No playtests left today. More at 00:00 UTC.'; }
   }
   lists(!!(me.signin_ready && me.user));
   units(me);
+  bigGames(me);
   eta(me);
+  bots(me);
   $('form').onsubmit = async (e) => {
     e.preventDefault();
     const f = new FormData(e.target);
     $('formerr').textContent = ''; $('go').disabled = true; $('go').textContent = 'Checking the map…';
     const { ok, d } = await getJSON(`${API}/new`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ map: f.get('map'), cos: [f.get('co1'), f.get('co2')], games: Number(f.get('games')), visibility: f.get('visibility') || 'public',
-        funds: Number(f.get('funds')), fog: f.get('fog') === 'on', banned: f.getAll('ban'),
+        funds: Number(f.get('funds')), fog: f.get('fog') === 'on', banned: f.getAll('ban'), ...(f.get('bot') ? { bot: f.get('bot') } : {}),
         ...($('labs').hidden ? {} : { lab_units: f.getAll('lab') }) }) });
     if (ok && d.id) { location.href = `/maps/playtest?id=${d.id}&new=1`; return; }
     $('formerr').textContent = d.error || 'Something went wrong. Try again.';
@@ -83,9 +85,54 @@ function eta(me) {
   const show = () => {
     const n = Number(sel.value), per = me.game_minutes ?? 20, lanes = me.lanes ?? 2;
     const m = Math.round((Math.ceil(n / lanes) * per) / 5) * 5;
-    $('eta').textContent = `About ${dur(m)} once it starts${n > 4 ? '; counts as two playtests' : ''}.`;
+    const credits = n > (me.free_games ?? 8) ? `; ${n - (me.free_games ?? 8)} credits` : '';
+    const wait = n > (me.free_games ?? 8) && me.budget && !me.budget.open ? `; this month's compute is used up, so it starts ${new Date(me.budget.resets * 1000).toLocaleDateString([], { month: 'short', day: 'numeric' })}` : '';
+    $('eta').textContent = `About ${dur(m)} once it starts${n > 4 ? '; counts as two playtests' : ''}${credits}${wait}.`;
   };
-  sel.onchange = show;
+  sel.addEventListener('change', show);
+  show();
+}
+
+// Big runs (10 to 100 games) for an account with credits: 1 credit a game above me.free_games.
+function bigGames(me) {
+  if (!me.credits || !me.big_games) return;
+  const sel = document.querySelector('select[name=games]'), free = me.free_games ?? 8;
+  for (const n of [10, 20, 30, 50, 100]) {
+    if (!me.big_games.includes(n)) continue;
+    sel.append(el('option', { value: n, textContent: `${n} (${n - free} credits)`, disabled: n - free > me.credits }));
+  }
+}
+
+// ---------- the bot: built-in, or a registered outside bot that takes these settings ----------
+let MAP_SIZE = null;   // [width, height] of the map entered, once looked up
+async function bots(me) {
+  const sel = document.querySelector('select[name=bot]');
+  const { ok, d } = await getJSON(`${API}/bots`);
+  const list = ok ? d.bots || [] : [];
+  if (!list.length) { sel.closest('.row').hidden = true; return; }
+  const form = $('form');
+  const why = (b) => {
+    const f = new FormData(form), r = b.rules;
+    if (b.up === false) return 'offline';
+    if (f.get('fog') === 'on' && !r.fog) return 'no fog';
+    if (!r.funds.includes(Number(f.get('funds')))) return `funds ${r.funds.map(num).join('/')}`;
+    if (r.cos && ![f.get('co1'), f.get('co2')].every((c) => r.cos.includes(c))) return 'other COs';
+    if (MAP_SIZE && (Math.max(...MAP_SIZE) > r.max_side || MAP_SIZE[0] * MAP_SIZE[1] > r.max_area)) return `maps up to ${r.max_side} a side`;
+    return '';
+  };
+  const show = () => {
+    const keep = sel.value;
+    sel.replaceChildren(el('option', { value: '', textContent: 'Built-in bot' }), ...list.map((b) => {
+      const w = why(b);
+      return el('option', { value: b.name, disabled: !!w, textContent: `${b.name} by ${b.author}${w ? ` (${w})` : ''}` });
+    }));
+    sel.value = list.some((b) => b.name === keep && !why(b)) ? keep : '';
+    const b = list.find((x) => x.name === sel.value);
+    $('bot-note').replaceChildren(...(b ? [`${b.name} by ${b.author} · ${num(b.games)} playtest game${b.games === 1 ? '' : 's'} · plays both seats`,
+      b.link ? ' · ' : '', b.link ? el('a', { href: b.link, target: '_blank', rel: 'noopener', textContent: 'about ↗' }) : ''] : []));
+  };
+  form.addEventListener('change', show);
+  document.addEventListener('playtest-map', show);
   show();
 }
 
@@ -108,6 +155,8 @@ function units(me) {
     last = m;
     const { ok, d } = await getJSON(`${API}/map?m=${encodeURIComponent(m)}`);
     if (m !== last) return;
+    MAP_SIZE = ok && d.width ? [d.width, d.height] : null;
+    document.dispatchEvent(new Event('playtest-map'));
     $('labs').hidden = !(ok && d.lab);
     $('lab-note').hidden = !!(ok && d.lab);
     $('lab-note').textContent = ok ? `${d.name || 'This map'} has no Lab.` : 'Enter a map to set them.';
@@ -306,6 +355,18 @@ function heatCard(p, caps) {
 
 function stat(k, v, s) { return el('div', { className: 'stat' }, el('div', { className: 'k', textContent: k }), el('div', { className: 'v', textContent: v }), s ? el('div', { className: 's', textContent: s }) : null); }
 
+// Big runs: each seat's win rate with its 95% interval, and whether the sample can tell the seats apart.
+function seatsCard(r, names, partial) {
+  const s = r.seats;
+  const tb = el('table', { className: 't' }, el('tr', {}, ...['Seat', 'Wins', 'Win rate', '95% interval'].map((h) => el('th', { textContent: h }))));
+  for (const [k, i] of [['1', 0], ['2', 1]]) tb.append(el('tr', {}, el('td', { textContent: names[i] }), el('td', { textContent: s[k].wins }), el('td', { textContent: pct(s[k].rate) }), el('td', { textContent: `${pct(s[k].lo)}–${pct(s[k].hi)}` })));
+  const verdict = !s.decided ? 'No game was decided, so the seats can’t be compared.'
+    : s.separates ? `${names[s.first_share[0] > 0.5 ? 0 : 1]} wins more often than chance explains: of ${s.decided} decided games, the first seat's share is ${pct(s.first_share[0])}–${pct(s.first_share[1])} (95%).`
+    : `The sample can’t separate the seats: of ${s.decided} decided games, the first seat's share is ${pct(s.first_share[0])}–${pct(s.first_share[1])} (95%), which includes 50%.`;
+  return el('div', { className: 'card', style: 'margin-top:12px' }, el('h3', { textContent: partial ? 'Seats so far' : 'Seats', style: 'margin:0 0 6px;font-size:1rem' }),
+    tb, el('p', { className: 'note', textContent: verdict + (s.draws ? ` ${s.draws} drawn.` : '') }));
+}
+
 function render(p) {
   const out = $('result');
   out.hidden = false;
@@ -317,12 +378,15 @@ function render(p) {
     el('p', { className: 'lead' }, `${p.map?.author ? `Map by ${p.map.author} · ` : ''}`,
       p.map?.id ? el('a', { href: `https://awbw.amarriner.com/prevmaps.php?maps_id=${p.map.id}`, target: '_blank', rel: 'noopener', textContent: `AWBW map ${p.map.id} ↗` }) : null,
       ` · ${p.map?.width}x${p.map?.height} · ${p.games} games · ${p.cos?.[0]} (${names[0]}) vs ${p.cos?.[1]} (${names[1]}) · ${rulesText(p.rules)} · requested by ${p.by ?? 'someone'} · ${when(p.created)}`),
+    p.bot ? el('p', { className: 'muted bot-credit' }, 'Played by ', p.bot.link ? el('a', { href: p.bot.link, target: '_blank', rel: 'noopener', textContent: p.bot.name }) : p.bot.name,
+      ` by ${p.bot.author}${p.bot.version ? ` (version ${p.bot.version})` : ''} on both seats${p.bot.games != null ? ` · ${num(p.bot.games)} playtest games so far` : ''}`) : null,
     caveatBox(el('div', { className: 'caveat' }, p.caveat)));
   const done = p.slots.filter((s) => s.state === 'done').length;
   // Status: the first card in the row of headline numbers.
   const vis = p.visibility || 'public';
   const visText = { public: 'Public', unlisted: 'Unlisted', private: 'Private' }[vis] || vis;
-  const [sv, ss] = p.status === 'queued' ? ['Queued', p.queue_place ? `number ${p.queue_place} in line` : '']
+  const [sv, ss] = p.budget_wait ? [p.status === 'queued' ? 'Queued' : 'Paused', `this month's compute is used up; resumes ${when(p.budget_wait)}`]
+    : p.status === 'queued' ? ['Queued', p.queue_place ? `number ${p.queue_place} in line` : '']
     : p.status === 'running' ? ['Playing', `${done} of ${p.games} games done`]
     : p.status === 'done' ? ['Finished', `${done} of ${p.games} games${p.finished ? ` · ${when(p.finished)}` : ''}`]
     : p.status === 'cancelled' ? ['Cancelled', `${done} of ${p.games} games played`]
@@ -346,8 +410,10 @@ function render(p) {
         el('div', { className: 'v wins' }, el('span', {}, seatBadge(p, 0), `${w1}`), el('span', { className: 'sep', textContent: '–' }), el('span', {}, seatBadge(p, 1), `${w2}`)),
         dr ? el('div', { className: 's', textContent: `${dr} drawn` }) : null),
       stat('Average ending day', String(r.avg_day), `days: ${r.days.join(', ')}`));
+    if (r.strikes != null) row.append(stat('Bot strikes', String(r.strikes), 'turns ended by an illegal, late or failed answer'));
   }
   parts.push(row, ...extra);
+  if (r?.seats && (p.games > 8 || r.games > 8)) parts.push(seatsCard(r, names, partial));
   let gamesAt = parts.length;   // the Games card goes right under the headline numbers
   if (r) {
     gamesAt = parts.length;
