@@ -538,27 +538,39 @@ C.days = S => {
 };
 
 C.maps = S => {
-  const D = S.maps, rows = D.rows;
+  const D = S.maps, F = D.by_format;
+  if (!F) return null;
   return {
-    title: `${rows[0].map} is the most played map, with ${fmt(rows[0].games)} games`,
-    sub: `Games per map, all ${fmt(D.games)} archived games.`,
-    method: `${range(D.dates)}.`,
-    draw(box, W, H, fs) { hbars(box, W, H, fs, rows.map(r => [r.map, r.games, `${pct(r.games / D.games, 2)} of games`, r.maps_id ? mapUrl(r.maps_id) : null]), v => fmt(v)); },
-    table: [['Map', 'Games'], rows.map(r => [r.maps_id ? { text: r.map, href: mapUrl(r.maps_id) } : r.map, fmt(r.games)])],
+    title: 'Most played maps by format',
+    sub: `Top 10 maps in each format, from ${fmt(F.formats.reduce((t, f) => t + f.games, 0))} mirrored replays.`,
+    method: `${range(F.dates)}. Standard: 1,000 funds, no fog. High funds: 2,000 or more, no fog. Fog: any funds. Funds and fog come from the replay, so only mirrored games count here; the CSV also has the top maps across all ${fmt(D.games)} archived games.`,
+    draw(box, W, H, fs) {
+      // Side by side on wide screens, stacked on phones.
+      const stack = !CARD && W < 700, gap = fs * 2, pw = stack ? W : (W - gap * 2) / 3;
+      const grid = h('div', null, box);
+      grid.style.cssText = `display:grid;grid-template-columns:${stack ? '1fr' : `repeat(3, ${pw}px)`};gap:${fs}px ${gap}px`;
+      for (const f of F.formats) {
+        const col = h('div', null, grid);
+        const hd = h('div', null, col, `${f.label} · ${fmt(f.games)} games`);
+        hd.style.cssText = `font-weight:600;font-size:${fs}px;margin:0 0 4px`;
+        hbars(col, pw, H - fs * 2, fs, f.rows.map(r => [r.map, r.games, `${pct(r.games / f.games, 1)} of ${f.label.toLowerCase()} games`, r.maps_id ? mapUrl(r.maps_id) : null]), v => fmt(v));
+      }
+    },
+    table: [['Format', 'Rank', 'Map', 'Games'], F.formats.flatMap(f => f.rows.map((r, k) => [f.label, k + 1, r.maps_id ? { text: r.map, href: mapUrl(r.maps_id) } : r.map, fmt(r.games)]))],
   };
 };
 
 function hbars(box, W, H, fs, rows, f) {
-  if (!CARD) H = Math.max(H, rows.length * fs * 1.9 + fs * 2.7);   // phones: rows tall enough for their labels
+  if (!CARD) H = Math.max(H, rows.length * fs * 1.9 + fs);   // phones: rows tall enough for their labels
   const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: 'img' }, box);
   const longest = Math.max(...rows.map(r => String(r[0]).length));
-  const lab = Math.min(W * .4, fs * .56 * longest + fs), m = { t: fs * .5, b: fs * 2.2, r: fs * 5 };
+  const lab = Math.min(W * (W < 600 ? .52 : .4), fs * .56 * longest + fs), m = { t: fs * .5, b: fs * .5, r: fs * 5 };
   const pw = W - lab - m.r, ph = H - m.t - m.b, band = ph / rows.length, bh = Math.min(24, band * .62);
   const { max, step } = niceMax(Math.max(...rows.map(r => r[1])));
   const xs = v => lab + v / max * pw, g = s('g', {}, svg);
   for (let v = 0; v <= max + 1e-9; v += step) {
-    s('line', { x1: xs(v), x2: xs(v), y1: m.t, y2: m.t + ph, stroke: v ? css('--grid') : css('--axis'), 'shape-rendering': 'crispEdges' }, g);
-    text(g, xs(v), H - fs * .6, axisFmt(max)(v), { 'text-anchor': 'middle', 'font-size': fs, fill: css('--ink-2'), class: 'num' });
+    // Every bar carries its value, so no tick labels (they crowd in narrow panels); just the baseline.
+    if (!v) s('line', { x1: xs(v), x2: xs(v), y1: m.t, y2: m.t + ph, stroke: css('--axis'), 'shape-rendering': 'crispEdges' }, g);
   }
   rows.forEach(([name, v, note, href], i) => {
     const cy = m.t + band * i + band / 2;
