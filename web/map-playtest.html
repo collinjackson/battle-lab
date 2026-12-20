@@ -33,6 +33,7 @@
   header .acct-out:hover { color: var(--ink); }
   form.req .ask-big { align-self: flex-end; padding-bottom: 10px; font-size: .85rem; }
   form.req .bot-note, .bot-credit { font-size: .85rem; margin: 6px 0 0; }
+  form.req .row .bot-note { margin: 0; align-self: flex-end; padding-bottom: 10px; }   /* beside the Bot select: its source and license */
   form.req .player { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
   form.req .player .p-label { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; min-width: 140px; padding-bottom: 10px; }
   form.req .map-facts { font-size: .85rem; margin-top: -4px; }
@@ -166,12 +167,12 @@
             <label hidden style="display:none">Bot<select name="bot2"><option value="">Same bot (mirror)</option></select></label>
           </div>
           <div class="row" style="margin-top:10px">
-            <label>Bot<select name="bot"><option value="flakbot">FlakBot</option></select></label>
             <label>Games<select name="games"><option value="2">2</option><option value="4" selected>4</option><option value="6">6</option><option value="8">8</option></select></label>
             <label>Funds per property<select name="funds"><option value="1000" selected>1,000 (standard)</option><option value="1500">1,500 (medium)</option><option value="2000">2,000 (high)</option></select></label>
+            <label>Bot<select name="bot"><option value="flakbot">FlakBot</option></select></label>
+            <span id="bot-note" class="muted bot-note" hidden></span>
             <!-- Fog of war: off for now (JuggerMaster_BOT plays without it); the server still takes "fog". -->
           </div>
-          <p id="bot-note" class="muted bot-note" hidden></p>
           <div id="eta" class="muted" style="margin-top:6px"></div>
           <details class="units">
             <summary>Units <span class="muted" id="units-sum"></span></summary>

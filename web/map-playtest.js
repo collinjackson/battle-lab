@@ -285,8 +285,10 @@ async function bots(me) {
     sel2.value = keep2 && usable(keep2) && !(list.some((x) => x.name === keep2) && list.some((x) => x.name === sel.value) && keep2 !== sel.value) ? keep2 : SAME;
     // The picked outside bot's note and credit (its author, license and source).
     const o = pickedBots().map((id) => list.find((b) => b.name === id)).find(Boolean);
-    $('bot-note').replaceChildren(...(o ? botCredit(o) : []));
-    $('bot-note').hidden = !o;
+    // Beside the select (which already names the bot): a link to its source, with its author and license.
+    const by = o && [o.author && `By ${o.author}`, o.license].filter(Boolean).join(' · ');
+    $('bot-note').replaceChildren(...(o?.link ? [el('a', { href: o.link, target: '_blank', rel: 'noopener', title: by || '', textContent: `${o.license ? `${o.license} source` : 'Source'} ↗` })] : []));
+    $('bot-note').hidden = !o?.link;
     if (form.dataset.botsShown !== String(pickedBots())) { form.dataset.botsShown = String(pickedBots()); document.dispatchEvent(new Event('playtest-bot')); }
   };
   form.addEventListener('change', show);
