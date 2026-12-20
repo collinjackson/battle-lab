@@ -213,15 +213,16 @@ function mapOf(p) {
   if (!MAPS.has(p.id)) {
     const n = p.slots.find((s) => s.state === 'done')?.n ?? 0;
     MAPS.set(p.id, (async () => {
-      const [game, tmap, sprites, mod, art] = await Promise.all([
+      const [game, tmap, sprites, mod, look, water] = await Promise.all([
         fetch(`${API}/p/${encodeURIComponent(p.id)}/game/${n}.json`, { credentials: 'same-origin' }).then((x) => (x.ok ? x.json() : Promise.reject(new Error('no game')))),
         fetch('/libaw/web/assets/terrain-map.json').then((x) => x.json()),
         fetch('/libaw/web/assets/sprites.svg').then((x) => x.text()),
-        import('/libaw/web/js/board.js'), import('/libaw/web/js/art.js')]);
+        import('/libaw/web/js/board.js'), import('/libaw/web/js/look.js'),
+        fetch('/awbw-water.json').then((x) => (x.ok ? x.json() : null)).catch(() => null)]);
       if (!document.getElementById('libaw-sprites')) document.body.append(Object.assign(el('div', { id: 'libaw-sprites', hidden: true }), { innerHTML: sprites }));
       const start = game.turns?.find((t) => t?.start)?.start;
       if (!start) throw new Error('no start');
-      return { start, tmap, Board: mod.Board, TILE: mod.TILE, art };
+      return { start, tmap, Board: mod.Board, TILE: mod.TILE, look, water };
     })());
     MAPS.get(p.id).catch(() => MAPS.delete(p.id));
   }
@@ -243,13 +244,13 @@ function heatCard(p, caps) {
   for (const c of caps) tb.append(el('tr', {}, el('td', { textContent: c.terrain }), el('td', { textContent: `${c.x}, ${c.y}` }), el('td', { textContent: c.captures })));
   const card = el('div', { className: 'card heat-card' }, el('h3', { textContent: 'Most contested properties', style: 'margin:0 0 6px;font-size:1rem' }),
     legend, wrap, tip, el('details', {}, el('summary', { textContent: 'Table' }), tb));
-  mapOf(p).then(({ start, tmap, Board, TILE, art }) => {
+  mapOf(p).then(({ start, tmap, Board, TILE, look, water }) => {
     const s = svg('svg', { class: 'heat-map', role: 'img', 'aria-label': `Map with ${caps.length} properties shaded by owner changes over all games` });
     wrap.append(s);
     const order = (start.players || []).slice().sort((a, c) => (a.order ?? 0) - (c.order ?? 0)).map((x) => x.id);
     // AWBW's tiles (loaded from AWBW when shown), each seat's buildings in its country's colors.
     const countries = Object.fromEntries(order.map((id, i) => [id, p.map?.armies?.[i]?.code]).filter(([, c]) => c));
-    const b = new Board(s, tmap, { art: art.awbwArt(countries, { base: art.AWBW_STILL_BASE }), capCounts: false, weatherBadge: false, weatherMotion: false });
+    const b = new Board(s, tmap, { art: look.awbwLook({ start: { ...start, weather: 'C' }, countries }, { animate: false, water }), capCounts: false, weatherBadge: false, weatherMotion: false });
     b.draw({ ...start, units: {}, weather: 'C' }, { order });
     b.destroy();   // a picture: no cursor or clicks of its own
     const g = svg('g', { class: 'heat-layer' });
