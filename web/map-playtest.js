@@ -253,6 +253,12 @@ function heatCard(p, caps) {
     const b = new Board(s, tmap, { art: look.awbwLook({ start: { ...start, weather: 'C' }, countries }, { animate: false, water }), capCounts: false, weatherBadge: false, weatherMotion: false });
     b.draw({ ...start, units: {}, weather: 'C' }, { order });
     b.destroy();   // a picture: no cursor or clicks of its own
+    // The map in grey (an SVG filter: CSS filters on SVG groups aren't reliable in Safari), so the heat is the only color.
+    const defs = svg('defs'), flt = svg('filter', { id: 'heat-grey' });
+    flt.append(svg('feColorMatrix', { type: 'saturate', values: '0' })); defs.append(flt);
+    const base = svg('g', { filter: 'url(#heat-grey)', class: 'heat-base' });
+    base.append(...[...s.childNodes]);
+    s.append(defs, base);
     const g = svg('g', { class: 'heat-layer' });
     g.append(svg('rect', { x: 0, y: 0, width: start.width * TILE, height: start.height * TILE, class: 'heat-veil' }));
     let picked = null;
