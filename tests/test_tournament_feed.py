@@ -99,7 +99,7 @@ def test_full_lifecycle():
     run(f)
     assert [e["type"] for e in sent] == ["schedule"]
     assert sent[0]["games"][0] == {"key": "ann|bo", "players": ["ann", "bo"], "tier": "T2",
-                                   "map": {"name": "Some Map", "url": "https://awbw.amarriner.com/prevmaps.php?maps_id=5"}}
+                                   "map": {"name": "Some Map", "url": "https://awbw.amarriner.com/prevmaps.php?maps_id=5", "id": 5}}
     assert t.viewed == {}                 # the feed's look isn't a page view
     run(f)
     assert len(sent) == 1                 # nothing new, nothing sent

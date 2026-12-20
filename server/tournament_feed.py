@@ -57,7 +57,7 @@ def _abs(url):
 
 def _map(m):
     m = m or {}
-    return {"name": m.get("name") or (str(m["id"]) if m.get("id") else None), "url": m.get("url")}
+    return {"name": m.get("name") or (str(m["id"]) if m.get("id") else None), "url": m.get("url"), "id": m.get("id")}
 
 
 def _rows(standings):
