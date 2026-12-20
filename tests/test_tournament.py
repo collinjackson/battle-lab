@@ -301,3 +301,21 @@ def test_reschedule_keeps_begun_games_and_waiting(tmp_path):
     t[0] += tm.WAITING_FOR + tm.POLL_IDLE
     asyncio.run(tour.poll_once())
     assert next(x for x in tour.doc("ex")["games"] if x["key"] == g["key"])["status"] == "not_found"
+
+
+def test_map_json_only_for_the_tournaments_maps(tmp_path):
+    store, tour, t = setup(tmp_path)
+    asked = []
+    async def get_map(mid):
+        asked.append(mid)
+        return {"Name": "M", "Terrain Map": [[1, 2, 3], [4, 5, 6]], "Predeployed Units": []}   # 2 wide, 3 tall
+    tour.get_map = get_map
+    async def go():
+        a = web.Application()
+        tm.routes(a, tour)
+        async with TestClient(TestServer(a)) as c:
+            r = await c.get("/tournament/ex/map/128505.json")
+            assert r.status == 200 and (await r.json())["rows"] == [[1, 4], [2, 5], [3, 6]]
+            assert (await c.get("/tournament/ex/map/999.json")).status == 404   # not this tournament's
+            assert asked == [128505]
+    asyncio.run(go())

@@ -58,6 +58,17 @@
   dialog dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 10px 0 0; font-size: .88rem; }
   dialog dt { color: var(--muted); }
   dialog dd { margin: 0; min-width: 0; }
+  dialog .mapimg { display: block; margin: 10px 0 0; max-width: 320px; }
+  dialog .mapimg svg { display: block; width: 100%; height: auto; border-radius: 6px; }
+  dialog .faces { display: flex; flex-wrap: wrap; gap: 3px; }
+  dialog .face { width: 32px; height: 32px; border-radius: 5px; background: var(--chip); object-fit: cover; }
+  dialog .face.banned { filter: grayscale(1); opacity: .45; outline: 2px solid var(--down); outline-offset: -2px; }
+  dialog .small { font-size: .78rem; margin-top: 2px; }
+  dialog .units { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  dialog .unit { position: relative; display: inline-block; width: 24px; height: 24px; }
+  dialog .unit img { width: 24px; height: 24px; image-rendering: pixelated; }
+  dialog .unit .ban { position: absolute; inset: 0; border: 2px solid var(--down); border-radius: 50%; }
+  dialog .unit .ban::after { content: ''; position: absolute; left: 50%; top: -1px; bottom: -1px; width: 2px; background: var(--down); transform: translateX(-50%) rotate(45deg); }
   .acts { display: flex; flex-wrap: wrap; gap: 6px 12px; margin-top: 8px; align-items: center; font-size: .9rem; }
   .btn { display: inline-flex; align-items: center; min-height: 34px; padding: 4px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: inherit; font: inherit; font-size: .85rem; font-weight: 600; text-decoration: none; cursor: pointer; }
   .btn[disabled] { opacity: .5; cursor: not-allowed; }

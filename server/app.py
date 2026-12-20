@@ -1793,9 +1793,12 @@ def make_app(store=None, background=True):
     # TOURNAMENT_KEY (a secret) lets the operator set each game's AWBW id.
     app["tournaments"] = tournament.Tournaments(app["hub"].store, fetch=None if EXHIBITION_ONLY_ENV() else tournament_fetch(app),
                                                 key=os.environ.get("TOURNAMENT_KEY", "").strip() or None)
+    app["tournaments"].get_map = app["playtest"].map_info   # the dialog's map picture: AWBW's map_info, once a map
     tournament.routes(app, app["tournaments"])
     app.router.add_get("/t/{slug}", page_file("tournament.html"))
     app.router.add_get("/tournament.js", page_file("tournament.js"))
+    app.router.add_get("/co-portrait.js", page_file("co-portrait.js"))
+    app.router.add_get("/map-core.js", page_file("map-core.js"))
     app.on_startup.append(start_stats)
     app.on_cleanup.append(stop_stats)
     if app["playtest"].backend == "cloudrun":   # the offline games as Cloud Run Job tasks (playtest.CloudRunner)

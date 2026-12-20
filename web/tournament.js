@@ -4,6 +4,7 @@
 // it). The operator (with the key, from #key=... once) sees each game's password in its dialog and sets
 // its AWBW id, creator, a forfeit's winner, or cancels it.
 import { lookup } from './map-credit.js';
+import { portrait } from './co-portrait.js';
 
 const RELAY = (window.BATTLE_LAB_RELAY || '').replace(/\/$/, '');
 const KEY_STORE = 'battle-lab-tournament-key';
@@ -159,6 +160,46 @@ function opForm(g) {
     <button class="btn">Save</button><span class="err" role="status"></span></form>`;
 }
 
+const bannedUnits = (d, g) => [...(d.rules.banned || []), ...byMap(d.rules.unit_bans_by_map || d.rules.banned_by_map, g.map && g.map.id)];
+
+// The dialog's map picture: the map's terrain (the relay's copy of AWBW's map_info) drawn by libaw's board
+// with AWBW's art (loaded from AWBW when shown), as the editor and the playtest heatmap draw it.
+let mapKit = null;
+function kit() {
+  mapKit ??= (async () => {
+    const [M, boardMod, art, terrainT, tmap, sprites, water] = await Promise.all([
+      import('/map-core.js'), import('/libaw/web/js/board.js'), import('/libaw/web/js/art.js'),
+      fetch('/libaw/data/terrain.json').then((r) => r.json()), fetch('/libaw/web/assets/terrain-map.json').then((r) => r.json()),
+      fetch('/libaw/web/assets/sprites.svg').then((r) => r.text()), fetch('/awbw-water.json').then((r) => (r.ok ? r.json() : null)).catch(() => null)]);
+    if (!document.getElementById('libaw-sprites')) document.body.append(Object.assign(document.createElement('div'), { id: 'libaw-sprites', hidden: true, innerHTML: sprites }));
+    return { M, Board: boardMod.Board, art, cat: M.makeCatalog(terrainT, tmap, art.AWBW_COUNTRIES), tmap, water };
+  })();
+  mapKit.catch(() => { mapKit = null; });
+  return mapKit;
+}
+const mapDocs = new Map();
+async function drawMap(host) {
+  const mid = host.dataset.map;
+  try {
+    if (!mapDocs.has(mid)) mapDocs.set(mid, fetch(`${RELAY}/tournament/${encodeURIComponent(slug)}/map/${mid}.json`, { credentials: 'omit' }).then((r) => (r.ok ? r.json() : Promise.reject(new Error('no map')))));
+    const [k, m] = await Promise.all([kit(), mapDocs.get(mid)]);
+    const { map } = k.M.fromCsv(k.cat, m.rows.map((r) => r.join(',')).join('\n'), m.name || '');
+    const countries = Object.fromEntries(k.cat.order.map((c) => [c, c]));
+    const sheet = k.water ? { url: k.water.sheet, width: k.water.width, height: k.water.height, weathers: k.water.tiles ?? {} } : null;
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', `${m.name || 'The map'}, as AWBW draws it`);
+    const b = new k.Board(svg, k.tmap, { art: k.art.awbwArt(countries, { base: k.art.AWBW_STILL_BASE, ...(sheet ? { sheet } : {}) }), capCounts: false, weatherBadge: false, weatherMotion: false });
+    b.draw(k.M.boardState(k.cat, map), { order: k.M.countriesOf(k.cat, map).slice(0, 8) });
+    b.destroy();
+    if (host.isConnected) host.replaceChildren(svg);
+  } catch { if (host.isConnected) host.replaceChildren(Object.assign(document.createElement('span'), { className: 'muted', textContent: 'View the map on AWBW' })); }
+}
+function dressDialog(root) {
+  for (const img of root.querySelectorAll('img.face[data-co]')) portrait(img.dataset.co).then((src) => { if (src) img.src = src; else img.replaceWith(document.createTextNode('')); });
+  const host = root.querySelector('.mapimg[data-map]');
+  if (host) drawMap(host);
+}
+
 function dialogHtml(d, g) {
   const st = status(g), [a, b] = pair(g), cos = allowed(d, g), rules = mapRules(d, g);
   const join = g.awbw && g.status === 'not_started' ? ext(`https://awbw.amarriner.com/join.php?games_id=${g.awbw}`, 'Join on AWBW') : '';
@@ -167,10 +208,12 @@ function dialogHtml(d, g) {
       <button type="button" class="x" data-close aria-label="Close">×</button></div>
     <p class="st ${st.cls}">${esc(st.text)}</p>
     ${links}
+    ${g.map.id ? `<a class="mapimg" href="${esc(g.map.url)}" target="_blank" rel="noopener" title="${esc(g.map.name || '')} on AWBW" data-map="${g.map.id}"><span class="muted">Loading the map\u2026</span></a>` : ''}
     <dl>
       <dt>Map</dt><dd>${g.map.id ? `${ext(g.map.url, esc(g.map.name || g.map.id))}<span class="author" data-mid="${g.map.id}"></span>${g.map.labs ? ` · Labs: ${esc(g.map.labs)}` : ''}` : '–'}</dd>
       ${rules.length ? `<dt>This map</dt><dd class="trule">${esc(rules.join(' · '))}</dd>` : ''}
-      <dt>COs</dt><dd>${cos ? esc(cos.join(', ')) : `${esc(g.tier)} or lower on ${ext(TIERS_PAGE, esc(tierListName(d)))}`}</dd>
+      <dt>COs</dt><dd>${cos ? `<div class="faces">${cos.map((c) => `<img class="face" data-co="${esc(c)}" alt="${esc(c)}" title="${esc(c)}" width="32" height="32">`).join('')}${byMap(d.rules.co_bans_by_map, g.map.id).map((c) => `<img class="face banned" data-co="${esc(c)}" alt="${esc(c)} (banned)" title="${esc(c)}: banned on this map" width="32" height="32">`).join('')}</div><div class="muted small">${esc(cos.join(', '))}</div>` : `${esc(g.tier)} or lower on ${ext(TIERS_PAGE, esc(tierListName(d)))}`}</dd>
+      ${bannedUnits(d, g).length ? `<dt>Banned units</dt><dd class="units">${bannedUnits(d, g).map((u) => `<span class="unit" title="${esc(u)}: banned"><img alt="${esc(u)}" src="https://awbw.amarriner.com/terrain/aw2/os${esc(u.toLowerCase().replace(/\s+/g, ''))}.gif" width="24" height="24"><span class="ban" aria-hidden="true"></span></span>`).join('')}<span class="muted small">${esc(bannedUnits(d, g).join(', '))}</span></dd>` : ''}
       <dt>Rules</dt><dd>${esc(rulesChips(d.rules).join(' · '))}</dd>
       <dt>Creates it</dt><dd>${esc(g.creator)}</dd>
     </dl>
@@ -194,6 +237,7 @@ function openGame(key, from) {
   if (!dlg.open) dlg.showModal();
   setGameParam(key);
   authors(dlg);
+  dressDialog(dlg);
 }
 
 function closeGame() {

@@ -27,6 +27,7 @@ to the two players). The game's creator is the player who moves first unless the
 A cancelled game (or any game of a player marked "dropped" in the definition) is shown as cancelled
 and left out of the standings; it isn't rescheduled.
   GET  /tournament/<slug>/secrets.json  {"passwords": {game key: password}}   (operator key)
+  GET  /tournament/<slug>/map/<id>.json  a tournament map's terrain ids (rows), for the dialog's picture
   POST /tournament/<slug>/reschedule  the schedule made again from the definition, even if locked; refused
                                       if a begun game would vanish or change tier   (operator key)
 """
@@ -318,6 +319,7 @@ class Tournaments:
         self.viewed = {}      # slug -> last page view
         self.cool_until = 0.0
         self.lock = asyncio.Lock()
+        self.get_map = None   # async (map id) -> AWBW's map_info, kept in the store (playtest.Playtests.map_info)
 
     # Storage ---------------------------------------------------------------------------------
     def _read(self, name):
@@ -664,6 +666,26 @@ def routes(app, t):
             status, doc = await asyncio.get_running_loop().run_in_executor(None, t.reschedule, r.match_info["slug"])
         return _json(doc, status)
 
+    async def map_json(r):
+        """A tournament map's terrain for the game dialog's picture: AWBW's terrain ids as rows (AWBW's map
+        text), fetched from AWBW once a map and kept. Only maps the tournament names."""
+        slug, mid = r.match_info["slug"], r.match_info["mid"]
+        d = await asyncio.get_running_loop().run_in_executor(None, t.definition, slug)
+        if not d or not mid.isdigit() or not t.get_map:
+            raise web.HTTPNotFound()
+        ids = {str((x.get("map") or {}).get("id")) for x in d.get("tiers") or []} | {str(a.get("id")) for a in d.get("alternates") or []}
+        if mid not in ids:
+            raise web.HTTPNotFound()
+        try:
+            m = await t.get_map(int(mid))
+        except Exception:
+            return _json({"error": "map not available"}, 502)
+        cols = m.get("Terrain Map") or []   # [x][y]
+        rows = [[cols[x][y] for x in range(len(cols))] for y in range(len(cols[0]) if cols else 0)]
+        units = [{"kind_id": u.get("Unit ID"), "x": u.get("Unit X"), "y": u.get("Unit Y"), "country": u.get("Country Code")}
+                 for u in m.get("Predeployed Units") or [] if isinstance(u, dict)]
+        return _json({"id": int(mid), "name": m.get("Name"), "rows": rows, "units": units}, cache="public, max-age=86400")
+
     async def auth_check(r):
         if not t.key:
             raise web.HTTPNotFound()
@@ -673,6 +695,7 @@ def routes(app, t):
     app.router.add_post("/tournament/{slug}/game", set_game)
     app.router.add_get("/tournament/{slug}/secrets.json", secrets_json)
     app.router.add_post("/tournament/{slug}/reschedule", reschedule)
+    app.router.add_get("/tournament/{slug}/map/{mid}.json", map_json)
     app.router.add_get("/tournament/key-check", auth_check)
     async def options(r):
         return web.Response(status=204)
