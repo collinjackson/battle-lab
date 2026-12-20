@@ -179,3 +179,33 @@ def test_opt_out_keeps_game_one_off_the_stream(tmp_path):
         assert sorted([a["n"], b["n"]]) == [0, 1] and not a["featured"] and not b["featured"]
         assert p.public(p.get(rec["id"]))["feature"]["state"] == "off"
     asyncio.run(go())
+
+
+def test_high_funds_and_fog_options(tmp_path):
+    async def go():
+        p, t = make(tmp_path)
+        u = {"id": "9", "login": "hf"}
+        for bad in ({"funds": 1500}, {"funds": "lots"}, {"funds": True}, {"fog": "yes"}):
+            assert (await p.create(u, "ip9", {"map": "7", **bad}))[1][0] == 400
+        rec, err = await p.create(u, "ip9", {"map": "7", "games": 2, "funds": "5000", "fog": True})
+        assert err is None and rec["rules"] == {"funds": 5000, "fog": True}
+        assert p.public(p.get(rec["id"]))["rules"] == {"funds": 5000, "fog": True}
+        # Both games, seats swapped, carry the same rules (the mirrored set); the stream's too.
+        a = await p.claim("offline")
+        b = await p.claim("stream", game=1)
+        assert (a["n"], a["swap"], b["n"], b["swap"]) == (1, True, 0, False)
+        assert all((j["funds"], j["fog"]) == (5000, True) for j in (a, b))
+        # Default: standard funds, no fog; a record from before the options reads the same.
+        rec2, _ = await p.create(u, "ip9", {"map": "7", "games": 2})
+        assert rec2["rules"] == {"funds": 1000, "fog": False}
+        old = {k: v for k, v in rec2.items() if k != "rules"}
+        assert pt.rules_of(old) == {"funds": 1000, "fog": False} and p.public(old)["rules"] == {"funds": 1000, "fog": False}
+    asyncio.run(go())
+
+
+def test_income_scales_with_funds_per_property():
+    doc = json.loads(gzip.decompress(game()))
+    for tb in doc["turns"]:
+        tb["start"]["funds_per_property"] = 3000
+    st = pt.game_stats(doc, pt.terrain_kinds(TERRAIN))
+    assert st["series"]["2"] == {"1": [2, 6000], "2": [1, 3000]}

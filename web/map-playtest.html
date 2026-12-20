@@ -71,6 +71,12 @@
             <label>Second player's CO<select name="co2"></select></label>
             <label>Games<select name="games"><option value="4">4</option><option value="2">2</option></select></label>
           </div>
+          <div class="row" style="margin-top:10px;align-items:flex-end">
+            <label>Funds per property<select name="funds"><option value="1000" selected>1,000 (standard)</option><option value="2000">2,000 (High Funds)</option><option value="3000">3,000 (High Funds)</option><option value="5000">5,000 (High Funds)</option><option value="9000">9,000 (High Funds)</option></select></label>
+            <label class="check" style="display:flex;gap:8px;align-items:center;font-weight:normal;padding-bottom:6px">
+              <input type="checkbox" name="fog"><span>Fog of war (each bot sees only what its units see; replays show everything)</span>
+            </label>
+          </div>
           <label class="check" style="display:flex;gap:8px;align-items:flex-start;margin-top:12px;font-weight:normal">
             <input type="checkbox" name="feature" checked style="margin-top:3px">
             <span>Game 1 may be shown live in the Arena and on the Battle Lab Twitch stream. Untick to keep it off the stream. Results and replays are public either way.</span>
@@ -84,7 +90,7 @@
         <div id="formerr" class="err" role="alert"></div>
       </form>
     </div>
-    <p class="muted">Standard rules, no fog. Two playtests a day per Twitch account. Results are public, with a permanent link. Games run on Battle Lab's servers, never on AWBW.</p>
+    <p class="muted">Standard rules; High Funds and fog are optional, the same for both sides. Two playtests a day per Twitch account. Results are public, with a permanent link. Games run on Battle Lab's servers, never on AWBW.</p>
   </div>
   <div id="result" hidden></div>
 </main>

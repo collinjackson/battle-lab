@@ -7,13 +7,16 @@ fetches it from AWBW once, politely (the replay fetcher's pacer), then checks it
 MAX_AREA in all, and only terrain and units the engine knows. Then the playtest waits in a queue.
 
 A playtest is GAMES games (2 or 4) of the same bot on both sides, the same CO for each seat (Andy
-vs Andy unless picked), standard rules, the bots' seats swapped every other game. Games are played
+vs Andy unless picked), standard rules unless the requester picks High Funds (FUNDS: funds per property)
+or fog, the same rules for both seats, the bots' seats swapped every other game. Games are played
 off AWBW, by workers that ask this relay for work (bearer EXHIBITION_TOKEN, the Arena runner's
 token; they hold no other key):
 
   POST /playtest/work/claim   {"worker": "offline"} or {"worker": "stream", "game": GID}
         -> {"job": {"id", "n", "map": map_info, "name", "cos", "seed", "max_days", "swap",
-           "featured"}} or {"job": null}
+           "featured", "funds", "fog"}} or {"job": null}
+        funds: funds per property (starting funds stay 0; the first player gets day 1's income, as
+        on AWBW); fog: fog of war (each bot sees only its own view; viewers and replays see all)
   POST /playtest/work/result?id=ID&n=N   the game's libaw game storyboard (gzipped JSON body)
   POST /playtest/work/fail?id=ID&n=N     {"error": "..."}
 
@@ -26,7 +29,8 @@ Public, no sign-in:
   GET /playtest/api/p/ID/game/N.json  game N's replay (a libaw game storyboard, gzipped)
 Signed in (the session cookie, server/twitch_session.py):
   GET  /playtest/api/me             {"signin_ready", "user", "left_today", "waiting", "cap"}
-  POST /playtest/api/new            {"map": link or id, "cos": [co, co], "games": 2|4, "feature": bool} -> {"id"}
+  POST /playtest/api/new            {"map": link or id, "cos": [co, co], "games": 2|4, "feature": bool,
+                                     "funds": 1000|2000|3000|5000|9000, "fog": bool} -> {"id"}
                                     "feature": false opts out of the stream (feature state "off")
 
 Limits: DAILY per Twitch account a UTC day, IP_DAILY per address (a backstop), and at most
@@ -40,6 +44,7 @@ from pathlib import Path
 from aiohttp import web
 
 GAMES = (2, 4)
+FUNDS = (1000, 2000, 3000, 5000, 9000)   # funds per property: AWBW's standard 1000, and High Funds
 DAILY = 2
 IP_DAILY = 4
 QUEUE_CAP = 5
@@ -125,6 +130,12 @@ def game_stats(doc, kinds):
             "reason": str(over.get("message") or "")[:120] or None,
             "series": {str(d): r for d, r in sorted(series.items())},
             "captures": [[x, y, n, owners_tid(prev, (x, y))] for (x, y), n in sorted(caps.items())]}
+
+
+def rules_of(rec):
+    """A playtest's rules (a record from before the options: standard funds, no fog)."""
+    r = rec.get("rules") or {}
+    return {"funds": r.get("funds", 1000), "fog": bool(r.get("fog", False))}
 
 
 def owners_tid(owners, xy):
@@ -240,6 +251,7 @@ class Playtests:
 
     def public(self, rec):
         out = {k: rec.get(k) for k in ("id", "created", "map", "cos", "games", "status", "started", "finished", "error", "feature", "report")}
+        out["rules"] = rules_of(rec)
         out["by"] = (rec.get("by") or {}).get("login")
         out["caveat"] = CAVEAT
         out["slots"] = [{"n": s["n"], "state": s["state"], "by": s.get("by"), "swap": s["n"] % 2 == 1,
@@ -296,6 +308,14 @@ class Playtests:
         if not (isinstance(cos, list) and len(cos) == 2 and all(c in self.cos for c in cos)):
             return None, (400, "Pick a CO for each side from the list.")
         feature_ok = body.get("feature", True) is not False
+        funds = body.get("funds", 1000)
+        if isinstance(funds, str) and funds.isdigit():
+            funds = int(funds)
+        if isinstance(funds, bool) or funds not in FUNDS:
+            return None, (400, "Funds per property is one of " + ", ".join(f"{f:,}" for f in FUNDS) + ".")
+        fog = body.get("fog", False)
+        if not isinstance(fog, bool):
+            return None, (400, "Fog is on or off.")
         async with self.lock:
             lim = self._limits()
             if lim["user"].get(str(user["id"]), 0) >= DAILY:
@@ -321,6 +341,7 @@ class Playtests:
             lim["ip"][k] = lim["ip"].get(k, 0) + 1
             now = int(self.clock())
             rec = {"id": secrets.token_hex(5), "created": now, "status": "queued", "games": games, "cos": cos,
+                   "rules": {"funds": funds, "fog": fog},
                    "map": {"id": mid, "name": str(m.get("Name") or f"Map {mid}")[:80], "author": str(m.get("Author") or "")[:40] or None,
                            "width": check["width"], "height": check["height"],
                            "armies": [{"code": a["code"], "country": a["country"]} for a in check["armies"]]},
@@ -331,7 +352,7 @@ class Playtests:
             loop = asyncio.get_running_loop()
             await loop.run_in_executor(None, self._save, rec)
             await loop.run_in_executor(None, self.store.write, f"playtest/limits/{self.limits[0]}.json", json.dumps(lim))
-        self.log(f"playtest {rec['id']}: {rec['map']['name']} ({mid}) for {rec['by']['login']}, {games} games")
+        self.log(f"playtest {rec['id']}: {rec['map']['name']} ({mid}) for {rec['by']['login']}, {games} games, {funds} funds{', fog' if fog else ''}")
         return rec, None
 
     def _expire(self, now):
@@ -348,7 +369,7 @@ class Playtests:
         m = self.store.read(f"awbw/maps/{rec['map']['id']}.json")
         return {"id": rec["id"], "n": s["n"], "map": json.loads(m) if m else None, "name": rec["map"]["name"],
                 "maps_id": rec["map"]["id"], "cos": rec["cos"], "seed": s["seed"], "max_days": MAX_DAYS,
-                "swap": s["n"] % 2 == 1, "featured": featured}
+                "swap": s["n"] % 2 == 1, "featured": featured, **rules_of(rec)}
 
     async def claim(self, worker, game=None):
         async with self.lock:
@@ -465,7 +486,8 @@ def routes(app, pt, session, worker_token=None, signin_ready=lambda: False):
         u = session(r)
         return _json({"signin_ready": signin_ready(), "user": {"login": u["login"]} if u else None,
                       "left_today": pt.left_today(u["id"]) if u else None, "daily": DAILY,
-                      "waiting": pt.waiting(), "cap": QUEUE_CAP, "cos": pt.cos, "games": list(GAMES), "caveat": CAVEAT})
+                      "waiting": pt.waiting(), "cap": QUEUE_CAP, "cos": pt.cos, "games": list(GAMES), "funds": list(FUNDS),
+                      "caveat": CAVEAT})
 
     async def new(r):
         u = session(r)

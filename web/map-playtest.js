@@ -48,7 +48,8 @@ async function requestPage() {
     const f = new FormData(e.target);
     $('formerr').textContent = ''; $('go').disabled = true; $('go').textContent = 'Checking the map…';
     const { ok, d } = await getJSON(`${API}/new`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ map: f.get('map'), cos: [f.get('co1'), f.get('co2')], games: Number(f.get('games')), feature: f.get('feature') === 'on' }) });
+      body: JSON.stringify({ map: f.get('map'), cos: [f.get('co1'), f.get('co2')], games: Number(f.get('games')), feature: f.get('feature') === 'on',
+        funds: Number(f.get('funds')), fog: f.get('fog') === 'on' }) });
     if (ok && d.id) { location.href = `/maps/playtest?id=${d.id}`; return; }
     $('formerr').textContent = d.error || 'Something went wrong. Try again.';
     $('go').disabled = false; $('go').textContent = 'Start playtest';
@@ -56,6 +57,11 @@ async function requestPage() {
 }
 
 // ---------- a playtest ----------
+// The set's rules (a playtest from before the options has none: standard funds, no fog).
+const rulesText = (r) => {
+  const funds = r?.funds ?? 1000, fog = !!r?.fog;
+  return `${funds === 1000 ? 'Standard funds' : 'High Funds'} (${num(funds)} per property) · ${fog ? 'fog of war' : 'no fog'}`;
+};
 const seatName = (p, i) => p.map?.armies?.[i]?.country || `Seat ${i + 1}`;
 
 function lineChart(title, days, series, fmt, names) {
@@ -120,7 +126,7 @@ function render(p) {
     el('h2', { textContent: `${p.map?.name ?? 'Map'} playtest` }),
     el('p', { className: 'lead' }, `${p.map?.author ? `Map by ${p.map.author} · ` : ''}`,
       p.map?.id ? el('a', { href: `https://awbw.amarriner.com/prevmaps.php?maps_id=${p.map.id}`, target: '_blank', rel: 'noopener', textContent: `AWBW map ${p.map.id} ↗` }) : null,
-      ` · ${p.map?.width}x${p.map?.height} · ${p.games} games · ${p.cos?.[0]} (${names[0]}) vs ${p.cos?.[1]} (${names[1]}) · requested by ${p.by ?? 'someone'} · ${when(p.created)}`),
+      ` · ${p.map?.width}x${p.map?.height} · ${p.games} games · ${p.cos?.[0]} (${names[0]}) vs ${p.cos?.[1]} (${names[1]}) · ${rulesText(p.rules)} · requested by ${p.by ?? 'someone'} · ${when(p.created)}`),
     el('div', { className: 'caveat' }, el('b', { textContent: 'Read this first' }), p.caveat));
   const done = p.slots.filter((s) => s.state === 'done').length;
   const st = el('div', { className: 'card status' });
@@ -139,7 +145,8 @@ function render(p) {
     parts.push(el('div', { className: 'stats' },
       stat('Wins by seat', `${w1} – ${w2}`, `${names[0]} (first) – ${names[1]} (second)${dr ? ` · ${dr} drawn` : ''}`),
       stat('First player wins', pct(r.first_player_rate), `${r.first_player_wins} of ${r.games} games`),
-      stat('Average ending day', String(r.avg_day), `days: ${r.days.join(', ')}`)));
+      stat('Average ending day', String(r.avg_day), `days: ${r.days.join(', ')}`),
+      stat('Rules', (p.rules?.funds ?? 1000) === 1000 ? 'Standard' : 'High Funds', rulesText(p.rules))));
     const ds = r.series.days;
     parts.push(el('div', { className: 'charts', style: 'margin-top:12px' },
       lineChart('Income per day (average over games)', ds, [r.series.income['1'], r.series.income['2']], num, names),
