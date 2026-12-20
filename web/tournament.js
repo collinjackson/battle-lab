@@ -226,7 +226,7 @@ function dialogHtml(d, g) {
       <dt>Map</dt><dd>${g.map.id ? `${ext(g.map.url, esc(g.map.name || g.map.id))}<span class="author" data-mid="${g.map.id}"></span><div class="props" data-props="${g.map.id}"></div>` : '–'}</dd>
       ${rules.length ? `<dt>This map</dt><dd class="trule">${esc(rules.join(' · '))}</dd>` : ''}
       <dt>COs</dt><dd>${cos ? `<div class="faces">${cos.map((c) => `<img class="face" data-co="${esc(c)}" alt="${esc(c)}" title="${esc(c)}" width="32" height="32">`).join('')}${byMap(d.rules.co_bans_by_map, g.map.id).map((c) => `<img class="face banned" data-co="${esc(c)}" alt="${esc(c)} (banned)" title="${esc(c)}: banned on this map" width="32" height="32">`).join('')}</div>` : `${esc(g.tier)} or lower on ${ext(TIERS_PAGE, esc(tierListName(d)))}`}</dd>
-      ${bannedUnits(d, g).length ? `<dt>Banned units</dt><dd class="units">${bannedUnits(d, g).map((u) => `<span class="unit" title="${esc(u)}: banned"><img alt="${esc(u)}" src="https://awbw.amarriner.com/terrain/aw2/os${esc(u.toLowerCase().replace(/\s+/g, ''))}.gif" width="24" height="24"><span class="ban" aria-hidden="true"></span></span>`).join('')}<span class="muted small">${esc(bannedUnits(d, g).join(', '))}</span></dd>` : ''}
+      ${bannedUnits(d, g).length ? `<dt>Banned units</dt><dd class="units">${bannedUnits(d, g).map((u) => `<span class="unit" title="${esc(u)}: banned"><img alt="${esc(u)}" src="https://awbw.amarriner.com/terrain/aw2/os${esc(u.toLowerCase().replace(/\s+/g, ''))}.gif" width="24" height="24"><span class="ban" aria-hidden="true"></span></span>`).join('')}</dd>` : ''}
       <dt>Rules</dt><dd>${esc(rulesChips(d.rules).join(' · '))}</dd>
     </dl>
     ${g.awbw || g.status === 'cancelled' ? '' : `<p class="muted">Not created on AWBW yet.</p>`}
