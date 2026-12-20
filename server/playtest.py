@@ -74,10 +74,10 @@ from aiohttp import web
 
 GAMES = (2, 4, 6, 8)
 # The page's expected duration: the worker's lanes (flakbot-playtest PLAYTEST_PARALLEL) play a set's games
-# side by side, each about GAME_MINUTES at the playtest think time (6 s a search; measured 2026-12-20).
+# side by side, each about GAME_MINUTES (VM, 6 s a search: 9.5 to 21 min, 2026-12-20).
 # PLAYTEST_LANES / PLAYTEST_GAME_MINUTES override them (a backend that plays every game at once: lanes 8).
 LANES = int(os.environ.get("PLAYTEST_LANES", "2"))
-GAME_MINUTES = int(os.environ.get("PLAYTEST_GAME_MINUTES", "20"))
+GAME_MINUTES = int(os.environ.get("PLAYTEST_GAME_MINUTES", "15"))
 FUNDS = (1000, 2000, 3000, 5000, 9000)
 # AWBW's units in its order (libaw data/units.json names). Bans and Lab units are game settings, as in
 # AWBW's game creation. Default bans: Stealth and Black Bomb (libaw State::banned's default). Lab units

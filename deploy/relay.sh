@@ -101,7 +101,7 @@ fi
 # Map playtests' offline games (server/playtest.py): on Cloud Run Jobs (awbw-bot deploy/playtest-job/,
 # every game of a set at once), or PLAYTEST_BACKEND=vm PLAYTEST_LANES=2 for the bot VM's worker (2 at once).
 # PLAYTEST_GAME_MINUTES: a game's usual length there, for the form's expected duration.
-ENVS+=("PLAYTEST_BACKEND=${PLAYTEST_BACKEND:-cloudrun}" "PLAYTEST_LANES=${PLAYTEST_LANES:-8}" "PLAYTEST_GAME_MINUTES=${PLAYTEST_GAME_MINUTES:-20}")
+ENVS+=("PLAYTEST_BACKEND=${PLAYTEST_BACKEND:-cloudrun}" "PLAYTEST_LANES=${PLAYTEST_LANES:-8}" "PLAYTEST_GAME_MINUTES=${PLAYTEST_GAME_MINUTES:-15}")
 if (( ${#SECRETS[@]} )); then SECRETS=(--set-secrets "${(j:,:)SECRETS}"); fi
 # Build with BuildKit + a registry layer cache (cloudbuild.yaml), then deploy the image.
 REPO=$R-docker.pkg.dev/$P/cloud-run-source-deploy
