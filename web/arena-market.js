@@ -10,7 +10,7 @@
 // the agents approved, to revoke. Trades show "via <agent>" and the bettor's note, as text.
 import { esc, gold, RELAY, COS, meter, portrait } from './lab.js';
 import { seatCard, statsLine, kGold, portraitCache } from './seat-card.js';
-import { params as rotation, bgLive, bgUrl, switchedOff, RESULT_MS } from './stream-rotation.js';
+import { params as rotation, bgLive, bgUrl, switchedOff, RESULT_MS, tourneyLive, tourneyUrl } from './stream-rotation.js';
 
 // The stream's kiosk view (?stream=1). Declared first: the polling below reads it at load.
 const STREAM = document.documentElement.classList.contains('stream');
@@ -772,6 +772,13 @@ function rotate() {
     if (back && Date.now() - loaded < 180000) return;   // just back from a segment: the end of a game that finished meanwhile
     setTimeout(() => check(g), RESULT_MS);
   });
+  // The tournament mode: while stream-config.json names a tournament with a game being played, the stream
+  // shows it (web/tourney-stream.js) instead of the Arena, straight away. Battleground's rotation is separate.
+  const tourney = () => fetch(RELAY + '/stream-config.json', { cache: 'no-store' }).then((r) => r.json()).then((cfg) => !cfg?.tournament ? null :
+    fetch(RELAY + '/tournament-stream.json', { cache: 'no-store' }).then((r) => r.json())).then((d) => {
+    if (d && tourneyLive(d)) { console.info('battle-lab: stream: tournament game live'); location.replace(tourneyUrl(location.search)); }
+  }).catch(() => {});
+  setTimeout(tourney, 5000); setInterval(tourney, 30000);
   if (R.rotateNow) {   // test hook: go as soon as Battleground is live
     const t = setInterval(() => check('now').then((went) => { if (went) clearInterval(t); }), 15000);
     check('now').then((went) => { if (went) clearInterval(t); });

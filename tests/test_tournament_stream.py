@@ -91,7 +91,9 @@ def test_just_ended_game_is_featured_then_dropped():
     g = next(g for g in d["games"] if g["awbw"] == 11)
     assert g["over"] and g["winner"] == "Bravo" and d["featured"] == 11
     now[0] += ts.JUST_ENDED + 1
-    assert s.doc("winter-test")["featured"] == 14   # not looped as if live
+    del live.games["11"]   # the follow stops at the game's end; the tournament's state still says in progress
+    d = s.doc("winter-test")
+    assert d["featured"] == 14 and next(g for g in d["games"] if g["awbw"] == 11)["over"]   # not looped as if live
     now[0] += ts.ENDED_KEPT
     assert [g["awbw"] for g in s.doc("winter-test")["games"]] == [14]
 

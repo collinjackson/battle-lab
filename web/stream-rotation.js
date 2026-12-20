@@ -103,3 +103,29 @@ export function segmentEnd(s, now, segMs = SEGMENT_MIN * 60000, idleMs = IDLE_MI
   if (s.lostAt != null && now - s.lostAt >= 120000) return 'feed lost';
   return null;
 }
+
+// ---------- The tournament mode (web/tourney-stream.js, server/tournament_stream.py) ----------
+// When the relay's stream-config.json names a tournament ({"tournament": slug}), the stream shows that
+// tournament's live games (/tourney-stream?stream=1) instead of the Arena while any is being played, live
+// (no delay: friends' games, public on AWBW anyway). Removing the key ends it within a minute. Battleground's
+// segments, share and markets are separate and unchanged: the tournament page never beacons /stream-mode.
+export const HOLD_MS = 4 * 60000;      // a game stays on screen at least this long, unless it ends
+export const RESULT_HOLD_MS = 25000;   // a finished game's result card, once
+export const tourneyUrl = (search) => '/tourney-stream?' + carry(search, {});
+// Whether the stream should be on the tournament page: the relay's /tournament-stream.json doc.
+export const tourneyLive = (doc) => !!(doc?.on && !doc.fog && (doc.games || []).some((g) => !g.over));
+// The game to show now. cur: {game, since, overAt} of the one on screen (or null); shownOver: ids whose
+// result was already shown (never looped as if live). Returns an AWBW id, or null (back to the Arena).
+export function chooseGame(doc, cur, now, shownOver = new Set()) {
+  if (!doc?.on || doc.fog) return null;
+  const games = (doc.games || []).filter((g) => !shownOver.has(String(g.awbw)));
+  const byId = (id) => games.find((g) => String(g.awbw) === String(id));
+  const here = cur && byId(cur.game);
+  if (here && here.over && (cur.overAt == null || now - cur.overAt < RESULT_HOLD_MS)) return here.awbw;   // its result, once
+  const live = games.filter((g) => !g.over);
+  if (here && !here.over && now - cur.since < HOLD_MS) return here.awbw;
+  const f = byId(doc.featured);
+  if (f && (!f.over || f.ended_ago == null || f.ended_ago * 1000 < RESULT_HOLD_MS)) return f.awbw;
+  if (here && !here.over) return here.awbw;
+  return live[0]?.awbw ?? null;
+}

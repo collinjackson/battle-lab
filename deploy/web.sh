@@ -16,7 +16,7 @@ mkdir -p $OUT; find $OUT -mindepth 1 -maxdepth 1 ! -name .vercel -exec rm -rf {}
 cp $HERE/web/index.html $HERE/web/exhibition.html $HERE/web/lab.js $HERE/web/lab.css $HERE/web/theme-classic.css $HERE/web/exhibition.js $HERE/web/arena-market.js $HERE/web/commentary.js $HERE/web/battleground.js $HERE/web/bg-stream.js $HERE/web/stream-rotation.js $HERE/web/stream-layout.js $HERE/web/seat-card.js $HERE/web/recaps.js $HERE/web/map-credit.js $HERE/web/recap-text.js $HERE/web/registry.js $HERE/web/replay.html $HERE/web/replay.js $HERE/web/tab-memory.js \
    $HERE/web/awbw-water.json $HERE/web/sound.js $HERE/web/controls.js $HERE/web/boardbar.js $HERE/web/arena-game.js $HERE/web/season.js $HERE/web/favicon.svg \
    $HERE/web/campaign.html $HERE/web/campaign.js $HERE/web/practice-frame.js $HERE/web/board.js \
-   $HERE/web/plan.html $HERE/web/plan.js $HERE/web/plan-core.js $HERE/web/plan-button.js $HERE/web/visit.js $HERE/web/nav.js $HERE/web/page-sound.js $OUT/
+   $HERE/web/tourney-stream.html $HERE/web/tourney-stream.js $HERE/web/plan.html $HERE/web/plan.js $HERE/web/plan-core.js $HERE/web/plan-button.js $HERE/web/visit.js $HERE/web/nav.js $HERE/web/page-sound.js $OUT/
 mkdir -p $OUT/stats && cp $HERE/web/traffic.html $OUT/stats/traffic.html   # /stats/traffic (unlisted, noindex, keyed): anonymous visit counts
 cp -R $HERE/vendor/libaw $OUT/libaw
 cp $HERE/web/editor.html $HERE/web/editor.js $HERE/web/map-core.js $HERE/web/map-image.js $HERE/web/map-check.js $HERE/web/map-png.js $OUT/   # the map editor (/editor)

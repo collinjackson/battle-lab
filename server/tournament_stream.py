@@ -103,7 +103,9 @@ class TournamentStream:
             gid = str(gid)
             f = (getattr(self.live, "games", None) or {}).get(gid)
             sb = last_turn(f) if f else None
-            over = bool(sb and sb.get("over")) or g.get("status") in ("finished", "finished_unknown")
+            # Seen over once (its live follow's last board), over for good: the follow stops at the end, and the
+            # tournament's own state may say "in_progress" for a while yet.
+            over = gid in self.over_at or bool(sb and sb.get("over")) or g.get("status") in ("finished", "finished_unknown")
             if over:
                 self.over_at.setdefault(gid, now)
                 if sb and sb.get("over"):
