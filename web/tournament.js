@@ -17,6 +17,9 @@ let operator = false;
 let doc = null;
 let passwords = {};   // the operator's view only (GET /tournament/SLUG/secrets.json)
 
+// Units only buildable from a Lab on one map: rules.lab_units_by_map {map id: [units]}.
+const labOnly = (d, mid) => [...((d.rules.lab_units_by_map || {})[String(mid)] || [])];   // rules.lab_units (every game) is in the rules line
+const tierRule = (d, g) => [(d.tier_rules || {})[g.tier], ...labOnly(d, g.map && g.map.id).map((u) => `${u}: Lab only`)].filter(Boolean);
 const tierNo = (t) => Number(String(t).replace(/\D/g, '')) || 0;
 
 function rulesChips(r) {
@@ -27,7 +30,10 @@ function rulesChips(r) {
   if (r.weather) out.push(`Weather: ${r.weather}`);
   const banned = r.banned || [];
   if (banned.length) out.push(`Banned: ${banned.join(', ')}`);
-  if (r.lab_units) out.push(`Lab units: ${r.lab_units}`);
+  const lab = Array.isArray(r.lab_units) ? r.lab_units.join(', ') : r.lab_units;
+  if (lab) out.push(`Lab only: ${lab}`);
+  const c = r.clock;
+  if (c) out.push(`Clock: ${c.initial_minutes} min + ${c.increment_minutes} min a turn, at most ${c.max_days_per_turn} days a turn`);
   return out;
 }
 
@@ -69,7 +75,7 @@ function tiersCard(d) {
   const rows = Object.keys(d.co_tiers).map((t) => {
     const g = byTier[t];
     const mp = g && g.map && g.map.id ? `${ext(g.map.url, esc(g.map.name || `Map ${g.map.id}`))}<span class="author" data-mid="${g.map.id}"></span>${g.map.labs ? `<div class="muted">Labs: ${esc(g.map.labs)}</div>` : ''}` : '';
-    const tr = (d.tier_rules || {})[t];
+    const tr = g ? tierRule(d, g).join(' · ') : '';
     return `<tr><td><span class="tier${g && g.fill ? ' fill' : ''}">${esc(t)}</span></td><td class="cos">${tr ? `<div class="trule">${esc(tr)}</div>` : ''}${t === 'T0' ? `<span class="off">${esc(d.co_tiers[t].join(', '))}</span> (never)` : esc(d.co_tiers[t].join(', '))}</td><td>${mp}</td></tr>`;
   }).join('');
   const alts = d.alternates.length ? `<p class="muted">Alternate maps: ${d.alternates.map((a) => ext(a.url, esc(a.name || a.id)) + `<span class="author" data-mid="${a.id}"></span>`).join(', ')}</p>` : '';
@@ -94,7 +100,7 @@ function gridCard(d) {
     if (r === c) return '<td class="self" aria-hidden="true"></td>';
     const g = at[r + '\u0000' + c];
     if (!g) return '<td class="none" title="They don’t meet"></td>';
-    let cls = '', res = g.first === r ? 'first' : '';
+    let cls = '', res = (g.actual_first || g.first) === r ? 'first' : '';
     if (g.winner) { cls = g.winner === r ? 'won' : 'lost'; res = g.winner === r ? 'won' : 'lost'; }
     else if (g.status === 'in_progress') { cls = 'live'; res = `day ${g.day || 1}`; }
     else if (g.status === 'draw') res = 'draw';
@@ -103,7 +109,7 @@ function gridCard(d) {
   }).join('')}</tr>`).join('');
   return `<section class="card"><h3>Schedule</h3>
     <div class="scroll"><table class="grid">${head}${body}</table></div>
-    <div class="legend"><span>Read across: the row player’s game.</span><span><i style="background:color-mix(in srgb, var(--up) 22%, transparent)"></i>won</span><span><i style="background:color-mix(in srgb, var(--down) 18%, transparent)"></i>lost</span><span><i style="border-style:dotted"></i>don’t meet</span><span>first: moves first</span></div></section>`;
+    <div class="legend"><span>Read across: the row player’s game.</span><span><i style="background:color-mix(in srgb, var(--up) 22%, transparent)"></i>won</span><span><i style="background:color-mix(in srgb, var(--down) 18%, transparent)"></i>lost</span><span><i style="border-style:dotted"></i>don’t meet</span><span>first: moves first (planned until AWBW seats them)</span></div></section>`;
 }
 
 function createHelp(d, g) {
@@ -111,17 +117,17 @@ function createHelp(d, g) {
   const cos = allowed(d.co_tiers, g.tier);
   const items = [
     g.map.id ? `Map: ${ext(g.map.url, esc(g.map.name || g.map.id))} (create the game from its page)${g.map.labs ? `; Labs: ${esc(g.map.labs)}` : ''}` : '',
-    `Game name: <code>${esc(`${d.name} ${g.tier}: ${a} vs ${b}`)}</code>`,
-    (d.tier_rules || {})[g.tier] ? `${esc(g.tier)} rule: ${esc(d.tier_rules[g.tier])}` : '',
+    `Game name: <code>${esc(`${d.awbw_prefix} ${g.tier}: ${a} vs ${b}`)}</code>`,
+    tierRule(d, g).length ? `This game: ${esc(tierRule(d, g).join(' · '))}` : '',
     r.funds ? `Funds: ${num(r.funds)}` : '',
     `Fog of war: ${r.fog ? 'on' : 'off'}`,
     r.weather ? `Weather: ${esc(r.weather)}` : '',
+    r.clock ? `Clock: ${r.clock.initial_minutes} min to start, +${r.clock.increment_minutes} min a turn, at most ${r.clock.max_days_per_turn} days a turn` : '',
     `CO powers: ${r.powers === false ? 'off' : 'on'}`,
     (r.banned || []).length ? `Banned units: ${esc(r.banned.join(', '))}` : '',
-    r.lab_units ? `Lab units: ${esc(r.lab_units)}` : '',
     'Everything else: AWBW’s default',
     `COs (${esc(g.tier)} or weaker): ${esc(cos.join(', '))}`,
-    `${esc(g.first)} takes the first army and moves first; ${esc(second)} joins.`,
+    `Planned: ${esc(g.first)} joins the first seat (moves first), ${esc(second)} the second. AWBW seats players as they join, so ${esc(g.creator)} picks the seat when creating.`,
     'Send the game’s link to the organizer so it shows here.',
   ].filter(Boolean);
   return `<details class="create"><summary>Create on AWBW</summary><ul>${items.map((i) => `<li>${i}</li>`).join('')}</ul></details>`;
@@ -142,12 +148,12 @@ function opForm(g) {
 function gamesCard(d) {
   const list = d.games.map((g) => {
     const st = status(g), [a, b] = g.players;
-    const who = (p) => `${esc(p)}${g.first === p ? '<span class="first">first</span>' : ''}`;
+    const who = (p) => `${esc(p)}${g.actual_first ? (g.actual_first === p ? '<span class="first">first</span>' : '') : (g.first === p ? '<span class="first">planned first</span>' : '')}`;
     const links = g.awbw ? `<a class="btn" href="${esc(g.replay_url)}">Watch on Battle Lab</a>${ext(g.awbw_url, 'AWBW game')}` : '';
     return `<article class="game${g.status === 'cancelled' ? ' cancelled' : ''}" id="g-${esc(g.key)}">
       <div class="top"><span class="tier${g.fill ? ' fill' : ''}">${esc(g.tier)}</span><span class="who">${who(a)} vs ${who(b)}</span><span class="st ${st.cls}">${esc(st.text)}</span></div>
       <div class="line muted">${g.map.id ? `${ext(g.map.url, esc(g.map.name || g.map.id))}<span class="author" data-mid="${g.map.id}"></span> · ` : ''}${esc(g.creator)} creates it on AWBW</div>
-      ${(d.tier_rules || {})[g.tier] && g.status !== 'cancelled' ? `<div class="line trule">${esc(d.tier_rules[g.tier])}</div>` : ''}
+      ${tierRule(d, g).length && g.status !== 'cancelled' ? `<div class="line trule">${esc(tierRule(d, g).join(' · '))}</div>` : ''}
       ${links ? `<div class="acts">${links}</div>` : ''}
       ${g.awbw || g.status === 'cancelled' ? '' : createHelp(d, g)}
       ${operator ? opForm(g) : ''}

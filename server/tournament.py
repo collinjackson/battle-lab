@@ -365,6 +365,11 @@ class Tournaments:
                 g.update({"awbw": gid, "awbw_url": GAME_PAGE.format(gid=gid), "replay_url": f"/spectate?awbw={gid}",
                           "status": s.get("status") or "pending", "day": s.get("day"), "days": s.get("days"),
                           "checked": s.get("checked"), "awbw_players": s.get("awbw_players")})
+            seated = [p["name"] for p in s.get("awbw_players") or [] if p.get("name")]
+            if seated:   # AWBW seats players as they join: the first seat is who really moves first
+                hit = [p for p in g["players"] if norm(p) == norm(seated[0])]
+                if hit:
+                    g["actual_first"] = hit[0]
             if s.get("cancelled") or any(p in dropped for p in g["players"]):
                 g["status"] = "cancelled"
                 g.pop("winner", None)
@@ -378,7 +383,7 @@ class Tournaments:
                 "players": players, "out": [p for p in everyone if p["name"] not in in_play], "locked": locked,
                 "max_games": int(d.get("max_games") or len(tiers_of(d)) or 4), "tiers": tiers_of(d), "rules": d.get("rules") or {},
                 "alternates": [{**m, "url": MAP_PAGE.format(mid=int(m["id"]))} for m in d.get("alternates") or [] if m.get("id")],
-                "notes": d.get("notes"), "tier_rules": d.get("tier_rules") or {}, "co_tiers": d.get("co_tiers") or CO_TIERS, "games": games,
+                "notes": d.get("notes"), "tier_rules": d.get("tier_rules") or {}, "awbw_prefix": d.get("awbw_prefix") or d.get("name") or slug, "co_tiers": d.get("co_tiers") or CO_TIERS, "games": games,
                 "standings": standings(players, games), "tiebreak": TIEBREAK}
 
     def games_of(self, slug, d):

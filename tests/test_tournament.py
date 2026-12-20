@@ -237,3 +237,13 @@ def test_cancelled_games_and_dropped_player(tmp_path):
     assert [x["key"] for x in d["games"]] == before
     assert all(x["status"] == "cancelled" for x in d["games"] if "player-four" in x["players"])
     assert {r["name"]: r for r in d["standings"]}["player-four"]["left"] == 0
+
+
+def test_awbw_seat_overrides_planned_first(tmp_path):
+    async def fetch(payload):
+        return rec([(1, 22), (1, 11)], players=(("22", "player-two", 1), ("11", "player-one", 2)))
+    store, tour, t = setup(tmp_path, fetch)
+    tour.set_game("ex", {"players": ["player-one", "player-two"], "awbw": 2222222})
+    asyncio.run(tour.poll_once())
+    g = next(g for g in tour.doc("ex")["games"] if g.get("awbw"))
+    assert g["actual_first"] == "player-two" and g["first"] in ("player-one", "player-two")

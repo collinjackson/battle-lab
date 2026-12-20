@@ -1,5 +1,6 @@
 {
   "name": "Example Round Robin",
+  "awbw_prefix": "Example RR",
   "max_games": 4,
   "players": [
     "player-one",
@@ -51,9 +52,6 @@
       "fill": true
     }
   ],
-  "tier_rules": {
-    "T3": "Mega Tank: TBD (lab-only or banned)"
-  },
   "alternates": [
     {
       "id": 82657,
@@ -73,6 +71,16 @@
       "Stealth",
       "Black Bomb"
     ],
-    "lab_units": "TBD"
+    "lab_units": [],
+    "lab_units_by_map": {
+      "74931": [
+        "Mega Tank"
+      ]
+    },
+    "clock": {
+      "initial_minutes": 5,
+      "increment_minutes": 2,
+      "max_days_per_turn": 7
+    }
   }
 }

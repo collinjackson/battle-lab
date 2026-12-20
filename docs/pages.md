@@ -129,7 +129,8 @@ The optional path arrows and cursor follow
 - **A tournament's page** (`/t/SLUG`, unlisted: noindex, not in the nav): the rules (funds, fog, powers,
   weather, banned units, Lab units), standings (wins; ties go to head-to-head wins among the tied
   players, then fewest total days in games won), a grid of who plays whom (blank where a pair doesn't
-  meet), the tier list with each tier's map, and every game: its tier and map, who moves first, who
+  meet), the tier list with each tier's map, and every game: its tier and map, who's planned to move
+  first (AWBW seats players as they join, so once the game starts its real first seat shows), who
   creates it on AWBW, the settings to create it with, and once it has an AWBW id, its status ("In
   progress, day N", the winner) with links to watch it here (`/spectate?awbw=ID`) and on AWBW.
   Games are played on AWBW; Battle Lab only organizes them (server/tournament.py).
@@ -146,7 +147,9 @@ To run one (the operator):
 1. Write its definition, like [tournament-example.json](tournament-example.json): `name`, `players`
    (AWBW usernames; `"playing": false` leaves one out before the schedule is locked, `"dropped": true`
    cancels a player's games after), `tiers` (each `{tier, map: {id, name, labs}}`, `"fill": true` for a
-   tier that only tops up), `tier_rules`, `max_games`, `alternates` and `rules`. Upload it:
+   tier that only tops up), `tier_rules`, `max_games`, `alternates`, `awbw_prefix` (the start of each
+   AWBW game's name) and `rules` (`funds`, `fog`, `powers`, `weather`, `banned`, `lab_units`,
+   `lab_units_by_map` {map id: [units]}, `clock` {initial_minutes, increment_minutes, max_days_per_turn}). Upload it:
    `gcloud storage cp DEF.json gs://comtower-battle-lab/battle-lab/tournaments/SLUG.json`
    (`CLOUDSDK_ACTIVE_CONFIG_NAME=com-tower`). The page picks it up within a minute; no deploy.
 2. Open `/t/SLUG#key=TOURNAMENT_KEY` once (Secret Manager `battle-lab-tournament-key`, project comtower):
