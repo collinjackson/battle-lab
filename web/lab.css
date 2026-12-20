@@ -220,6 +220,7 @@ nav.site-nav { background: none; padding: 0; align-items: center; align-self: ce
 nav.site-nav .nav-toggle { display: none; }
 nav.site-nav .nav-panel { display: flex; gap: 6px; align-items: center; }
 nav.site-nav .nav-sec { display: inline-flex; gap: 2px; background: var(--chip); border-radius: 8px; padding: 2px; }
+nav.site-nav .nav-badge { font-size: 9px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; padding: 1px 5px; border-radius: 6px; background: #f2c94c; color: #222; vertical-align: 2px; margin-left: 2px; }
 nav.site-nav .nav-h { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 nav.site-nav a:hover { color: var(--ink); }
 nav.site-nav a:focus-visible, nav.site-nav .nav-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }

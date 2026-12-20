@@ -18,6 +18,7 @@
     ]],
     ['Play', [
       ['plan', '/plan', 'Plan a turn', 'Try a turn from your AWBW game in the browser'],
+      ['campaign', '/campaign', 'Campaign', 'Co-op campaign against bots (beta)', 'Beta'],
     ]],
     ['Data', [
       ['stats', '/stats', 'Stats', 'The AWBW replay archive in numbers'],
@@ -36,8 +37,9 @@
   for (const [name, links] of SECTIONS) {
     const hid = 'nav-h-' + name.toLowerCase();
     html += '<div class="nav-sec" role="group" aria-labelledby="' + hid + '"><span class="nav-h" id="' + hid + '">' + esc(name) + '</span>';
-    for (const [id, href, label, title] of links)
-      html += '<a href="' + href + '" id="nav-' + id + '" title="' + esc(title) + '"' + (id === cur ? ' aria-current="page"' : '') + '>' + esc(label) + '</a>';
+    for (const [id, href, label, title, badge] of links)
+      html += '<a href="' + href + '" id="nav-' + id + '" title="' + esc(title) + '"' + (id === cur ? ' aria-current="page"' : '') + '>' + esc(label) +
+        (badge ? ' <span class="nav-badge">' + esc(badge) + '</span>' : '') + '</a>';
     html += '</div>';
   }
   nav.innerHTML = html + '</div>';
