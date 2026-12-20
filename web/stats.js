@@ -443,7 +443,7 @@ C.strength = S => {
   const top = big.reduce((a, r) => r.edge > a.edge ? r : a), low = big.reduce((a, r) => r.edge < a.edge ? r : a);
   return {
     title: `Against player ratings, ${top.co} in ${top.tier} wins ${Math.abs(top.edge * 100).toFixed(0)} points more often than expected, and ${low.co} in ${low.tier} ${Math.abs(low.edge * 100).toFixed(0)} points less`,
-    sub: `Each CO's win rate minus the win rate its players' ratings predict (Elo formula, both players' ratings), within each league tier: above zero means players win more with this CO than their ratings suggest. ${fmt(D.games)} decided mirrored 1v1 games with a tier in the title and both players rated, ${range(D.dates)}; no mirror matches. Lines: 95% intervals. COs under ${D.min_games} games in a tier left out of that panel. Games count for a tier only if both COs are allowed in it under AWBW's current Standard tier list (titles are typed freely, and the list in force when older games were played isn't recorded).`,
+    sub: `Each CO's win rate minus the win rate its players' ratings predict (Elo formula, both players' ratings), within each league tier: above zero means players win more with this CO than their ratings suggest. ${fmt(D.games)} decided mirrored 1v1 games with a tier in the title and both players rated, ${range(D.dates)}; no mirror matches. Lines: 95% intervals. COs with ${D.min_games}–${D.solid_games - 1} games in a tier are faded; fewer are left out. Games count for a tier only if both COs are allowed in it under AWBW's current Standard tier list (titles are typed freely, and the list in force when older games were played isn't recorded).`,
     draw(box, W, H, fs) {
       const narrow = !CARD && W < 700, cols = narrow ? 1 : T.length;
       const panels = T.map(t => D.rows.filter(r => r.tier === t).sort((a, b) => b.edge - a.edge));
@@ -468,8 +468,9 @@ C.strength = S => {
           const cy = top + rowH * i + rowH / 2;
           text(g, xb - fs * .5 - (FACE && FACE + 4), cy + fs * .33, r.co, { 'text-anchor': 'end', 'font-size': fs * .9, fill: css('--ink') });
           face(g, xb - fs * .5 - FACE, cy, r.co);
-          s('line', { x1: xs(r.edge - r.ci), x2: xs(r.edge + r.ci), y1: cy, y2: cy, stroke: css('--s1'), 'stroke-width': 2, 'stroke-linecap': 'round', opacity: .45 }, g);
-          s('circle', { cx: xs(r.edge), cy, r: Math.min(5, rowH / 3), fill: css('--s1') }, g);
+          const thin = r.games < (D.solid_games || 0);   // few games: faded, so the wide interval reads as tentative
+          s('line', { x1: xs(r.edge - r.ci), x2: xs(r.edge + r.ci), y1: cy, y2: cy, stroke: css('--s1'), 'stroke-width': 2, 'stroke-linecap': 'round', opacity: thin ? .25 : .45 }, g);
+          s('circle', { cx: xs(r.edge), cy, r: Math.min(5, rowH / 3), fill: thin ? 'none' : css('--s1'), stroke: css('--s1'), 'stroke-width': thin ? 1.5 : 0, opacity: thin ? .6 : 1 }, g);
           const hit = s('rect', { x: x0, y: cy - rowH / 2, width: pwid, height: rowH, fill: 'transparent' }, g);
           hover(hit, ev => showTip(ev, `${r.co} in ${r.tier}`, [[css('--s1'), `${pp(r.edge)} points`, `vs ratings (±${(r.ci * 100).toFixed(1)})`],
             [null, pct(r.wr, 1), `won; ratings predict ${pct(r.expected, 1)}`], [null, fmt(r.games), 'games']]));
@@ -477,6 +478,7 @@ C.strength = S => {
         text(g, xs(0), bot + fs * 2.3, 'points vs ratings', { 'text-anchor': 'middle', 'font-size': fs * .8, fill: css('--ink-2') });
         yOff += panelH(p) + fs;
       });
+      h('p', 'note', box, `Based on ${fmt(D.games)} rated games from the ${fmt(S.coverage.mirrored.games)} of ${compact(S.coverage.archive.games)} archived replays mirrored so far; more COs appear as the mirror fills in.${T.includes('T0') ? '' : ' T0 games are rarely rated, so T0 has no panel yet.'}`);
     },
     table: [['Tier', 'CO', 'Games', 'Win rate', 'Expected from ratings', 'Edge (points)', '95% ±'],
       D.rows.map(r => [r.tier, r.co, fmt(r.games), pct(r.wr, 1), pct(r.expected, 1), pp(r.edge), (r.ci * 100).toFixed(1)])],
@@ -702,7 +704,7 @@ async function main() {
     document.querySelector('header')?.remove();
     document.querySelector('.intro')?.remove();
     // 1600x900: title and subtitle, then the chart; the legend takes a line when present.
-    const small = { strength: [600, 17], cos: [640, 14], co_tiers: [555, 13], matchups: [640, 12] }[CARD] ?? [610, 20];
+    const small = { strength: [490, 15], cos: [640, 14], co_tiers: [555, 13], matchups: [640, 12] }[CARD] ?? [610, 20];
     const card = mount(root, S, CARD, 1500, small[0], small[1]);
     document.body.dataset.ready = card ? '1' : 'none';
     return;
