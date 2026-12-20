@@ -151,6 +151,8 @@ def test_playtest_only_bots_can_never_get_the_flag():
         pb.clean_entry({**ENTRY, "name": "juggermaster", "arena": True}, pt.FUNDS, ["Andy", "Sami"], 40, 1000)
     e = pb.clean_entry({**ENTRY, "name": "juggermaster"}, pt.FUNDS, ["Andy", "Sami"], 40, 1000)
     assert e["arena"] is False and not pb.arena_ok({**e, "arena": True})
+    ok = pb.clean_entry({**ENTRY, "arena": True}, pt.FUNDS, ["Andy", "Sami"], 40, 1000)
+    assert pb.arena_ok(ok) and not pb.arena_ok({**ok, "hidden": True}) and not pb.arena_ok({**ok, "enabled": False})
     with pytest.raises(ValueError):
         pb.clean_entry({**ENTRY, "arena": "yes"}, pt.FUNDS, ["Andy"], 40, 1000)
 

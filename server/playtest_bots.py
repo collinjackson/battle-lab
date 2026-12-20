@@ -192,9 +192,10 @@ def refusal(entry, rules, size, cos):
 
 
 def arena_ok(entry):
-    """Whether a registered bot may play Arena games: enabled, and its entry says "arena": true (the
-    author's explicit permission; false unless set). Never a bot named in NEVER_ARENA."""
-    return bool(entry and entry.get("enabled") and entry.get("arena") is True
+    """Whether a registered bot may play Arena games: enabled, not hidden (a bot being set up), and its
+    entry says "arena": true (the author's explicit permission; false unless set). Never a bot named in
+    NEVER_ARENA."""
+    return bool(entry and entry.get("enabled") and not entry.get("hidden") and entry.get("arena") is True
                 and not NEVER_ARENA.search(str(entry.get("name") or "")))
 
 
