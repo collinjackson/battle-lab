@@ -262,9 +262,17 @@ C.co_tiers = S => {
   const l0 = lead(T[0]), l4 = lead(T[T.length - 1]);
   const ng = T.reduce((a, t) => a + D.tier_games[t], 0);
   return {
-    title: `Tiers decide who gets picked: ${l0.co} leads ${T[0]} (${pct(share(l0, T[0]))}), ${l4.co} leads ${T[T.length - 1]} (${pct(share(l4, T[T.length - 1]))})`,
+    title: (() => {
+      // T1's own COs in T1 games: the least picked against the most picked.
+      const own = rows.filter(r => r.tier === 'T1' && D.tier_picks.T1).sort((x, y) => share(y, 'T1') - share(x, 'T1'));
+      if (own.length < 2) return `CO picks within each league tier`;
+      const hi = own[0], lo = own[own.length - 1];
+      return `${lo.co} is the least-picked T1 CO in T1 games (${pct(share(lo, 'T1'))} of picks, against ${hi.co}'s ${pct(share(hi, 'T1'))})`;
+    })(),
     sub: `Share of CO picks within each league tier, from ${fmt(ng)} archived 2-player games with a tier in the title, ${range(D.pick_dates)}. Each tier sorted by pick share, same scale throughout; COs under 0.5% of a tier's picks left out of that panel. Higher tiers ban the strongest COs. Games count for a tier only if both COs are allowed in it under AWBW's current Standard tier list (titles are typed freely, and the list in force when older games were played isn't recorded).`,
     draw(box, W, H, fs) {
+      // Strong: the panel's own tier COs (AWBW's current list); muted: weaker COs merely allowed there.
+      legend(box, [[css('--s1'), "This tier's COs"], [css('--q2'), 'Lower-tier COs']]);
       const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: 'img' }, box);
       // Each tier its own panel, sorted by pick share; COs under MIN_SHARE in a tier are left out of that panel.
       const MIN_SHARE = .005;
@@ -281,7 +289,7 @@ C.co_tiers = S => {
         panels[ti].forEach((r, i) => {
           const cy = m.t + band * i + band / 2, v = share(r, t);
           text(g, xb - fs * .4, cy + fs * .35, r.co, { 'text-anchor': 'end', 'font-size': fs * .95, fill: css('--ink') });
-          bar(g, xb, cy - bh / 2, Math.max(1, xs(v) - xb), bh, css('--s1'), 'right', Math.min(4, bh / 2));
+          bar(g, xb, cy - bh / 2, Math.max(1, xs(v) - xb), bh, css(r.tier === t ? '--s1' : '--q2'), 'right', Math.min(4, bh / 2));
           text(g, xs(v) + 5, cy + fs * .35, pct(v), { 'font-size': fs * .85, fill: css('--ink-2'), class: 'num' });
           const hit = s('rect', { x: x0, y: cy - band / 2, width: pwid, height: band, fill: 'transparent' }, g);
           hover(hit, ev => showTip(ev, `${r.co} · ${t}`, [[css('--s1'), pct(v, 1), `of ${t} picks (${fmt(r.tiers[t])})`]]));
@@ -586,7 +594,7 @@ C.tiers = S => {
   const tot = Object.fromEntries(D.tiers.map(t => [t, rows.reduce((a, r) => a + r[t], 0)]));
   const top = D.tiers.reduce((a, t) => tot[t] > tot[a] ? t : a);
   return {
-    title: `Tiered 1v1 games spread evenly over T1 to T4; T0 is ${pct(tot.T0 / D.games, 1)}`,
+    title: `${top} is the most played tier, with ${pct(tot[top] / D.games)} of tiered 1v1 games; T0 has ${pct(tot.T0 / D.games, 1)}`,
     sub: `2-player archived games with a tier in the title ("[T2]", "(T3, fog)"): ${fmt(D.games)} games, ${range(D.dates)}. T0 allows every CO; higher tiers ban the strongest, and a game counts only if both COs are allowed in its tier under AWBW's current Standard list. 2022 (from late August) and 2026 are partial.`,
     draw(box, W, H, fs) {
       const ramp = ['--o1', '--o2', '--o3', '--o4', '--o5'].map(css);
@@ -681,7 +689,7 @@ async function main() {
     document.querySelector('header')?.remove();
     document.querySelector('.intro')?.remove();
     // 1600x900: title and subtitle, then the chart; the legend takes a line when present.
-    const small = { strength: [600, 17], cos: [640, 14], co_tiers: [640, 14], matchups: [640, 12] }[CARD] ?? [610, 20];
+    const small = { strength: [600, 17], cos: [640, 14], co_tiers: [555, 13], matchups: [640, 12] }[CARD] ?? [610, 20];
     const card = mount(root, S, CARD, 1500, small[0], small[1]);
     document.body.dataset.ready = card ? '1' : 'none';
     return;
