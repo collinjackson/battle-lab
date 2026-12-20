@@ -285,10 +285,15 @@ async function bots(me) {
     sel2.value = keep2 && usable(keep2) && !(list.some((x) => x.name === keep2) && list.some((x) => x.name === sel.value) && keep2 !== sel.value) ? keep2 : SAME;
     // The picked outside bot's note and credit (its author, license and source).
     const o = pickedBots().map((id) => list.find((b) => b.name === id)).find(Boolean);
-    // Beside the select (which already names the bot): a link to its source, with its author and license.
+    // Beside the select (which already names the bot): its AWBW profile when it has an AWBW account
+    // (JuggerMaster_BOT, FlakBot), else a link to its source with its author and license.
+    const id = pickedBots()[0], h = HOUSE.find((x) => x.id === id);
+    const awbw = o ? o.awbw : (h?.awbw || (id === 'flakbot' ? 'FlakBot' : null));
     const by = o && [o.author && `By ${o.author}`, o.license].filter(Boolean).join(' · ');
-    $('bot-note').replaceChildren(...(o?.link ? [el('a', { href: o.link, target: '_blank', rel: 'noopener', title: by || '', textContent: `${o.license ? `${o.license} source` : 'Source'} ↗` })] : []));
-    $('bot-note').hidden = !o?.link;
+    const link = awbw ? el('a', { href: AWBW_PROFILE + encodeURIComponent(awbw), target: '_blank', rel: 'noopener', title: by || h?.note || '', textContent: 'AWBW profile ↗' })
+      : o?.link ? el('a', { href: o.link, target: '_blank', rel: 'noopener', title: by || '', textContent: `${o.license ? `${o.license} source` : 'Source'} ↗` }) : null;
+    $('bot-note').replaceChildren(...(link ? [link] : []));
+    $('bot-note').hidden = !link;
     if (form.dataset.botsShown !== String(pickedBots())) { form.dataset.botsShown = String(pickedBots()); document.dispatchEvent(new Event('playtest-bot')); }
   };
   form.addEventListener('change', show);
