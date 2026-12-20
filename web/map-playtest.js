@@ -70,23 +70,79 @@ async function requestPage() {
   lists(!!(me.signin_ready && me.user));
   units(me);
   bigGames(me);
+  const seeds = seedRows();
+  const src = q.get('rerun') ? getJSON(`${API}/p/${encodeURIComponent(q.get('rerun'))}.json`) : null;
   await bots(me);
   eta(me);
+  if (src) { const { ok, d } = await src; if (ok && d.slots) prefill(d, seeds); else $('formerr').textContent = 'Couldn’t load that playtest to rerun.'; }
   $('form').onsubmit = async (e) => {
     e.preventDefault();
     const f = new FormData(e.target);
-    const seed = (k) => (String(f.get(k) ?? '').trim() === '' ? null : Number(f.get(k)));
-    const seeds = [seed('luck_seed'), seed('bot_seed')];
+    const picked = seeds.get();
     $('formerr').textContent = ''; $('go').disabled = true; $('go').textContent = 'Checking the map…';
     const { ok, d } = await getJSON(`${API}/new`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ map: f.get('map'), cos: [f.get('co1'), f.get('co2')], games: Number(f.get('games')), visibility: f.get('visibility') || 'public',
         funds: Number(f.get('funds')), fog: f.get('fog') === 'on', banned: f.getAll('ban'), bots: pickedBots(),
-        ...(seeds.some((x) => x !== null) ? { seeds } : {}),
+        ...(picked ? { seeds: picked } : {}),
         ...($('labs').hidden ? {} : { lab_units: f.getAll('lab') }) }) });
     if (ok && d.id) { location.href = `/maps/playtest?id=${d.id}&new=1`; return; }
     $('formerr').textContent = d.error || 'Something went wrong. Try again.';
     $('go').disabled = false; $('go').textContent = 'Start playtest';
   };
+}
+
+// Seeds: a Luck and a Bot field for each game, as many rows as the Games select (rows past it keep
+// their values, hidden). get(): one [luck, bot] per game, a blank one filled at random (the server
+// takes per-game pairs only as whole numbers), or null when all are blank (the server picks).
+const SEED_MAX = 2 ** 31;
+function seedRows() {
+  const box = $('seed-rows'), sel = document.querySelector('select[name=games]'), rows = [];
+  const field = (n, k) => { const i = el('input', { type: 'number', min: 0, max: SEED_MAX - 1, step: 1, inputMode: 'numeric', placeholder: 'random' }); i.setAttribute('aria-label', `Game ${n + 1} ${k} seed`); return i; };
+  const sync = () => {
+    const n = Number(sel.value) || 0;
+    while (rows.length < n) { const i = rows.length; const r = [el('span', { className: 'gn', textContent: `Game ${i + 1}` }), field(i, 'luck'), field(i, 'bot')]; rows.push(r); box.append(...r); }
+    rows.forEach((r, i) => r.forEach((e) => { e.hidden = i >= n; e.disabled = i >= n; }));
+    const set = rows.slice(0, n).filter((r) => r[1].value !== '' || r[2].value !== '').length;
+    $('seeds-sum').textContent = set ? `· ${set} of ${n} games set` : '';
+  };
+  sel.addEventListener('change', sync);
+  box.addEventListener('input', sync);
+  sync();
+  const rand = () => crypto.getRandomValues(new Uint32Array(1))[0] % SEED_MAX;
+  return {
+    get() {
+      const live = rows.slice(0, Number(sel.value) || 0).map((r) => [r[1].value, r[2].value].map((v) => (v.trim() === '' ? null : Number(v))));
+      return live.some((p) => p.some((x) => x !== null)) ? live.map((p) => p.map((x) => x ?? rand())) : null;
+    },
+    set(pairs) { sync(); pairs.forEach((p, i) => { if (rows[i] && p) { rows[i][1].value = p[0] ?? ''; rows[i][2].value = p[1] ?? ''; } }); sync(); },
+  };
+}
+
+// /maps/playtest?rerun=ID: the form filled in from that playtest (map, COs, bots, games, funds, units,
+// visibility, each game's seeds), to edit and start as usual.
+function prefill(p, seeds) {
+  const set = (name, v) => {
+    const s = document.querySelector(`select[name=${name}]`);
+    if (!s || v == null) return;
+    if (name === 'funds' && ![...s.options].some((o) => o.value === String(v))) s.append(el('option', { value: v, textContent: num(v) }));
+    s.value = String(v); s.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  const mapIn = document.querySelector('input[name=map]');
+  if (p.map?.id) { mapIn.value = String(p.map.id); mapIn.dispatchEvent(new Event('input')); }
+  set('co1', p.cos?.[0]); set('co2', p.cos?.[1]);
+  const ids = (p.lineup ?? []).map((b) => (b.kind === 'outside' ? b.name : b.id));
+  if (ids.length === 2) { set('bot', ids[0]); set('bot2', ids[1] === ids[0] ? SAME : ids[1]); }
+  const games = document.querySelector('select[name=games]');
+  if ([...games.options].some((o) => o.value === String(p.games) && !o.disabled)) set('games', p.games);
+  set('funds', p.rules?.funds);
+  const banned = p.rules?.banned, lab = p.rules?.lab_units ?? [];
+  if (banned) document.querySelectorAll('input[name=ban]').forEach((i) => { i.checked = banned.includes(i.value); });
+  document.querySelectorAll('input[name=lab]').forEach((i) => { i.checked = lab.includes(i.value); });
+  $('bans').dispatchEvent(new Event('change', { bubbles: true }));
+  const vis = document.querySelector(`input[name=visibility][value=${p.visibility || 'public'}]`);
+  if (vis) vis.checked = true;
+  seeds.set([...p.slots].sort((a, b) => a.n - b.n).map((s) => (s.seeds ? [s.seeds.luck, s.seeds.bot] : null)));
+  $('seeds').open = true;
 }
 
 // The expected duration once the set starts: the relay's lanes play games side by side, each about
@@ -560,19 +616,11 @@ function render(p) {
     games.append(el('tr', {}, el('td', { textContent: `${s.n + 1}` }), el('td', { textContent: res }), el('td', { textContent: s.day ?? (s.state === 'claimed' ? s.live_day ?? '' : '') }),
       el('td', { textContent: s.seeds ? String(s.seeds.luck) : '' }), el('td', { textContent: s.seeds ? String(s.seeds.bot) : '' }), el('td', { className: 'go' }, link)));
   }
-  // The games' heading; a run with seeds gets "Rerun with these seeds" at its right, next to the seed columns.
+  // The games' heading; a run with any seeds (queued and running too) gets "Rerun" at its right.
   const gamesHead = el('div', { style: 'display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 6px' }, el('h3', { textContent: 'Games', style: 'margin:0;font-size:1rem' }));
-  if ((p.status === 'done' || p.status === 'failed') && !p.arena && p.slots.some((s) => s.seeds)) {
-    // The same map, rules, bots and every game's seeds: the games replay move for move.
-    const btn = el('button', { className: 'btn', type: 'button', textContent: 'Rerun with these seeds', style: 'font-size:.8rem;padding:4px 10px' });
-    const err = el('span', { className: 'err', style: 'font-size:.8rem' });
-    btn.onclick = async () => {
-      btn.disabled = true; err.textContent = '';
-      const { ok, d } = await getJSON(`${API}/new`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rerun: p.id }) });
-      if (ok && d.id) { location.href = `/maps/playtest?id=${d.id}&new=1`; return; }
-      err.textContent = `${d?.error || 'Something went wrong. Try again.'} `; btn.disabled = false;
-    };
-    gamesHead.append(el('span', {}, err, btn));
+  if (!p.arena && p.slots.some((s) => s.seeds)) {
+    // The form filled in from this run (map, rules, bots, every game's seeds), to edit and start.
+    gamesHead.append(el('a', { className: 'btn', href: `/maps/playtest?rerun=${encodeURIComponent(p.id)}`, textContent: 'Rerun', style: 'font-size:.8rem;padding:4px 10px' }));
   }
   parts.splice(gamesAt, 0, el('div', { className: 'card', style: 'margin-top:12px' }, gamesHead, games));
   parts.push(el('p', { className: 'muted pt-foot' }, el('a', { href: '/maps/playtest', textContent: 'Playtest another map' })));

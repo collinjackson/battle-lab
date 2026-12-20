@@ -49,6 +49,11 @@
   form.req details.units[open] { margin-bottom: 10px; }
   form.req details.units summary { cursor: pointer; font-weight: 600; }
   form.req details.units .u-icon { width: 16px; height: 16px; image-rendering: pixelated; vertical-align: -3px; margin-right: 4px; }
+  form.req .seed-grid { display: grid; grid-template-columns: auto minmax(0, 9em) minmax(0, 9em); gap: 3px 8px; align-items: center; justify-content: start; max-height: 260px; overflow-y: auto; margin: 6px 0 4px; padding-right: 4px; }
+  form.req .seed-grid .sh { font-weight: 600; font-size: .8rem; position: sticky; top: 0; background: var(--panel, var(--bg)); }
+  form.req .seed-grid > span:first-child { position: sticky; top: 0; background: var(--panel, var(--bg)); align-self: stretch; }
+  form.req .seed-grid .gn { font-size: .8rem; white-space: nowrap; }
+  form.req .seed-grid input { min-height: 0; padding: 3px 6px; font-size: .8rem; width: 100%; box-sizing: border-box; }
   form.req .ulabel { font-weight: 600; margin: 8px 0 4px; }
   form.req .ugrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 2px 10px; }
   form.req .ugrid label.opt { font-size: .8rem; padding: 2px 0; gap: 6px; }
@@ -162,13 +167,10 @@
             <div class="muted" id="lab-note">Enter a map to set them.</div>
             <div class="ugrid" id="labs" hidden></div>
           </details>
-          <details class="units seeds">
-            <summary>Seeds</summary>
-            <div class="row" style="margin-top:6px">
-              <label>Luck seed<input name="luck_seed" placeholder="random" type="number" min="0" max="2147483647" step="1" inputmode="numeric"></label>
-              <label>Bot seed<input name="bot_seed" placeholder="random" type="number" min="0" max="2147483647" step="1" inputmode="numeric"></label>
-            </div>
-            <div class="muted">Game n uses each seed + n. Luck: damage rolls. Bot: picks between close moves.</div>
+          <details class="units seeds" id="seeds">
+            <summary>Seeds <span class="muted" id="seeds-sum"></span></summary>
+            <div class="seed-grid" id="seed-rows"><span></span><span class="sh">Luck seed</span><span class="sh">Bot seed</span></div>
+            <div class="muted">Luck: damage rolls. Bot: picks between close moves. Blank: random.</div>
           </details>
           <fieldset class="vis">
             <legend>Visibility</legend>
