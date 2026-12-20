@@ -75,10 +75,13 @@ function showTip(ev, title, rows) {
   tip.style.left = x + scrollX + 'px'; tip.style.top = y + scrollY + 'px';
 }
 function hideTip() { tip.style.display = 'none'; }
+// Mouse: follows the pointer. Touch: a tap shows the tip (a tap elsewhere hides it). Keyboard: focus.
+addEventListener('click', hideTip);
 function hover(el, fn) {
   el.setAttribute('tabindex', '0');
-  el.addEventListener('pointermove', ev => fn(ev));
-  el.addEventListener('pointerleave', hideTip);
+  el.addEventListener('pointermove', ev => { if (ev.pointerType !== 'touch') fn(ev); });
+  el.addEventListener('pointerleave', ev => { if (ev.pointerType !== 'touch') hideTip(); });
+  el.addEventListener('click', ev => { ev.stopPropagation(); fn(ev); });
   el.addEventListener('focus', () => { const b = el.getBoundingClientRect(); fn({ clientX: b.right, clientY: b.top }); });
   el.addEventListener('blur', hideTip);
 }
@@ -129,8 +132,9 @@ C.monthly = S => {
   const last12 = full.slice(-12), avg = last12.reduce((a, r) => a + r.archive, 0) / last12.length;
   const mir = S.coverage.mirrored.games / S.coverage.archive.games;
   return {
+    links: [['mooo archive', 'https://awbw.mooo.com']],
     title: `About ${fmt(Math.round(avg / 1000) * 1000)} AWBW games finish each month; ${pct(mir)} are mirrored so far`,
-    sub: `Games per month by the date they ended, full months only. Archive: ${fmt(S.coverage.archive.games)} games, ${range(S.coverage.archive.dates)}. Mirrored replays so far: ${fmt(S.coverage.mirrored.games)}.`,
+    sub: `Games per month by the date they ended, full months only. The mooo archive: ${fmt(S.coverage.archive.games)} games, ${range(S.coverage.archive.dates)}. Mirrored replays so far: ${fmt(S.coverage.mirrored.games)}.`,
     draw(box, W, H, fs) {
       const series = [['archive', css('--s1'), 'All archived games'], ['mirrored', css('--s2'), 'Mirrored replays']];
       legend(box, series.map(([, c, l]) => [c, l]), 'line');
@@ -140,7 +144,8 @@ C.monthly = S => {
       const x = i => m.l + (i / (rows.length - 1)) * pw, y = v => m.t + ph - (v / max) * ph;
       const g = s('g', {}, svg);
       yGrid(g, m.l, m.l + pw, y, max, step, fs);
-      rows.forEach((r, i) => { if (r.month.endsWith('-01')) text(g, x(i), H - fs * .8, r.month.slice(0, 4), { 'text-anchor': 'middle', 'font-size': fs, fill: css('--ink-2') }); });
+      const yr = (x(12) - x(0)) < fs * 3.2 ? m => `’${m.slice(2, 4)}` : m => m.slice(0, 4);   // narrow: two-digit years
+      rows.forEach((r, i) => { if (r.month.endsWith('-01')) text(g, x(i), H - fs * .8, yr(r.month), { 'text-anchor': 'middle', 'font-size': fs, fill: css('--ink-2') }); });
       for (const [k, c, l] of series) {
         const pts = rows.map((r, i) => `${x(i)},${y(r[k])}`).join(' ');
         if (k === 'archive') s('polygon', { points: `${x(0)},${y(0)} ${pts} ${x(rows.length - 1)},${y(0)}`, fill: c, 'fill-opacity': .1 }, g);
@@ -224,7 +229,7 @@ C.first = S => {
   const D = S.first, ys = D.by_year.filter(r => r.games >= 100);
   return {
     title: Math.abs(D.rate - .5) < .01 ? `First-turn advantage is almost zero: the first player wins ${pct(D.rate, 1)} of 1v1 games` : `First-turn advantage: the first player wins ${pct(D.rate, 1)} of 1v1 games`,
-    sub: `${fmt(D.games)} decided mirrored 1v1 games (mostly high-funds league games), ${range(D.dates)}; turn order from the archive, winner from the replay. Bars: by year, with 95% intervals.`,
+    sub: `${fmt(D.games)} decided mirrored 1v1 games (mostly high-funds league games), ${range(D.dates)}; turn order from the archive, winner from the replay. Dots: by year (years with 100+ games), with 95% intervals; the axis runs 45% to 55%.`,
     draw(box, W, H, fs) {
       const tile = h('div', 'tile', box);
       h('div', 'k', tile, 'First player wins');
@@ -234,18 +239,25 @@ C.first = S => {
       tile.style.width = tw + 'px';
       const cw = narrow ? W : W - tw - fs * 2;
       const svg = s('svg', { viewBox: `0 0 ${cw} ${H}`, width: cw, height: H, role: 'img' }, box);
+      // Dots with 95% whiskers on a 45–55% axis (a bar on a cut axis would exaggerate), dashed line at even.
+      const LO = .45, HI = .55, clamp = v => Math.max(LO, Math.min(HI, v));
       const m = { l: fs * 3.6, r: fs * 6, t: fs * 1.5, b: fs * 2.4 }, pw = cw - m.l - m.r, ph = H - m.t - m.b;
-      const y = v => m.t + ph - (v / .6) * ph, band = pw / ys.length, bw = Math.min(CARD ? 48 : 24, band * .5);
+      const y = v => m.t + ph - ((clamp(v) - LO) / (HI - LO)) * ph, band = pw / ys.length;
       const g = s('g', {}, svg);
-      yGrid(g, m.l, m.l + pw, y, .6, .1, fs, v => pct(v));
-      s('line', { x1: m.l, x2: m.l + pw, y1: y(.5), y2: y(.5), stroke: css('--ink-2'), 'stroke-width': 1 }, g);
-      text(g, m.l + pw + 8, y(.5) + fs * .3, 'Even (50%)', { 'text-anchor': 'start', 'font-size': fs * .85, fill: css('--ink-2') });
+      for (let v = LO; v <= HI + 1e-9; v += .01) {
+        const yy = y(v), major = Math.round(v * 100) % 5 === 0;
+        s('line', { x1: m.l, x2: m.l + pw, y1: yy, y2: yy, stroke: css('--grid'), 'stroke-width': 1, 'shape-rendering': 'crispEdges' }, g);
+        if (major || pw > 300) text(g, m.l - 8, yy + fs * .35, pct(v), { 'text-anchor': 'end', 'font-size': fs, fill: css('--ink-2'), class: 'num' });
+      }
+      s('line', { x1: m.l, x2: m.l + pw, y1: y(.5), y2: y(.5), stroke: css('--ink-2'), 'stroke-width': 1.2, 'stroke-dasharray': '5 4' }, g);
+      text(g, m.l + pw + 8, y(.5) + fs * .3, 'Even', { 'text-anchor': 'start', 'font-size': fs * .9, fill: css('--ink-2') });
       ys.forEach((r, i) => {
         const cx = m.l + band * i + band / 2;
-        bar(g, cx - bw / 2, y(r.rate), bw, y(0) - y(r.rate), css('--s1'));
-        s('line', { x1: cx, x2: cx, y1: y(r.lo), y2: y(r.hi), stroke: css('--ink'), 'stroke-width': 1.5 }, g);
-        // Phones: no per-bar labels (the tooltip has them), and two-digit years if four would crowd.
-        if ((CARD || W >= 500) && band > fs * 4) text(g, cx, y(r.hi) - 6, pct(r.rate, 1), { 'text-anchor': 'middle', 'font-size': fs * .9, fill: css('--ink'), class: 'num' });
+        s('line', { x1: cx, x2: cx, y1: y(r.lo), y2: y(r.hi), stroke: css('--s1'), 'stroke-width': 2, 'stroke-linecap': 'round' }, g);
+        for (const v of [r.lo, r.hi]) s('line', { x1: cx - 5, x2: cx + 5, y1: y(v), y2: y(v), stroke: css('--s1'), 'stroke-width': 2 }, g);
+        s('circle', { cx, cy: y(r.rate), r: CARD ? 8 : 5, fill: css('--s1'), stroke: css('--surface'), 'stroke-width': 2 }, g);
+        // Values beside the dots on desktop and cards only; phones get them on tap and in the table.
+        if ((CARD || W >= 700) && band > fs * 4) text(g, cx + (CARD ? 14 : 10), y(r.rate) + fs * .33, pct(r.rate, 1), { 'text-anchor': 'start', 'font-size': fs * .9, fill: css('--ink'), class: 'num' });
         text(g, cx, H - fs * .8, band < fs * 3.6 ? `’${String(r.year).slice(2)}` : r.year, { 'text-anchor': 'middle', 'font-size': fs, fill: css('--ink-2') });
         const hit = s('rect', { x: cx - band / 2, y: m.t, width: band, height: ph, fill: 'transparent' }, g);
         hover(hit, ev => showTip(ev, r.year, [[css('--s1'), pct(r.rate, 1), `first player wins (${pct(r.lo, 1)}–${pct(r.hi, 1)})`], [null, fmt(r.games), 'games']]));
@@ -319,7 +331,7 @@ C.matchups = S => {
   // Headline: the biggest upset, a CO beating one from a stronger tier (widest tier gap first, then
   // win rate) with enough decided games; T0 beating T4 would be no news.
   const TI = c => T.indexOf(tierOf.get(c));
-  const HOLD = new Set(['Grit']);   // kept out of the headline while its records are being checked against the replays
+  const HOLD = new Set();   // COs kept out of the headline (none)
   let best = null, bestKey = null;
   for (let a = 0; a < D.cos.length; a++) for (let b = 0; b < D.cos.length; b++) {
     const w = D.wr[a][b], gap = TI(D.cos[a]) - TI(D.cos[b]);
@@ -330,15 +342,58 @@ C.matchups = S => {
   const tierNote = `COs grouped by AWBW's current Standard tier list (T0 strongest; ${S.cos.tier_list.source.replace(/^https?:\/\//, '')}, read ${S.cos.tier_list.read}), by pick share within a tier.`;
   const subs = {
     wr: `Row CO's win rate against the column CO in ${fmt(D.wr_n.reduce((t, row, a) => t + row.reduce((u, n, b) => u + (b > a ? n : 0), 0), 0))} decided mirrored 1v1 games (no mirror matches), ${range(D.dates)}; blue when the row CO wins more than half, orange when less, deeper further from even; hatched cells have under ${D.min_games} decided games; the grey diagonal is mirror matches. Mostly high-funds league games. ${tierNote}` +
-      (CARD ? '' : ' Hover for the 95% interval, the edge against player ratings and the games played.'),
+      (CARD ? '' : ' Hover or tap for the 95% interval, the edge against player ratings and the games played.'),
     games: `Games for each pair of COs in ${fmt(D.games)} archived 1v1 games, ${range(D.dates)}; the diagonal is mirror matches, color on a log scale. ${tierNote}`,
   };
   // Diverging by sign around 50%: orange when the row CO wins less, blue when it wins more; deeper further from even.
-  // Validated (dataviz validator): the orange/blue anchors pass CVD and normal-vision separation in light
-  // and dark; the near-50% tints are light on purpose, with hover and the table as relief.
-  const WR_BINS = [.38, .44, .5, .56, .62], WR_LABELS = ['under 38%', '38–44%', '44–50%', '50–56%', '56–62%', '62% and up'];
+  // Four steps a side, darker/more saturated further from 50% (in dark mode, further from the dark surface);
+  // the 48–52% steps sit near the surface on purpose. Validator: each side is monotone in lightness with
+  // visible steps, and orange vs blue pass CVD separation at every step, in both themes.
+  const WR_BINS = [.38, .44, .48, .5, .52, .56, .62], WR_LABELS = ['under 38%', '38–44%', '44–48%', '48–50%', '50–52%', '52–56%', '56–62%', '62% and up'];
   const wrBin = v => WR_BINS.filter(t => v >= t).length;
   const sgn = v => `${v >= 0 ? '+' : '−'}${Math.abs(v * 100).toFixed(1)}`;
+  const wrRamp = () => ['--d1', '--d2', '--d3', '--d4', '--d5', '--d6', '--d7', '--d8'].map(css);
+  // Phone view: a CO picker, then every opponent with enough decided games, best matchup first, as
+  // rows (portrait, name and tier, a bar from 50%, the win rate, games); thin pairs listed after.
+  function matchList(box, start) {
+    const sub = box.parentElement?.querySelector('.sub');
+    if (sub) sub.textContent = `Each CO's win rate against every other CO with ${D.min_games}+ decided games, best matchup first, from ${fmt(D.wr_n.reduce((t, row, a) => t + row.reduce((u, n, b) => u + (b > a ? n : 0), 0), 0))} decided mirrored 1v1 games, ${range(D.dates)}; mostly high-funds league games. The bar runs from 50%: blue when the CO wins more, orange when less. On a wider screen this is a grid of all 28 COs.`;
+    const pick = h('label', 'mpick', box);
+    h('span', null, pick, 'CO ');
+    const sel = h('select', null, pick);
+    for (const t of groups) {
+      const og = h('optgroup', null, sel); og.label = t === 'untiered' ? 'Untiered' : t;
+      for (let k = 0; k < N; k++) if (grp[k] === t) { const o = h('option', null, og, cos[k]); o.value = idx[k]; }
+    }
+    sel.value = start;
+    const list = h('ol', 'mlist', box), thin = h('p', 'note', box);
+    const render = () => {
+      const a = +sel.value, ramp = wrRamp(), rows = [], few = [];
+      for (const b of idx) {
+        if (b === a) continue;
+        if (D.wr[a][b] == null) { if (D.wr_n[a][b]) few.push(`${D.cos[b]} (${D.wr_n[a][b]})`); continue; }
+        rows.push(b);
+      }
+      rows.sort((x, y) => D.wr[a][y] - D.wr[a][x]);
+      list.replaceChildren();
+      list.setAttribute('aria-label', `${D.cos[a]}'s matchups, best first`);
+      if (!rows.length) h('li', 'mempty', list, `No opponent has ${D.min_games}+ decided games against ${D.cos[a]} yet.`);
+      for (const b of rows) {
+        const w = D.wr[a][b], ci = D.wr_ci?.[a]?.[b], e = D.edge?.[a]?.[b], li = h('li', null, list);
+        const who = h('span', 'mwho', li);
+        { const i = h('img', null, who); i.alt = ''; i.width = i.height = 20; portrait(D.cos[b]).then(src => src ? (i.src = src) : i.remove()); }
+        h('span', null, who, D.cos[b]); h('span', 'mt', who, tierOf.get(D.cos[b]));
+        const bar = h('span', 'mbar', li), f = h('span', null, bar);
+        const d = Math.min(.25, Math.abs(w - .5)) / .25 * 50;   // half the track = 25 points from even
+        f.style.left = (w >= .5 ? 50 : 50 - d) + '%'; f.style.width = d + '%'; f.style.background = ramp[wrBin(w)];
+        h('b', 'num', li, pct(w));
+        h('span', 'mn num', li, `${fmt(D.wr_n[a][b])} games${e != null ? ` · ${sgn(e)} vs ratings` : ''}${ci ? ` · 95% ${pct(ci[0])}–${pct(ci[1])}` : ''}`);
+      }
+      thin.textContent = few.length ? `Under ${D.min_games} decided games (left out): ${few.join(', ')}.` : '';
+    };
+    sel.onchange = render;
+    render();
+  }
   return {
     title: best ? (([a, b]) => {
       const e = D.edge?.[a]?.[b];
@@ -348,7 +403,7 @@ C.matchups = S => {
     sub: subs.wr,
     draw(box, W, H, fs) {
       const sub = () => box.parentElement?.querySelector('.sub');
-      if (!CARD) {
+      if (!CARD && W >= 600) {
         const tg = h('div', 'toggle', box);
         for (const [m, label] of [['wr', 'Win rate'], ['games', 'Games played']]) {
           const bt = h('button', null, tg, label); bt.type = 'button'; bt.dataset.mode = m;
@@ -356,13 +411,9 @@ C.matchups = S => {
           bt.onclick = () => { tg.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === bt)); if (sub()) sub().textContent = subs[m]; paint(m); };
         }
       }
-      // Phones: draw all 28 COs at a readable size and let the grid scroll sideways.
+      // Phones: a 28x28 grid can't be read at this width, so pick a CO and list its matchups, best first.
+      if (!CARD && W < 600) return matchList(box, best ? best[0] : 0);
       let wrap = box;
-      if (!CARD && W < 760) {
-        h('p', 'scrollhint', box, 'Scroll sideways for the whole grid →');
-        wrap = h('div', null, box); wrap.style.overflowX = 'auto';
-        W = 760; fs = 12; H = W - fs * 15.2 + 4;   // the grid is as tall as it is wide
-      }
       const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: 'img' }, wrap);
       const hatchId = `hatch-${Math.random().toString(36).slice(2, 8)}`;
       const paint = mode => {
@@ -383,7 +434,7 @@ C.matchups = S => {
           legendTitle = 'Games';
           legendItems = ramp.map((c, i) => [c, `${fmt(Math.round(10 ** (lo + (hi - lo) * i / ramp.length)))}+`]);
         } else {
-          const ramp = ['--d1', '--d2', '--d3', '--d4', '--d5', '--d6'].map(css);
+          const ramp = ['--d1', '--d2', '--d3', '--d4', '--d5', '--d6', '--d7', '--d8'].map(css);
           color = (ia, ib) => ia === ib || D.wr[ia][ib] == null ? null : ramp[wrBin(D.wr[ia][ib])];
           legendTitle = 'Row CO wins more';
           legendItems = ramp.map((c, i) => [c, WR_LABELS[i]]).reverse();
@@ -392,8 +443,8 @@ C.matchups = S => {
         const lx = lab + side + fs * 2, sw = Math.min(28, cell);
         text(g, lx, top - fs * .6, legendTitle, { 'font-size': fs * .9, 'font-weight': 600, fill: css('--ink') });
         legendItems.forEach(([c, l], i) => {
-          const split = mode === 'wr' && i >= 3, y = top + i * (sw + 4) + (split ? fs * 1.6 : 0);
-          if (mode === 'wr' && i === 3) text(g, lx, y - fs * .6, 'Row CO wins less', { 'font-size': fs * .9, 'font-weight': 600, fill: css('--ink') });
+          const split = mode === 'wr' && i >= 4, y = top + i * (sw + 4) + (split ? fs * 1.6 : 0);
+          if (mode === 'wr' && i === 4) text(g, lx, y - fs * .6, 'Row CO wins less', { 'font-size': fs * .9, 'font-weight': 600, fill: css('--ink') });
           s('rect', { x: lx, y, width: sw, height: sw, rx: 3, fill: c }, g);
           text(g, lx + sw + 8, y + sw / 2 + fs * .33, l, { 'font-size': fs * .9, fill: css('--ink-2'), class: 'num' });
         });
@@ -494,7 +545,9 @@ C.strength = S => {
         text(g, xs(0), bot + fs * 2.3, 'points vs ratings', { 'text-anchor': 'middle', 'font-size': fs * .8, fill: css('--ink-2') });
         yOff += panelH(p) + fs;
       });
-      h('p', 'note', box, `Based on ${fmt(D.games)} rated games from the ${fmt(S.coverage.mirrored.games)} of ${compact(S.coverage.archive.games)} archived replays mirrored so far; more COs appear as the mirror fills in.${T.includes('T0') ? '' : ' T0 games are rarely rated, so T0 has no panel yet.'}`);
+      const nt = h('p', 'note', box, `Based on ${fmt(D.games)} rated games from the ${fmt(S.coverage.mirrored.games)} of ${compact(S.coverage.archive.games)} replays mirrored so far from the `);
+      if (CARD) nt.append('mooo archive'); else { const a = h('a', null, nt, 'mooo archive'); a.href = 'https://awbw.mooo.com'; a.rel = 'noopener'; }
+      nt.append(`; more COs appear as the mirror fills in.${T.includes('T0') ? '' : ' T0 games are rarely rated, so T0 has no panel yet.'}`);
     },
     table: [['Tier', 'CO', 'Games', 'Win rate', 'Expected from ratings', 'Edge (points)', '95% ±'],
       D.rows.map(r => [r.tier, r.co, fmt(r.games), pct(r.wr, 1), pct(r.expected, 1), pp(r.edge), (r.ci * 100).toFixed(1)])],
@@ -516,8 +569,9 @@ C.days = S => {
       const n = D.cap, x = i => m.l + (i / (n - 1)) * pw, y = v => m.t + ph - v / max * ph;
       const g = s('g', {}, svg);
       yGrid(g, m.l, m.l + pw, y, max, step, fs, v => pct(v));
-      for (let d = 5; d <= n; d += 5) text(g, x(d - 1), H - fs * .8, d === n ? `${d}+` : d, { 'text-anchor': 'middle', 'font-size': fs, fill: css('--ink-2') });
-      text(g, m.l, H - fs * .8, 'Day 1', { 'text-anchor': 'start', 'font-size': fs, fill: css('--ink-2') });
+      const tick = pw < 420 ? 10 : 5;   // phones: fewer day ticks so 'Day 1' and '5' don't collide
+      for (let d = tick; d <= n; d += tick) text(g, x(d - 1), H - fs * .8, d === n ? `${d}+` : d, { 'text-anchor': 'middle', 'font-size': fs, fill: css('--ink-2') });
+      text(g, m.l, H - fs * .8, tick === 10 ? '1' : 'Day 1', { 'text-anchor': 'start', 'font-size': fs, fill: css('--ink-2') });
       series.forEach(([k, c, l, d], si) => {
         const pts = sh[si].map((v, i) => `${x(i)},${y(v)}`).join(' ');
         s('polyline', { points: pts, fill: 'none', stroke: c, 'stroke-width': 2, 'stroke-linejoin': 'round' }, g);
@@ -543,6 +597,7 @@ C.maps = S => {
 };
 
 function hbars(box, W, H, fs, rows, f) {
+  if (!CARD) H = Math.max(H, rows.length * fs * 1.9 + fs * 2.7);   // phones: rows tall enough for their labels
   const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: 'img' }, box);
   const longest = Math.max(...rows.map(r => String(r[0]).length));
   const lab = Math.min(W * .4, fs * .56 * longest + fs), m = { t: fs * .5, b: fs * 2.2, r: fs * 5 };
@@ -557,7 +612,8 @@ function hbars(box, W, H, fs, rows, f) {
     const cy = m.t + band * i + band / 2;
     let lp = g;
     if (href && !CARD) { lp = s('a', { href, target: '_blank', rel: 'noopener' }, g); lp.classList.add('maplink'); }
-    text(lp, lab - fs * .6, cy + fs * .35, name, { 'text-anchor': 'end', 'font-size': fs, fill: css('--ink'), 'text-decoration': href && !CARD ? 'underline' : null });
+    const room = Math.floor((lab - fs * .6) / (fs * .56)), shown = String(name).length > room ? String(name).slice(0, room - 1) + '…' : name;
+    text(lp, lab - fs * .6, cy + fs * .35, shown, { 'text-anchor': 'end', 'font-size': fs, fill: css('--ink'), 'text-decoration': href && !CARD ? 'underline' : null });
     bar(g, lab, cy - bh / 2, xs(v) - lab, bh, css('--s1'), 'right');
     text(g, xs(v) + 6, cy + fs * .35, f(v), { 'font-size': fs * .9, fill: css('--ink-2'), class: 'num' });
     const hit = s('rect', { x: lab, y: cy - band / 2, width: W - lab, height: band, fill: 'transparent' }, g);
@@ -700,9 +756,13 @@ function mount(parent, S, id, W, H, fs) {
   }
   const box = h('div', id === 'first' ? 'box row' : 'box', card);
   c.draw(box, W, H, fs);
+  for (const svg of box.querySelectorAll('svg')) svg.setAttribute('aria-label', `${c.title}. ${c.table && !CARD ? 'The numbers are in the table below the chart.' : ''}`.trim());
   if (c.table) table(card, ...c.table);
   if (!CARD) {
     const dl = h('p', 'dl', card);
+    dl.append('Source: ');
+    const src = h('a', null, dl, 'mooo archive'); src.href = 'https://awbw.mooo.com'; src.rel = 'noopener';
+    dl.append(' · ');
     const a = h('a', null, dl, 'Download data (CSV)'); a.href = `/stats/data/${id}.csv`;
     dl.appendChild(document.createTextNode(' · '));
     const b = h('a', null, dl, 'All data'); b.href = '/stats/data/';
@@ -726,14 +786,19 @@ async function main() {
     return;
   }
   const cov = document.querySelector('#coverage');
-  cov.textContent = `${fmt(S.coverage.archive.games)} archived games (${range(S.coverage.archive.dates)}); ${fmt(S.coverage.mirrored.games)} replays mirrored so far. Updated ${S.generated}.`;
+  cov.replaceChildren('Mirrored from the ');
+  { const a = h('a', null, cov, 'mooo archive'); a.href = 'https://awbw.mooo.com'; a.rel = 'noopener'; }
+  cov.append(`: ${fmt(S.coverage.mirrored.games)} of ${fmt(S.coverage.archive.games)} archived replays so far (archive ${range(S.coverage.archive.dates)}). Updated ${S.generated}.`);
   const draw = () => {
     root.replaceChildren();
     const W = Math.min(root.clientWidth, 1100) - 34;
-    for (const id of ORDER) mount(root, S, id, W, id === 'co_tiers' ? 420 : id === 'strength' ? 440 : id === 'cos' ? 17 * S.cos.rows.length + 60 : id === 'matchups' ? Math.min(W, 22 * S.matchups.cos.length) + 90 : id === 'first' ? 300 : Math.max(240, W * .34), W < 520 ? 11 : 12.5);
+    for (const id of ORDER) mount(root, S, id, W, id === 'co_tiers' ? 420 : id === 'strength' ? 440 : id === 'cos' ? 17 * S.cos.rows.length + 60 : id === 'matchups' ? Math.min(W, 22 * S.matchups.cos.length) + 90 : id === 'first' ? 300 : Math.max(240, W * .34), W < 520 ? 13.75 : 12.5);
   };
   draw();
-  let t; addEventListener('resize', () => { clearTimeout(t); t = setTimeout(draw, 150); });
+  // Redraw only when the width changes: phones fire resize as the toolbar hides on scroll, and a
+  // redraw then would reset the matchup picker and jump the page.
+  let t, lastW = root.clientWidth;
+  addEventListener('resize', () => { clearTimeout(t); t = setTimeout(() => { if (root.clientWidth !== lastW) { lastW = root.clientWidth; draw(); } }, 150); });
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', draw);
 }
 main();

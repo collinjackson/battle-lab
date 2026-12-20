@@ -14,19 +14,19 @@
     --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600;
     --o1: #84b9f3; --o2: #519ced; --o3: #2370cd; --o4: #1757ac; --o5: #0e3d7e;
     --q1: #cce3fd; --q2: #9dc8f7; --q3: #6aabf1; --q4: #338ced; --q5: #2370cd; --q6: #1757ac; --q7: #0e3d7e;
-    --d1: #a3400e; --d2: #e76624; --d3: #f5b48c; --d4: #a6ccf5; --d5: #338ced; --d6: #1757ac; --mirror: #a8a8a8; }
+    --d1: #963608; --d2: #d9601d; --d3: #f0a77c; --d4: #ebe3de; --d5: #dee4ec; --d6: #8fbbee; --d7: #3584e0; --d8: #134c9c; --mirror: #a8a8a8; }
   @media (prefers-color-scheme: dark) {
     :root:where(:not([data-theme="light"])) .viz { color-scheme: dark; --surface: #1d2129; --ink: #efefef; --ink-2: #9c9c9c; --grid: #303030; --axis: #474747;
       --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05;
       --o1: #b6d5f8; --o2: #6aabf1; --o3: #338ced; --o4: #2370cd; --o5: #1757ac;
       --q1: #0e3d7e; --q2: #1757ac; --q3: #2370cd; --q4: #338ced; --q5: #6aabf1; --q6: #9dc8f7; --q7: #cce3fd;
-      --d1: #f6b38f; --d2: #e76624; --d3: #7a4020; --d4: #22508a; --d5: #338ced; --d6: #9dc8f7; --mirror: #6a6a6a; }
+      --d1: #f47a2c; --d2: #c4581c; --d3: #7c4426; --d4: #3a322e; --d5: #2d333d; --d6: #24518a; --d7: #2f74cc; --d8: #4a9af5; --mirror: #6a6a6a; }
   }
   :root[data-theme="dark"] .viz { color-scheme: dark; --surface: #1d2129; --ink: #efefef; --ink-2: #9c9c9c; --grid: #303030; --axis: #474747;
     --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05;
     --o1: #b6d5f8; --o2: #6aabf1; --o3: #338ced; --o4: #2370cd; --o5: #1757ac;
       --q1: #0e3d7e; --q2: #1757ac; --q3: #2370cd; --q4: #338ced; --q5: #6aabf1; --q6: #9dc8f7; --q7: #cce3fd;
-      --d1: #f6b38f; --d2: #e76624; --d3: #7a4020; --d4: #22508a; --d5: #338ced; --d6: #9dc8f7; --mirror: #6a6a6a; }
+      --d1: #f47a2c; --d2: #c4581c; --d3: #7c4426; --d4: #3a322e; --d5: #2d333d; --d6: #24518a; --d7: #2f74cc; --d8: #4a9af5; --mirror: #6a6a6a; }
   main.viz { display: block; max-width: 1140px; width: 100%; margin: 0 auto; padding: 18px 16px 48px; }
   .intro h2 { margin: 0 0 4px; }
   .titlerow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; }
@@ -46,7 +46,7 @@
   .chart svg { display: block; overflow: visible; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
   .chart svg .num { font-variant-numeric: tabular-nums; }
   .chart svg [tabindex]:focus { outline: none; }
-  .chart svg [tabindex]:focus-visible { outline: 2px solid var(--ink-2); }
+  .chart svg [tabindex]:focus-visible { outline: 2px solid var(--ink); }
   .box.row { display: flex; flex-wrap: wrap; align-items: center; gap: 1.5em; }
   .legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: .82rem; color: var(--ink-2); margin: 0 0 6px; }
   .legend .li { display: inline-flex; align-items: center; gap: 6px; }
@@ -56,10 +56,12 @@
   .tile .k { font-size: .85rem; color: var(--ink-2); }
   .tile .v { font-size: 3.2rem; font-weight: 600; line-height: 1.1; }
   .tile .s { font-size: .8rem; color: var(--ink-2); }
-  .chart p.dl { margin: 6px 0 0; font-size: .82rem; color: var(--ink-2); }
-  .chart p.dl a { color: var(--ink-2); }
+  .chart p.dl { margin: 2px 0 0; font-size: .82rem; color: var(--ink-2); }
+  .chart p.dl a { color: var(--ink-2); display: inline-block; padding: 12px 0; white-space: nowrap; }
   details.tbl { margin-top: 8px; font-size: .82rem; }
-  details.tbl summary { cursor: pointer; color: var(--ink-2); }
+  details.tbl summary { cursor: pointer; color: var(--ink-2); min-height: 44px; display: flex; align-items: center; font-size: 14px; }
+  details.tbl { overflow-x: auto; }
+  :where(.viz) a:focus-visible, .viz button:focus-visible, .viz summary:focus-visible, .viz select:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
   details.tbl table { border-collapse: collapse; margin-top: 6px; font-variant-numeric: tabular-nums; }
   details.tbl th, details.tbl td { text-align: left; padding: 2px 12px 2px 0; border-bottom: 1px solid var(--grid); }
   .tip { position: absolute; display: none; z-index: 10; pointer-events: none; background: var(--panel); color: var(--ink); border: 1px solid var(--line);
@@ -81,8 +83,21 @@
   body.cardmode .tile .k { font-size: 24px; } body.cardmode .tile .v { font-size: 110px; } body.cardmode .tile .s { font-size: 20px; }
   body.cardmode .foot { position: absolute; left: 50px; bottom: 22px; margin: 0; font-size: 17px; color: #666666; }
 section.chart { min-width: 0; } .box { max-width: 100%; }
-.toggle { display: flex; gap: 6px; margin: 0 0 8px; } .toggle button { font: inherit; font-size: 13px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--axis); background: transparent; color: var(--ink-2); cursor: pointer; } .toggle button[aria-pressed="true"] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+.toggle { display: flex; gap: 6px; margin: 0 0 8px; } .toggle button { font: inherit; font-size: 14px; min-height: 44px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--axis); background: transparent; color: var(--ink-2); cursor: pointer; } .toggle button[aria-pressed="true"] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
 .box > .note { font-size: 13px; color: var(--ink-2); margin: 6px 0 0; }
+.mpick { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--ink-2); margin: 0 0 8px; }
+.mpick select { font: inherit; font-size: 16px; min-height: 44px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--axis); background: var(--surface); color: var(--ink); }
+.mlist { list-style: none; margin: 0; padding: 0; }
+.mlist li { display: grid; grid-template-columns: 1fr 90px 44px; grid-template-rows: auto auto; column-gap: 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--grid); font-size: 14px; }
+.mlist .mwho { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.mlist .mwho img { width: 20px; height: 20px; image-rendering: pixelated; }
+.mlist .mt { color: var(--ink-2); font-size: 12px; }
+.mlist .mbar { position: relative; height: 10px; background: var(--grid); border-radius: 2px; }
+.mlist .mbar::after { content: ""; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1px; background: var(--ink-2); }
+.mlist .mbar span { position: absolute; top: 0; bottom: 0; border-radius: 2px; }
+.mlist b { text-align: right; }
+.mlist .mn { grid-column: 1 / -1; color: var(--ink-2); font-size: 12px; }
+.mlist .mempty { display: block; color: var(--ink-2); }
 .scrollhint { font-size: 12px; color: var(--ink-2); margin: 0 0 6px; position: sticky; left: 0; }
 </style>
 </head>
@@ -97,9 +112,9 @@ section.chart { min-width: 0; } .box { max-width: 100%; }
       <h2>AWBW replay archive in numbers</h2>
       <a class="hfbadge" href="https://huggingface.co/datasets/battlelab/awbw-replays" rel="noopener"><span aria-hidden="true">🤗</span> Dataset on Hugging Face</a>
     </div>
-    <p>Counts from the archive of finished Advance Wars By Web games in the <a href="https://awbw.mooo.com" rel="noopener">mooo archive</a>, run by Truniht. Aggregates only; the mirror of the replays themselves is still filling in, so each chart says what it covers.</p>
+    <p>Counts from the archive of finished <a href="https://awbw.amarriner.com" rel="noopener">Advance Wars By Web</a> games in the <a href="https://awbw.mooo.com" rel="noopener">mooo archive</a>, run by Truniht. Aggregates only; the mirror of the replays themselves is still filling in, so each chart says what it covers.</p>
     <p id="coverage"></p>
-    <p>Every chart's numbers are downloadable as CSV (<a href="/stats/data/">all data</a>), CC BY 4.0: credit the <a href="https://awbw.mooo.com" rel="noopener">mooo archive</a> and Advance Wars By Web.</p>
+    <p>Every chart's numbers are downloadable as CSV (<a href="/stats/data/">all data</a>), CC BY 4.0: credit the <a href="https://awbw.mooo.com" rel="noopener">mooo archive</a> and <a href="https://awbw.amarriner.com" rel="noopener">Advance Wars By Web</a>.</p>
   </div>
   <div id="charts"></div>
 </main>
