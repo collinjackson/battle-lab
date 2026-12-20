@@ -8,6 +8,7 @@ const nf = new Intl.NumberFormat('en-US');
 const fmt = n => nf.format(n);
 const pct = (x, d = 0) => (x * 100).toFixed(d) + '%';
 const compact = n => n >= 1e6 ? (n / 1e6).toFixed(n % 1e6 ? 1 : 0) + 'M' : n >= 1e4 ? Math.round(n / 1e3) + 'K' : fmt(n);
+const mapUrl = id => `https://awbw.amarriner.com/prevmaps.php?maps_id=${encodeURIComponent(id)}`;
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const monthName = m => `${MONTHS[+m.slice(5, 7) - 1]} ${m.slice(0, 4)}`;
 const range = d => d && d[0] ? `${monthName(d[0].slice(0, 7))} to ${monthName(d[1].slice(0, 7))}` : '';
@@ -89,7 +90,13 @@ function table(parent, head, rows) {
   const t = h('table', null, d), tr = h('tr', null, h('thead', null, t));
   head.forEach(c => h('th', null, tr, c));
   const tb = h('tbody', null, t);
-  for (const r of rows) { const row = h('tr', null, tb); r.forEach(c => h('td', null, row, c)); }
+  for (const r of rows) {
+    const row = h('tr', null, tb);
+    r.forEach(c => {
+      if (c && typeof c === 'object') { const a = h('a', null, h('td', null, row), c.text); a.href = c.href; a.target = '_blank'; a.rel = 'noopener'; }
+      else h('td', null, row, c);
+    });
+  }
 }
 
 // --- charts --------------------------------------------------------------------------------
@@ -346,8 +353,8 @@ C.maps = S => {
   return {
     title: `${rows[0].map} is the most played map, with ${fmt(rows[0].games)} games`,
     sub: `Games per map, all ${fmt(D.games)} archived games, ${range(D.dates)}.`,
-    draw(box, W, H, fs) { hbars(box, W, H, fs, rows.map(r => [r.map, r.games, `${pct(r.games / D.games, 2)} of games`]), v => fmt(v)); },
-    table: [['Map', 'Games'], rows.map(r => [r.map, fmt(r.games)])],
+    draw(box, W, H, fs) { hbars(box, W, H, fs, rows.map(r => [r.map, r.games, `${pct(r.games / D.games, 2)} of games`, r.maps_id ? mapUrl(r.maps_id) : null]), v => fmt(v)); },
+    table: [['Map', 'Games'], rows.map(r => [r.maps_id ? { text: r.map, href: mapUrl(r.maps_id) } : r.map, fmt(r.games)])],
   };
 };
 
@@ -362,12 +369,14 @@ function hbars(box, W, H, fs, rows, f) {
     s('line', { x1: xs(v), x2: xs(v), y1: m.t, y2: m.t + ph, stroke: v ? css('--grid') : css('--axis'), 'shape-rendering': 'crispEdges' }, g);
     text(g, xs(v), H - fs * .6, axisFmt(max)(v), { 'text-anchor': 'middle', 'font-size': fs, fill: css('--ink-2'), class: 'num' });
   }
-  rows.forEach(([name, v, note], i) => {
+  rows.forEach(([name, v, note, href], i) => {
     const cy = m.t + band * i + band / 2;
-    const t = text(g, lab - fs * .6, cy + fs * .35, name, { 'text-anchor': 'end', 'font-size': fs, fill: css('--ink') });
+    let lp = g;
+    if (href && !CARD) { lp = s('a', { href, target: '_blank', rel: 'noopener' }, g); lp.classList.add('maplink'); }
+    text(lp, lab - fs * .6, cy + fs * .35, name, { 'text-anchor': 'end', 'font-size': fs, fill: css('--ink'), 'text-decoration': href && !CARD ? 'underline' : null });
     bar(g, lab, cy - bh / 2, xs(v) - lab, bh, css('--s1'), 'right');
     text(g, xs(v) + 6, cy + fs * .35, f(v), { 'font-size': fs * .9, fill: css('--ink-2'), class: 'num' });
-    const hit = s('rect', { x: 0, y: cy - band / 2, width: W, height: band, fill: 'transparent' }, g);
+    const hit = s('rect', { x: lab, y: cy - band / 2, width: W - lab, height: band, fill: 'transparent' }, g);
     hover(hit, ev => showTip(ev, name, [[css('--s1'), f(v), note]]));
   });
 }
@@ -470,8 +479,8 @@ C.validity = S => {
   const tot = rows.reduce((a, r) => ({ n: a.n + r.checked, ok: a.ok + r.ok }), { n: 0, ok: 0 });
   const cats = [['ok', '--s1', 'Replays cleanly'], ['defect', '--s2', 'Mismatch: likely old-replay defect (ammo, Pipe Seams)'], ['mismatch', '--s3', 'Mismatch: other'], ['error', '--s4', 'Error']];
   return {
-    title: `libaw replays ${pct(tot.ok / tot.n)} of checked games cleanly; jumps mark rule or engine changes`,
-    sub: `libaw replay check by the month the game ended: ${fmt(D.games)} checked mirrored games, ${range(D.dates)}. Unchecked games are left out. Faded months: under ${D.min_games} checked.`,
+    title: `${D.games < 5000 ? 'Preliminary: ' : ''}libaw replays ${pct(tot.ok / tot.n)} of ${fmt(tot.n)} ${D.games < 5000 ? 'sampled' : 'checked'} games cleanly`,
+    sub: `libaw replay check by the month the game ended${D.games < 5000 ? `, preliminary: ${fmt(D.games)} mirrored games sampled (about ${Math.round(D.games / D.rows.length)} a month)` : `: ${fmt(D.games)} checked mirrored games`}, ${range(D.dates)}. A jump flags an AWBW rule or engine change, or a rule libaw misses from some date. Unchecked games are left out. Faded months: under ${D.min_games} checked.`,
     draw(box, W, H, fs) {
       legend(box, cats.map(([, c, l]) => [css(c), l]));
       stackedShare(box, W, H, fs, rows, cats, r => monthName(r.month), r => r.month.endsWith('-01') ? r.month.slice(0, 4) : null, D.min_games, 'Checked games per month',
@@ -494,6 +503,12 @@ function mount(parent, S, id, W, H, fs) {
   const box = h('div', id === 'first' ? 'box row' : 'box', card);
   c.draw(box, W, H, fs);
   if (c.table) table(card, ...c.table);
+  if (!CARD) {
+    const dl = h('p', 'dl', card);
+    const a = h('a', null, dl, 'Download data (CSV)'); a.href = `/stats/data/${id}.csv`;
+    dl.appendChild(document.createTextNode(' · '));
+    const b = h('a', null, dl, 'All data'); b.href = '/stats/data/';
+  }
   if (CARD) h('p', 'foot', card, `AWBW replay archive (awbw.mooo.com mirror), aggregates as of ${S.generated} · Advance Wars By Web, awbw.amarriner.com`);
   return card;
 }

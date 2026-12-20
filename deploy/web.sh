@@ -25,6 +25,7 @@ mkdir -p $OUT/campaign && cp $HERE/web/leaderboard.html $OUT/campaign/leaderboar
 mkdir -p $OUT/maps && cp $HERE/web/map-playtest.html $OUT/maps/playtest.html && cp $HERE/web/map-playtest.js $OUT/   # /maps/playtest (unlisted, noindex): bots playtest an AWBW map
 cp $HERE/web/playtest.html $OUT/campaign/playtest.html   # /campaign/playtest (unlisted, noindex): every mission, for playtesting
 cp $HERE/web/stats.html $HERE/web/stats.js $HERE/web/stats.json $OUT/   # /stats (unlisted, noindex): replay archive statistics, aggregates only
+mkdir -p $OUT/stats/data && cp $HERE/web/stats/data/*.csv $HERE/web/stats/data/index.html $OUT/stats/data/   # /stats/data/<chart>.csv: each chart's numbers (stable URLs for spreadsheets)
 cp $HERE/web/replay.html $OUT/spectate.html    # /spectate: the replay page with its Load AWBW game box (/custom redirects here)
 cp $HERE/web/exhibition.html $OUT/arena.html   # the Arena page's address; /exhibition redirects to it
 cp $HERE/web/index.html $OUT/battleground.html   # Battleground moved off the home page
