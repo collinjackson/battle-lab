@@ -784,14 +784,17 @@ export function seatStats(state, pid, cost = COST) {
     coPower: sp?.meter, coMaxPower: sp?.cop_cost, coMaxSpower: sp?.scop_cost, coPowerOn: sp?.power,
   };
 }
+const withCoTitle = (html, co) => (co ? html.replace('<span class="sx-pic">', `<span class="sx-pic" title="${esc(co)}">`) : html);
 function seatsHtml(i, won, state, pic) {
   const row = (p, k) => {
     const st = seatStats(state, p.id), hidden = p.funds == null;
     const x = { ...st, income: p.income, unitCount: hidden ? null : st.unitCount, armyValue: hidden ? null : st.armyValue };
     const on = won.length ? won.includes(p) : p.now, co = coName(p.co), brain = BRAIN.get(p.name), country = COUNTRY.get(k + 1);   // seat order, as the record's armies
     const bot = country ? String(p.name).replace(/ \([AB]\)$/, '') : '';   // its own line under the country
-    return seatCard({ army: p.colour, on, toMove: on && !won.length, won: won.includes(p), out: p.out, pic: co ? pic(co) : '', name: country || p.name, co: co ?? '',
-      after: brain ? `<small>${brainTag(brain, '')}</small>` : '', funds: p.funds, meter: co && !p.out ? meterHtml(x, STARS[co]) : '', stats: statsLine(x), pct: bot ? `<span class="sx-botline">${esc(bot)}</span>` : '' });
+    // The CO shows as the portrait (its name on hover), leaving the line to the seat's name.
+    return withCoTitle(seatCard({ army: p.colour, on, toMove: on && !won.length, won: won.includes(p), out: p.out, pic: co ? pic(co) : '', name: country || p.name, co: '',
+      after: brain ? `<small>${brainTag(brain, '')}</small>` : '', funds: p.funds, meter: co && !p.out ? meterHtml(x, STARS[co]) : '', stats: statsLine(x), pct: bot ? `<span class="sx-botline">${esc(bot)}</span>` : '' }), co);
+
   };
   const teams = [...new Set(i.players.map((p) => p.team ?? ''))];
   const teamGame = i.players.some((p) => p.team && i.players.filter((o) => o.team === p.team).length > 1);
