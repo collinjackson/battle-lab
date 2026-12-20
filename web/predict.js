@@ -93,6 +93,21 @@ function draw() {
     ...recent.flatMap((x, i) => [i ? ', ' : '', el('a', { href: x.link, textContent: `#${x.id}`, rel: 'noopener' })]), recent.length ? '. Every id is in results.json.' : '');
 }
 
+function backtest() {
+  const bt = RES.backtest;
+  if (!bt) return;
+  $('backtest').hidden = false;
+  $('btnote').textContent = `${bt.note} ${bt.games.length} games.`;
+  const rows = (bt.entrants || []).map((e) => ({ e, h: (e.by_source || {}).awbw })).filter((r) => r.h && r.h.games)
+    .sort((a, b) => a.h.log_loss - b.h.log_loss);
+  const head = el('tr', {}, ...['Model', 'Games', 'Log loss ± SE', 'Brier ± SE'].map((h, i) => el('th', { className: i ? 'n' : '', textContent: h })));
+  $('bttable').replaceChildren(el('table', { className: 't' }, el('thead', {}, head), el('tbody', {}, ...rows.map(({ e, h }) => el('tr', {},
+    el('td', {}, el('b', { textContent: e.name }), el('span', { className: 'tag', textContent: ` ${kindLabel(e)}` })),
+    el('td', { className: 'n', textContent: String(h.games) }),
+    el('td', { className: 'n' }, f3(h.log_loss), el('span', { className: 'se', textContent: ` ± ${f3(h.log_loss_se)}` })),
+    el('td', { className: 'n' }, f3(h.brier), el('span', { className: 'se', textContent: ` ± ${f3(h.brier_se)}` })))))));
+}
+
 async function upload() {
   const box = $('upload');
   const { d: me } = await getJSON(`${API}/me`);
@@ -120,6 +135,6 @@ async function upload() {
 
 (async () => {
   const { d } = await getJSON(`${API}/results.json`);
-  RES = d; draw();
+  RES = d; draw(); backtest();
   upload();
 })();

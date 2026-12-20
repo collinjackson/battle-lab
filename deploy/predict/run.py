@@ -13,7 +13,7 @@
 
 Environment: REPLAYS, MAPS, ARENA_TURNS, STATE (gs:// prefixes), RELAY, EXHIBITION_TOKEN, MIN_ID
 (default 1765000), ARENA (the libaw-arena checkout, default /opt/libaw-arena), DRY_RUN=1 (don't post
-or save). Standard library plus the gcloud CLI.
+or save), BACKTEST=1 (also score the registry's models on games now in the public dataset, once). Standard library plus the gcloud CLI.
 """
 import json
 import os
@@ -124,10 +124,26 @@ def main():
     subprocess.run([str(a) for a in ex], stdin=dump.stdout, check=True)
     dump.wait()
 
+    # The public dataset's snapshot: the later of models/scoring.json's and the newest end date in
+    # the dataset's own index (it grows as the dataset is updated).
+    config = json.loads((ARENA / "models/scoring.json").read_text())
+    snap = config.get("public_dataset_snapshot") or ""
+    try:
+        import csv, gzip, io
+        with urllib.request.urlopen(config["public_dataset_index"], timeout=60) as r:
+            rows = csv.DictReader(io.TextIOWrapper(gzip.GzipFile(fileobj=io.BytesIO(r.read())), "utf-8"))
+            newest = max((x.get("end_date") or "" for x in rows), default="")
+        log(f"public dataset: newest game ended {newest}")
+        snap = max(snap, newest[:10])
+    except Exception as e:
+        log("public dataset index unreadable, using models/scoring.json's snapshot:", e)
+    config["public_dataset_snapshot"] = snap or None
+    (WORK / "scoring.json").write_text(json.dumps(config))
+
     # 4. score; fetch the turns of games a model still needs; score again
     def score():
         sh(arena_bin, "predict", "score", "--registry", ARENA / "models/models.json", "--registry", WORK / "uploads.json",
-           "--config", ARENA / "models/scoring.json", "--games", games, "--extra", WORK / "exhibition.json",
+           "--config", WORK / "scoring.json", "--games", games, "--extra", WORK / "exhibition.json",
            "--cache", st / "cache.jsonl", "--need", WORK / "need.txt", "--out", WORK / "results.json")
         return (WORK / "need.txt").read_text().split()
     need = score()
@@ -153,10 +169,28 @@ def main():
         if need:
             log(f"still missing turns for {len(need)} games")
 
+    # The pre-launch backtest (BACKTEST=1, once): the registry's models on human games that are now in
+    # the public dataset (so they can't count on the leaderboard) but ended after the models' entry.
+    if ENV.get("BACKTEST") == "1":
+        bc = dict(config, public_dataset_snapshot=None)
+        (WORK / "backtest-scoring.json").write_text(json.dumps(bc))
+        sh(arena_bin, "predict", "score", "--registry", ARENA / "models/models.json", "--config", WORK / "backtest-scoring.json",
+           "--games", games, "--extra", WORK / "exhibition.json", "--cache", st / "cache.jsonl", "--out", WORK / "backtest.json")
+        bt = json.loads((WORK / "backtest.json").read_text())
+        for e in bt["entrants"]:
+            e.pop("games_list", None)
+        bt["note"] = (f"Pre-launch backtest, run {bt['generated'][:10]}: human AWBW games that ended after the models' entry "
+                      f"but on or before the public dataset's snapshot ({snap}), so they don't count on the leaderboard.")
+        bt["games"] = [g for g in bt["games"] if g["source"] == "awbw"]
+        (st / "backtest.json").write_text(json.dumps(bt))
+        log("backtest:", ", ".join(f"{e['name']} {(e.get('by_source') or {}).get('awbw', {}).get('games')} games" for e in bt["entrants"]))
+
     # 5. post the results and save the state (metas, not turns)
     res = json.loads((WORK / "results.json").read_text())
     for e in res["entrants"]:
         e.pop("games_list", None)
+    if (st / "backtest.json").exists():   # the pre-launch backtest, kept as it was run (not a leaderboard)
+        res["backtest"] = json.loads((st / "backtest.json").read_text())
     log("results:", ", ".join(f"{e['name']} {e['games']} games {e['log_loss']}" for e in res["entrants"]))
     metas = [json.loads((d / "meta.json").read_text()) for d in sorted(games.iterdir()) if (d / "meta.json").exists()]
     (st / "metas.jsonl").write_text("".join(json.dumps(m) + "\n" for m in metas))
@@ -167,7 +201,7 @@ def main():
         log("dry run: not posted or saved;", WORK / "results.json")
         return
     log(relay("/predict/work/results", json.dumps(res).encode()).decode())
-    for f in ("metas.jsonl", "skipped.txt", "exhibition.json", "cache.jsonl"):
+    for f in ("metas.jsonl", "skipped.txt", "exhibition.json", "cache.jsonl", "backtest.json"):
         if (st / f).exists():
             sh("gcloud", "storage", "cp", st / f, f"{state}/{f}", capture_output=True)
     log("saved")
