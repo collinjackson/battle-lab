@@ -90,10 +90,10 @@ function eta(me) {
   const show = () => {
     const h = pace();
     const n = Number(sel.value), per = h?.game_minutes ?? me.game_minutes ?? 20, lanes = h?.lanes ?? me.lanes ?? 2;
-    const m = Math.round((Math.ceil(n / lanes) * per) / 5) * 5;
     const credits = n > (me.free_games ?? 8) ? `; ${n - (me.free_games ?? 8)} credits` : '';
     const wait = n > (me.free_games ?? 8) && me.budget && !me.budget.open ? `; this month's compute is used up, so it starts ${new Date(me.budget.resets * 1000).toLocaleDateString([], { month: 'short', day: 'numeric' })}` : '';
-    $('eta').textContent = `About ${dur(m)} once it starts${n > 4 ? '; counts as two playtests' : ''}${credits}${wait}.`;
+    // Only what costs something: credits for a big run, and a wait when the month's compute is used up.
+    $('eta').textContent = credits || wait ? `${(credits + wait).replace(/^; /, '')}.`.replace(/^./, (c) => c.toUpperCase()) : '';
   };
   sel.addEventListener('change', show);
   document.addEventListener('playtest-bot', show);
@@ -192,13 +192,14 @@ async function bots(me) {
     sel2.value = keep2 && usable(keep2) && !(list.some((x) => x.name === keep2) && list.some((x) => x.name === sel.value) && keep2 !== sel.value) ? keep2 : SAME;
     const note = (v) => {
       const h = HOUSE.find((x) => x.id === v), b = list.find((x) => x.name === v);
-      return h ? [`${h.label}: ${h.note}`]
+      return h ? []
         : b ? [`${b.name} by ${b.author} · ${num(b.games)} playtest game${b.games === 1 ? '' : 's'}`,
           b.link ? ' · ' : '', b.link ? el('a', { href: b.link, target: '_blank', rel: 'noopener', textContent: 'about ↗' }) : ''] : [];
     };
     const [a, b] = pickedBots();
-    $('bot-note').replaceChildren(...(a === b ? [...note(a), ' Plays both seats.']
-      : [...note(a), el('br'), ...note(b), el('br'), 'Seats swap every game, so each bot plays both sides.']));
+    // Credit for an outside bot (its author and link); nothing for our own.
+    const lines = [note(a), a === b ? [] : note(b)].filter((x) => x.length);
+    $('bot-note').replaceChildren(...lines.flatMap((x, i) => (i ? [el('br'), ...x] : x)));
     document.dispatchEvent(new Event('playtest-bot'));
   };
   form.addEventListener('change', show);
