@@ -135,7 +135,6 @@ C.monthly = S => {
     links: [['mooo archive', 'https://awbw.mooo.com']],
     title: `About ${fmt(Math.round(avg / 1000) * 1000)} AWBW games finish each month; ${pct(mir)} are mirrored so far`,
     sub: `Games per month, by end date: all ${fmt(S.coverage.archive.games)} in the mooo archive and the ${fmt(S.coverage.mirrored.games)} mirrored so far.`,
-    method: `Full months only, ${range(S.coverage.archive.dates)}.`,
     draw(box, W, H, fs) {
       const series = [['archive', css('--s1'), 'All archived games'], ['mirrored', css('--s2'), 'Mirrored replays']];
       legend(box, series.map(([, c, l]) => [c, l]), 'line');
@@ -234,7 +233,6 @@ C.first = S => {
   return {
     title: `The first player wins ${pct(D.rate, 1)} of 1v1 games`,
     sub: `${fmt(D.games)} decided mirrored 1v1 games, ${range(D.dates)}. Dots: by year, with 95% intervals.`,
-    method: `Mostly high-funds league games. Turn order from the archive's search index, winner from the replay. Years with under 100 games are left out of the dots but counted in the total. The axis runs 45% to 55%.`,
     draw(box, W, H, fs) {
       const tile = h('div', 'tile', box);
       h('div', 'k', tile, 'First player wins');
@@ -287,7 +285,6 @@ C.co_tiers = S => {
       return `${lo.co} is the least-picked T1 CO in T1 games (${pct(share(lo, 'T1'))} of picks, against ${hi.co}'s ${pct(share(hi, 'T1'))})`;
     })(),
     sub: `Share of picks in each tier, ${fmt(ng)} 2-player games with a tier in the title.`,
-    method: `${range(D.pick_dates)}. COs under 0.5% of a tier's picks are left out of that panel. A game counts for a tier only if both COs are allowed in it under AWBW's current Standard tier list (${S.cos.tier_list.source.replace(/^https?:\/\//, '')}, read ${S.cos.tier_list.read}): titles are typed freely, and the list in force when older games were played isn't recorded.`,
     draw(box, W, H, fs) {
       // Strong: the panel's own tier COs (AWBW's current list); muted: weaker COs merely allowed there.
       legend(box, [[css('--s1'), "This tier's COs"], [css('--q2'), 'Lower-tier COs']]);
@@ -349,7 +346,6 @@ C.matchups = S => {
     // Plain title: no single pair has enough games for a robust headline (rule: 1,000+ games, tight interval).
     title: 'CO matchup win rates (1v1)',
     sub: subs.wr,
-    method: `${range(D.dates)}, mostly high-funds league games. Hatched: under ${D.min_games} decided games; grey diagonal: mirror matches. COs grouped by AWBW's current Standard tier list (T0 strongest; ${S.cos.tier_list.source.replace(/^https?:\/\//, '')}, read ${S.cos.tier_list.read}), then by pick share. Hover or tap a cell for its 95% interval, the edge against player ratings, and games played.`,
     draw(box, W, H, fs) {
       const sub = () => box.parentElement?.querySelector('.sub');
       if (!CARD) {
@@ -459,32 +455,37 @@ C.strength = S => {
   return {
     // Plain title: no CO has 1,000+ rated games in a tier yet, so no insight headline.
     title: 'CO win rates against player ratings, by tier',
-    sub: `Win rate minus what both players' ratings predict (Elo), per tier: ${fmt(D.games)} rated, decided mirrored 1v1 games.`,
-    method: `${range(D.dates)}; no mirror matches. A panel counts only games tagged with that tier where both COs are legal in it under AWBW's current Standard list, so a CO can appear in several panels. Lines: 95% intervals. Faded: ${D.min_games}–${D.solid_games - 1} games; fewer are left out.${D.t0_proxy?.used ? ` T0 games are unrated, so T0 uses each player's rating from their nearest rated game within ${D.t0_proxy.days} days (${fmt(D.t0_proxy.covered)} of ${fmt(D.t0_proxy.games)} T0 games had both).` : ''}`,
+    sub: `Win rate minus what both players' ratings predict (Elo), COs by their own tier: ${fmt(D.games)} rated 1v1 games. Hollow: under ${D.solid_games} games.`,
     draw(box, W, H, fs) {
       const narrow = !CARD && W / T.length < 210, cols = narrow ? 1 : T.length;   // panels under ~210px stack
-      const panels = T.map(t => D.rows.filter(r => r.tier === t).sort((a, b) => b.edge - a.edge));
-      const nmax = Math.max(...panels.map(p => p.length)), rowH = narrow ? fs * 1.9 : Math.min(fs * 2, (H - fs * 4) / nmax);
-      const ext = Math.max(...D.rows.map(r => Math.abs(r.edge) + r.ci)), lim = Math.ceil(ext * 20) / 20;
+      // Measured COs by edge, then the rest (under the minimum) by games, greyed with no mark.
+      const panels = T.map(t => D.rows.filter(r => r.tier === t).sort((a, b) => (b.edge != null) - (a.edge != null) || (a.edge != null ? b.edge - a.edge : b.games - a.games)));
+      const nmax = Math.max(...panels.map(p => p.length)), rowH = narrow ? fs * 1.9 : Math.min(fs * 2, (H - fs * 5) / nmax);
+      const ext = Math.max(...D.rows.filter(r => r.edge != null).map(r => Math.abs(r.edge) + r.ci)), lim = Math.ceil(ext * 20) / 20;
       const gap = fs * 1.5, pwid = (W - gap * (cols - 1)) / cols, lab = fs * 5.2 + (FACE && FACE + 4), plotW = pwid - lab - fs * .8;
-      const panelH = p => fs * 2.2 + rowH * p.length + fs * 2.8;
+      const panelH = p => fs * (T.includes('T0') ? 3.2 : 2.2) + rowH * p.length + fs * 2.8;
       const Ht = narrow ? panels.reduce((a, p) => a + panelH(p) + fs, 0) : H;
       const svg = s('svg', { viewBox: `0 0 ${W} ${Ht}`, width: W, height: Ht, role: 'img' }, box);
       const g = s('g', {}, svg);
       let yOff = 0;
       T.forEach((t, ti) => {
         const p = panels[ti], x0 = narrow ? 0 : ti * (pwid + gap), y0 = narrow ? yOff : 0, xb = x0 + lab;
-        const xs = v => xb + (v + lim) / (2 * lim) * plotW, top = y0 + fs * 2.2, bot = top + rowH * p.length;
-        const n = p.reduce((a, r) => a + r.games, 0);
-        text(g, x0, y0 + fs * 1.1, `${t} · ${compact(n)} CO-games${t === 'T0' ? ' (proxy)' : ''}`, { 'font-size': fs, 'font-weight': 600, fill: css('--ink') });
+        const xs = v => xb + (v + lim) / (2 * lim) * plotW, top = y0 + fs * (T.includes('T0') ? 3.2 : 2.2), bot = top + rowH * p.length;
+        const n = p.reduce((a, r) => a + r.games, 0);   // CO-games: each game counts once per side
+        if (t === 'T0') text(g, x0, y0 + fs * 2.2, 'unrated; ratings from other games', { 'font-size': fs * .8, fill: css('--ink-2') });
+        text(g, x0, y0 + fs * 1.1, `${t} · ${compact(n)} games`, { 'font-size': fs, 'font-weight': 600, fill: css('--ink') });
         for (const v of [-lim, -lim / 2, 0, lim / 2, lim]) {
           s('line', { x1: xs(v), x2: xs(v), y1: top, y2: bot, stroke: v === 0 ? css('--ink-2') : css('--grid'), 'stroke-width': v === 0 ? 1.2 : 1 }, g);
           text(g, xs(v), bot + fs * 1.1, v === 0 ? '0' : `${v > 0 ? '+' : '−'}${Math.round(Math.abs(v) * 100)}`, { 'text-anchor': 'middle', 'font-size': fs * .8, fill: css('--ink-2'), class: 'num' });
         }
         p.forEach((r, i) => {
           const cy = top + rowH * i + rowH / 2;
-          text(g, xb - fs * .5 - (FACE && FACE + 4), cy + fs * .33, r.co, { 'text-anchor': 'end', 'font-size': fs * .9, fill: css('--ink') });
+          text(g, xb - fs * .5 - (FACE && FACE + 4), cy + fs * .33, r.co, { 'text-anchor': 'end', 'font-size': fs * .9, fill: css(r.edge == null ? '--ink-2' : '--ink') });
           face(g, xb - fs * .5 - FACE, cy, r.co);
+          if (r.edge == null) {   // under the minimum: named, greyed, game count only
+            text(g, xb + fs * .3, cy + fs * .33, r.games ? `${fmt(r.games)} game${r.games === 1 ? '' : 's'}` : 'no rated games', { 'font-size': fs * .85, fill: css('--ink-2') });
+            return;
+          }
           const thin = r.games < (D.solid_games || 0);   // few games: faded, so the wide interval reads as tentative
           s('line', { x1: xs(r.edge - r.ci), x2: xs(r.edge + r.ci), y1: cy, y2: cy, stroke: css('--s1'), 'stroke-width': 2, 'stroke-linecap': 'round', opacity: thin ? .25 : .45 }, g);
           s('circle', { cx: xs(r.edge), cy, r: Math.min(5, rowH / 3), fill: thin ? 'none' : css('--s1'), stroke: css('--s1'), 'stroke-width': thin ? 1.5 : 0, opacity: thin ? .6 : 1 }, g);
@@ -509,7 +510,6 @@ C.days = S => {
   return {
     title: `Half of 1v1 games are over by day ${a.median}; nine in ten by day ${a.p90}`,
     sub: `Share of games ending on each day: ${fmt(a.games)} archived 1v1 games and ${fmt(b.games)} with 3+ players.`,
-    method: `${range(D.dates)}. The last point holds day ${D.cap} and later.`,
     draw(box, W, H, fs) {
       const series = [['1v1', css('--s1'), '1v1', a], ['multi', css('--s2'), '3+ players', b]];
       legend(box, series.map(([, c, l]) => [c, l]), 'line');
@@ -543,7 +543,6 @@ C.maps = S => {
   return {
     title: 'Most played maps by format',
     sub: `Top 10 maps in each format, from ${fmt(F.formats.reduce((t, f) => t + f.games, 0))} mirrored replays.`,
-    method: `${range(F.dates)}. Standard: 1,000 funds, no fog. High funds: 2,000 or more, no fog. Fog: any funds. Funds and fog come from the replay, so only mirrored games count here; the CSV also has the top maps across all ${fmt(D.games)} archived games.`,
     draw(box, W, H, fs) {
       // Side by side on wide screens, stacked on phones.
       const stack = !CARD && W < 700, gap = fs * 2, pw = stack ? W : (W - gap * 2) / 3;
@@ -595,7 +594,6 @@ C.formats = S => {
   return {
     title: `About ${pct(fogShare)} of tagged 1v1 games use fog and ${pct(hfShare)} high funds`,
     sub: `Share by quarter of ${fmt(D.games)} 2-player games whose title names a format.`,
-    method: `Formats: Live League and Queue, Global League, Z games. ${range(D.dates)}. The headline uses the last four full quarters. Faded: under ${fmt(D.min_games)} games.`,
     draw(box, W, H, fs) {
       legend(box, cats.map(([, c, l]) => [css(c), l]));
       stackedShare(box, W, H, fs, rows, cats, r => r.quarter.replace('-', ' '), r => r.quarter.endsWith('Q1') ? r.quarter.slice(0, 4) : null, D.min_games, null);
@@ -648,7 +646,6 @@ C.tiers = S => {
   return {
     title: `${top} is the most played tier, with ${pct(tot[top] / D.games)} of tiered 1v1 games; T0 has ${pct(tot.T0 / D.games, 1)}`,
     sub: `${fmt(D.games)} 2-player games with a tier in the title, by year.`,
-    method: `${range(D.dates)}; 2022 (from late August) and 2026 are partial. A game counts only if both COs are allowed in its tier under AWBW's current Standard list.`,
     draw(box, W, H, fs) {
       const ramp = ['--o1', '--o2', '--o3', '--o4', '--o5'].map(css);
       legend(box, D.tiers.map((t, i) => [ramp[i], t]));
@@ -698,7 +695,6 @@ C.validity = S => {
     title: tot.n >= 1000 ? `libaw ${cur.label} replays ${pct(tot.ok / tot.n)} of ${fmt(tot.n)} sampled games cleanly` : `${prelim ? 'Preliminary: ' : ''}libaw replay check by month`,
     links: [['libaw', 'https://github.com/collinjackson/libaw', 'an open-source AWBW rules engine']],
     sub: `Share of sampled games libaw replays with no mismatch, by month played: ${pct(tot.ok / tot.n)} of ${fmt(tot.n)} compared${multi ? ` (${cur.label})` : ''}; ${pct(tot.u / (tot.n + tot.u))} couldn't be compared.`,
-    method: `${monthName(FROM)} to ${monthName(last)}${multi ? `; one line per libaw release on the same frozen sample (${V.sample}), newest darkest` : ''}. Games libaw couldn't compare (no comparable turn, or an unreadable file) and games on since-edited maps are left out of the share. Earlier months, before an apparent AWBW change in how CO powers are recorded, are in the CSV.`,
     draw(box, W, H, fs) {
       // Newest version boldest; older ones progressively lighter, in version order.
       const shade = i => multi ? `color-mix(in srgb, ${css('--s1')} ${Math.round(25 + 75 * i / (series.length - 1))}%, ${css('--surface')})` : css('--s1');
@@ -752,7 +748,6 @@ function mount(parent, S, id, W, H, fs) {
   const box = h('div', id === 'first' ? 'box row' : 'box', card);
   c.draw(box, W, H, fs);
   for (const svg of box.querySelectorAll('svg')) svg.setAttribute('aria-label', `${c.title}. ${c.table && !CARD ? 'The numbers are in the table below the chart.' : ''}`.trim());
-  if (c.method && !CARD) { const d = h('details', 'tbl', card); h('summary', null, d, 'How it’s counted'); h('p', 'method', d, c.method); }
   if (c.table) table(card, ...c.table);
   if (!CARD) {
     const dl = h('p', 'dl', card);

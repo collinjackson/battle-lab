@@ -60,6 +60,10 @@
   .chart p.dl a { color: var(--ink-2); display: inline-block; padding: 12px 0; white-space: nowrap; }
   details.tbl { margin-top: 8px; font-size: .82rem; }
   details.tbl summary { cursor: pointer; color: var(--ink-2); min-height: 44px; display: flex; align-items: center; font-size: 14px; }
+  details summary { list-style: none; cursor: pointer; }
+  details summary::-webkit-details-marker { display: none; }
+  details summary::before { content: "▸"; display: inline-block; width: 1em; font-size: 1em; transition: transform .15s; }
+  details[open] > summary::before { transform: rotate(90deg); }
   details.tbl { overflow-x: auto; }
   details.tbl p.method { margin: 4px 0 6px; color: var(--ink-2); max-width: 72ch; }
   :where(.viz) a:focus-visible, .viz button:focus-visible, .viz summary:focus-visible, .viz select:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
