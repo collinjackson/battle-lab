@@ -766,6 +766,8 @@ class HostedRunner:
             t0, last_progress = time.monotonic(), time.monotonic()
             while not out_task.done():
                 await asyncio.wait([out_task], timeout=2)
+                if not g.abort and pid not in self.pt.recs:
+                    g.abort = "the playtest was cancelled"   # no longer active (the operator stopped it): free the bot's slot now
                 if g.abort or time.monotonic() - t0 > GAME_TIMEOUT_S:
                     proc.kill()
                     await out_task
