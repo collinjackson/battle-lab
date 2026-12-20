@@ -48,7 +48,7 @@ async function requestPage() {
     const f = new FormData(e.target);
     $('formerr').textContent = ''; $('go').disabled = true; $('go').textContent = 'Checking the map…';
     const { ok, d } = await getJSON(`${API}/new`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ map: f.get('map'), cos: [f.get('co1'), f.get('co2')], games: Number(f.get('games')), feature: f.get('feature') === 'on',
+      body: JSON.stringify({ map: f.get('map'), cos: [f.get('co1'), f.get('co2')], games: Number(f.get('games')), visibility: f.get('visibility') || 'public',
         funds: Number(f.get('funds')), fog: f.get('fog') === 'on' }) });
     if (ok && d.id) { location.href = `/maps/playtest?id=${d.id}`; return; }
     $('formerr').textContent = d.error || 'Something went wrong. Try again.';
@@ -134,8 +134,10 @@ function render(p) {
   else if (p.status === 'running') st.append(el('span', { className: 'pill', textContent: 'Running' }), `${done} of ${p.games} games played.`);
   else if (p.status === 'done') st.append(el('span', { className: 'pill', textContent: 'Finished' }), `${done} of ${p.games} games played${p.finished ? `, finished ${when(p.finished)}` : ''}.`);
   else st.append(el('span', { className: 'pill', textContent: 'Failed' }), p.error || 'The games couldn’t be played.');
+  const vis = p.visibility || 'public';
+  st.append(el('span', { className: 'pill', textContent: vis[0].toUpperCase() + vis.slice(1),
+    title: { public: 'May be featured on stream; listed', unlisted: 'Not featured or listed; anyone with the link can view', private: 'Only the requester, signed in, can view' }[vis] }));
   if (p.feature?.state === 'live') st.append(el('span', { className: 'pill live', textContent: 'Live' }), el('a', { className: 'btn', href: '/arena', textContent: 'Watch game 1 live in the Arena' }));
-  else if (p.feature?.state === 'off' && p.status !== 'done') st.append(el('span', { className: 'muted', textContent: 'Kept off the stream at the requester’s choice.' }));
   else if (p.feature?.state === 'waiting' && p.status !== 'done') st.append(el('span', { className: 'muted', textContent: 'Game 1 may be shown live in the Arena if the stream has room.' }));
   if (p.error && p.status === 'done') st.append(el('span', { className: 'err', textContent: p.error }));
   const parts = [head, st];
@@ -175,7 +177,7 @@ async function playtestPage(id) {
   let last = '';
   for (;;) {
     const { ok, status, d } = await getJSON(`${API}/p/${encodeURIComponent(id)}.json`);
-    if (!ok) { $('result').hidden = false; $('result').replaceChildren(el('h2', { textContent: status === 404 ? 'No such playtest' : 'Couldn’t load this playtest' }), el('p', {}, el('a', { href: '/maps/playtest', textContent: 'Playtest a map' }))); if (status === 404) return; }
+    if (!ok) { $('result').hidden = false; $('result').replaceChildren(el('h2', { textContent: status === 404 ? 'No such playtest' : 'Couldn’t load this playtest' }), status === 404 ? el('p', { className: 'muted', textContent: 'If it’s private, sign in with the Twitch account that asked for it.' }) : '', el('p', {}, el('a', { href: '/maps/playtest', textContent: 'Playtest a map' }))); if (status === 404) return; }
     else {
       const key = JSON.stringify(d);
       if (key !== last) { last = key; render(d); }

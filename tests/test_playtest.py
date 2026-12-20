@@ -209,3 +209,54 @@ def test_income_scales_with_funds_per_property():
         tb["start"]["funds_per_property"] = 3000
     st = pt.game_stats(doc, pt.terrain_kinds(TERRAIN))
     assert st["series"]["2"] == {"1": [2, 6000], "2": [1, 3000]}
+
+
+def test_visibility_levels(tmp_path):
+    async def go():
+        p, t = make(tmp_path)
+        u = {"id": "42", "login": "ada"}
+        assert (await p.create(u, "ip1", {"map": "7", "visibility": "secret"}))[1][0] == 400
+        pub, _ = await p.create(u, "ip1", {"map": "7", "games": 2})
+        unl, _ = await p.create(u, "ip1", {"map": "7", "games": 2, "feature": False})   # the old opt-out
+        assert (pub["visibility"], pub["feature"]["state"]) == ("public", "waiting")
+        assert (unl["visibility"], unl["feature"]["state"]) == ("unlisted", "off")
+        p.limits = (pt.today(t[0]), {"user": {}, "ip": {}})
+        prv, _ = await p.create(u, "ip1", {"map": "7", "games": 2, "visibility": "private"})
+        assert (prv["visibility"], prv["feature"]["state"]) == ("private", "off")
+        assert [pt.listed(r) for r in (pub, unl, prv)] == [True, False, False]
+        # Only the public one is offered to the stream.
+        js = await p.claim("stream", game=9)
+        assert js["id"] == pub["id"] and await p.claim("stream", game=10) is None
+        # Old records: unlisted if kept off the stream, else public.
+        assert pt.visibility_of({"feature": {"state": "off"}}) == "unlisted" and pt.visibility_of({"feature": {"state": "done"}}) == "public"
+        assert pt.may_see(prv, u) and not pt.may_see(prv, None) and not pt.may_see(prv, {"id": "7", "login": "eve"})
+        assert pt.may_see(prv, None, operator=True) and pt.may_see(unl, None)
+    asyncio.run(go())
+
+
+def test_private_playtest_routes_404_for_others(tmp_path):
+    from aiohttp import web
+    from aiohttp.test_utils import TestClient, TestServer
+    async def go():
+        p, t = make(tmp_path)
+        users = {"ada": {"id": "42", "login": "ada"}, "eve": {"id": "7", "login": "eve"}}
+        a = web.Application()
+        pt.routes(a, p, lambda r: users.get(r.headers.get("X-Test-User")), worker_token="tok", signin_ready=lambda: True)
+        async with TestClient(TestServer(a)) as c:
+            async def new(user, vis):
+                r = await c.post("/playtest/api/new", json={"map": "7", "games": 2, "visibility": vis}, headers={"X-Test-User": user})
+                return (await r.json())["id"]
+            prv, unl = await new("ada", "private"), await new("ada", "unlisted")
+            for n in (0, 1):
+                assert (await p.result(prv, n, game("1")))[0] and (await p.result(unl, n, game("1")))[0]
+            for path in (f"/playtest/api/p/{prv}.json", f"/playtest/api/p/{prv}/game/0.json"):
+                assert (await c.get(path)).status == 404                                       # signed out
+                assert (await c.get(path, headers={"X-Test-User": "eve"})).status == 404        # someone else
+                ok = await c.get(path, headers={"X-Test-User": "ada"})                          # the requester
+                assert ok.status == 200 and "public" not in ok.headers.get("Cache-Control", "")
+                assert (await c.get(path, headers={"Authorization": "Bearer tok"})).status == 200   # the operator
+            got = await (await c.get(f"/playtest/api/p/{prv}.json", headers={"X-Test-User": "ada"})).json()
+            assert got["visibility"] == "private" and got["report"]["games"] == 2
+            for path in (f"/playtest/api/p/{unl}.json", f"/playtest/api/p/{unl}/game/1.json"):
+                assert (await c.get(path)).status == 200                                       # unlisted: the link is enough
+    asyncio.run(go())

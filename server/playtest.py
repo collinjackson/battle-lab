@@ -30,8 +30,16 @@ Public, no sign-in:
 Signed in (the session cookie, server/twitch_session.py):
   GET  /playtest/api/me             {"signin_ready", "user", "left_today", "waiting", "cap"}
   POST /playtest/api/new            {"map": link or id, "cos": [co, co], "games": 2|4, "feature": bool,
-                                     "funds": 1000|2000|3000|5000|9000, "fog": bool} -> {"id"}
-                                    "feature": false opts out of the stream (feature state "off")
+                                     "funds": 1000|2000|3000|5000|9000, "fog": bool,
+                                     "visibility": "public"|"unlisted"|"private"} -> {"id"}
+                                    public (the default): may be featured on the stream, and listed;
+                                    unlisted: never featured (feature state "off") or listed, open to
+                                    anyone with the link; private: never featured or listed, and the
+                                    playtest and its replays answer 404 to anyone but the requester
+                                    (their Twitch session) and the operator (the worker token).
+                                    The old "feature": false still means unlisted.
+Playtest records and replays live only in the relay's private store (never a public bucket path):
+these routes are the only way to them.
 
 Limits: DAILY per Twitch account a UTC day, IP_DAILY per address (a backstop), and at most
 QUEUE_CAP playtests waiting to start. Records: playtest/p/ID.json, replays playtest/g/ID-N.json.gz,
@@ -57,6 +65,7 @@ TRIES = 3
 MAP_FAIL_FOR = 3600
 CAVEAT = "Bots don't play like humans: treat this as a first look at balance, not a verdict."
 INCOME = {"HQ", "City", "Base", "Airport", "Port"}
+VISIBILITY = ("public", "unlisted", "private")
 ID = re.compile(r"^[0-9a-f]{10}$")
 MAP_ID = re.compile(r"(?:maps_id=|^)(\d{1,7})(?:\D|$)")
 
@@ -136,6 +145,27 @@ def rules_of(rec):
     """A playtest's rules (a record from before the options: standard funds, no fog)."""
     r = rec.get("rules") or {}
     return {"funds": r.get("funds", 1000), "fog": bool(r.get("fog", False))}
+
+
+def visibility_of(rec):
+    """public, unlisted or private (a record from before the choice: unlisted if kept off the stream)."""
+    v = rec.get("visibility")
+    if v in VISIBILITY:
+        return v
+    return "unlisted" if (rec.get("feature") or {}).get("state") == "off" else "public"
+
+
+def listed(rec):
+    """Whether a playtest may appear in any public list (an index, a recent list, a sitemap)."""
+    return visibility_of(rec) == "public"
+
+
+def may_see(rec, user, operator=False):
+    """Whether this viewer may see the playtest: anyone, unless it's private (then only its requester
+    or the operator)."""
+    if visibility_of(rec) != "private":
+        return True
+    return operator or bool(user) and str(user.get("id")) == str((rec.get("by") or {}).get("twitch_id"))
 
 
 def owners_tid(owners, xy):
@@ -252,6 +282,7 @@ class Playtests:
     def public(self, rec):
         out = {k: rec.get(k) for k in ("id", "created", "map", "cos", "games", "status", "started", "finished", "error", "feature", "report")}
         out["rules"] = rules_of(rec)
+        out["visibility"] = visibility_of(rec)
         out["by"] = (rec.get("by") or {}).get("login")
         out["caveat"] = CAVEAT
         out["slots"] = [{"n": s["n"], "state": s["state"], "by": s.get("by"), "swap": s["n"] % 2 == 1,
@@ -307,7 +338,12 @@ class Playtests:
             cos = [cos, cos]
         if not (isinstance(cos, list) and len(cos) == 2 and all(c in self.cos for c in cos)):
             return None, (400, "Pick a CO for each side from the list.")
-        feature_ok = body.get("feature", True) is not False
+        vis = body.get("visibility")
+        if vis is None:
+            vis = "unlisted" if body.get("feature", True) is False else "public"
+        if vis not in VISIBILITY:
+            return None, (400, "Visibility is public, unlisted or private.")
+        feature_ok = vis == "public"
         funds = body.get("funds", 1000)
         if isinstance(funds, str) and funds.isdigit():
             funds = int(funds)
@@ -341,7 +377,7 @@ class Playtests:
             lim["ip"][k] = lim["ip"].get(k, 0) + 1
             now = int(self.clock())
             rec = {"id": secrets.token_hex(5), "created": now, "status": "queued", "games": games, "cos": cos,
-                   "rules": {"funds": funds, "fog": fog},
+                   "rules": {"funds": funds, "fog": fog}, "visibility": vis,
                    "map": {"id": mid, "name": str(m.get("Name") or f"Map {mid}")[:80], "author": str(m.get("Author") or "")[:40] or None,
                            "width": check["width"], "height": check["height"],
                            "armies": [{"code": a["code"], "country": a["country"]} for a in check["armies"]]},
@@ -507,7 +543,7 @@ def routes(app, pt, session, worker_token=None, signin_ready=lambda: False):
     async def get_one(r):
         pid = r.match_info["pid"]
         rec = pt.get(pid) if ID.match(pid) else None
-        if not rec:
+        if not rec or not may_see(rec, session(r), worker_ok(r)):
             return _json({"error": "no such playtest"}, 404)
         return _json(pt.public(rec))
 
@@ -515,11 +551,16 @@ def routes(app, pt, session, worker_token=None, signin_ready=lambda: False):
         pid, n = r.match_info["pid"], r.match_info["n"]
         if not ID.match(pid) or not n.isdigit():
             raise web.HTTPNotFound()
+        rec = await asyncio.get_running_loop().run_in_executor(None, pt.get, pid)
+        if not rec or not may_see(rec, session(r), worker_ok(r)):
+            raise web.HTTPNotFound()
+        private = visibility_of(rec) == "private"
         data = await asyncio.get_running_loop().run_in_executor(None, pt.store.read_bytes, f"playtest/g/{pid}-{int(n)}.json.gz")
         if not data:
             raise web.HTTPNotFound()
         return web.Response(body=data, content_type="application/json",
-                            headers={"Content-Encoding": "gzip", "Cache-Control": "public, max-age=86400", "Access-Control-Allow-Origin": "*"})
+                            headers={"Content-Encoding": "gzip", **({"Cache-Control": "private, no-store"} if private else
+                                     {"Cache-Control": "public, max-age=86400", "Access-Control-Allow-Origin": "*"})})
 
     async def claim(r):
         if not worker_ok(r):
