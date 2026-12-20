@@ -206,22 +206,22 @@ function lineChart(title, days, series, fmt, names) {
 // ---------- the contested properties as a heatmap over the map ----------
 // The map is the first game's start, drawn by libaw's board (served at /libaw/), without units;
 // each property that changed owner gets a square, light to dark by its count over all games.
-const HEAT = ['#f1ddf4', '#ddb3e8', '#c588d9', '#a95fc6', '#8840ad', '#62268a'];
+const HEAT = ['#fde0d9', '#f9b3a4', '#f2806b', '#e04f3a', '#bf2a1d', '#8c1410'];
 const heatColor = (t) => HEAT[Math.min(HEAT.length - 1, Math.floor(t * HEAT.length))];
 const MAPS = new Map();   // playtest id -> Promise of {start, tmap, Board, TILE} (once a page)
 function mapOf(p) {
   if (!MAPS.has(p.id)) {
     const n = p.slots.find((s) => s.state === 'done')?.n ?? 0;
     MAPS.set(p.id, (async () => {
-      const [game, tmap, sprites, mod] = await Promise.all([
+      const [game, tmap, sprites, mod, art] = await Promise.all([
         fetch(`${API}/p/${encodeURIComponent(p.id)}/game/${n}.json`, { credentials: 'same-origin' }).then((x) => (x.ok ? x.json() : Promise.reject(new Error('no game')))),
         fetch('/libaw/web/assets/terrain-map.json').then((x) => x.json()),
         fetch('/libaw/web/assets/sprites.svg').then((x) => x.text()),
-        import('/libaw/web/js/board.js')]);
+        import('/libaw/web/js/board.js'), import('/libaw/web/js/art.js')]);
       if (!document.getElementById('libaw-sprites')) document.body.append(Object.assign(el('div', { id: 'libaw-sprites', hidden: true }), { innerHTML: sprites }));
       const start = game.turns?.find((t) => t?.start)?.start;
       if (!start) throw new Error('no start');
-      return { start, tmap, Board: mod.Board, TILE: mod.TILE };
+      return { start, tmap, Board: mod.Board, TILE: mod.TILE, art };
     })());
     MAPS.get(p.id).catch(() => MAPS.delete(p.id));
   }
@@ -243,11 +243,13 @@ function heatCard(p, caps) {
   for (const c of caps) tb.append(el('tr', {}, el('td', { textContent: c.terrain }), el('td', { textContent: `${c.x}, ${c.y}` }), el('td', { textContent: c.captures })));
   const card = el('div', { className: 'card heat-card' }, el('h3', { textContent: 'Most contested properties', style: 'margin:0 0 6px;font-size:1rem' }),
     legend, wrap, tip, el('details', {}, el('summary', { textContent: 'Table' }), tb));
-  mapOf(p).then(({ start, tmap, Board, TILE }) => {
+  mapOf(p).then(({ start, tmap, Board, TILE, art }) => {
     const s = svg('svg', { class: 'heat-map', role: 'img', 'aria-label': `Map with ${caps.length} properties shaded by owner changes over all games` });
     wrap.append(s);
-    const b = new Board(s, tmap, { weatherBadge: false, weatherMotion: false });
     const order = (start.players || []).slice().sort((a, c) => (a.order ?? 0) - (c.order ?? 0)).map((x) => x.id);
+    // AWBW's tiles (loaded from AWBW when shown), each seat's buildings in its country's colors.
+    const countries = Object.fromEntries(order.map((id, i) => [id, p.map?.armies?.[i]?.code]).filter(([, c]) => c));
+    const b = new Board(s, tmap, { art: art.awbwArt(countries, { base: art.AWBW_STILL_BASE }), capCounts: false, weatherBadge: false, weatherMotion: false });
     b.draw({ ...start, units: {}, weather: 'C' }, { order });
     b.destroy();   // a picture: no cursor or clicks of its own
     const g = svg('g', { class: 'heat-layer' });
@@ -309,6 +311,7 @@ function render(p) {
   const parts = [head, st];
   if (q.get('new')) parts.splice(1, 0, el('p', { className: 'note' }, 'Find it later under ', el('a', { href: '/maps/playtest', textContent: 'Your playtests' }), '.'));
   const r = p.report;
+  let gamesAt = parts.length;   // the Games card goes right under the headline numbers
   if (r) {
     const w1 = r.wins['1'], w2 = r.wins['2'], dr = r.wins.draw;
     const partial = p.status === 'running' || p.status === 'queued';
@@ -319,6 +322,7 @@ function render(p) {
       stat('First player wins', pct(r.first_player_rate), `${r.first_player_wins} of ${r.games} games`),
       stat('Average ending day', String(r.avg_day), `days: ${r.days.join(', ')}`),
       stat('Rules', (p.rules?.funds ?? 1000) === 1000 ? 'Standard' : 'High Funds', `${num(p.rules?.funds ?? 1000)} per property · ${p.rules?.fog ? 'fog' : 'no fog'}${unitsText(p.rules) ? ` · ${unitsText(p.rules)}` : ''}`)));
+    gamesAt = parts.length;
     const ds = r.series.days;
     parts.push(el('div', { className: 'charts', style: 'margin-top:12px' },
       lineChart('Income (average)', ds, [r.series.income['1'], r.series.income['2']], num, names),
@@ -336,7 +340,7 @@ function render(p) {
       : s.state === 'claimed' && s.live_day ? el('a', { href: replay, textContent: 'Watch live' }) : '';
     games.append(el('tr', {}, el('td', { textContent: `${s.n + 1}` }), el('td', { textContent: res }), el('td', { textContent: s.day ?? '' }), el('td', {}, link)));
   }
-  parts.push(el('div', { className: 'card' }, el('h3', { textContent: 'Games', style: 'margin:0 0 6px;font-size:1rem' }), games));
+  parts.splice(gamesAt, 0, el('div', { className: 'card', style: 'margin-top:12px' }, el('h3', { textContent: 'Games', style: 'margin:0 0 6px;font-size:1rem' }), games));
   parts.push(el('p', { className: 'muted pt-foot' }, el('a', { href: '/maps/playtest', textContent: 'Playtest another map' })));
   out.replaceChildren(...parts);
 }
