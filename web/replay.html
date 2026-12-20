@@ -74,7 +74,7 @@
   .dot { display: inline-block; width: .75em; height: .75em; border-radius: 50%; flex: none; box-shadow: 0 0 0 1px rgba(0, 0, 0, .25); }
   .chips { display: grid; gap: 4px; margin-top: 8px; font-size: 13px; }
   /* Fixed-width, right-aligned funds and income, so they line up across players. */
-  .chip { display: grid; grid-template-columns: auto minmax(0, 1fr) 6.5em 3.4em; gap: 8px; align-items: center; padding: 4px 8px; border-radius: 8px; background: var(--chip); border: 1px solid transparent; }
+  .chips .chip { max-width: none; overflow: visible; font-size: inherit; font-weight: inherit; vertical-align: baseline; display: grid; grid-template-columns: auto minmax(0, 1fr) 6.5em 3.4em; gap: 8px; align-items: center; padding: 4px 8px; border-radius: 8px; background: var(--chip); border: 1px solid transparent; }
   .chip.now { border-color: var(--ink); }
   .chip.out { opacity: .5; }
   .chip.out .nm { text-decoration: line-through; }
