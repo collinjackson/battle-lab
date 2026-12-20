@@ -121,7 +121,7 @@ function tableCard(d) {
     else if (g.status === 'not_started') res = 'open';
     return `<td class="${cls}"><button type="button" class="cell" data-game="${esc(g.key)}" aria-label="${esc(`${g.tier}, ${g.map.name || ''}: ${r.name} vs ${c}${res ? `, ${res}` : ''}`)}" title="${esc(`${g.tier} · ${g.map.name || ''}`)}"><span class="tier${g.fill ? ' fill' : ''}">${esc(g.tier)}</span><span class="mapn">${esc(g.map.name || '')}</span><span class="res">${esc(res)}</span></button></td>`;
   }).join('')}<td class="n">${r.wins}–${r.losses}${draws ? `–${r.draws}` : ''}</td><td class="n">${r.left}</td></tr>`).join('');
-  return `<section class="card"><h3>Standings</h3>
+  return `<section class="card"><h3>Pairings</h3>
     <div class="scroll"><table class="grid">${head}${body}</table></div></section>`;
 }
 
