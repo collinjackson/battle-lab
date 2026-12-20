@@ -136,8 +136,9 @@ done
 [[ -n ${RELAY_ORIGIN:-} ]] && ENVS+=("MARKET_ORIGIN=$RELAY_ORIGIN")
 # Map playtests' offline games (server/playtest.py): on Cloud Run Jobs (awbw-bot deploy/playtest-job/,
 # every game of a set at once), or PLAYTEST_BACKEND=vm PLAYTEST_LANES=2 for the bot VM's worker (2 at once).
-# PLAYTEST_GAME_MINUTES: a game's usual length there, for the form's expected duration.
-ENVS+=("PLAYTEST_BACKEND=${PLAYTEST_BACKEND:-cloudrun}" "PLAYTEST_LANES=${PLAYTEST_LANES:-8}" "PLAYTEST_GAME_MINUTES=${PLAYTEST_GAME_MINUTES:-15}")
+# PLAYTEST_GAME_MINUTES: how long a set takes there once started, for the form (Cloud Run: the longest game,
+# 21 min in the 4-game test 778b73ce88; the VM: 15 a game, two at a time).
+ENVS+=("PLAYTEST_BACKEND=${PLAYTEST_BACKEND:-cloudrun}" "PLAYTEST_LANES=${PLAYTEST_LANES:-8}" "PLAYTEST_GAME_MINUTES=${PLAYTEST_GAME_MINUTES:-20}")
 if (( ${#SECRETS[@]} )); then SECRETS=(--set-secrets "${(j:,:)SECRETS}"); fi
 # Build with BuildKit + registry layer caches (cloudbuild.yaml), then deploy the image. awbw-replay
 # only when its image isn't there yet, on an 8-CPU machine (Rust); otherwise the default machine,
