@@ -192,3 +192,35 @@ def test_dump_events_for_com_tower():
     t.finish("ann|bo", "ann", 11)
     run(f)
     Path(path).write_text(json.dumps(sent, indent=1))
+
+
+def test_with_the_real_tournaments():
+    """The feed against server/tournament.py itself: its document and its passwords."""
+    import tournament
+    store = Store()
+    defn = json.loads((Path(__file__).resolve().parent.parent / "docs" / "tournament-example.json").read_text())
+    defn["announce"] = True
+    store.write("tournaments/rr.json", json.dumps(defn))
+    t = tournament.Tournaments(store, fetch=None, key="k")
+    sent = []
+
+    async def post(url, headers, body):
+        sent.append(json.loads(body))
+        return 200
+
+    f = tf.Feed(store, t, url="https://example.test/e", secret="s", post=post)
+    asyncio.run(f.once())
+    assert [e["type"] for e in sent] == ["schedule"] and sent[0]["games"]
+    assert "rr" not in t.viewed
+    g = sent[0]["games"][0]
+    status, _ = t.set_game("rr", {"players": g["players"], "awbw": 1234567})
+    assert status == 200
+    asyncio.run(f.once())
+    e = sent[-1]
+    assert e["type"] == "game_ready" and e["awbw_id"] == 1234567
+    assert e["password"] and e["password"] == t.passwords("rr")[g["key"]]
+    assert e["cos"] and "T0" not in e["cos"] and e["join_url"].endswith("1234567")
+    status, _ = t.set_game("rr", {"players": g["players"], "winner": g["players"][1]})
+    asyncio.run(f.once())
+    assert [x["type"] for x in sent[-2:]] == ["game_finished", "standings"] and sent[-2]["winner"] == g["players"][1]
+    assert all(e["password"] not in json.dumps(d) for d in [t.doc("rr")])
