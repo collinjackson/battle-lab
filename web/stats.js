@@ -242,29 +242,30 @@ C.co_tiers = S => {
   const ng = T.reduce((a, t) => a + D.tier_games[t], 0);
   return {
     title: `Tiers decide who gets picked: ${l0.co} leads ${T[0]} (${pct(share(l0, T[0]))}), ${l4.co} leads ${T[T.length - 1]} (${pct(share(l4, T[T.length - 1]))})`,
-    sub: `Share of CO picks within each league tier, from ${fmt(ng)} archived 2-player games with a tier in the title, ${range(D.pick_dates)}. COs ordered by overall pick share; same scale in every tier. Higher tiers ban the strongest COs.`,
+    sub: `Share of CO picks within each league tier, from ${fmt(ng)} archived 2-player games with a tier in the title, ${range(D.pick_dates)}. Each tier sorted by pick share, same scale throughout; COs under 0.5% of a tier's picks left out of that panel. Higher tiers ban the strongest COs.`,
     draw(box, W, H, fs) {
       const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: 'img' }, box);
-      const lab = fs * 6.5, gap = fs * 1.2, m = { t: fs * 1.8, b: fs * 2.2 };
-      const fw = (W - lab - gap * (T.length - 1) - fs) / T.length, ph = H - m.t - m.b, band = ph / rows.length;
-      const bh = Math.min(24, band * .66);
-      const max = niceMax(Math.max(...rows.flatMap(r => T.map(t => share(r, t)))), 3, [1, 2, 5, 10]);
+      // Each tier its own panel, sorted by pick share; COs under MIN_SHARE in a tier are left out of that panel.
+      const MIN_SHARE = .005;
+      const panels = T.map(t => rows.filter(r => share(r, t) >= MIN_SHARE).sort((x, y) => share(y, t) - share(x, t)));
+      const nmax = Math.max(...panels.map(p => p.length));
+      const gap = fs * 1.5, m = { t: fs * 1.8, b: fs * .5 }, pwid = (W - gap * (T.length - 1)) / T.length;
+      const lab = fs * 5.2, val = fs * 3, fw = pwid - lab - val, band = (H - m.t - m.b) / nmax, bh = Math.min(20, band * .66);
+      const max = Math.max(...panels.flatMap((p, ti) => p.map(r => share(r, T[ti]))));
       const g = s('g', {}, svg);
       T.forEach((t, ti) => {
-        const x0 = lab + ti * (fw + gap), xs = v => x0 + v / max.max * fw;
+        const x0 = ti * (pwid + gap), xb = x0 + lab, xs = v => xb + v / max * fw;
         text(g, x0, fs * 1.0, `${t} · ${compact(D.tier_games[t])} games`, { 'font-size': fs, 'font-weight': 600, fill: css('--ink') });
-        for (let v = 0; v <= max.max + 1e-9; v += max.step) {
-          s('line', { x1: xs(v), x2: xs(v), y1: m.t, y2: m.t + ph, stroke: v ? css('--grid') : css('--axis'), 'shape-rendering': 'crispEdges' }, g);
-          if (v < max.max - 1e-9) text(g, xs(v), H - fs * .6, pct(v), { 'text-anchor': v ? 'middle' : 'start', 'font-size': fs * .9, fill: css('--ink-2'), class: 'num' });
-        }
-        rows.forEach((r, i) => {
+        s('line', { x1: xb, x2: xb, y1: m.t, y2: m.t + band * panels[ti].length, stroke: css('--axis'), 'shape-rendering': 'crispEdges' }, g);
+        panels[ti].forEach((r, i) => {
           const cy = m.t + band * i + band / 2, v = share(r, t);
-          if (v > 0) bar(g, x0, cy - bh / 2, Math.max(1, xs(v) - x0), bh, css('--s1'), 'right', Math.min(4, bh / 2));
-          const hit = s('rect', { x: x0, y: cy - band / 2, width: fw, height: band, fill: 'transparent' }, g);
+          text(g, xb - fs * .4, cy + fs * .35, r.co, { 'text-anchor': 'end', 'font-size': fs * .95, fill: css('--ink') });
+          bar(g, xb, cy - bh / 2, Math.max(1, xs(v) - xb), bh, css('--s1'), 'right', Math.min(4, bh / 2));
+          text(g, xs(v) + 5, cy + fs * .35, pct(v), { 'font-size': fs * .85, fill: css('--ink-2'), class: 'num' });
+          const hit = s('rect', { x: x0, y: cy - band / 2, width: pwid, height: band, fill: 'transparent' }, g);
           hover(hit, ev => showTip(ev, `${r.co} · ${t}`, [[css('--s1'), pct(v, 1), `of ${t} picks (${fmt(r.tiers[t])})`]]));
         });
       });
-      rows.forEach((r, i) => text(g, lab - fs * .6, m.t + band * i + band / 2 + fs * .35, r.co, { 'text-anchor': 'end', 'font-size': fs, fill: css('--ink') }));
     },
     table: [['CO', ...T], rows.map(r => [r.co, ...T.map(t => `${pct(share(r, t), 1)} (${fmt(r.tiers[t])})`)])],
   };
@@ -532,7 +533,7 @@ async function main() {
   const draw = () => {
     root.replaceChildren();
     const W = Math.min(root.clientWidth, 1100) - 34;
-    for (const id of ORDER) mount(root, S, id, W, id === 'cos' || id === 'co_tiers' ? 17 * S.cos.rows.length + 60 : id === 'matchups' ? Math.min(W, 22 * S.matchups.cos.length) + 90 : id === 'first' ? 300 : Math.max(240, W * .34), W < 520 ? 11 : 12.5);
+    for (const id of ORDER) mount(root, S, id, W, id === 'co_tiers' ? 420 : id === 'cos' ? 17 * S.cos.rows.length + 60 : id === 'matchups' ? Math.min(W, 22 * S.matchups.cos.length) + 90 : id === 'first' ? 300 : Math.max(240, W * .34), W < 520 ? 11 : 12.5);
   };
   draw();
   let t; addEventListener('resize', () => { clearTimeout(t); t = setTimeout(draw, 150); });
