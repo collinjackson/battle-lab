@@ -5,7 +5,8 @@ game there is: an Infantry from each free Base it owns while funds last, then it
     python3 tests/act_stub.py PORT TOKEN      # GET /health, POST /act on http://127.0.0.1:PORT
     python3 tests/act_stub.py --stdio         # for tools/playtest-bot-worker.py --cmd
 
-make_app(token, log) is what tests/test_playtest_bots.py runs. log, a list, gets each request body.
+make_app(token, log, bad) is what tests/test_playtest_bots.py runs. log, a list, gets each request body;
+the first `bad` requests get an illegal answer (a build on the HQ at 0,0), for the strike log.
 """
 import sys
 
@@ -48,8 +49,10 @@ def _bases():
 BASES = _bases()
 
 
-def make_app(token, log=None):
+def make_app(token, log=None, bad=0):
     from aiohttp import web   # here, so --stdio needs only the standard library
+    left = [bad]
+
     async def health(r):
         return web.json_response({"ok": True, "name": "act-stub"})
 
@@ -59,6 +62,9 @@ def make_app(token, log=None):
         body = await r.json()
         if log is not None:
             log.append(body)
+        if left[0] > 0:
+            left[0] -= 1
+            return web.json_response({"type": "build", "at": [0, 0], "unit": "Infantry"})
         return web.json_response(pick(body.get("state") or {}))
 
     app = web.Application(client_max_size=8 << 20)

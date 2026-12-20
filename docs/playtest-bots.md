@@ -51,7 +51,8 @@ worker sends each of that seat's decisions to `POST /playtest/work/act?id=ID&n=N
 body as an HTTP seat's request: `state`, `powers`, `dives`, `banned`), and the relay asks the bot
 through the same hosted or connect path as its own games (`HostedRunner.ask`, act v1, the bot's
 token). It answers with the action, or 502 `{"error"}`, which the worker's referee counts as a
-strike. The relay adds the strikes to the game's stats.
+strike. The relay logs each such failure (Strikes, below). An illegal action is judged by the worker's
+own referee, so the worker reports those to `POST /playtest/admin/strikes?id=ID&n=N`.
 
 **Job** (claim's answer): as before (`id`, `n`, `map`, `cos`, `seed`, `swap`, rules), plus
 `"lineup": [A, B]`, each `{"kind": "house", "id": VARIANT, "label", "note"}` (FlakBot's label is
@@ -60,7 +61,12 @@ strike. The relay adds the strikes to the game's stats.
 bot is `lineup[1 if swap else 0]`.
 
 **Report** (`GET /playtest/api/p/ID.json`): `"lineup"` as in the job, except FlakBot's id is
-`"flakbot"` (the variant stays private), and outside entries carry `author`, `link`, `version`; `report.seats` stays per player (1 and 2). With two different bots,
+`"flakbot"` (the variant stays private), and outside entries carry `author`, `link`, `version`;
+an entry with an AWBW account carries `awbw`, its username (FlakBot: `"FlakBot"`; an outside bot:
+the registry's optional `awbw`), and the page links `https://awbw.amarriner.com/profile.php?username=NAME`
+(never fetched), else the bot's `link`. The page's header shows each player's CO portrait, CO and
+bot. COs stay with the seat (`cos[0]` is player 1 in every game); with two different bots, A plays
+player 1 in odd-numbered games and B in even ones, and the header says so per player; `report.seats` stays per player (1 and 2). With two different bots,
 `report.bots` = `{"A": {"label", "wins", "rate", "lo", "hi"}, "B": {...}, "draws", "decided",
 "a_share": [lo, hi], "separates"}`: each bot's wins over both seats with a 95% Wilson interval, and
 whether A's share of the decided games leaves out 50%. Lists (`/recent`, `/mine`) carry `"lineup"`
@@ -87,8 +93,42 @@ as two labels.
     turn as a strike.
   - After 300 actions in a turn, the turn ends.
   - 10 failed calls in a row stop the game, and it goes back in the queue (3 tries).
-- Reports name the bot, its author, link and version (`rec["bot"]`), and count strikes. The bot's
-  total playtest games are in the registry (`played`) and on the page.
+- Reports name the bot, its author, link and version (`rec["bot"]`). The bot's total playtest games
+  are in the registry (`played`). Strikes are private (below).
+
+## Strikes (operator only)
+
+No strike count is in a report, a public record (`/playtest/api/p/ID.json`, `/recent`, `/mine`) or a
+stored game (the relay drops `meta.strikes` before storing and when serving older games). Each
+strike is a line of the store's `playtest/strikes/ID.jsonl`, for debugging rules differences
+between engines:
+
+```json
+{"at": 1766246400, "playtest": "d4f3405673", "game": 1, "day": 6, "seat": "2", "bot": "JuggerMaster (B)",
+ "kind": "illegal", "message": "unit 12 can't reach (4, 7)", "action": {"type": "move", ...}, "legal": 38,
+ "ref": {"game": "playtest/g/d4f3405673-1.json.gz", "turn": 11, "step": 3}, "state": {"gameState": {...}}}
+```
+
+- `kind`: `illegal` (the referee refused the action; `message` is the engine's reason), `late` (no
+  answer within `think_ms` + 5 s) or `error` (an error status, a reply that isn't an action, the bot
+  unreachable; `message` says which). `action` is what the bot sent (null when it sent none).
+- `seat`: the player (1 moves first); `bot`: the bot on that seat in that game (hosted games name
+  the side, `(A)` or `(B)`).
+- `legal`: how many legal actions the seat had (null when the referee doesn't say: worker-played games).
+- `ref`: the stored game (`GET /playtest/api/p/ID/game/N.json`), `turn` its storyboard line and
+  `step` the action within that turn (null when unknown).
+- `state`: the turn file the bot was sent (its view; fog applied), kept for the first 10 strikes of a
+  game (`playtest.STRIKE_STATES`); later ones have only `ref`.
+
+Sources: hosted games, libaw's referee writes each strike (`MATCH_STRIKES=FILE`) and the relay adds
+its reason for the failed calls; worker-played games, the relay logs the outside seat's failed calls
+in `outside_act`, and the worker posts the illegal ones its referee refused.
+
+Routes (bearer `EXHIBITION_TOKEN`, as the other `/playtest/admin/*` routes):
+
+- `GET /playtest/admin/strikes?id=ID[&states=0]` -> `{"id", "strikes": [..]}` (`states=0` leaves out the turn files);
+- `POST /playtest/admin/strikes?id=ID&n=N` with `{"strikes": [{"bot", "kind", "message", "seat", "day",
+  "turn", "step", "action", "legal", "state"}]}` (at most 400 a call): a worker's own referee's strikes.
 
 ### Two ways for an author to connect
 
@@ -135,6 +175,9 @@ curl -sS -X DELETE "$RELAY/playtest/admin/bots?name=NAME" -H "$OP"     # remove 
 `"arena": true` lets the bot play in Arena games (below). It is false unless set: only set it when
 the author has said yes to the Arena, not just to playtests. A bot whose author agreed to playtests
 only can never get it (`NEVER_ARENA`).
+
+`"awbw": "USERNAME"` (optional): the bot's AWBW account; reports link its profile (e.g.
+`"JuggerMaster_BOT"`). Without it they link `link`.
 
 `"enabled": false` keeps an entry but stops offering it. `"hidden": true` keeps an enabled entry off
 `GET /playtest/api/bots` (so the page doesn't offer it) and refuses it in anyone's playtest but the

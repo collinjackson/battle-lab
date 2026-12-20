@@ -245,7 +245,7 @@ def test_a_hosted_bot_plays_a_playtest_end_to_end(tmp_path, monkeypatch):
         p = pt.Playtests(appmod.LocalStore(tmp_path), _bin(), fetch_map=fetch, terrain=terrain, cos=list(co_table), log=lambda *a: None)
         reg = pb.Registry(p.store, pt.FUNDS, p.cos, pt.MAX_SIDE, pt.MAX_AREA, log=lambda *a: None, allow_http=True)
         p.bots, p.credits, p.budget = reg, pb.Credits(p.store), pb.Budget(p.store)
-        async with TestServer(act_stub.make_app(BOT_TOKEN, seen)) as stub:
+        async with TestServer(act_stub.make_app(BOT_TOKEN, seen, bad=1)) as stub:
             reg.upsert({**ENTRY, "endpoint": str(stub.make_url("")).rstrip("/")})
             rec, err = await p.create({"id": "operator", "login": "battle-lab-test"}, "127.0.0.1",
                                       {"map": "7", "bot": "stub", "games": 2, "cos": ["Andy", "Sami"]})
@@ -264,7 +264,19 @@ def test_a_hosted_bot_plays_a_playtest_end_to_end(tmp_path, monkeypatch):
         assert done["status"] == "done", done
         rep = done["report"]
         assert rep["games"] == 2 and rep["seats"]["decided"] + rep["seats"]["draws"] == 2
-        assert rep.get("strikes") == 0
+        assert "strikes" not in rep and "strikes" not in json.dumps(p.public(done))
+        # The one illegal answer is in the private strike log: the action, the engine's reason, the
+        # legal choices, the turn file sent, and where it is in the stored game.
+        log = p.strikes_of(rec["id"])
+        assert len(log) == 1, log
+        x = log[0]
+        assert x["kind"] == "illegal" and x["action"] == {"type": "build", "at": [0, 0], "unit": "Infantry"} and x["message"]
+        assert x["playtest"] == rec["id"] and x["game"] in (0, 1) and x["seat"] in ("1", "2") and x["bot"] in ("stub (A)", "stub (B)")
+        assert x["legal"] > 0 and x["day"] >= 1 and x["state"]["gameState"] and x["ref"]["game"] == f"playtest/g/{rec['id']}-{x['game']}.json.gz"
+        assert isinstance(x["ref"]["turn"], int) and x["ref"]["step"] == 0
+        assert done["slots"][x["game"]]["stats"]["strikes"] == 1   # kept in the private record only
+        sg = json.loads(gzip.decompress(p.store.read_bytes(x["ref"]["game"])))
+        assert "strikes" not in sg["meta"]
         assert reg.doc["played"]["stub"] == 2 and reg.used_today("stub") == 2
         # Every request was act v1, with the token, the seat's view and nothing else.
         assert seen and all(set(b) == {"state", "game", "powers", "dives", "banned", "think_ms"} for b in seen)
@@ -331,7 +343,7 @@ def test_a_connect_mode_bot_plays_through_the_worker_end_to_end(tmp_path, monkey
                     w.wait(10)
         done = p.get(rec["id"])
         assert done["status"] == "done", done
-        assert done["report"]["games"] == 2 and done["report"].get("strikes") == 0
+        assert done["report"]["games"] == 2 and "strikes" not in done["report"] and p.strikes_of(rec["id"]) == []
         g = json.loads(gzip.decompress(p.store.read_bytes(f"playtest/g/{rec['id']}-0.json.gz")))
         assert g["meta"]["calls"] > 4 and any(st.get("type") == "build" for t in g["turns"] for st in t.get("steps") or [])
     run(go())
@@ -382,7 +394,57 @@ def test_a_bot_per_seat_in_house_and_against_an_outside_bot(tmp_path):
         assert (await p.outside_act(vs["id"], j["n"], {"state": None}))[0] is None
         assert (await p.result(vs["id"], j["n"], game("1")))[0]
         assert p.get(vs["id"])["slots"][j["n"]]["stats"]["strikes"] == 1 and reg.doc["played"]["stub"] == 1
+        # The failed call is in the private strike log, never in the public record.
+        log = p.strikes_of(vs["id"])
+        assert [(x["kind"], x["message"], x["bot"], x["game"]) for x in log] == [("error", "not an action", "stub", j["n"])]
+        assert "strikes" not in json.dumps(p.public(p.get(vs["id"])))
+        assert p.public(p.get(vs["id"]))["lineup"][1]["awbw"] == "FlakBot"
         # Two different outside bots can't meet yet.
         reg.upsert({**ENTRY, "name": "stub2"})
         assert (await p.create(USER, "1.1.1.1", {"map": "7", "bots": ["stub", "stub2"]}))[1][0] == 400
+    run(go())
+
+
+def test_strikes_are_operator_only_and_never_public(tmp_path):
+    from test_playtest import game as one_game
+    async def go():
+        p, t, reg = setup(tmp_path)
+        reg.upsert({**ENTRY, "awbw": "Stub_BOT"})
+        assert reg.get("stub")["awbw"] == "Stub_BOT"
+        with pytest.raises(ValueError):
+            pb.clean_entry({**ENTRY, "awbw": "no spaces <b>"}, pt.FUNDS, p.cos, pt.MAX_SIDE, pt.MAX_AREA)
+        rec, err = await p.create(USER, "1.1.1.1", {"map": "7", "bot": "stub", "games": 2, "cos": ["Andy", "Sami"]})
+        assert err is None
+        j = await p.claim("hosted", rules=pt.ALL_RULES, bot="stub")
+        # A storyboard with a strike count (as the referee's meta has it): stored and served without it.
+        doc = json.loads(gzip.decompress(one_game("1")))
+        doc.setdefault("meta", {})["strikes"] = 3
+        assert (await p.result(rec["id"], j["n"], gzip.compress(json.dumps(doc).encode())))[0]
+        assert "strikes" not in json.loads(gzip.decompress(p.store.read_bytes(f"playtest/g/{rec['id']}-{j['n']}.json.gz")))["meta"]
+        assert p.get(rec["id"])["slots"][j["n"]]["stats"]["strikes"] == 3
+        old = p.get(rec["id"])
+        old["report"] = {**(old["report"] or {}), "strikes": 3, "captured": []}   # a report kept from before
+        pub = p.public(old)
+        assert "strikes" not in pub["report"] and pub["lineup"][0]["awbw"] == "Stub_BOT"
+        await p.log_strikes(rec["id"], 0, [pt.strike_row(rec["id"], 0, "stub (A)", "late", "no answer in time", seat="1", day=3, state={"gameState": {}})])
+        a = web.Application()
+        pt.routes(a, p, lambda r: None, worker_token=TOKEN)
+        async with TestClient(TestServer(a)) as c:
+            for h in ({}, {"Authorization": "Bearer wrong"}):
+                assert (await c.get(f"/playtest/admin/strikes?id={rec['id']}", headers=h)).status == 401
+            auth = {"Authorization": f"Bearer {TOKEN}"}
+            r = await (await c.get(f"/playtest/admin/strikes?id={rec['id']}", headers=auth)).json()
+            assert [x["kind"] for x in r["strikes"]] == ["late"] and r["strikes"][0]["state"] == {"gameState": {}}
+            r = await (await c.get(f"/playtest/admin/strikes?id={rec['id']}&states=0", headers=auth)).json()
+            assert "state" not in r["strikes"][0]
+            # A worker's own referee reports the illegal answers it refused.
+            r = await c.post(f"/playtest/admin/strikes?id={rec['id']}&n=1", headers=auth,
+                             json={"strikes": [{"bot": "stub", "kind": "illegal", "message": "no such unit", "seat": "2", "day": 4,
+                                                "turn": 7, "step": 2, "action": {"type": "end_turn"}, "legal": 12}]})
+            assert (await r.json())["logged"] == 1
+            assert [x["ref"] for x in p.strikes_of(rec["id"])][-1] == {"game": f"playtest/g/{rec['id']}-1.json.gz", "turn": 7, "step": 2}
+            pub = await (await c.get(f"/playtest/api/p/{rec['id']}.json")).text()
+            assert "strikes" not in pub and "no answer in time" not in pub
+            g = await c.get(f"/playtest/api/p/{rec['id']}/game/{j['n']}.json")
+            assert "strikes" not in json.loads(await g.read())["meta"]
     run(go())

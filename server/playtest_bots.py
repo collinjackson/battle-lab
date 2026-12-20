@@ -2,7 +2,7 @@
 compute cap. server/playtest.py keeps the queue and the report; this module adds:
 
 Registry (store playtest/bots.json, written only by the operator):
-  {"bots": {NAME: {"name", "author", "link", "endpoint", "version", "enabled", "hidden", "think_ms",
+  {"bots": {NAME: {"name", "author", "link", "awbw" (optional: its AWBW username, linked from reports), "endpoint", "version", "enabled", "hidden", "think_ms",
                     "reply": "act", "token_secret", "arena" (false unless the author lets it play
                     Arena games: server/arena_schedule.py),
                     "rules": {"max_side", "max_area", "fog", "funds": [..], "cos": [..] | null},
@@ -131,6 +131,9 @@ def clean_entry(e, funds_all, cos_all, max_side, max_area, allow_http=False):
     link = str(e.get("link") or "")
     if link and not (link.startswith("https://") and len(link) <= 300):
         raise ValueError("link: an https:// URL")
+    awbw = str(e.get("awbw") or "").strip()
+    if awbw and not re.match(r"^[A-Za-z0-9_.-]{1,40}$", awbw):
+        raise ValueError("awbw: the bot's AWBW username (its profile is linked from reports)")
     author = str(e.get("author") or "").strip()[:60]
     if not author:
         raise ValueError("author: who made the bot (shown on every report)")
@@ -169,7 +172,7 @@ def clean_entry(e, funds_all, cos_all, max_side, max_area, allow_http=False):
         raise ValueError("token_secret: a Secret Manager secret name")
     return {"name": name, "author": author, "link": link or None, "mode": mode, "endpoint": ep, "version": str(e.get("version") or "")[:40] or None,
             "enabled": e.get("enabled", True) is not False, "hidden": e.get("hidden") is True, "think_ms": think, "reply": "act", "token_secret": secret,
-            "arena": e.get("arena") is True,
+            "arena": e.get("arena") is True, **({"awbw": awbw} if awbw else {}),
             "rules": rules, "caps": caps}
 
 
@@ -201,7 +204,7 @@ def arena_ok(entry):
 
 def credit_of(entry):
     """What a playtest keeps of the bot that played it (its report's credit)."""
-    return {k: entry.get(k) for k in ("name", "author", "link", "version")}
+    return {**{k: entry.get(k) for k in ("name", "author", "link", "version")}, **({"awbw": entry["awbw"]} if entry.get("awbw") else {})}
 
 
 class Registry:
@@ -505,6 +508,7 @@ class Game:
         self.entry, self.token, self.job = entry, token, job
         self.game = f"playtest-{job['id']}-{job['n']}"
         self.calls = self.failed = self.in_a_row = self.ms = 0
+        self.fails = []     # each failed call's reason, in order (the referee's "error" strikes)
         self.abort = None
 
 
@@ -594,6 +598,7 @@ class HostedRunner:
         g.ms += int((time.monotonic() - t0) * 1000)
         if action is None:
             g.failed += 1
+            g.fails.append(why)
             if why != "not an action":
                 g.in_a_row += 1
                 if g.in_a_row >= MAX_ERRORS:
@@ -707,13 +712,40 @@ class HostedRunner:
                 "ms_mean": round(g.ms / g.calls) if g.calls else 0}
         return {"format": "libaw-game", "turns": turns, "meta": meta}
 
+    def _strikes(self, path, g, names):
+        """The referee's MATCH_STRIKES lines as strike log rows (playtest.strike_row): an "error" strike
+        takes this relay's reason for that failed call (late, a status, not an action), in order."""
+        import playtest
+        pid, n = g.job["id"], g.job["n"]
+        rows, fails, kept = [], list(g.fails), 0
+        try:
+            with open(path) as f:
+                lines = [json.loads(x) for x in f if x.strip()]
+        except (OSError, ValueError):
+            lines = []
+        for x in lines:
+            if x.get("kind") == "illegal":
+                kind, msg = "illegal", x.get("message")
+            else:
+                why = fails.pop(0) if fails else None
+                kind, msg = playtest.strike_kind(why), why or x.get("message")
+            seat = x.get("seat")
+            kept += 1
+            rows.append(playtest.strike_row(pid, n, names[seat] if isinstance(seat, int) and 0 <= seat < len(names) else g.entry["name"],
+                                            kind, msg, seat=str(seat + 1) if isinstance(seat, int) else None, day=x.get("day"),
+                                            turn=x.get("turn"), step=x.get("step"), action=x.get("action"), legal=x.get("legal"),
+                                            state=x.get("state") if kept <= playtest.STRIKE_STATES else None))
+        return rows
+
     async def play(self, key):
         g = self.games[key]
         job, entry = g.job, g.entry
         pid, n = job["id"], job["n"]
         tmp = tempfile.mkdtemp(prefix="playtest-hosted-")
         start, sb = os.path.join(tmp, "start.json"), os.path.join(tmp, "game.jsonl")
+        strikes = os.path.join(tmp, "strikes.jsonl")
         proc = None
+        seats = []
         try:
             rec = self.pt.get(pid) or {}
             armies = (rec.get("map") or {}).get("armies") or []
@@ -723,7 +755,7 @@ class HostedRunner:
             a, b = f"{entry['name']} (A)", f"{entry['name']} (B)"
             seats = [f"{url}#{b}", f"{url}#{a}"] if job.get("swap") else [f"{url}#{a}", f"{url}#{b}"]
             env = {**os.environ, "MATCH_POWERS": "1", "MATCH_DIVES": "1", "MATCH_BANS": ",".join(job.get("banned") or []),
-                   "MATCH_LAB_UNITS": ",".join(job.get("lab_units") or []), "MATCH_STORYBOARD": sb,
+                   "MATCH_LAB_UNITS": ",".join(job.get("lab_units") or []), "MATCH_STORYBOARD": sb, "MATCH_STRIKES": strikes,
                    "MATCH_HTTP_TIMEOUT": str(int(entry["think_ms"] / 1000 + GRACE_S + 10))}
             env.pop("MATCH_FOG", None)
             if job.get("fog"):
@@ -762,7 +794,11 @@ class HostedRunner:
             self.games.pop(key, None)
             if proc and proc.returncode is None:
                 proc.kill()
-            for f in (start, sb):
+            try:
+                await self.pt.log_strikes(pid, n, self._strikes(strikes, g, [x.rsplit("#", 1)[-1] for x in seats]))
+            except Exception as e:
+                self.log(f"playtest {pid}: game {n}: strikes: {type(e).__name__}: {str(e)[:120]}")
+            for f in (start, sb, strikes):
                 try:
                     os.unlink(f)
                 except OSError:

@@ -121,7 +121,8 @@ The same rules as the Arena's hosted bots
 
 - Every answer is checked against the legal actions of what the seat can see. An illegal action,
   an error, something that isn't an action, or no answer within `think_ms` plus 5 s ends your
-  bot's turn and counts as a **strike**. The game goes on. Reports show the strikes.
+  bot's turn and counts as a **strike**. The game goes on. Strikes aren't shown on reports:
+  the operator logs each one (to find rules differences between engines) and can send you your bot's.
 - In fog, a move into a unit your bot couldn't see stops short, as on AWBW.
 - After 300 actions in one turn, the turn ends.
 - If 10 requests in a row get no answer (your bot or worker is down), the game stops and goes back

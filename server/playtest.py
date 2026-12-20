@@ -86,6 +86,10 @@ seat's win rate with a 95% (Wilson) interval, and whether the sample separates t
 Limits: DAILY per Twitch account a UTC day (a set of more than 4 games counts as 2: cost()), IP_DAILY per address (a backstop), and at most
 QUEUE_CAP playtests waiting to start. Records: playtest/p/ID.json, replays playtest/g/ID-N.json.gz,
 day counts playtest/limits/DAY.json. Only the requester's Twitch id and login are kept.
+
+Strikes (a bot's reply refused: illegal, late or an error) are private: never in a report, a public
+record or a stored game. Each is a line of playtest/strikes/ID.jsonl (strike_row), read only through
+GET /playtest/admin/strikes?id=ID (the worker token). docs/playtest-bots.md has the format.
 """
 import asyncio, gzip, hashlib, hmac, json, os, re, secrets, subprocess, tempfile, time
 from datetime import datetime, timezone
@@ -148,12 +152,41 @@ FLAKBOT_VARIANT = os.environ.get("PLAYTEST_FLAKBOT", "search")
 if FLAKBOT_VARIANT not in HOUSE_BOTS:
     FLAKBOT_VARIANT = "search"
 FLAKBOT_LABEL = "FlakBot"
+FLAKBOT_AWBW = "FlakBot"   # its AWBW username: reports link its profile
 CLOUD_BOTS = tuple(b for b in os.environ.get("PLAYTEST_CLOUD_BOTS", "search").split(",") if b in HOUSE_BOTS)
 MAP_FAIL_FOR = 3600
 CAVEAT = "Bots don't play like humans: treat this as a first look at balance, not a verdict."
 INCOME = {"HQ", "City", "Base", "Airport", "Port"}
 VISIBILITY = ("public", "unlisted", "private")
 ID = re.compile(r"^[0-9a-f]{10}$")
+STRIKE_STATES = 10   # strikes a game whose turn file is kept in the log; the rest refer to the stored game
+STRIKE_KINDS = ("illegal", "late", "error")
+
+
+def strike_kind(why):
+    """A failed call's kind from the relay's reason (playtest_bots: "no answer in time" is late)."""
+    return "late" if why == "no answer in time" else "error"
+
+
+def strike_row(pid, n, bot, kind, message, seat=None, day=None, turn=None, step=None, action=None, legal=None, state=None, at=None):
+    """One strike as playtest/strikes/ID.jsonl keeps it (docs/playtest-bots.md)."""
+    return {"at": int(at or time.time()), "playtest": pid, "game": n, "day": day, "seat": seat, "bot": bot,
+            "kind": kind if kind in STRIKE_KINDS else "error", "message": str(message or "")[:500], "action": action, "legal": legal,
+            "ref": {"game": f"playtest/g/{pid}-{n}.json.gz", "turn": turn, "step": step},
+            **({"state": state} if state is not None else {})}
+
+
+def without_strikes(data):
+    """A gzipped game storyboard with no strike count in its meta (the stored game is public)."""
+    try:
+        doc = json.loads(gzip.decompress(data))
+    except (OSError, ValueError, EOFError):
+        return data
+    meta = doc.get("meta") if isinstance(doc, dict) else None
+    if not isinstance(meta, dict) or "strikes" not in meta:
+        return data
+    meta.pop("strikes")
+    return gzip.compress(json.dumps(doc, separators=(",", ":")).encode(), 6)
 MAP_ID = re.compile(r"(?:maps_id=|^)(\d{1,7})(?:\D|$)")
 
 
@@ -342,10 +375,12 @@ def spec_public(spec, credit=None, job=False):
         v = variant_of(spec)
         fb = spec["house"] == FLAKBOT
         return {"kind": "house", "id": v if job or not fb else FLAKBOT, "label": label_of(spec),
-                "note": flakbot_note(v) if fb else HOUSE_BOTS[v]["note"]}
+                "note": flakbot_note(v) if fb else HOUSE_BOTS[v]["note"], **({"awbw": FLAKBOT_AWBW} if fb and not job else {})}
     out = {"kind": "outside", "name": spec["outside"], "label": spec["outside"]}
     if credit and credit.get("name") == spec["outside"]:
         out.update({k: credit.get(k) for k in ("author", "link", "version")})
+        if credit.get("awbw"):
+            out["awbw"] = credit["awbw"]
     return out
 
 
@@ -429,7 +464,6 @@ def report(rec, terrain_names=None):
     ranked = sorted(caps.items(), key=lambda kv: (-kv[1][0], kv[0]))
     name = lambda tid: terrain_names.get(tid) if terrain_names else tid
     n = len(done)
-    strikes = [s["stats"]["strikes"] for s in done if "strikes" in s["stats"]]
     lu = lineup_of(rec)
     bots = None
     if lu[0] != lu[1]:   # two different bots: each bot's wins over both seats (A is player 1 in even games)
@@ -441,7 +475,7 @@ def report(rec, terrain_names=None):
         bots = {"A": {"label": label_of(lu[0]), **so["1"]}, "B": {"label": label_of(lu[1]), **so["2"]},
                 "draws": so["draws"], "decided": so["decided"], "a_share": so["first_share"], "separates": so["separates"]}
     return {"games": n, "wins": wins, "first_player_wins": wins["1"], "first_player_rate": round(wins["1"] / n, 3),
-            "seats": seats_of(wins, n), **({"bots": bots} if bots else {}), **({"strikes": sum(strikes)} if strikes else {}),
+            "seats": seats_of(wins, n), **({"bots": bots} if bots else {}),
             "avg_day": round(sum(days) / n, 1), "days": days, "series": series,
             # contested: the top 8 (older pages read it); captured: every property that changed owner.
             "contested": [{"x": x, "y": y, "captures": c, "terrain": name(tid)} for (x, y), (c, tid) in ranked[:8]],
@@ -466,6 +500,7 @@ class Playtests:
         self.index = {}         # every playtest's summary (summary_of), by id: Your playtests, Recent
         self.map_fail = {}      # map id -> (until, message)
         self.lock = asyncio.Lock()
+        self.strike_lock = asyncio.Lock()
         self.limits = None      # (day, {"user": {id: n}, "ip": {hash: n}})
         self.bots = self.credits = self.budget = None   # server/playtest_bots.py's Registry, Credits, Budget (optional)
         self.runner = None      # playtest_bots.HostedRunner: outside seats in games a worker plays (outside_act)
@@ -555,7 +590,13 @@ class Playtests:
             out["bot"] = {**out["bot"], "games": self.bots.doc["played"].get(out["bot"]["name"], 0)}
         if out["report"] and "captured" not in out["report"]:   # a report kept from before "captured": made again from the games' stats
             out["report"] = report(rec, self.tnames)
+        if out["report"] and "strikes" in out["report"]:   # a report kept from before strikes went private
+            out["report"] = {k: v for k, v in out["report"].items() if k != "strikes"}
         out["lineup"] = [spec_public(x, rec.get("bot") or rec.get("outside")) for x in lineup_of(rec)]
+        for x in out["lineup"]:   # the AWBW username as the registry has it now (records keep the credit from their time)
+            e = self.bots.get(x["name"]) if self.bots and x["kind"] == "outside" else None
+            if e and e.get("awbw"):
+                x["awbw"] = e["awbw"]
         out["rules"] = rules_of(rec)
         out["visibility"] = visibility_of(rec)
         out["by"] = (rec.get("by") or {}).get("login")
@@ -925,7 +966,37 @@ class Playtests:
         s["calls"] = s.get("calls", 0) + 1
         if action is None:
             s["strikes"] = s.get("strikes", 0) + 1
+            st = body.get("state") if isinstance(body.get("state"), dict) else None
+            day = ((st or {}).get("gameState") or {}).get("day")
+            pl = body.get("player_id")
+            await self.log_strikes(pid, n, [strike_row(pid, n, entry["name"], strike_kind(why), why,
+                                                       seat=str(pl) if pl is not None else None, day=day,
+                                                       state=st if s["strikes"] <= STRIKE_STATES else None, at=self.clock())])
         return action, why
+
+    async def log_strikes(self, pid, n, rows):
+        """Strikes onto playtest/strikes/ID.jsonl (private: GET /playtest/admin/strikes only)."""
+        if not rows:
+            return
+        def add():
+            old = self.store.read(f"playtest/strikes/{pid}.jsonl") or ""
+            self.store.write(f"playtest/strikes/{pid}.jsonl", old + "".join(json.dumps(r, separators=(",", ":")) + "\n" for r in rows))
+        async with self.strike_lock:
+            try:
+                await asyncio.get_running_loop().run_in_executor(None, add)
+            except Exception as e:   # the log is for debugging: never stop a game over it
+                self.log(f"playtest {pid}: game {n}: strike log: {type(e).__name__}: {str(e)[:120]}")
+
+    def strikes_of(self, pid):
+        """The strike log of a playtest, as rows."""
+        raw = self.store.read(f"playtest/strikes/{pid}.jsonl") or ""
+        out = []
+        for line in raw.splitlines():
+            try:
+                out.append(json.loads(line))
+            except ValueError:
+                pass
+        return out
 
     def _finish_if_done(self, rec):
         if all(s["state"] in ("done", "failed") for s in rec["slots"]):
@@ -954,7 +1025,7 @@ class Playtests:
             if not s or s["state"] == "done":
                 return False, "no such game waiting"
             loop = asyncio.get_running_loop()
-            await loop.run_in_executor(None, self.store.write_bytes, f"playtest/g/{pid}-{n}.json.gz", data)
+            await loop.run_in_executor(None, self.store.write_bytes, f"playtest/g/{pid}-{n}.json.gz", without_strikes(data))
             if s.get("calls"):   # an outside seat through outside_act: its strikes, and a game played
                 stats["strikes"] = s.get("strikes", 0)
                 if self.bots:
@@ -992,7 +1063,7 @@ class Playtests:
             if not s or s["state"] != "claimed":
                 return False, "no such game being played"
             loop = asyncio.get_running_loop()
-            await loop.run_in_executor(None, self.store.write_bytes, f"playtest/g/{pid}-{n}.json.gz", data)
+            await loop.run_in_executor(None, self.store.write_bytes, f"playtest/g/{pid}-{n}.json.gz", without_strikes(data))
             if s.get("live_day") != day or s.get("live_odds") != odds:
                 s.update(live_day=day, live_odds=odds)
                 await loop.run_in_executor(None, self._save, rec)
@@ -1178,6 +1249,7 @@ def routes(app, pt, session, worker_token=None, signin_ready=lambda: False):
         data = await asyncio.get_running_loop().run_in_executor(None, pt.store.read_bytes, f"playtest/g/{pid}-{int(n)}.json.gz")
         if not data:
             raise web.HTTPNotFound()
+        data = without_strikes(data)   # a game stored before strikes went private
         return web.Response(body=data, content_type="application/json",
                             headers={"Content-Encoding": "gzip", **({"Cache-Control": "private, no-store"} if private else
                                      {"Cache-Control": "no-store"} if live else
@@ -1242,6 +1314,32 @@ def routes(app, pt, session, worker_token=None, signin_ready=lambda: False):
         action, why = await pt.outside_act(pid, n, body)
         return _json(action) if action else _json({"error": why or "no action"}, 502)
 
+    async def strikes_admin(r):
+        """GET ?id=ID[&states=0]: the playtest's strike log (operator only). POST ?id=&n=: strikes a
+        worker's own referee refused, {"strikes": [{seat, day, turn, step, kind, message, action, legal, state, bot}]}."""
+        if not worker_ok(r):
+            return _json({"error": "unauthorized"}, 401)
+        if r.method == "POST":
+            pid, n = slot(r)
+            try:
+                body = await r.json()
+            except Exception:
+                body = None
+            rows = (body or {}).get("strikes") if isinstance(body, dict) else None
+            if pid is None or not isinstance(rows, list) or not all(isinstance(x, dict) for x in rows):
+                return _json({"error": "id, n and {\"strikes\": [..]}"}, 400)
+            keep = ("seat", "day", "turn", "step", "action", "legal", "state")
+            await pt.log_strikes(pid, n, [strike_row(pid, n, str(x.get("bot") or "")[:80], x.get("kind"), x.get("message"),
+                                                     **{k: x.get(k) for k in keep}, at=pt.clock()) for x in rows[:400]])
+            return _json({"ok": True, "logged": min(len(rows), 400)})
+        pid = r.query.get("id", "")
+        if not ID.match(pid):
+            return _json({"error": "id"}, 400)
+        rows = await asyncio.get_running_loop().run_in_executor(None, pt.strikes_of, pid)
+        if r.query.get("states") == "0":
+            rows = [{k: v for k, v in x.items() if k != "state"} for x in rows]
+        return _json({"id": pid, "strikes": rows})
+
     async def cancel(r):
         if not worker_ok(r):
             return _json({"error": "unauthorized"}, 401)
@@ -1274,3 +1372,4 @@ def routes(app, pt, session, worker_token=None, signin_ready=lambda: False):
     app.router.add_post("/playtest/work/cancel", cancel)
     app.router.add_post("/playtest/work/job", job)
     app.router.add_post("/playtest/work/act", act)
+    app.router.add_route("*", "/playtest/admin/strikes", strikes_admin)

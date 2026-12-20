@@ -455,13 +455,32 @@ function seatsCard(r, names, partial) {
     tb, el('p', { className: 'note', textContent: verdict + (s.draws ? ` ${s.draws} drawn.` : '') }));
 }
 
-// Who played: "Played by Search AI on both seats", or "Search AI (A) vs Learned AI (B) · seats swap every game".
-const botName = (b) => (b.kind === 'outside' && b.link ? el('a', { href: b.link, target: '_blank', rel: 'noopener', textContent: b.label }) : b.label);
-function lineupLine(p) {
-  const l = p.lineup;
-  if (!l?.length) return null;
-  if (l[0].label === l[1].label) return el('p', { className: 'muted bot-credit', title: l[0].note || '' }, 'Played by ', botName(l[0]), ' on both seats');
-  return el('p', { className: 'muted bot-credit' }, botName(l[0]), ' (A) vs ', botName(l[1]), ' (B) · A is the first player in odd-numbered games; seats swap every game');
+// Who played: each player's CO portrait, CO and bot, as on the request form. A CO stays with its
+// seat; two different bots swap seats every game (bot A is player 1 in odd-numbered games).
+const AWBW_PROFILE = 'https://awbw.amarriner.com/profile.php?username=';
+function botLink(b) {
+  const href = b.awbw ? AWBW_PROFILE + encodeURIComponent(b.awbw) : b.link;
+  const title = [b.author && `by ${b.author}`, b.version && `version ${b.version}`].filter(Boolean).join(', ') || b.note || '';
+  return href ? el('a', { href, target: '_blank', rel: 'noopener', textContent: b.label, title }) : el('span', { textContent: b.label, title });
+}
+function gameList(n, odd) {
+  const g = [];
+  for (let k = odd ? 1 : 2; k <= n; k += 2) g.push(k);
+  return n > 8 ? (odd ? 'odd games' : 'even games') : `game${g.length === 1 ? '' : 's'} ${g.join(', ')}`;
+}
+function playersHead(p) {
+  const l = p.lineup?.length === 2 ? p.lineup : null;
+  if (!l || !p.cos) return null;
+  const mirror = l[0].label === l[1].label;
+  const row = (i) => {
+    const co = p.cos[i], img = el('img', { className: 'co-face', alt: co, title: co, width: 48, height: 48 });
+    portrait(co).then((src) => { if (src) img.src = src; });
+    const bot = mirror ? [botLink(l[0])]
+      : [botLink(l[i]), ` (${gameList(p.games, true)}) · `, botLink(l[1 - i]), ` (${gameList(p.games, false)})`];
+    return el('div', { className: 'player' }, el('span', { className: 'p-label' }, seatBadge(p, i), `Player ${i + 1}`), img,
+      el('span', { className: 'p-co', textContent: co }), el('span', { className: 'p-bot' }, ...bot));
+  };
+  return el('div', { className: 'players-head' }, row(0), row(1));
 }
 
 function render(p) {
@@ -474,10 +493,8 @@ function render(p) {
     el('h2', { textContent: `${p.map?.name ?? 'Map'} playtest` }),
     el('p', { className: 'lead' }, `${p.map?.author ? `Map by ${p.map.author} · ` : ''}`,
       p.map?.id ? el('a', { href: `https://awbw.amarriner.com/prevmaps.php?maps_id=${p.map.id}`, target: '_blank', rel: 'noopener', textContent: `AWBW map ${p.map.id} ↗` }) : null,
-      ` · ${p.map?.width}x${p.map?.height} · ${p.games} games · ${p.cos?.[0]} (${names[0]}) vs ${p.cos?.[1]} (${names[1]}) · ${rulesText(p.rules)} · requested by ${p.by ?? 'someone'} · ${when(p.created)}`),
-    p.bot ? el('p', { className: 'muted bot-credit' }, 'Played by ', p.bot.link ? el('a', { href: p.bot.link, target: '_blank', rel: 'noopener', textContent: p.bot.name }) : p.bot.name,
-      ` by ${p.bot.author}${p.bot.version ? ` (version ${p.bot.version})` : ''} on both seats${p.bot.games != null ? ` · ${num(p.bot.games)} playtest games so far` : ''}`)
-      : lineupLine(p),
+      ` · ${p.map?.width}x${p.map?.height} · ${p.games} games · ${rulesText(p.rules)} · requested by ${p.by ?? 'someone'} · ${when(p.created)}`),
+    playersHead(p),
     caveatBox(el('div', { className: 'caveat' }, p.caveat)));
   const done = p.slots.filter((s) => s.state === 'done').length;
   // Status: the first card in the row of headline numbers.
@@ -508,7 +525,6 @@ function render(p) {
         el('div', { className: 'v wins' }, el('span', {}, seatBadge(p, 0), `${w1}`), el('span', { className: 'sep', textContent: '–' }), el('span', {}, seatBadge(p, 1), `${w2}`)),
         dr ? el('div', { className: 's', textContent: `${dr} drawn` }) : null),
       stat('Average ending day', String(r.avg_day), `days: ${r.days.join(', ')}`));
-    if (r.strikes != null) row.append(stat('Bot strikes', String(r.strikes), 'turns ended by an illegal, late or failed answer'));
   }
   parts.push(row, ...extra);
   if (r?.bots) parts.push(botsCard(r.bots, partial));
