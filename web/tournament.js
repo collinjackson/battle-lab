@@ -170,10 +170,24 @@ function kit() {
       fetch('/libaw/data/terrain.json').then((r) => r.json()), fetch('/libaw/web/assets/terrain-map.json').then((r) => r.json()),
       fetch('/libaw/web/assets/sprites.svg').then((r) => r.text()), fetch('/awbw-water.json').then((r) => (r.ok ? r.json() : null)).catch(() => null)]);
     if (!document.getElementById('libaw-sprites')) document.body.append(Object.assign(document.createElement('div'), { id: 'libaw-sprites', hidden: true, innerHTML: sprites }));
-    return { M, Board: boardMod.Board, art, cat: M.makeCatalog(terrainT, tmap, art.AWBW_COUNTRIES), tmap, water };
+    return { terrainT, M, Board: boardMod.Board, art, cat: M.makeCatalog(terrainT, tmap, art.AWBW_COUNTRIES), tmap, water };
   })();
   mapKit.catch(() => { mapKit = null; });
   return mapKit;
+}
+
+// Every capturable property on the map, totals only, with AWBW's neutral icons (loaded from AWBW when shown).
+const PROPS = [['HQ', 'HQ', 'orangestarhq'], ['City', 'Cities', 'neutralcity'], ['Base', 'Bases', 'neutralbase'],
+  ['Airport', 'Airports', 'neutralairport'], ['Port', 'Ports', 'neutralport'], ['ComTower', 'Com Towers', 'neutralcomtower'], ['Lab', 'Labs', 'neutrallab']];
+function propCounts(el, terrainT, rows) {
+  if (!el) return;
+  const n = {};
+  for (const r of rows) for (const id of r) { const b = terrainT[String(id)]?.building; if (b) n[b] = (n[b] || 0) + 1; }
+  el.replaceChildren(...PROPS.filter(([b]) => n[b]).map(([b, label, icon]) => {
+    const s = document.createElement('span'); s.className = 'prop'; s.title = `${label}: ${n[b]}`;
+    s.innerHTML = `<img alt="${label}" src="https://awbw.amarriner.com/terrain/aw2/${icon}.gif" width="16" height="16">${n[b]}`;
+    return s;
+  }));
 }
 const mapDocs = new Map();
 async function drawMap(host) {
@@ -190,6 +204,7 @@ async function drawMap(host) {
     b.draw(k.M.boardState(k.cat, map), { order: k.M.countriesOf(k.cat, map).slice(0, 8) });
     b.destroy();
     if (host.isConnected) host.replaceChildren(svg);
+    propCounts(host.closest('dialog, body')?.querySelector(`.props[data-props="${mid}"]`), k.terrainT, m.rows);
   } catch { if (host.isConnected) host.replaceChildren(Object.assign(document.createElement('span'), { className: 'muted', textContent: 'View the map on AWBW' })); }
 }
 function dressDialog(root) {
@@ -204,11 +219,11 @@ function dialogHtml(d, g) {
   const links = g.awbw ? `<div class="acts">${join}${ext(g.awbw_url, 'Open on AWBW')}${g.status === 'not_started' ? '' : `<a class="btn" href="${esc(g.replay_url)}">Watch on Battle Lab</a>`}</div>` : '';
   return `<div class="dhead"><span class="tier${g.fill ? ' fill' : ''}">${esc(g.tier)}</span><h3 id="gd-title">${esc(a)} vs ${esc(b)}</h3>
       <button type="button" class="x" data-close aria-label="Close">×</button></div>
-    <p class="st ${st.cls}">${esc(st.text)}</p>
+    ${!g.status || ['not_started', 'pending'].includes(g.status) ? '' : `<p class="st ${st.cls}">${esc(st.text)}</p>`}
     ${links}
     ${g.map.id ? `<a class="mapimg" href="${esc(g.map.url)}" target="_blank" rel="noopener" title="${esc(g.map.name || '')} on AWBW" data-map="${g.map.id}"><span class="muted">Loading the map\u2026</span></a>` : ''}
     <dl>
-      <dt>Map</dt><dd>${g.map.id ? `${ext(g.map.url, esc(g.map.name || g.map.id))}<span class="author" data-mid="${g.map.id}"></span>${g.map.labs ? ` · Labs: ${esc(g.map.labs)}` : ''}` : '–'}</dd>
+      <dt>Map</dt><dd>${g.map.id ? `${ext(g.map.url, esc(g.map.name || g.map.id))}<span class="author" data-mid="${g.map.id}"></span><div class="props" data-props="${g.map.id}"></div>` : '–'}</dd>
       ${rules.length ? `<dt>This map</dt><dd class="trule">${esc(rules.join(' · '))}</dd>` : ''}
       <dt>COs</dt><dd>${cos ? `<div class="faces">${cos.map((c) => `<img class="face" data-co="${esc(c)}" alt="${esc(c)}" title="${esc(c)}" width="32" height="32">`).join('')}${byMap(d.rules.co_bans_by_map, g.map.id).map((c) => `<img class="face banned" data-co="${esc(c)}" alt="${esc(c)} (banned)" title="${esc(c)}: banned on this map" width="32" height="32">`).join('')}</div>` : `${esc(g.tier)} or lower on ${ext(TIERS_PAGE, esc(tierListName(d)))}`}</dd>
       ${bannedUnits(d, g).length ? `<dt>Banned units</dt><dd class="units">${bannedUnits(d, g).map((u) => `<span class="unit" title="${esc(u)}: banned"><img alt="${esc(u)}" src="https://awbw.amarriner.com/terrain/aw2/os${esc(u.toLowerCase().replace(/\s+/g, ''))}.gif" width="24" height="24"><span class="ban" aria-hidden="true"></span></span>`).join('')}<span class="muted small">${esc(bannedUnits(d, g).join(', '))}</span></dd>` : ''}
