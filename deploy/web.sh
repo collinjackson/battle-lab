@@ -37,7 +37,11 @@ print -r -- "window.BATTLE_LAB_RELAY = '$RELAY';" > $OUT/config.js
 # the bot's own server, so its registry entry names this site, not the server. The origins aren't
 # committed: HOSTED_BOTS="NAME=https://ORIGIN ..." from the environment, else deploy/hosted-bots.env
 # (gitignored, one NAME=https://ORIGIN a line).
-HB=${HOSTED_BOTS:-$( [[ -f $HERE/deploy/hosted-bots.env ]] && { grep -v '^#' $HERE/deploy/hosted-bots.env || true; } | tr '\n' ' ' )}
+if [[ -z ${HOSTED_BOTS:-} && ! -f $HERE/deploy/hosted-bots.env ]]; then
+  echo "web.sh: deploy/hosted-bots.env is missing (gitignored; copy it from the main checkout) or set HOSTED_BOTS" >&2
+  exit 1
+fi
+HB=${HOSTED_BOTS:-$( { grep -v '^#' $HERE/deploy/hosted-bots.env || true; } | tr '\n' ' ' )}
 REWRITES=""
 for pair in ${=HB}; do
   name=${pair%%=*}; origin=${pair#*=}
