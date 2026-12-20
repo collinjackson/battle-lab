@@ -64,6 +64,8 @@
                       JuggerMaster_BOT, or "min_rating": anyone rated that or more), or its betting is busy
                       (8+ bets or 3,000+ gold from people in 10 min, or a 25-point swing);
                       "share"/"room": Battleground's share of the last 24 h, and whether a full segment still fits under 10%
+  GET  /tournament-stream.json  the stream's tournament mode (stream-config.json {"tournament": slug}): that
+                      tournament's live games, boards and odds, and the one to show (server/tournament_stream.py)
   POST /stream-picks  a desk seat (its Arena key) posts its pick on a Battleground game ({game, side, price, reason}),
                       shown on the stream's segment with no market; GET /stream-picks.json?game=N lists them
   POST /trade-notes   a Battleground bettor's short reason for a bet ({market, outcome, note}, with the Arena key of
@@ -116,6 +118,7 @@ import predict  # noqa: E402
 import twitch_session  # noqa: E402
 import tournament  # noqa: E402
 import tournament_feed  # noqa: E402
+import tournament_stream  # noqa: E402
 import lease  # noqa: E402
 import playtest_bots  # noqa: E402
 import arena_schedule  # noqa: E402
@@ -1292,7 +1295,9 @@ async def stream_config(hub):
     return {"battleground": d.get("battleground") is True,
             "skip": {str(n).strip().lower() for n in d.get("skip") or [] if str(n).strip()},
             "notable": d["notable"] if isinstance(d.get("notable"), list) else NOTABLE,
-            "min_rating": mr if isinstance(mr, (int, float)) else None}
+            "min_rating": mr if isinstance(mr, (int, float)) else None,
+            # The stream's tournament mode (server/tournament_stream.py): a tournament's slug, or None.
+            "tournament": d["tournament"] if isinstance(d.get("tournament"), str) and tournament.SLUG.match(d["tournament"]) else None}
 
 
 def players_of(state):
@@ -1321,7 +1326,15 @@ async def stream_config_json(r):
     return json_resp({"battleground": cfg["battleground"], "game": ((st.get("game") or {}).get("game_id")),
                       "skip": skipped(st, cfg["skip"]), "notable": bool(why), "why": why,
                       "share": round(used / BG_WINDOW, 4), "cap": BG_CAP,
-                      "room": used + BG_SEGMENT_S <= BG_CAP * BG_WINDOW})
+                      "room": used + BG_SEGMENT_S <= BG_CAP * BG_WINDOW, "tournament": cfg["tournament"]})
+
+
+async def tournament_stream_json(r):
+    """What the stream's tournament mode shows (server/tournament_stream.py): {"on": false} unless
+    stream-config.json names a tournament. Never asks AWBW anything itself."""
+    cfg = await stream_config(r.app["hub"])
+    doc = await asyncio.get_running_loop().run_in_executor(None, r.app["tourney_stream"].doc, cfg["tournament"])
+    return json_resp(doc)
 
 
 # The model desk's picks on a Battleground game, shown on the stream's segment without a market (Battle
@@ -1778,6 +1791,18 @@ def house_model():
     return lambda board: house.win_probs(board, units, terrain)
 
 
+def house_features():
+    """house.team_features for a board (each side's army value, funds, properties), or None."""
+    try:
+        import house
+        units = json.loads((LIBAW_WEB / "data/units.json").read_text())
+        terrain = json.loads((LIBAW_WEB / "data/terrain.json").read_text())
+    except Exception as e:
+        log("tournament stream: no board figures:", type(e).__name__, e)
+        return None
+    return lambda board: house.team_features(board, units, terrain)
+
+
 def tournament_fetch(app):
     """One replay-API request for a tournament game, through the live games' pacer and session."""
     async def fetch(payload):
@@ -1953,6 +1978,9 @@ def make_app(store=None, background=True):
                                                 key=os.environ.get("TOURNAMENT_KEY", "").strip() or None)
     app["tournaments"].get_map = app["playtest"].map_info   # the dialog's map picture: AWBW's map_info, once a map
     tournament.routes(app, app["tournaments"])
+    feats = house_features()
+    app["tourney_stream"] = tournament_stream.TournamentStream(app["tournaments"], app["live"], features=feats, odds=house_model())
+    app.router.add_get("/tournament-stream.json", tournament_stream_json)
     app.router.add_get("/t/{slug}", page_file("tournament.html"))
     app.router.add_get("/tournament.js", page_file("tournament.js"))
     app.router.add_get("/co-portrait.js", page_file("co-portrait.js"))

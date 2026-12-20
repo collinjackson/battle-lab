@@ -538,6 +538,33 @@ def test_stream_config_off_by_default_and_skip_list(tmp_path):
     asyncio.run(run())
 
 
+def test_tournament_stream_mode_on_and_off(tmp_path):
+    """stream-config.json {"tournament": slug} turns the stream's tournament mode on; without it, off. Battleground
+    stays off and its share untouched. Made-up players; no AWBW (background off, no fetch)."""
+    from aiohttp.test_utils import TestClient, TestServer
+
+    async def run():
+        appmod.STREAM_CONFIG.update(at=0.0, doc={})
+        appmod.BG_TIME["segs"] = None
+        a = appmod.make_app(store=appmod.LocalStore(tmp_path), background=False)
+        hub = a["hub"]
+        hub.store.write("tournaments/test-cup.json", json.dumps({"name": "Test Cup", "players": ["Alpha", "Bravo"],
+                                                                 "tiers": [{"tier": "T2", "map": {"id": 1, "name": "M"}}], "rules": {"fog": False}}))
+        async with TestClient(TestServer(a)) as c:
+            assert (await (await c.get("/tournament-stream.json")).json()) == {"on": False}
+            hub.store.write("stream-config.json", json.dumps({"tournament": "test-cup"}))
+            appmod.STREAM_CONFIG["at"] = 0.0
+            cfg = await (await c.get("/stream-config.json")).json()
+            assert cfg["tournament"] == "test-cup" and cfg["battleground"] is False and cfg["share"] == 0
+            d = await (await c.get("/tournament-stream.json")).json()
+            assert d["on"] and d["name"] == "Test Cup" and d["games"] == [] and d["featured"] is None
+            hub.store.write("stream-config.json", json.dumps({"tournament": "../etc"}))
+            appmod.STREAM_CONFIG["at"] = 0.0
+            assert (await (await c.get("/tournament-stream.json")).json()) == {"on": False}
+            assert (await (await c.get("/stream-mode.json")).json()) == {"mode": "arena"}
+    asyncio.run(run())
+
+
 def test_notable_players_only():
     st = {"market": {"status": "open", "outcomes": [{"name": "rip_"}, {"name": "Bob"}],
                      "metadata": {"players": [{"username": "rip_", "rating": 1200}, {"username": "Bob", "rating": 1650}]}}}
