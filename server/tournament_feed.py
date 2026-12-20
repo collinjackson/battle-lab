@@ -150,7 +150,8 @@ class Feed:
             if first_look and res:
                 seen["ready"], seen["done"] = g.get("awbw"), res       # under way already: not announced
                 continue
-            if g.get("awbw") and seen.get("ready") != g["awbw"] and not res and g.get("status") != "cancelled":
+            # Not while AWBW says there's no such game (a mistyped id): its DMs would carry a dead link.
+            if g.get("awbw") and seen.get("ready") != g["awbw"] and not res and g.get("status") not in ("cancelled", "not_found"):
                 if pw is None:
                     pw = self.t.passwords(slug) if hasattr(self.t, "passwords") else {}
                 gid = int(g["awbw"])

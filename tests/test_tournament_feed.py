@@ -223,3 +223,15 @@ def test_with_the_real_tournaments():
     asyncio.run(f.once())
     assert [x["type"] for x in sent[-2:]] == ["game_finished", "standings"] and sent[-2]["winner"] == g["players"][1]
     assert all(e["password"] not in json.dumps(d) for d in [t.doc("rr")])
+
+
+def test_no_ready_while_awbw_has_no_such_game():
+    f, t, sent = make()
+    run(f)
+    t.link("ann|bo", 1234567)
+    t.games[0]["status"] = "not_found"
+    run(f)
+    assert [e["type"] for e in sent] == ["schedule"]
+    t.games[0]["status"] = "not_started"
+    run(f)
+    assert sent[-1]["type"] == "game_ready"
