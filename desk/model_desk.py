@@ -421,7 +421,7 @@ def chat_result(lr, picks):
         sc = lr.get("score") or {}
         nums = "–".join(str(v) for v in sc.values()) if isinstance(sc, dict) and sc else ""
         why = f" ({lr['reason']}{', ' + nums if nums else ''})"
-    chat_say(f"{name} won{why}. Desk: " + ", ".join(parts) + ".")
+    chat_say(f"{name} won{why}. Picks: " + ", ".join(parts) + ".")
 
 
 class BgReporter:
