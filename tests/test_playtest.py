@@ -270,3 +270,40 @@ def test_operator_tests_skip_the_daily_limits(tmp_path):
         for _ in range(pt.DAILY + 1):
             assert (await p.create(op, "vm", {"map": "7", "games": 2}))[1] is None
     asyncio.run(go())
+
+
+def test_mine_and_recent_lists(tmp_path):
+    from aiohttp import web
+    from aiohttp.test_utils import TestClient, TestServer
+    async def go():
+        p, t = make(tmp_path)
+        ada, eve = {"id": "42", "login": "ada"}, {"id": "7", "login": "eve"}
+        ids = {}
+        for who, vis in ((ada, "public"), (ada, "unlisted"), (eve, "private"), (eve, "public")):
+            t[0] += 10
+            p.limits = (pt.today(t[0]), {"user": {}, "ip": {}})
+            rec, err = await p.create(who, "ip", {"map": "7", "games": 2, "visibility": vis})
+            assert err is None
+            ids[(who["login"], vis)] = rec["id"]
+        rec, _ = await p.create(ada, "ip", {"map": "7", "games": 2, "visibility": "private"})
+        ids[("ada", "private")] = rec["id"]
+        recent = [x["id"] for x in p.recent()]
+        assert recent == [ids[("eve", "public")], ids[("ada", "public")]]   # public only, newest first
+        assert all(x["visibility"] == "public" and "twitch_id" not in x for x in p.recent())
+        mine = p.mine(ada)
+        assert [x["id"] for x in mine] == [ids[("ada", "private")], ids[("ada", "unlisted")], ids[("ada", "public")]]
+        assert mine[0]["map"]["name"] == "Test Map" and mine[0]["rules"] == {"funds": 1000, "fog": False}
+        # Restarted: the lists come back from the store.
+        again, _ = make(tmp_path, t)
+        again.load()
+        assert [x["id"] for x in again.recent()] == recent and len(again.mine(eve)) == 2
+        users = {"ada": ada, "eve": eve}
+        a = web.Application()
+        pt.routes(a, p, lambda r: users.get(r.headers.get("X-Test-User")), worker_token="tok", signin_ready=lambda: True)
+        async with TestClient(TestServer(a)) as c:
+            assert (await c.get("/playtest/api/mine")).status == 401
+            got = await (await c.get("/playtest/api/mine", headers={"X-Test-User": "eve"})).json()
+            assert sorted(x["id"] for x in got["playtests"]) == sorted([ids[("eve", "private")], ids[("eve", "public")]])
+            rc = await (await c.get("/playtest/api/recent", headers={"X-Test-User": "ada"})).json()
+            assert [x["id"] for x in rc["playtests"]] == recent
+    asyncio.run(go())

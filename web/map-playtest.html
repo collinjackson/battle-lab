@@ -68,8 +68,8 @@
 <main class="mpt">
   <div id="request" hidden>
     <h2>Map playtest</h2>
-    <p class="lead">Paste an AWBW map. Bots play a short mirrored set on it (the same bot and the same COs on both sides, seats swapped each game), and you get a report: who wins from which seat, how long games run, income and properties over time, and the most fought-over properties.</p>
-    <div class="caveat"><b>Read this first</b><span class="caveat-text"></span></div>
+    <p class="lead">Bots play your AWBW map with the same bot and COs on both sides, seats swapped each game. The report shows wins by seat, game length, income and contested properties.</p>
+    <div class="caveat"><span class="caveat-text"></span></div>
     <div class="card">
       <div id="who" class="muted" style="margin-bottom:8px"></div>
       <form class="req" id="form">
@@ -81,14 +81,14 @@
             <label>Games<select name="games"><option value="4">4</option><option value="2">2</option></select></label>
           </div>
           <div class="row" style="margin-top:10px;align-items:flex-end">
-            <label>Funds per property<select name="funds"><option value="1000" selected>1,000 (standard)</option><option value="2000">2,000 (High Funds)</option><option value="3000">3,000 (High Funds)</option><option value="5000">5,000 (High Funds)</option><option value="9000">9,000 (High Funds)</option></select></label>
-            <label class="opt" style="padding-bottom:10px"><input type="checkbox" name="fog"><span><b>Fog of war</b><span class="muted">each bot sees only what its units see; replays show everything</span></span></label>
+            <label>Funds per property<select name="funds"><option value="1000" selected>1,000 (standard)</option><option value="2000">2,000</option><option value="3000">3,000</option><option value="5000">5,000</option><option value="9000">9,000</option></select></label>
+            <label class="opt" style="padding-bottom:10px"><input type="checkbox" name="fog"><span><b>Fog of war</b><span class="muted">replays show everything</span></span></label>
           </div>
           <fieldset class="vis">
             <legend>Visibility</legend>
-            <label class="opt"><input type="radio" name="visibility" value="public" checked><span><b>Public</b><span class="muted">may be featured on stream; listed</span></span></label>
-            <label class="opt"><input type="radio" name="visibility" value="unlisted"><span><b>Unlisted</b><span class="muted">not featured or listed; anyone with the link can view</span></span></label>
-            <label class="opt"><input type="radio" name="visibility" value="private"><span><b>Private</b><span class="muted">only you, signed in, can view</span></span></label>
+            <label class="opt"><input type="radio" name="visibility" value="public" checked><span><b>Public</b><span class="muted">listed; may be shown on stream</span></span></label>
+            <label class="opt"><input type="radio" name="visibility" value="unlisted"><span><b>Unlisted</b><span class="muted">anyone with the link</span></span></label>
+            <label class="opt"><input type="radio" name="visibility" value="private"><span><b>Private</b><span class="muted">only you</span></span></label>
           </fieldset>
           <div class="row" style="margin-top:12px;align-items:center">
             <button class="btn go" type="submit" id="go">Start playtest</button>
@@ -99,7 +99,9 @@
         <div id="formerr" class="err" role="alert"></div>
       </form>
     </div>
-    <p class="muted">Standard rules; High Funds and fog are optional, the same for both sides. Two playtests a day per Twitch account. Each playtest gets a permanent link. Games run on Battle Lab's servers, never on AWBW.</p>
+    <div id="mine" hidden></div>
+    <p class="muted">Two playtests a day per Twitch account. Games run on Battle Lab, not on AWBW.</p>
+    <div id="recent" hidden></div>
   </div>
   <div id="result" hidden></div>
 </main>

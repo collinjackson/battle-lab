@@ -29,8 +29,10 @@ it, game 0 too. A claim not answered within CLAIM_TTL goes back in the queue (at
 Public, no sign-in:
   GET /playtest/api/p/ID.json        the playtest: status, queue place, each game, and the report
   GET /playtest/api/p/ID/game/N.json  game N's replay (a libaw game storyboard, gzipped)
+  GET /playtest/api/recent           {"playtests": [...]}: the newest RECENT public ones (never unlisted or private)
 Signed in (the session cookie, server/twitch_session.py):
   GET  /playtest/api/me             {"signin_ready", "user", "left_today", "waiting", "cap"}
+  GET  /playtest/api/mine           {"playtests": [...]}: all of the user's, any visibility, newest first
   POST /playtest/api/new            {"map": link or id, "cos": [co, co], "games": 2|4, "feature": bool,
                                      "funds": 1000|2000|3000|5000|9000, "fog": bool,
                                      "visibility": "public"|"unlisted"|"private"} -> {"id"}
@@ -61,6 +63,7 @@ QUEUE_CAP = 5
 MAX_SIDE = 40
 MAX_AREA = 1000
 MAX_DAYS = 30
+RECENT = 20
 FEATURE_WAIT = 20 * 60
 CLAIM_TTL = {"offline": 90 * 60, "stream": 3 * 3600}
 TRIES = 3
@@ -85,10 +88,10 @@ def map_id_of(text):
 def policy(check):
     """Why the map can't be playtested (a sentence), or None. check: `awbw-replay --map-check`'s answer."""
     if not check or check.get("errors"):
-        return "This map has something the engine can't play yet: " + "; ".join((check or {}).get("errors") or ["it couldn't be read"]) + "."
+        return "The engine can't play this map yet: " + "; ".join((check or {}).get("errors") or ["it couldn't be read"]) + "."
     w, h = check.get("width", 0), check.get("height", 0)
     if max(w, h) > MAX_SIDE or w * h > MAX_AREA:
-        return f"This map is {w}x{h}: playtests take maps up to {MAX_SIDE} tiles a side and {MAX_AREA} tiles in all."
+        return f"This map is {w}x{h}; playtests take up to {MAX_SIDE} a side and {MAX_AREA:,} tiles."
     armies = check.get("armies") or []
     if len(armies) != 2:
         return f"This map has {len(armies)} armies: playtests are 1 vs 1 for now."
@@ -163,6 +166,22 @@ def visibility_of(rec):
     return "unlisted" if (rec.get("feature") or {}).get("state") == "off" else "public"
 
 
+def summary_of(rec):
+    """What the playtest lists need of a record (kept in memory for every playtest)."""
+    m = rec.get("map") or {}
+    return {"id": rec["id"], "created": rec.get("created") or 0, "status": rec.get("status"), "games": rec.get("games"),
+            "map": {"id": m.get("id"), "name": m.get("name"), "author": m.get("author")}, "cos": rec.get("cos"),
+            "rules": rules_of(rec), "visibility": visibility_of(rec), "by": (rec.get("by") or {}).get("login"),
+            "twitch_id": str((rec.get("by") or {}).get("twitch_id"))}
+
+
+def _short(x, by=True):
+    out = {k: v for k, v in x.items() if k != "twitch_id"}
+    if not by:
+        out.pop("by", None)
+    return out
+
+
 def listed(rec):
     """Whether a playtest may appear in any public list (an index, a recent list, a sitemap)."""
     return visibility_of(rec) == "public"
@@ -226,6 +245,7 @@ class Playtests:
         self.cos = [c for c in (cos or ["Andy"]) if c not in ("No CO", "Fl" + "ak")]
         self.recs = {}          # active playtests (queued or running), by id
         self.done_cache = {}    # finished ones read back, by id (small)
+        self.index = {}         # every playtest's summary (summary_of), by id: Your playtests, Recent
         self.map_fail = {}      # map id -> (until, message)
         self.lock = asyncio.Lock()
         self.limits = None      # (day, {"user": {id: n}, "ip": {hash: n}})
@@ -237,13 +257,28 @@ class Playtests:
                 r = json.loads(self.store.read(name) or "null")
             except ValueError:
                 continue
-            if isinstance(r, dict) and r.get("status") in ("queued", "running"):
+            if not (isinstance(r, dict) and ID.match(str(r.get("id")))):
+                continue
+            self.index[r["id"]] = summary_of(r)
+            if r.get("status") in ("queued", "running"):
                 self.recs[r["id"]] = r
         if self.recs:
             self.log(f"playtest: {len(self.recs)} active")
 
     def _save(self, rec):
         self.store.write(f"playtest/p/{rec['id']}.json", json.dumps(rec))
+        self.index[rec["id"]] = summary_of(rec)
+
+    def mine(self, user, limit=100):
+        """The signed-in user's playtests, every visibility, newest first."""
+        uid = str(user["id"])
+        out = [x for x in self.index.values() if x["twitch_id"] == uid]
+        return [_short(x, by=False) for x in sorted(out, key=lambda x: -x["created"])[:limit]]
+
+    def recent(self, limit=RECENT):
+        """Public playtests only (listed), newest first."""
+        out = [x for x in self.index.values() if x["visibility"] == "public"]
+        return [_short(x) for x in sorted(out, key=lambda x: -x["created"])[:limit]]
 
     def get(self, pid):
         if pid in self.recs:
@@ -334,7 +369,7 @@ class Playtests:
     async def create(self, user, ip, body):
         """(record, None) or (None, (status, message))."""
         if not isinstance(body, dict):
-            return None, (400, "A JSON object is needed.")
+            return None, (400, "Bad request.")
         mid = map_id_of(body.get("map"))
         if not mid:
             return None, (400, "Paste an AWBW map link (prevmaps.php?maps_id=…) or a map number.")
@@ -368,7 +403,7 @@ class Playtests:
             if not op and lim["ip"].get(self.ip_key(ip), 0) >= IP_DAILY:
                 return None, (429, "Too many playtests from this address today. Come back tomorrow (UTC).")
             if self.waiting() >= QUEUE_CAP:
-                return None, (503, f"The queue is full ({QUEUE_CAP} waiting). Try again in a while.")
+                return None, (503, f"The queue is full ({QUEUE_CAP}). Try again later.")
         try:
             m = await self.map_info(mid)
         except ValueError as e:
@@ -380,7 +415,7 @@ class Playtests:
         async with self.lock:
             lim = self._limits()
             if (not op and lim["user"].get(str(user["id"]), 0) >= DAILY) or self.waiting() >= QUEUE_CAP:
-                return None, (429, "Limit reached while checking the map. Try again later.")
+                return None, (429, "Limit reached. Try again later.")
             lim["user"][str(user["id"])] = lim["user"].get(str(user["id"]), 0) + 1
             k = self.ip_key(ip)
             lim["ip"][k] = lim["ip"].get(k, 0) + 1
@@ -553,6 +588,15 @@ def routes(app, pt, session, worker_token=None, signin_ready=lambda: False):
             return _json({"error": err[1]}, err[0])
         return _json({"id": rec["id"], "url": f"/maps/playtest?id={rec['id']}"})
 
+    async def mine(r):
+        u = session(r)
+        if not u:
+            return _json({"error": "Sign in with Twitch first."}, 401)
+        return _json({"playtests": pt.mine(u)})
+
+    async def recent(r):
+        return _json({"playtests": pt.recent()})
+
     async def get_one(r):
         pid = r.match_info["pid"]
         rec = pt.get(pid) if ID.match(pid) else None
@@ -614,6 +658,8 @@ def routes(app, pt, session, worker_token=None, signin_ready=lambda: False):
 
     app.router.add_get("/playtest/api/me", me)
     app.router.add_post("/playtest/api/new", new)
+    app.router.add_get("/playtest/api/mine", mine)
+    app.router.add_get("/playtest/api/recent", recent)
     app.router.add_get("/playtest/api/p/{pid}.json", get_one)
     app.router.add_get("/playtest/api/p/{pid}/game/{n}.json", game)
     app.router.add_post("/playtest/work/claim", claim)
