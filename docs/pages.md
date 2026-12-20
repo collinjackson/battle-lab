@@ -24,7 +24,9 @@ The optional path arrows and cursor follow
   and the Dual Strike and Advance Wars 2 themes, come from the author of the Improved AWBW Music Player. Browsers need one click on the page
   before they allow sound. Each theme plays through at least once before the next player's
   takes over (a CO power's theme cuts in at once), so short turns don't flip the music every few
-  seconds.
+  seconds. Pages with no board (Edit, Playtest, Stats, Predict, the campaign's lists) have the
+  speaker too and play the Endless themes in turn. Sound you turn on stays on as you move between
+  pages in the same tab (after a click, if the browser holds it back).
 - **Settings** (the gear):
   - Board: AWBW's art or libaw's, animated sprites, HP bars, the camera following the action.
   - Moves: Ghost Input-style arrows and cursor.

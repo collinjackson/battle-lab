@@ -3,7 +3,7 @@
 // map-image.js (image to map), map-check.js (hints) and map-png.js (the PNG); this file is the
 // page: the board, tools, palette, panes, keys and touch. Everything stays in the browser: the
 // draft is kept in localStorage (one map), and export is how a map is kept or taken to AWBW.
-import { mountControls, initTheme, initLook, initMenu } from './controls.js';
+import { mountControls, initTheme, initLook, initMenu, initSound } from './controls.js';
 import { Board, TILE } from '/libaw/web/js/board.js';
 import { awbwArt, awbwWaterName, awbwUnitName, spriteId, AWBW_COUNTRIES, AWBW_BASE, AWBW_STILL_BASE } from '/libaw/web/js/art.js';
 import { COUNTRY_COLOURS } from '/libaw/web/js/game.js';
@@ -22,6 +22,7 @@ const NEUTRAL = { team: '#c9ccd3', dark: '#7c818d', light: '#eef0f3' };
 mountControls();
 initTheme();
 initMenu();
+initSound();   // no game here: the Endless soundtrack's themes in turn
 const look = initLook((k) => { if (['art', 'anim', 'shoals'].includes(k)) { newBoard(); drawPalettes(); } });
 
 // ---------------------------------------------------------------------------------------------

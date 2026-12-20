@@ -64,6 +64,13 @@ export function themeFiles(url) {
   return m ? m[1].split(',').map(endlessFile) : [url];
 }
 
+/** The music for a page with no game on it: on the Endless soundtrack every Endless theme in turn,
+ *  on another soundtrack Andy's theme. */
+export function rotationURL(game = 'cc0-endless') {
+  if (game !== 'cc0-endless') return themeURL('Andy', null, game);
+  return `${endlessFile(ENDLESS[0])}#set=${ENDLESS.join(',')}`;
+}
+
 /** The theme's URL for a CO (power: null | 'cop' | 'scop'), on soundtrack 'DS' or 'AW2' (the
  *  Music Player's), 'cc0-march' / 'cc0-retro' (the same for every CO), or 'cc0-endless' (a
  *  set of themes per CO, and a pair per kind of power, played in turn: see themeFiles). */

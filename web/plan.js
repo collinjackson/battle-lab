@@ -1,7 +1,8 @@
 // The Plan page (/plan): one turn of an AWBW game, from the moment the replay viewer showed (Plan
 // this turn on the Spectate page), played with libaw's engine in the browser: the player to move
 // acts, the others pass or libaw's greedy bot replies. A what-if: nothing is sent to AWBW.
-import { mountControls, initTheme, setTheme, initLook, initMenu } from './controls.js';
+import { mountControls, initTheme, setTheme, initLook, initMenu, initSound, playRotation } from './controls.js';
+import { themeURL } from './sound.js';
 import { planSrc, PLAN_KEY } from './plan-core.js';
 
 const $ = (id) => document.getElementById(id);
@@ -34,4 +35,8 @@ if (!plan?.start) {
   frame.addEventListener('load', () => frame.contentDocument?.addEventListener('pointerdown', closeMenu));
   document.querySelector('main.pr').append(frame);
 }
+// Sound: the theme of the CO whose turn is planned (no plan: the Endless soundtrack's themes in turn).
+const planCO = plan?.start?.players?.find((p) => String(p.id) === String(plan.player))?.co;
+const { sound, hearBoard } = initSound({ boardTheme: (force) => planCO ? sound.playTheme(themeURL(planCO, null, sound.game), force) : playRotation(sound, force) });
+if (frame) hearBoard(frame);
 addEventListener('storage', (e) => { if (e.key === 'battle-lab-theme') setTheme(e.newValue || 'auto'); });

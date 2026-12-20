@@ -54,6 +54,7 @@ main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1
   header .live.warn #livetext, header .live.bad #livetext { display: inline; }   /* but say it when something's down */
 }
 header .controls { display: flex; gap: 6px; align-items: center; align-self: center; position: relative; z-index: 20; }
+header:not(:has(.gh, .live)) > .controls { margin-left: auto; }   /* a header with nothing else on the right */
 header .controls .icon:hover, header .controls .icon[aria-expanded="true"], header .controls .speaker[aria-pressed="true"] { color: var(--ink); border-color: var(--muted); }
 /* The right column fits the board's height: the players' card on top, always shown; the tabs take
    the rest, and each pane scrolls inside them (Commentary instead fits itself to the room). */

@@ -3,7 +3,7 @@
 // volumes). Each page mounts them in its <div id="controls"> and says what a change means for its
 // board through the callbacks below. Kept in this browser under the same keys on every page
 // (battle-lab-theme, battle-lab-look, battle-lab-sound, battle-lab-menu; sound on/off per tab).
-import { Sound } from './sound.js';
+import { Sound, rotationURL, themeFiles } from './sound.js';
 const $ = (id) => document.getElementById(id);
 
 export const CONTROLS = `      <span id="vote" class="vote" hidden><button id="vote-name" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="vote-menu"></button><span id="vote-menu" class="vote-menu" role="menu" hidden><button id="vote-up" class="icon" role="menuitemcheckbox" aria-pressed="false" title="Love this track">❤️</button><button id="vote-down" class="icon" role="menuitemcheckbox" aria-pressed="false" title="Skip (and play it less)">⏭️</button></span></span>
@@ -50,8 +50,31 @@ export const CONTROLS = `      <span id="vote" class="vote" hidden><button id="v
         </div></span>
     `;
 
-/** Puts the controls in the page's header (once). */
-export function mountControls() { if ($('controls') && !$('controls').children.length) $('controls').innerHTML = CONTROLS; }
+/** Puts the controls in the page's header (once). soundOnly: a page with no board, whose Settings
+ *  has just the Sound tab. */
+export function mountControls({ soundOnly = false } = {}) {
+  if (!$('controls') || $('controls').children.length) return;
+  $('controls').innerHTML = CONTROLS;
+  if (!soundOnly) return;
+  for (const el of $('controls').querySelectorAll('.mtabs, .pane:not([data-pane="sound"])')) el.remove();
+  $('controls').querySelector('.pane[data-pane="sound"]').hidden = false;
+}
+
+/** A page with no board (Stats, Predict, Playtest, the campaign's lists): the speaker and Settings
+ *  (Sound only), playing the Endless soundtrack's themes in turn. */
+export function initPageSound() {
+  if (!$('controls')) return null;
+  mountControls({ soundOnly: true });
+  initMenu();
+  return initSound();
+}
+
+/** Plays every Endless theme in turn (rotationURL), from a random one on a page's first play. */
+export function playRotation(sound, force = false) {
+  const url = rotationURL(sound.game), n = themeFiles(url).length;
+  if (n > 1 && !sound.setAt.has(url) && sound.resume?.url !== url) sound.setAt.set(url, Math.floor(Math.random() * n) - 1);
+  sound.playTheme(url, force);
+}
 
 // Theme: Auto (the system's), Light or Dark, per browser.
 export const isDark = () => document.documentElement.dataset.theme === 'dark' || (document.documentElement.dataset.theme !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
@@ -109,8 +132,9 @@ export function initTheme(cb) {
 }
 
 /** Sound, and the speaker and Sound tab that drive it. boardTheme(force): play the theme for what
- *  the board shows now. Returns {sound, setSound, wakeSound, hearBoard}. */
-export function initSound({ boardTheme = () => {} } = {}) {
+ *  the board shows now (no board: the Endless rotation). Returns {sound, setSound, wakeSound, hearBoard}. */
+export function initSound({ boardTheme = null } = {}) {
+  boardTheme ??= (force) => playRotation(sound, force);
   // Sound: off until the viewer turns it on (browsers need a click first). Volumes and soundtrack
   // are remembered; whether it's on is not, so a reload never starts playing by itself.
   const SPK_ON = '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5z" fill="currentColor"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/></svg>';
@@ -299,6 +323,7 @@ function trackVotes(sound) {
   $('vote-down').onclick = () => { if (mine[track] !== -1) cast(-1); setOpen(false); sound.skip?.(); };
   // Settings → Sound: the tracks by their votes, fetched when the menu opens.
   $('gear')?.addEventListener('click', () => {
+    setOpen(false);
     fetch(`${RELAY_URL}/music/votes.json?voter=${encodeURIComponent(voter)}`).then((r) => r.json()).then((d) => {
       const rows = d.tracks || [];
       $('s-votes').innerHTML = rows.length
