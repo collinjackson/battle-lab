@@ -103,6 +103,13 @@ const unitsText = (r) => [
   r?.banned && r.banned.join(',') !== DEFAULT_BANS.join(',') ? `banned: ${r.banned.join(', ') || 'none'}` : null,
   r?.lab_units?.length ? `Lab units: ${r.lab_units.join(', ')}` : null].filter(Boolean).join(' · ');
 
+// The win model's lead in a game being played ("Grey Sky 64%"), from the worker's live upload.
+const oddsText = (o, names) => {
+  if (!o) return '';
+  const k = ['1', '2'].filter((x) => o[x] != null).sort((a, b) => o[b] - o[a])[0];
+  return k ? ` · ${names[Number(k) - 1]} ${Math.round(o[k] * 100)}% (win model)` : '';
+};
+
 // ---------- the lists ----------
 const STATUS = { queued: 'Queued', running: 'Running', done: 'Finished', failed: 'Failed', cancelled: 'Cancelled' };
 const visPill = (v) => el('span', { className: 'pill', textContent: (v || 'public')[0].toUpperCase() + (v || 'public').slice(1) });
@@ -322,12 +329,12 @@ function render(p) {
   const games = el('table', { className: 't' }, el('tr', {}, el('th', { textContent: 'Game' }), el('th', { textContent: 'Status' }), el('th', { textContent: 'Day' }), el('th', { 'aria-label': 'Replay' })));
   for (const s of p.slots) {
     const res = s.state === 'done' ? (s.winner ? `${names[Number(s.winner) - 1]} wins${s.reason ? ` (${s.reason})` : ''}` : `Draw${s.reason ? ` (${s.reason})` : ''}`)
-      : s.state === 'claimed' ? (s.by === 'stream' ? 'Playing live in the Arena' : 'Playing') : s.state === 'failed' ? 'Couldn’t be played' : s.state === 'cancelled' ? 'Cancelled' : 'Waiting';
+      : s.state === 'claimed' ? (s.by === 'stream' ? 'Playing live in the Arena' : `Playing${s.live_day ? `, day ${s.live_day}` : ''}${oddsText(s.live_odds, names)}`) : s.state === 'failed' ? 'Couldn’t be played' : s.state === 'cancelled' ? 'Cancelled' : 'Waiting';
     const replay = `/replay?game=${encodeURIComponent(`/playtest/api/p/${p.id}/game/${s.n}.json`)}&kind=arena`;
     const link = s.state === 'done' ? el('a', { href: replay, textContent: 'Replay' })
       : s.state === 'claimed' && s.by === 'stream' ? el('a', { href: '/arena', textContent: 'Watch live' })
       : s.state === 'claimed' && s.live_day ? el('a', { href: replay, textContent: 'Watch live' }) : '';
-    games.append(el('tr', {}, el('td', { textContent: `${s.n + 1}` }), el('td', { textContent: res }), el('td', { textContent: s.day ?? s.live_day ?? '' }), el('td', {}, link)));
+    games.append(el('tr', {}, el('td', { textContent: `${s.n + 1}` }), el('td', { textContent: res }), el('td', { textContent: s.day ?? '' }), el('td', {}, link)));
   }
   parts.push(el('div', { className: 'card' }, el('h3', { textContent: 'Games', style: 'margin:0 0 6px;font-size:1rem' }), games));
   parts.push(el('p', { className: 'muted pt-foot' }, el('a', { href: '/maps/playtest', textContent: 'Playtest another map' })));

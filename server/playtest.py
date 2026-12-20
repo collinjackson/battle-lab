@@ -362,7 +362,7 @@ class Playtests:
         out["by"] = (rec.get("by") or {}).get("login")
         out["caveat"] = CAVEAT
         out["slots"] = [{"n": s["n"], "state": s["state"], "by": s.get("by"), "swap": s["n"] % 2 == 1,
-                         **({"live_day": s.get("live_day")} if s["state"] == "claimed" and s.get("live_day") else {}),
+                         **({"live_day": s.get("live_day"), "live_odds": s.get("live_odds")} if s["state"] == "claimed" and s.get("live_day") else {}),
                          **({k: s["stats"].get(k) for k in ("winner", "day", "reason")} if s.get("stats") else {})}
                         for s in rec["slots"]]
         if rec["status"] == "queued":
@@ -585,6 +585,8 @@ class Playtests:
         if not turns:
             return False, "the storyboard has no turns"
         day = (doc.get("meta") or {}).get("day") or (turns[-1].get("start") or {}).get("day")
+        odds = (doc.get("meta") or {}).get("odds")   # the worker's win model output, {"1": p, "2": p}
+        odds = {k: round(float(v), 3) for k, v in odds.items() if k in ("1", "2") and isinstance(v, (int, float))} if isinstance(odds, dict) else None
         async with self.lock:
             rec = self.recs.get(pid)
             s = rec["slots"][n] if rec and 0 <= n < len(rec["slots"]) else None
@@ -592,8 +594,8 @@ class Playtests:
                 return False, "no such game being played"
             loop = asyncio.get_running_loop()
             await loop.run_in_executor(None, self.store.write_bytes, f"playtest/g/{pid}-{n}.json.gz", data)
-            if s.get("live_day") != day:
-                s["live_day"] = day
+            if s.get("live_day") != day or s.get("live_odds") != odds:
+                s.update(live_day=day, live_odds=odds)
                 await loop.run_in_executor(None, self._save, rec)
         return True, None
 

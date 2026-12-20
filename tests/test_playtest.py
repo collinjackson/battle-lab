@@ -376,10 +376,11 @@ def test_progress_then_result_and_cancel(tmp_path):
         op = {"id": "operator", "login": "t"}
         rec, _ = await p.create(op, "ip", {"map": "7", "games": 2})
         j = await p.claim("offline")
-        live = gzip.compress(json.dumps({"format": "libaw-game", "turns": [board(1, 1, None)], "meta": {"live": True, "day": 1}}).encode())
+        live = gzip.compress(json.dumps({"format": "libaw-game", "turns": [board(1, 1, None)], "meta": {"live": True, "day": 1, "odds": {"1": 0.64, "2": 0.36, "x": "y"}}}).encode())
         assert (await p.progress(rec["id"], 1 - j["n"], live))[0] is False      # not claimed
         assert (await p.progress(rec["id"], j["n"], live))[0]
         assert p.public(p.get(rec["id"]))["slots"][j["n"]]["live_day"] == 1
+        assert p.public(p.get(rec["id"]))["slots"][j["n"]]["live_odds"] == {"1": 0.64, "2": 0.36}
         assert json.loads(gzip.decompress(p.store.read_bytes(f"playtest/g/{rec['id']}-{j['n']}.json.gz")))["meta"]["live"]
         assert (await p.result(rec["id"], j["n"], game("1")))[0]
         assert (await p.progress(rec["id"], j["n"], live))[0] is False          # a late snapshot never replaces the result
