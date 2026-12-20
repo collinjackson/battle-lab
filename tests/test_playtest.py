@@ -390,3 +390,26 @@ def test_progress_then_result_and_cancel(tmp_path):
         assert c["status"] == "cancelled" and [s["state"] for s in c["slots"]].count("cancelled") == 1
         assert await p.claim("offline") is None
     asyncio.run(go())
+
+
+def test_game_counts_mirrored_pairs_and_daily_cost(tmp_path):
+    async def go():
+        p, t = make(tmp_path)
+        u = {"id": "8", "login": "eight"}
+        for bad in (3, 5, 10, 0, True, "x"):
+            assert (await p.create(u, "ip", {"map": "7", "games": bad}))[1][0] == 400
+        rec, err = await p.create(u, "ip", {"map": "7", "games": 8})
+        assert err is None and len(rec["slots"]) == 8 and p.left_today("8") == pt.DAILY - 2   # 8 games count as 2
+        assert [x["swap"] for x in p.public(rec)["slots"]] == [False, True] * 4                 # seats mirrored in pairs
+        six, _ = await p.create(u, "ip", {"map": "7", "games": "6"})
+        assert len(six["slots"]) == 6 and p.left_today("8") == pt.DAILY - 4
+        four, _ = await p.create(u, "ip", {"map": "7"})
+        assert len(four["slots"]) == 4 and p.left_today("8") == pt.DAILY - 5                    # the default: 4, counts 1
+        for _ in range(pt.DAILY - 6):
+            assert (await p.create(u, "ip2", {"map": "7", "games": 2}))[1] is None
+        err = (await p.create(u, "ip2", {"map": "7", "games": 8}))[1]
+        assert err[0] == 429 and "1 left" in err[1]                                              # 1 left: 8 games won't fit
+        assert (await p.create(u, "ip2", {"map": "7", "games": 4}))[1] is None
+        op = {"id": "operator", "login": "battle-lab-test"}
+        assert (await p.create(op, "vm", {"map": "7", "games": 8}))[1] is None                  # the operator: no limit
+    asyncio.run(go())

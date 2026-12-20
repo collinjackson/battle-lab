@@ -113,8 +113,9 @@
           <div class="row" style="margin-top:10px">
             <label>First player's CO<select name="co1"></select></label>
             <label>Second player's CO<select name="co2"></select></label>
-            <label>Games<select name="games"><option value="4">4</option><option value="2">2</option></select></label>
+            <label>Games<select name="games"><option value="2">2</option><option value="4" selected>4</option><option value="6">6</option><option value="8">8</option></select></label>
           </div>
+          <div id="eta" class="muted" style="margin-top:6px"></div>
           <div class="row" style="margin-top:10px;align-items:flex-end">
             <label>Funds per property<select name="funds"><option value="1000" selected>1,000 (standard)</option><option value="2000">2,000</option><option value="3000">3,000</option><option value="5000">5,000</option><option value="9000">9,000</option></select></label>
             <label class="opt" style="padding-bottom:10px"><input type="checkbox" name="fog"><span><b>Fog of war</b><span class="muted">replays show everything</span></span></label>
@@ -143,7 +144,7 @@
       </form>
     </div>
     <div id="mine" hidden></div>
-    <p class="muted">Ten playtests a day per Twitch account. Games run on Battle Lab, not on AWBW.</p>
+    <p class="muted">Ten playtests a day per Twitch account; 6 or 8 games count as two. Games run on Battle Lab, not on AWBW.</p>
     <div id="recent" hidden></div>
   </div>
   <div id="result" hidden></div>

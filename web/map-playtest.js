@@ -60,6 +60,7 @@ async function requestPage() {
   }
   lists(!!(me.signin_ready && me.user));
   units(me);
+  eta(me);
   $('form').onsubmit = async (e) => {
     e.preventDefault();
     const f = new FormData(e.target);
@@ -72,6 +73,20 @@ async function requestPage() {
     $('formerr').textContent = d.error || 'Something went wrong. Try again.';
     $('go').disabled = false; $('go').textContent = 'Start playtest';
   };
+}
+
+// The expected duration once the set starts: the relay's lanes play games side by side, each about
+// game_minutes (me.game_minutes, me.lanes). "about 45 min", "about 1 h 20 min".
+const dur = (m) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`);
+function eta(me) {
+  const sel = document.querySelector('select[name=games]');
+  const show = () => {
+    const n = Number(sel.value), per = me.game_minutes ?? 20, lanes = me.lanes ?? 2;
+    const m = Math.round((Math.ceil(n / lanes) * per) / 5) * 5;
+    $('eta').textContent = `About ${dur(m)} once it starts${n > 4 ? '; counts as two playtests' : ''}.`;
+  };
+  sel.onchange = show;
+  show();
 }
 
 // ---------- units: bans and Lab units ----------

@@ -6,9 +6,9 @@ fetches it from AWBW once, politely (the replay fetcher's pacer), then checks it
 (`awbw-replay --map-check`): two armies, each with an HQ or units, at most MAX_SIDE tiles a side and
 MAX_AREA in all, and only terrain and units the engine knows. Then the playtest waits in a queue.
 
-A playtest is GAMES games (2 or 4) of the same bot on both sides, the same CO for each seat (Andy
+A playtest is GAMES games (2, 4, 6 or 8; 4 unless picked) of the same bot on both sides, the same CO for each seat (Andy
 vs Andy unless picked), standard rules unless the requester picks High Funds (FUNDS: funds per property)
-or fog, the same rules for both seats, the bots' seats swapped every other game. Games are played
+or fog, the same rules for both seats, the bots' seats swapped every other game (mirrored pairs). Games are played
 off AWBW, by workers that ask this relay for work (bearer EXHIBITION_TOKEN, the Arena runner's
 token; they hold no other key):
 
@@ -35,10 +35,11 @@ Public, no sign-in:
   GET /playtest/api/p/ID/game/N.json  game N's replay (a libaw game storyboard, gzipped)
   GET /playtest/api/recent           {"playtests": [...]}: the newest RECENT public ones (never unlisted or private)
 Signed in (the session cookie, server/twitch_session.py):
-  GET  /playtest/api/me             {"signin_ready", "user", "left_today", "waiting", "cap"}
+  GET  /playtest/api/me             {"signin_ready", "user", "left_today", "waiting", "cap", "games",
+                                     "game_minutes", "lanes"} (the page's expected duration)
   GET  /playtest/api/map?m=LINK     {"id", "name", "author", "lab"}: the map, fetched once (the form's Lab units)
   GET  /playtest/api/mine           {"playtests": [...]}: all of the user's, any visibility, newest first
-  POST /playtest/api/new            {"map": link or id, "cos": [co, co], "games": 2|4, "feature": bool,
+  POST /playtest/api/new            {"map": link or id, "cos": [co, co], "games": 2|4|6|8, "feature": bool,
                                      "funds": 1000|2000|3000|5000|9000, "fog": bool, "banned": [unit],
                                      "lab_units": [unit] (used only on a map with a Lab),
                                      "visibility": "public"|"unlisted"|"private"} -> {"id"}
@@ -51,7 +52,7 @@ Signed in (the session cookie, server/twitch_session.py):
 Playtest records and replays live only in the relay's private store (never a public bucket path):
 these routes are the only way to them.
 
-Limits: DAILY per Twitch account a UTC day, IP_DAILY per address (a backstop), and at most
+Limits: DAILY per Twitch account a UTC day (a set of more than 4 games counts as 2: cost()), IP_DAILY per address (a backstop), and at most
 QUEUE_CAP playtests waiting to start. Records: playtest/p/ID.json, replays playtest/g/ID-N.json.gz,
 day counts playtest/limits/DAY.json. Only the requester's Twitch id and login are kept.
 """
@@ -61,7 +62,12 @@ from pathlib import Path
 
 from aiohttp import web
 
-GAMES = (2, 4)
+GAMES = (2, 4, 6, 8)
+# The page's expected duration: the worker's lanes (flakbot-playtest PLAYTEST_PARALLEL) play a set's games
+# side by side, each about GAME_MINUTES at the playtest think time (6 s a search; measured 2026-12-20).
+# PLAYTEST_LANES / PLAYTEST_GAME_MINUTES override them (a backend that plays every game at once: lanes 8).
+LANES = int(os.environ.get("PLAYTEST_LANES", "2"))
+GAME_MINUTES = int(os.environ.get("PLAYTEST_GAME_MINUTES", "20"))
 FUNDS = (1000, 2000, 3000, 5000, 9000)
 # AWBW's units in its order (libaw data/units.json names). Bans and Lab units are game settings, as in
 # AWBW's game creation. Default bans: Stealth and Black Bomb (libaw State::banned's default). Lab units
@@ -80,7 +86,7 @@ MAX_AREA = 1000
 MAX_DAYS = 30
 RECENT = 20
 FEATURE_WAIT = 20 * 60
-CLAIM_TTL = {"offline": 90 * 60, "stream": 3 * 3600}
+CLAIM_TTL = {"offline": 200 * 60, "stream": 3 * 3600}   # offline: past the worker's 180-min game timeout
 TRIES = 3
 MAP_FAIL_FOR = 3600
 CAVEAT = "Bots don't play like humans: treat this as a first look at balance, not a verdict."
@@ -92,6 +98,11 @@ MAP_ID = re.compile(r"(?:maps_id=|^)(\d{1,7})(?:\D|$)")
 
 def today(now=None):
     return datetime.fromtimestamp(now if now is not None else time.time(), timezone.utc).strftime("%Y-%m-%d")
+
+
+def cost(games):
+    """What a playtest counts toward the daily limit: a set of more than 4 games counts as 2."""
+    return 2 if games > 4 else 1
 
 
 def map_id_of(text):
@@ -408,8 +419,11 @@ class Playtests:
         if not mid:
             return None, (400, "Paste an AWBW map link (prevmaps.php?maps_id=…) or a map number.")
         games = body.get("games", 4)
-        if games not in GAMES:
-            return None, (400, "A playtest is 2 or 4 games.")
+        if isinstance(games, str) and games.isdigit():
+            games = int(games)
+        if isinstance(games, bool) or games not in GAMES:
+            return None, (400, "A playtest is 2, 4, 6 or 8 games.")
+        n = cost(games)
         cos = body.get("cos") or ["Andy", "Andy"]
         if isinstance(cos, str):
             cos = [cos, cos]
@@ -440,8 +454,11 @@ class Playtests:
         async with self.lock:
             lim = self._limits()
             op = user["id"] == "operator"   # the operator's test playtests (worker token): no daily limits
-            if not op and lim["user"].get(str(user["id"]), 0) >= DAILY:
+            used = lim["user"].get(str(user["id"]), 0)
+            if not op and used >= DAILY:
                 return None, (429, f"You've asked for {DAILY} playtests today. Come back tomorrow (UTC).")
+            if not op and used + n > DAILY:
+                return None, (429, f"{games} games count as {n} playtests and you have {DAILY - used} left today. Pick 4 or fewer.")
             if not op and lim["ip"].get(self.ip_key(ip), 0) >= IP_DAILY:
                 return None, (429, "Too many playtests from this address today. Come back tomorrow (UTC).")
             if self.waiting() >= QUEUE_CAP:
@@ -457,11 +474,11 @@ class Playtests:
         lab = unit_list(lab) if lab is not None and has_lab(m, self.kinds) else []   # only on a map with a Lab
         async with self.lock:
             lim = self._limits()
-            if (not op and lim["user"].get(str(user["id"]), 0) >= DAILY) or self.waiting() >= QUEUE_CAP:
+            if (not op and lim["user"].get(str(user["id"]), 0) + n > DAILY) or self.waiting() >= QUEUE_CAP:
                 return None, (429, "Limit reached. Try again later.")
-            lim["user"][str(user["id"])] = lim["user"].get(str(user["id"]), 0) + 1
+            lim["user"][str(user["id"])] = lim["user"].get(str(user["id"]), 0) + n
             k = self.ip_key(ip)
-            lim["ip"][k] = lim["ip"].get(k, 0) + 1
+            lim["ip"][k] = lim["ip"].get(k, 0) + n
             now = int(self.clock())
             rec = {"id": secrets.token_hex(5), "created": now, "status": "queued", "games": games, "cos": cos,
                    "rules": {"funds": funds, "fog": fog, "banned": banned, "lab_units": lab}, "visibility": vis,
@@ -657,7 +674,7 @@ def routes(app, pt, session, worker_token=None, signin_ready=lambda: False):
         u = session(r)
         return _json({"signin_ready": signin_ready(), "user": {"login": u["login"]} if u else None,
                       "left_today": pt.left_today(u["id"]) if u else None, "daily": DAILY,
-                      "waiting": pt.waiting(), "cap": QUEUE_CAP, "cos": pt.cos, "games": list(GAMES), "funds": list(FUNDS),
+                      "waiting": pt.waiting(), "cap": QUEUE_CAP, "cos": pt.cos, "games": list(GAMES), "game_minutes": GAME_MINUTES, "lanes": LANES, "funds": list(FUNDS),
                       "units": list(UNITS), "default_bans": DEFAULT_BANS, "default_lab": DEFAULT_LAB,
                       "caveat": CAVEAT})
 
