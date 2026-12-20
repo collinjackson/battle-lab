@@ -231,7 +231,7 @@ function render(p) {
         el('p', { className: 'muted', style: 'margin:0 0 6px', textContent: 'Changes of owner over all games.' }), tb));
     }
   }
-  const games = el('table', { className: 't' }, el('tr', {}, el('th', { textContent: 'Game' }), el('th', { textContent: 'Result' }), el('th', { textContent: 'Day' }), el('th', { textContent: 'Replay' })));
+  const games = el('table', { className: 't' }, el('tr', {}, el('th', { textContent: 'Game' }), el('th', { textContent: 'Status' }), el('th', { textContent: 'Day' }), el('th', { 'aria-label': 'Replay' })));
   for (const s of p.slots) {
     const res = s.state === 'done' ? (s.winner ? `${names[Number(s.winner) - 1]} wins${s.reason ? ` (${s.reason})` : ''}` : `Draw${s.reason ? ` (${s.reason})` : ''}`)
       : s.state === 'claimed' ? (s.by === 'stream' ? 'Playing live in the Arena' : 'Playing') : s.state === 'failed' ? 'Couldn’t be played' : s.state === 'cancelled' ? 'Cancelled' : 'Waiting';
