@@ -344,7 +344,7 @@ nav.site-nav a:focus-visible, nav.site-nav .nav-toggle:focus-visible { outline: 
    Campaign page, so the pages, the status dot, the speaker and the gear fit with no sideways scroll
    (they ran up to 73 px past a 360 px screen, and the page zoomed out to fit). */
 @media (max-width: 413px) {
-  header:has(nav.pages):has(.controls) h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  header:has(nav.pages):has(.live) h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
 #arena-link { color: var(--muted); font-size: 12px; margin: 4px 0 8px; }
 #arena-link a { color: inherit; }
