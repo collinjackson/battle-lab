@@ -201,7 +201,7 @@ function dressDialog(root) {
 
 function dialogHtml(d, g) {
   const st = status(g), [a, b] = pair(g), cos = allowed(d, g), rules = mapRules(d, g);
-  const join = g.awbw && g.status === 'not_started' ? ext(`https://awbw.amarriner.com/join.php?games_id=${g.awbw}`, 'Join on AWBW') : '';
+  const join = g.awbw && g.status === 'not_started' ? ext(`https://awbw.amarriner.com/gameswait.php?games_id=${g.awbw}`, 'Game invite') : '';
   const links = g.awbw ? `<div class="acts">${join}${ext(g.awbw_url, 'Open on AWBW')}${g.status === 'not_started' ? '' : `<a class="btn" href="${esc(g.replay_url)}">Watch on Battle Lab</a>`}</div>` : '';
   return `<div class="dhead"><span class="tier${g.fill ? ' fill' : ''}">${esc(g.tier)}</span><h3 id="gd-title">${esc(a)} vs ${esc(b)}</h3>
       <button type="button" class="x" data-close aria-label="Close">×</button></div>
@@ -214,9 +214,8 @@ function dialogHtml(d, g) {
       <dt>COs</dt><dd>${cos ? `<div class="faces">${cos.map((c) => `<img class="face" data-co="${esc(c)}" alt="${esc(c)}" title="${esc(c)}" width="32" height="32">`).join('')}${byMap(d.rules.co_bans_by_map, g.map.id).map((c) => `<img class="face banned" data-co="${esc(c)}" alt="${esc(c)} (banned)" title="${esc(c)}: banned on this map" width="32" height="32">`).join('')}</div><div class="muted small">${esc(cos.join(', '))}</div>` : `${esc(g.tier)} or lower on ${ext(TIERS_PAGE, esc(tierListName(d)))}`}</dd>
       ${bannedUnits(d, g).length ? `<dt>Banned units</dt><dd class="units">${bannedUnits(d, g).map((u) => `<span class="unit" title="${esc(u)}: banned"><img alt="${esc(u)}" src="https://awbw.amarriner.com/terrain/aw2/os${esc(u.toLowerCase().replace(/\s+/g, ''))}.gif" width="24" height="24"><span class="ban" aria-hidden="true"></span></span>`).join('')}<span class="muted small">${esc(bannedUnits(d, g).join(', '))}</span></dd>` : ''}
       <dt>Rules</dt><dd>${esc(rulesChips(d.rules).join(' · '))}</dd>
-      <dt>Creates it</dt><dd>${esc(g.creator)}</dd>
     </dl>
-    ${g.awbw || g.status === 'cancelled' ? '' : `<details class="create" open><summary>Create on AWBW</summary>${createList(d, g)}</details>`}
+    ${g.awbw || g.status === 'cancelled' ? '' : `<p class="muted">Not created on AWBW yet.</p>`}
     ${operator ? opForm(g) : ''}`;
 }
 
