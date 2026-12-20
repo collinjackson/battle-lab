@@ -138,3 +138,19 @@ The optional path arrows and cursor follow
   and its games are listed apart from the ratings. The page reads `bots.json` and `LOADERS` from
   GitHub when it loads (`web/registry.js`), so a newly verified bot needs no deploy; if GitHub
   can't be reached, no bot gets the badge.
+
+## Privacy and visit counts
+
+Battle Lab counts visits anonymously (no cookies, no personal data stored).
+
+Each page sends one small beacon when it loads (`web/visit.js`, `POST /analytics/visit` on the relay):
+the page's path, its `?ref=` value if any, and the referrer's hostname only (worked out in the
+browser; the full referring address never leaves it). The relay (`server/analytics.py`) counts a
+visitor as a SHA-256 of the address, the browser's User-Agent and a random salt, and keeps no raw
+address, User-Agent or referrer URL. The salt is made each ISO week (Monday to Sunday, UTC) and
+thrown away when the week ends, along with that week's hashes; only counts remain. A weekly rather
+than daily salt, so weekly visitors can be counted: one visitor's days can be linked within a week,
+never across weeks. Crawlers and headless browsers are dropped (counted only as a number), and the
+stream's own kiosk page (`?stream=1`, which renders battlelab.tv for Twitch) counts as a "stream
+render", not a visitor. The relay also records the Twitch channel's viewers every 5 minutes
+(average and peak a day). The counts are on an unlisted, keyed page, `/stats/traffic`.

@@ -16,7 +16,8 @@ mkdir -p $OUT; find $OUT -mindepth 1 -maxdepth 1 ! -name .vercel -exec rm -rf {}
 cp $HERE/web/index.html $HERE/web/exhibition.html $HERE/web/lab.js $HERE/web/lab.css $HERE/web/exhibition.js $HERE/web/arena-market.js $HERE/web/commentary.js $HERE/web/battleground.js $HERE/web/bg-stream.js $HERE/web/stream-rotation.js $HERE/web/stream-layout.js $HERE/web/recaps.js $HERE/web/map-credit.js $HERE/web/recap-text.js $HERE/web/registry.js $HERE/web/replay.html $HERE/web/replay.js $HERE/web/tab-memory.js \
    $HERE/web/awbw-water.json $HERE/web/sound.js $HERE/web/controls.js $HERE/web/boardbar.js $HERE/web/arena-game.js $HERE/web/season.js $HERE/web/favicon.svg \
    $HERE/web/campaign.html $HERE/web/campaign.js $HERE/web/practice-frame.js $HERE/web/board.js \
-   $HERE/web/plan.html $HERE/web/plan.js $HERE/web/plan-core.js $HERE/web/plan-button.js $OUT/
+   $HERE/web/plan.html $HERE/web/plan.js $HERE/web/plan-core.js $HERE/web/plan-button.js $HERE/web/visit.js $OUT/
+mkdir -p $OUT/stats && cp $HERE/web/traffic.html $OUT/stats/traffic.html   # /stats/traffic (unlisted, noindex, keyed): anonymous visit counts
 cp -R $HERE/vendor/libaw $OUT/libaw
 cp $HERE/web/editor.html $HERE/web/editor.js $HERE/web/map-core.js $HERE/web/map-image.js $HERE/web/map-check.js $HERE/web/map-png.js $OUT/   # the map editor (/editor)
 mkdir -p $OUT/sfx $OUT/music && cp -R $HERE/web/sfx/cc0 $OUT/sfx/cc0 && cp -R $HERE/web/music/cc0 $OUT/music/cc0   # the CC0 effects and music (their READMEs)
@@ -52,7 +53,7 @@ cat > $OUT/vercel.json <<JSON
     { "source": "/practice", "destination": "/campaign", "permanent": false },
     { "source": "/custom", "destination": "/spectate", "permanent": true }],
   "headers": [
-  { "source": "/(index.html|arena|arena.html|battleground|battleground.html|exhibition|exhibition.html|lab.js|lab.css|exhibition.js|arena-market.js|recaps.js|map-credit.js|recap-text.js|registry.js|replay|replay.html|spectate|spectate.html|replay.js|campaign|campaign.html|campaign.js|practice-frame.js|board.js|campaign/leaderboard|campaign/leaderboard.html|campaign/playtest|campaign/playtest.html|plan|plan.html|plan.js|plan-core.js|plan-button.js|controls.js|boardbar.js|arena-game.js|season.js|sound.js|tab-memory.js|commentary.js|battleground.js|bg-stream.js|stream-rotation.js|stream-layout.js|config.js)?", "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }] }
+  { "source": "/(index.html|arena|arena.html|battleground|battleground.html|exhibition|exhibition.html|lab.js|lab.css|exhibition.js|arena-market.js|recaps.js|map-credit.js|recap-text.js|registry.js|replay|replay.html|spectate|spectate.html|replay.js|campaign|campaign.html|campaign.js|practice-frame.js|board.js|campaign/leaderboard|campaign/leaderboard.html|campaign/playtest|campaign/playtest.html|plan|plan.html|plan.js|plan-core.js|plan-button.js|controls.js|boardbar.js|arena-game.js|season.js|sound.js|tab-memory.js|visit.js|stats/traffic|stats/traffic.html|commentary.js|battleground.js|bg-stream.js|stream-rotation.js|stream-layout.js|config.js)?", "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }] }
   ,{ "source": "/(maps/playtest|maps/playtest.html|map-playtest.js|editor|editor.html|editor.js|map-core.js|map-image.js|map-check.js|map-png.js|stats|stats.html|stats.js|stats.json)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }] }
 ] }
 JSON

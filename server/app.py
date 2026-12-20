@@ -76,6 +76,10 @@ EXHIBITION_TOKEN (a secret: turns on POST /exhibition/ingest, the push form of t
 SEARCH_AI_URL and SEARCH_AI_TOKEN (a secret): POST /practice/bot/search-ai, the practice page's Black Hole
 (server/hosted_bot.py); GET /practice/bot/stats counts its requests and latency. POST /practice/count:
 the Campaign page's anonymous daily play counts (server/campaign_stats.py), kept in STORE.
+POST /analytics/visit: every page's anonymous visit beacon (web/visit.js, server/analytics.py; no cookies,
+no raw addresses kept). GET /analytics/summary (Authorization: Bearer ANALYTICS_KEY, a secret; 404 without
+it): weekly and daily visitors, pages, refs, referrers, stream renders and the Twitch channel's viewers
+(polled with TWITCH_CLIENT_ID/SECRET); /stats/traffic its unlisted page.
 POST /campaign/run and GET /campaign/board.json: the campaign's verified day-count leaderboard
 (server/campaign_board.py; a run is replayed by libaw, `awbw-replay --verify-run`); /campaign/leaderboard its page.
 TURN_CARDS (the turn-card service's POST URL) and TURN_CARD_TOKEN (its bearer token): live
@@ -101,6 +105,7 @@ import suggest  # noqa: E402
 import lobby  # noqa: E402
 import hosted_bot  # noqa: E402
 import campaign_stats  # noqa: E402
+import analytics  # noqa: E402
 import campaign_board  # noqa: E402
 import fog_view  # noqa: E402
 import playtest  # noqa: E402
@@ -160,6 +165,9 @@ class LocalStore:
         p = self.d / name; p.parent.mkdir(parents=True, exist_ok=True)
         tmp = p.with_name(p.name + ".tmp"); tmp.write_bytes(data); tmp.replace(p)
 
+    def delete(self, name):
+        (self.d / name).unlink(missing_ok=True)
+
     def list(self, prefix):
         base = self.d / prefix
         return sorted(f"{prefix}{f.name}" for f in base.glob("*.json")) if base.is_dir() else []
@@ -188,6 +196,11 @@ class GcsStore:
     def write_bytes(self, name, data):
         # Opaque bytes (no Content-Encoding), so a download gets them as stored.
         self._blob(name).upload_from_string(data, content_type="application/octet-stream")
+
+    def delete(self, name):
+        bl = self._blob(name)
+        if bl.exists():
+            bl.delete()
 
     def list(self, prefix):
         full = f"{self.prefix}/{prefix}" if self.prefix else prefix
@@ -940,6 +953,36 @@ async def practice_count(r):
     return web.Response(status=204 if ok else 400)
 
 
+async def analytics_visit(r):
+    """One page's anonymous visit beacon (server/analytics.py). Always 204 to the page."""
+    if (r.content_length or 0) > analytics.MAX_BODY:
+        return web.Response(status=413)
+    body = await r.content.read(analytics.MAX_BODY + 1)
+    if len(body) > analytics.MAX_BODY:
+        return web.Response(status=413)
+    got = r.app["analytics"].visit(body.decode("utf-8", "replace"), analytics.client_addr(r.headers, r.remote),
+                                   r.headers.get("User-Agent", ""))
+    return web.Response(status=204 if got else 400)
+
+
+ANALYTICS_KEY = os.environ.get("ANALYTICS_KEY", "").strip() or None
+
+
+async def analytics_summary(r):
+    """The traffic counts (never hashes) for /stats/traffic; needs the ANALYTICS_KEY bearer."""
+    if not ANALYTICS_KEY:
+        raise web.HTTPNotFound()
+    got = r.headers.get("Authorization", "")
+    if not hmac.compare_digest(got.encode(), f"Bearer {ANALYTICS_KEY}".encode()):
+        return json_resp({"error": "key"}, status=401)
+    try:
+        days = max(7, min(int(r.query.get("days", "28")), 120))
+    except ValueError:
+        days = 28
+    doc = await asyncio.get_running_loop().run_in_executor(None, r.app["analytics"].summary, days)
+    return json_resp(doc, headers={"Cache-Control": "no-store"})
+
+
 # What the stream shows (web/bg-stream.js beacons while it shows Battleground). In memory only: a relay
 # restart reads as the Arena until the next beacon, 30 s later.
 STREAM_MODE_TTL = 90
@@ -1254,12 +1297,33 @@ async def start_stats(app):
         while True:
             await asyncio.sleep(campaign_stats.FLUSH_S)
             await asyncio.get_running_loop().run_in_executor(None, app["cstats"].flush)
+            await asyncio.get_running_loop().run_in_executor(None, app["analytics"].flush)
     app["stats_task"] = asyncio.create_task(loop())
+    tw_id, tw_secret = os.environ.get("TWITCH_CLIENT_ID"), os.environ.get("TWITCH_CLIENT_SECRET")
+    app["twitch_task"] = None
+    if tw_id and tw_secret and app.get("background_on"):
+        tv = analytics.TwitchViewers(tw_id, tw_secret)
+
+        async def twitch_loop():
+            async with ClientSession(timeout=ClientTimeout(total=20)) as http:
+                while True:
+                    try:
+                        n = await tv.viewers(http)
+                        await asyncio.get_running_loop().run_in_executor(None, app["analytics"].twitch_sample, n)
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception as e:   # never the token or secret: the error names the HTTP status only
+                        log("analytics: twitch poll failed:", type(e).__name__, str(e)[:120])
+                    await asyncio.sleep(analytics.TWITCH_POLL_S)
+        app["twitch_task"] = asyncio.create_task(twitch_loop())
 
 
 async def stop_stats(app):
     app["stats_task"].cancel()
+    if app.get("twitch_task"):
+        app["twitch_task"].cancel()
     await asyncio.get_running_loop().run_in_executor(None, app["cstats"].flush)
+    await asyncio.get_running_loop().run_in_executor(None, app["analytics"].flush)
 
 
 async def board_json(r):
@@ -1532,7 +1596,7 @@ async def config_js(r):
 async def cors(request, handler):
     """The page is served from elsewhere (Vercel): let it read the board and the season."""
     resp = await handler(request)
-    if request.path.endswith(".json") or request.path == "/health" or request.path.startswith(("/practice/bot/", "/practice/count", "/stream-mode", "/stream-picks", "/campaign/run", "/market/v1/", "/market/preview/v1/", "/market/agent/")):
+    if request.path.endswith(".json") or request.path == "/health" or request.path.startswith(("/practice/bot/", "/practice/count", "/stream-mode", "/stream-picks", "/campaign/run", "/analytics/", "/market/v1/", "/market/preview/v1/", "/market/agent/")):
         resp.headers["Access-Control-Allow-Origin"] = "*"
         if request.method == "OPTIONS":
             resp.headers["Access-Control-Allow-Methods"] = "POST, GET, DELETE, OPTIONS"
@@ -1626,6 +1690,14 @@ def make_app(store=None, background=True):
     app["cstats"] = campaign_stats.CampaignStats(app["hub"].store, log=log)
     app.router.add_post("/practice/count", practice_count)
     app.router.add_route("OPTIONS", "/practice/count", lambda r: web.Response(status=204))
+    app["analytics"] = analytics.Analytics(app["hub"].store, log=log)
+    app["background_on"] = background
+    app.router.add_post("/analytics/visit", analytics_visit)
+    app.router.add_route("OPTIONS", "/analytics/visit", lambda r: web.Response(status=204))
+    app.router.add_get("/analytics/summary", analytics_summary)
+    app.router.add_route("OPTIONS", "/analytics/summary", lambda r: web.Response(status=204))
+    app.router.add_get("/stats/traffic", page_file("traffic.html"))
+    app.router.add_get("/visit.js", page_file("visit.js"))
     app["board"] = campaign_board.Board(app["hub"].store, campaign_board.replay_verifier(BIN), log=log)
     app.router.add_post("/stream-mode", stream_mode_post)
     app.router.add_route("OPTIONS", "/stream-mode", lambda r: web.Response(status=204))

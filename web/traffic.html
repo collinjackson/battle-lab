@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Battle Lab · Traffic</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/lab.css">
+<script>try { const t = localStorage.getItem('battle-lab-theme'), r = document.documentElement, P = { os: 'light', yc: 'light', bm: 'dark', ge: 'dark', bh: 'dark', nord: 'dark', tokyo: 'dark' }; if (t === 'light' || t === 'dark') r.dataset.theme = t; else if (P[t]) { r.dataset.theme = P[t]; r.dataset.palette = t; } } catch {}</script>
+<style>
+  main.tr { display: block; max-width: 760px; margin: 0 auto; padding: 18px 16px 40px; }
+  main.tr h2 { margin: 0 0 4px; } main.tr h3 { margin: 22px 0 6px; font-size: 15px; }
+  main.tr p, .muted { color: var(--muted); font-size: 13px; }
+  .tiles { display: flex; gap: 10px; flex-wrap: wrap; margin: 12px 0; }
+  .tile { flex: 1 1 140px; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; background: var(--panel); }
+  .tile b { display: block; font-size: 26px; font-variant-numeric: tabular-nums; }
+  .tile span { font-size: 12px; color: var(--muted); }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; font-variant-numeric: tabular-nums; }
+  td, th { padding: 3px 6px; text-align: left; border-bottom: 1px solid var(--line); } td.n, th.n { text-align: right; }
+  .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; }
+  svg text { fill: var(--muted); font-size: 10px; }
+  svg .bar { fill: var(--accent, #3b6fd4); } svg .bar:hover { opacity: .75; }
+  form { display: flex; gap: 6px; margin: 12px 0; } form input { flex: 1; padding: 6px 8px; font: inherit; }
+</style>
+</head>
+<body data-page="traffic">
+<header><h1><a href="/" style="color:inherit;text-decoration:none">Battle Lab</a></h1></header>
+<main class="tr">
+  <h2>Traffic</h2>
+  <p>Anonymous counts: no cookies; a visitor is a hash of address and browser with a salt that is thrown away when the week ends (Monday to Sunday, UTC). Crawlers, headless browsers and the stream's own page are not visitors.</p>
+  <form id="keyform" hidden><input id="key" type="password" placeholder="Key" autocomplete="off"><button>Show</button></form>
+  <div id="out">Loading&hellip;</div>
+</main>
+<script src="/config.js"></script>
+<script>
+(() => {
+  const RELAY = (window.BATTLE_LAB_RELAY || '').replace(/\/$/, '');
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  // The key: from #key=... once (then out of the address bar), kept in this browser's localStorage.
+  const m = location.hash.match(/key=([^&]+)/);
+  if (m) { localStorage.setItem('battle-lab-traffic-key', decodeURIComponent(m[1])); history.replaceState(null, '', location.pathname); }
+  const askKey = (msg) => { $('out').textContent = msg; $('keyform').hidden = false; };
+  $('keyform').addEventListener('submit', (e) => { e.preventDefault(); localStorage.setItem('battle-lab-traffic-key', $('key').value.trim()); $('keyform').hidden = true; load(); });
+  const table = (rows, a, b) => rows.length ? `<table><tr><th>${a}</th><th class="n">${b}</th></tr>${rows.map(([k, n]) => `<tr><td>${esc(k)}</td><td class="n">${n}</td></tr>`).join('')}</table>` : '<p>None yet.</p>';
+  function chart(days) {
+    const W = 720, H = 160, pad = 18, max = Math.max(1, ...days.map((d) => d.visitors)), bw = (W - pad) / days.length;
+    const bars = days.map((d, i) => { const h = Math.round((H - 30) * d.visitors / max);
+      return `<rect class="bar" x="${pad + i * bw + 1}" y="${H - 16 - h}" width="${Math.max(1, bw - 2)}" height="${h}"><title>${d.day}: ${d.visitors} visitors, ${d.views} views</title></rect>`
+        + (i % 7 === days.length % 7 ? `<text x="${pad + i * bw}" y="${H - 3}">${d.day.slice(5)}</text>` : ''); }).join('');
+    return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Visitors a day"><text x="0" y="10">${max}</text>${bars}</svg>`;
+  }
+  async function load() {
+    const key = localStorage.getItem('battle-lab-traffic-key');
+    if (!key) return askKey('Enter the key.');
+    let res;
+    try { res = await fetch(`${RELAY}/analytics/summary?days=28`, { headers: { Authorization: `Bearer ${key}` } }); }
+    catch { $('out').textContent = 'The relay is unreachable.'; return; }
+    if (res.status === 401) { localStorage.removeItem('battle-lab-traffic-key'); return askKey('Wrong key.'); }
+    if (!res.ok) { $('out').textContent = `Not available (HTTP ${res.status}).`; return; }
+    const d = await res.json();
+    const wk = d.weeks.at(-1), last = d.weeks.at(-2), today = d.days.at(-1);
+    const tw = d.days.filter((x) => x.twitch_avg != null), last7 = d.days.slice(-7);
+    const twAvg = tw.length ? (tw.reduce((s, x) => s + x.twitch_avg * x.twitch_live_min, 0) / Math.max(1, tw.reduce((s, x) => s + x.twitch_live_min, 0))).toFixed(1) : '–';
+    const twPeak = Math.max(0, ...d.days.map((x) => x.twitch_peak));
+    $('out').innerHTML = `
+      <div class="tiles">
+        <div class="tile"><b>${wk.visitors}</b><span>visitors this week (${wk.week}, so far)</span></div>
+        <div class="tile"><b>${last ? last.visitors : '–'}</b><span>visitors last week${last ? ` (${last.week})` : ''}</span></div>
+        <div class="tile"><b>${today.visitors}</b><span>visitors today (UTC)</span></div>
+        <div class="tile"><b>${twAvg} / ${twPeak}</b><span>Twitch viewers, average while live / peak (28 days)</span></div>
+      </div>
+      <h3>Visitors a day</h3>${chart(d.days)}
+      <h3>Weeks</h3>${table(d.weeks.map((w) => [w.week + (w.partial ? ' (so far)' : ''), w.visitors]).reverse(), 'Week', 'Visitors')}
+      <div class="cols">
+        <div><h3>Top pages (views)</h3>${table(d.top_pages, 'Page', 'Views')}</div>
+        <div><h3>Refs (?ref=)</h3>${table(d.refs, 'Ref', 'Loads')}</div>
+        <div><h3>Referrers</h3>${table(d.referrers, 'Site', 'Loads')}</div>
+        <div><h3>Stream renders</h3>${table(d.stream_renders, 'Page', 'Loads')}</div>
+      </div>
+      <h3>Days</h3>
+      <table><tr><th>Day</th><th class="n">Visitors</th><th class="n">Views</th><th class="n">Stream</th><th class="n">Bots</th><th class="n">Twitch avg</th><th class="n">Peak</th><th class="n">Live min</th></tr>
+      ${d.days.slice().reverse().map((x) => `<tr><td>${x.day}</td><td class="n">${x.visitors}</td><td class="n">${x.views}</td><td class="n">${x.stream_renders}</td><td class="n">${x.bots}</td><td class="n">${x.twitch_avg ?? '–'}</td><td class="n">${x.twitch_peak}</td><td class="n">${x.twitch_live_min}</td></tr>`).join('')}</table>
+      <p class="muted">Last 7 days' views: ${last7.reduce((s, x) => s + x.views, 0)}. Refs and referrers count page loads.</p>`;
+  }
+  load();
+})();
+</script>
+</body>
+</html>

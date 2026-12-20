@@ -77,8 +77,10 @@ else
 fi
 # The Arena Market (server/market.py, docs/market.md): the Twitch app for sign-in (client id and
 # secret) and the key that signs the sign-in's state, each from Secret Manager when it exists.
-# Without the Twitch pair, sign-in answers 503 and the market shows odds only.
-for pair in TWITCH_CLIENT_ID=market-twitch-client-id TWITCH_CLIENT_SECRET=market-twitch-client-secret MARKET_SECRET=market-secret; do
+# Without the Twitch pair, sign-in answers 503 and the market shows odds only. The Twitch pair also polls the
+# channel's viewers (server/analytics.py). ANALYTICS_KEY (battle-lab-analytics-key) opens GET /analytics/summary
+# for /stats/traffic; without it that answers 404.
+for pair in TWITCH_CLIENT_ID=market-twitch-client-id TWITCH_CLIENT_SECRET=market-twitch-client-secret MARKET_SECRET=market-secret ANALYTICS_KEY=battle-lab-analytics-key; do
   if gcloud secrets describe ${pair#*=} --project $P >/dev/null 2>&1; then
     gcloud secrets add-iam-policy-binding ${pair#*=} --project $P --member serviceAccount:$SA \
       --role roles/secretmanager.secretAccessor >/dev/null
