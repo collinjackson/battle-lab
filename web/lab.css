@@ -700,6 +700,9 @@ html.stream.vertical .sx-line p { margin: 2px 0 0; font-size: 15px; line-height:
 .vote-menu { position: absolute; top: 100%; right: 0; z-index: 50; display: flex; gap: 4px; padding: 4px; margin-top: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 4px 14px rgba(0,0,0,.15); }
 .vote-menu[hidden] { display: none; }
 .vote-menu { flex-direction: column; min-width: 7.5em; }
+.vote-menu .pane { min-width: 17em; padding: 6px 4px 2px; margin-top: 4px; border-top: 1px solid var(--line); display: grid; gap: 6px; }
+.vote-menu .pane[hidden] { display: none; }
+.vote-menu .pane .hint { display: none; }   /* the credits stay in Settings → Sound */
 .vote .vote-menu .icon { display: flex; align-items: center; gap: 6px; width: 100%; padding: 6px 8px; font-size: 13px; color: var(--ink); filter: none; opacity: 1; border-radius: 6px; text-align: left; }
 .vote .vote-menu .icon span { font-size: 13px; }
 .vote .vote-menu .icon:hover { background: var(--chip); }
