@@ -57,9 +57,12 @@ async function requestPage() {
     fs.disabled = true;
     who.replaceChildren(el('a', { className: 'btn go', href: `/auth/twitch/start?back=${back}`, textContent: 'Sign in with Twitch' }));
   } else {
-    const out = el('button', { className: 'btn', type: 'button', textContent: 'Sign out' });
+    // The account sits in the header, beside sound and settings: the name, and a small Sign out.
+    const out = el('button', { className: 'acct-out', type: 'button', textContent: 'Sign out' });
     out.onclick = async () => { await fetch('/auth/logout', { method: 'POST', credentials: 'same-origin' }); location.reload(); };
-    who.replaceChildren(`Signed in as ${me.user.login} `, out);
+    document.querySelector('header .controls')?.prepend(el('span', { className: 'acct', title: `Signed in with Twitch as ${me.user.login}` }, el('span', { className: 'acct-name', textContent: me.user.login }), out));
+    who.replaceChildren();
+    who.hidden = true;
     $('left').textContent = `${me.left_today} of ${me.daily} left today · queue ${me.waiting}/${me.cap}${me.credits ? ` · ${me.credits} credits` : ''}`;
     if (!me.left_today) { fs.disabled = true; note.hidden = false; note.textContent = 'No playtests left today. More at 00:00 UTC.'; }
   }
