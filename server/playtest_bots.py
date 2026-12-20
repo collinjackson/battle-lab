@@ -222,9 +222,17 @@ class Registry:
             d = None
         if isinstance(d, dict):
             self.doc = {"bots": d.get("bots") or {}, "usage": d.get("usage") or {}, "played": d.get("played") or {}}
+        self._names()
 
     def save(self):
         self.store.write("playtest/bots.json", json.dumps(self.doc))
+        self._names()
+
+    def _names(self):
+        """Public names: each bot's AWBW username when it has one (playtest.OUTSIDE_NAMES)."""
+        import playtest
+        playtest.OUTSIDE_NAMES.clear()
+        playtest.OUTSIDE_NAMES.update({n: e["awbw"] for n, e in self.doc["bots"].items() if isinstance(e, dict) and e.get("awbw")})
 
     def get(self, name):
         return self.doc["bots"].get(str(name or ""))
@@ -752,7 +760,8 @@ class HostedRunner:
             with open(start, "w") as f:
                 json.dump(start_turn(job["map"], armies, job["cos"], job.get("funds", 1000), self.terrain, self.units, self.co_table), f)
             url = f"http://127.0.0.1:{self.port}/playtest/hosted/{key}"
-            a, b = f"{entry['name']} (A)", f"{entry['name']} (B)"
+            shown = entry.get("awbw") or entry["name"]   # the replay's seat names: the bot's AWBW username
+            a, b = f"{shown} (A)", f"{shown} (B)"
             seats = [f"{url}#{b}", f"{url}#{a}"] if job.get("swap") else [f"{url}#{a}", f"{url}#{b}"]
             env = {**os.environ, "MATCH_POWERS": "1", "MATCH_DIVES": "1", "MATCH_BANS": ",".join(job.get("banned") or []),
                    "MATCH_LAB_UNITS": ",".join(job.get("lab_units") or []), "MATCH_STORYBOARD": sb, "MATCH_STRIKES": strikes,

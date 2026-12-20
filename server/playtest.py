@@ -358,9 +358,14 @@ def outside_of(rec):
     return {x["outside"] for x in lineup_of(rec) if "outside" in x}
 
 
+# An outside bot's public name: its AWBW username when the registry has one (JuggerMaster_BOT),
+# else its registry name. Kept current by playtest_bots.Registry.load/save.
+OUTSIDE_NAMES = {}
+
+
 def label_of(spec):
     if "house" not in spec:
-        return str(spec.get("outside"))
+        return OUTSIDE_NAMES.get(str(spec.get("outside")), str(spec.get("outside")))
     return FLAKBOT_LABEL if spec["house"] == FLAKBOT else HOUSE_BOTS[spec["house"]]["label"]
 
 
@@ -376,7 +381,7 @@ def spec_public(spec, credit=None, job=False):
         fb = spec["house"] == FLAKBOT
         return {"kind": "house", "id": v if job or not fb else FLAKBOT, "label": label_of(spec),
                 "note": flakbot_note(v) if fb else HOUSE_BOTS[v]["note"], **({"awbw": FLAKBOT_AWBW} if fb and not job else {})}
-    out = {"kind": "outside", "name": spec["outside"], "label": spec["outside"]}
+    out = {"kind": "outside", "name": spec["outside"], "label": label_of(spec)}
     if credit and credit.get("name") == spec["outside"]:
         out.update({k: credit.get(k) for k in ("author", "link", "version")})
         if credit.get("awbw"):
