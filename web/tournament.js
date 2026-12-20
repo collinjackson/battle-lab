@@ -220,6 +220,7 @@ function dialogHtml(d, g) {
   return `<div class="dhead"><span class="tier${g.fill ? ' fill' : ''}">${esc(g.tier)}</span><h3 id="gd-title">${esc(a)} vs ${esc(b)}</h3>
       <button type="button" class="x" data-close aria-label="Close">×</button></div>
     ${!g.status || ['not_started', 'pending'].includes(g.status) ? '' : `<p class="st ${st.cls}">${esc(st.text)}</p>`}
+    ${g.tier_warning ? `<p class="st">Made on AWBW as a ${esc(g.tier_warning.created_as)} game, with ${esc(g.tier_warning.created_as)}'s bans; the schedule now has it at ${esc(g.tier)}.</p>` : ''}
     ${links}
     ${g.map.id ? `<a class="mapimg" href="${esc(g.map.url)}" target="_blank" rel="noopener" title="${esc(g.map.name || '')} on AWBW" data-map="${g.map.id}"><span class="muted">Loading the map\u2026</span></a>` : ''}
     <dl>

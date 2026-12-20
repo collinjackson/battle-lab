@@ -11,11 +11,17 @@ games. It's regenerated whenever the definition changes, until the first game ge
 result: then it's locked (kept in the state) so later edits can't move a game that's begun.
 
 The games' state is kept apart, in tournament-state/<slug>.json: each game's AWBW game id (set by
-an operator: POST /tournament/<slug>/game with the TOURNAMENT_KEY bearer) and what AWBW last said
-about it. The relay asks AWBW about an unfinished game with an id at most once every POLL_VIEWED s
-while the page had a viewer within VIEWED_FOR s, else once every POLL_IDLE s: one replay-API request
-a poll (turn 0 for the turns listed and the players; then the last turn for a GameOver), through the
-live games' pacer. A finished game is never asked about again. A 429 stops polling for COOL_OFF s.
+an operator: POST /tournament/<slug>/game with the TOURNAMENT_KEY bearer), keyed by pairing, and what
+AWBW last said about it. Every change reads the stored state first and writes only what it changed,
+so a second relay instance (a deploy's old revision still running) can't write back a stale copy
+that drops ids. The relay asks AWBW about an unfinished game with an id at most once every POLL_VIEWED s
+while the page had a viewer within VIEWED_FOR s, else once every POLL_IDLE s, one request a poll,
+through the live games' pacer. While the game has no turns: AWBW's waiting-games page for it
+(gameswait.php?games_id=N, which lists the game while it waits for players, whoever has left it);
+once that page doesn't list it, the replay API (turn 0 for the turns listed and the players; then the
+last turn for a GameOver). The replay API answers the same for a game waiting for players as for an
+id that doesn't exist, so a game is not_found only when neither lists it. A finished game is never
+asked about again. A 429 stops polling for COOL_OFF s.
 
 Games are played on AWBW. Each game has a password for its AWBW game, made by the relay and kept in
 tournament-secrets/<slug>.json: only the operator key reads it (the operator's page; Com Tower DMs it
@@ -29,7 +35,9 @@ and left out of the standings; it isn't rescheduled.
   GET  /tournament/<slug>/secrets.json  {"passwords": {game key: password}}   (operator key)
   GET  /tournament/<slug>/map/<id>.json  a tournament map's terrain ids (rows), for the dialog's picture
   POST /tournament/<slug>/reschedule  the schedule made again from the definition, even if locked; refused
-                                      if a begun game would vanish or change tier   (operator key)
+                                      if a begun game would vanish or change tier, unless ?force=1   (operator key)
+A game's AWBW id stays with its pairing through any reschedule. One forced to another tier keeps its id
+and gets "tier_warning" {"created_as": tier} on the page: the AWBW game has the old tier's bans.
 """
 import asyncio, hmac, json, re, secrets, time
 
@@ -40,7 +48,8 @@ POLL_VIEWED = 600       # s between requests about one game while the page has v
 POLL_IDLE = 1800        # ... and while it hasn't
 VIEWED_FOR = 3600       # s a page view counts as "has viewers"
 COOL_OFF = 3600         # s no game is polled after AWBW answers 429
-WAITING_FOR = 7 * 86400  # s a game AWBW has no turns for counts as waiting for players after its id is set
+WAITING_FOR = 7 * 86400  # s a game AWBW has no turns for counts as waiting, when the waiting page can't be read
+STATE_TTL = 60          # s a page view may use a cached state
 LOOP_EVERY = 60         # s between looks at what's due
 DEF_TTL = 60            # s a definition is cached
 TIEBREAK = "Ties: head-to-head wins among the tied players, then fewest total days in games won."
@@ -59,6 +68,7 @@ CO_TIERS = {
 MAP_PAGE = "https://awbw.amarriner.com/prevmaps.php?maps_id={mid}"
 INVITE_PAGE = "https://awbw.amarriner.com/gameswait.php?games_id={gid}&password={pw}"
 GAME_PAGE = "https://awbw.amarriner.com/game.php?games_id={gid}"
+WAIT_PAGE = "https://awbw.amarriner.com/gameswait.php?games_id={gid}"
 
 
 def log(*a):
@@ -311,12 +321,25 @@ def awbw_players(rec):
     return out
 
 
+def waiting_on_page(html, gid):
+    """AWBW's gameswait.php?games_id=N: True if it lists game N as waiting to start (its anchor), False if
+    the page has its waiting-games table without it (started, or no such game), None if it can't tell."""
+    html = html or ""
+    if re.search(rf"""name=["']?game_{int(gid)}["'\s>]""", html):
+        return True
+    if "Games Waiting to Start" in html:
+        return False
+    return None
+
+
 class Tournaments:
-    def __init__(self, store, fetch=None, key=None, clock=time.time):
-        """fetch(payload) -> a replay-API record (awaitable), raising RateLimited on a 429; None: no polling."""
-        self.store, self.fetch, self.key, self.clock = store, fetch, key, clock
+    def __init__(self, store, fetch=None, key=None, clock=time.time, fetch_page=None):
+        """fetch(payload) -> a replay-API record (awaitable), raising RateLimited on a 429; None: no polling.
+        fetch_page(url) -> an AWBW page's text (awaitable), for the waiting-games page; None: replay API only."""
+        self.store, self.fetch, self.key, self.clock, self.fetch_page = store, fetch, key, clock, fetch_page
         self.defs = {}        # slug -> (read at, definition or None)
         self.states = {}      # slug -> state
+        self.state_at = {}    # slug -> when it was read
         self.viewed = {}      # slug -> last page view
         self.cool_until = 0.0
         self.lock = asyncio.Lock()
@@ -340,9 +363,20 @@ class Tournaments:
             self.defs[slug] = (self.clock(), d)
         return d
 
-    def state(self, slug):
-        if slug not in self.states:
-            self.states[slug] = self._read(f"tournament-state/{slug}.json") or {"games": {}}
+    def state(self, slug, fresh=False):
+        """The games' state, read again after STATE_TTL s, or always when fresh (before any change). A read
+        that fails raises when fresh (so nothing is written from a guess) and else keeps the cached copy."""
+        if fresh or slug not in self.states or self.clock() - self.state_at.get(slug, 0) > STATE_TTL:
+            try:
+                t = self.store.read(f"tournament-state/{slug}.json")
+                st = json.loads(t) if t else {"games": {}}
+                st.setdefault("games", {})
+            except Exception as e:
+                log(slug, "state unreadable:", type(e).__name__, e)
+                if fresh or slug not in self.states:
+                    raise
+                return self.states[slug]
+            self.states[slug], self.state_at[slug] = st, self.clock()
         return self.states[slug]
 
     def save(self, slug):
@@ -387,6 +421,8 @@ class Tournaments:
                           "checked": s.get("checked"), "awbw_players": s.get("awbw_players")})
                 if pw.get(g["key"]):
                     g["invite_url"] = INVITE_PAGE.format(gid=gid, pw=pw[g["key"]])
+                if s.get("tier") and s["tier"] != g["tier"]:   # made on AWBW with another tier's bans
+                    g["tier_warning"] = {"created_as": s["tier"]}
             seated = [p["name"] for p in s.get("awbw_players") or [] if p.get("name")]
             if seated:   # AWBW seats players as they join: the first seat is who really moves first
                 hit = [p for p in g["players"] if norm(p) == norm(seated[0])]
@@ -431,11 +467,11 @@ class Tournaments:
         if len(ps) != 2:
             return 400, {"error": "players: two names"}
         key = game_key(ps[0], ps[1])
+        st = self.state(slug, fresh=True)
         sched, locked = self.games_of(slug, d)
         game = next((g for g in sched if g["key"] == key), None)
         if not game:
             return 404, {"error": "no such game: those two don't meet"}
-        st = self.state(slug)
         cur = st["games"].get(key) or {}
         if "awbw" in body:
             a = body["awbw"]
@@ -446,7 +482,7 @@ class Tournaments:
                 if not m:
                     return 400, {"error": "awbw: a game id or link"}
                 if int(m.group(1)) != cur.get("awbw"):
-                    cur = {"awbw": int(m.group(1)), "status": "pending", "set_at": self.clock()}
+                    cur = {"awbw": int(m.group(1)), "status": "pending", "set_at": self.clock(), "tier": game["tier"]}
         if "creator" in body:
             c = body["creator"]
             if c in (None, ""):
@@ -483,31 +519,41 @@ class Tournaments:
         self.save(slug)
         return 200, {"key": key, "game": cur}
 
-    def reschedule(self, slug):
-        """(status, doc): the schedule made again from the definition, replacing a locked one. Every game
-        already begun (an AWBW id or a result) must still be in it, at the same tier (pin it with "fixed")."""
+    def reschedule(self, slug, force=False):
+        """(status, doc): the schedule made again from the definition, replacing a locked one. Every game's
+        state (its AWBW id, result) stays keyed by its pairing, so it follows the pairing to any tier. A begun
+        game (an AWBW id or a result) that would vanish or change tier is refused unless force (pin its tier
+        with "fixed" instead); forced, a game that moved keeps its id and the page warns of its old tier."""
         d = self.definition(slug, fresh=True)
         if not d:
             return 404, {"error": "no such tournament"}
         new = schedule(d)
         if not new:
             return 409, {"error": "the definition's tiers can't be met"}
-        st = self.state(slug)
+        st = self.state(slug, fresh=True)
         old = {g["key"]: g for g in st.get("locked") or []}
         by = {g["key"]: g for g in new}
+        problems, moved = [], []
         for k, e in st["games"].items():
             if e.get("awbw") or e.get("winner"):
+                was = e.get("tier") or (old.get(k) or {}).get("tier")
                 if k not in by:
-                    return 409, {"error": f"begun game {k} isn't in the new schedule"}
-                if k in old and old[k]["tier"] != by[k]["tier"]:
-                    return 409, {"error": f"begun game {k} would move from {old[k]['tier']} to {by[k]['tier']}: pin it with fixed"}
+                    problems.append(f"begun game {k} isn't in the new schedule")
+                elif was and was != by[k]["tier"]:
+                    problems.append(f"begun game {k} would move from {was} to {by[k]['tier']}")
+                    moved.append((k, was))
+        if problems and not force:
+            return 409, {"error": "; ".join(problems) + ": pin tiers with fixed, or force=1 to keep the AWBW ids anyway"}
+        for k, was in moved:
+            st["games"][k].setdefault("tier", was)   # the tier the AWBW game was made with: the page warns
         begun = any(e.get("awbw") or e.get("winner") for e in st["games"].values())
         if begun:
             st["locked"] = new
         else:
             st.pop("locked", None)
         self.save(slug)
-        return 200, {"games": [{"tier": g["tier"], "players": g["players"]} for g in new], "locked": begun}
+        return 200, {"games": [{"tier": g["tier"], "players": g["players"]} for g in new], "locked": begun,
+                     **({"warnings": problems} if problems else {})}
 
     def passwords(self, slug):
         """{game key: password} for every game in the schedule, made once and kept (never in the public doc)."""
@@ -550,32 +596,54 @@ class Tournaments:
             if not d:
                 continue
             players = [p["name"] for p in players_of(d, everyone=True)]
-            changed = False
-            for key, s in self.due(slug):
+            polled, stop = [], False
+            for key, s in await loop.run_in_executor(None, self.due, slug):
+                was = json.loads(json.dumps(s))
+                s = json.loads(json.dumps(s))   # polled on a copy; only what changed is written back
+                n += 1
                 try:
-                    n += 1
-                    async with self.lock:
-                        await self.poll_game(s, players)
-                    changed = True
+                    await self.poll_game(s, players)
                 except RateLimited:
                     self.cool_until = self.clock() + COOL_OFF
                     log("AWBW answered 429: polling stops for", COOL_OFF, "s")
                     s["checked"] = self.clock()
-                    await loop.run_in_executor(None, self.save, slug)
-                    return n
+                    stop = True
                 except Exception as e:
                     s["checked"] = self.clock()
-                    changed = True
                     log(slug, key, f"poll failed: {type(e).__name__} {str(e)[:200]}")
-            if changed:
-                await loop.run_in_executor(None, self.save, slug)
+                polled.append((key, was, s))
+                if stop:
+                    break
+            if polled:
+                async with self.lock:
+                    await loop.run_in_executor(None, self._merge, slug, polled)
+            if stop:
+                return n
         return n
 
+    def _merge(self, slug, polled):
+        """Writes the polls' changes into the stored state as it is now: a game whose id changed meanwhile is left alone."""
+        st = self.state(slug, fresh=True)
+        for key, was, s in polled:
+            cur = st["games"].get(key)
+            if cur and cur.get("awbw") == s.get("awbw"):
+                cur.update({k: v for k, v in s.items() if was.get(k) != v})
+        self.save(slug)
+
     async def poll_game(self, s, players):
-        """One request: turn 0 (the turns listed, the players) or, once more than one turn is listed, the last turn."""
+        """One request: while there are no turns, AWBW's waiting page for the game (if fetch_page) until it no
+        longer lists the game; then turn 0 (the turns listed, the players) or, once more than one turn is
+        listed, the last turn."""
         gid = int(s["awbw"])
         s["checked"] = self.clock()
         listed = [tuple(x) for x in s.get("listed") or []]
+        if self.fetch_page and (s.get("next") or ("first" if listed else "wait")) == "wait":
+            s["waiting"] = waiting_on_page(await self.fetch_page(WAIT_PAGE.format(gid=gid)), gid)
+            if s["waiting"]:
+                s["status"], s["next"] = "not_started", "wait"   # listed as waiting, whoever has left it
+            else:
+                s["next"] = "first"   # started (or no such game): the replay API tells which
+            return
         if s.get("next") == "last" and len(listed) > 1:
             n = len(listed) - 1
             rec = await self.fetch({"gameId": gid, "turn": n, "turnDay": listed[n][0], "turnPId": listed[n][1], "initial": False})
@@ -584,8 +652,15 @@ class Tournaments:
             return
         rec = await self.fetch({"gameId": gid, "turn": 0, "turnDay": 1, "turnPId": None, "initial": True})
         if not isinstance(rec, dict) or not isinstance(rec.get("gameState"), dict):
-            # AWBW has no turns for a game nobody has joined yet: waiting for players, for a week after the id was set
-            s["status"] = "not_started" if self.clock() - float(s.get("set_at") or self.clock()) < WAITING_FOR else "not_found"
+            # No replay: the same answer for a game waiting for players and for an id that doesn't exist. Not found
+            # only if the waiting page didn't list it either; without that page, a week after the id was set.
+            if s.get("waiting") is False:
+                s["status"] = "not_found"
+            elif s.get("waiting") is None and self.clock() - float(s.get("set_at") or self.clock()) >= WAITING_FOR:
+                s["status"] = "not_found"
+            else:
+                s["status"] = "not_started"
+            s["next"] = "wait"
             return
         listed = turns_listed(rec)
         ap = awbw_players(rec)
@@ -669,7 +744,7 @@ def routes(app, t):
         if not t.authorized(r.headers.get("Authorization")):
             return _json({"error": "key"}, 401)
         async with t.lock:
-            status, doc = await asyncio.get_running_loop().run_in_executor(None, t.reschedule, r.match_info["slug"])
+            status, doc = await asyncio.get_running_loop().run_in_executor(None, t.reschedule, r.match_info["slug"], r.query.get("force") in ("1", "true"))
         return _json(doc, status)
 
     async def map_json(r):

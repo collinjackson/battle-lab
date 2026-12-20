@@ -138,9 +138,16 @@ The optional path arrows and cursor follow
   (everyone plays everyone when that fits, else the first rounds of the circle method), each player
   with at least one game of every tier not marked `fill`.
   It follows the definition until the first game gets an AWBW id or a result, then it's locked.
-- **Polling AWBW:** once a game has an id, the relay asks AWBW's replay API about it, one request at a
-  time through the live games' pacer: at most once every 10 minutes while the page had a viewer in the
-  last hour, else every 30 minutes, never after it's finished, and not at all for an hour after a 429.
+- **Polling AWBW:** once a game has an id, the relay asks AWBW about it, one request at a time through
+  the live games' pacer: at most once every 10 minutes while the page had a viewer in the last hour, else
+  every 30 minutes, never after it's finished, and not at all for an hour after a 429. Before the game
+  has turns it reads the game's waiting page (`gameswait.php?games_id=N`): listed there means "Waiting
+  for players", even after the creator leaves. Once that page stops listing it, the replay API says
+  whether it started; "Not found on AWBW" only when neither has it (the replay API alone answers the
+  same for a waiting game and a mistyped id).
+- **Rescheduling** (`POST /tournament/SLUG/reschedule`) keeps every AWBW id with its pairing. It's refused
+  if a begun game would vanish or change tier; `?force=1` goes ahead, keeping the ids, and a game that
+  moved tier shows that its AWBW game was made with the old tier's bans (`tier_warning`).
 
 To run one (the operator):
 

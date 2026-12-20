@@ -285,7 +285,7 @@ def test_reschedule_keeps_begun_games_and_waiting(tmp_path):
     four = {**EXAMPLE, "tiers": EXAMPLE["tiers"] + [{"tier": "T4", "fill": True, "map": {"id": 1, "name": "X"}}], "fixed": []}
     store.write("tournaments/ex.json", json.dumps(four))
     g = next(g for g in tour.doc("ex")["games"] if g["tier"] == "T2")
-    tour.set_game("ex", {"players": g["players"], "awbw": 1782191})
+    tour.set_game("ex", {"players": g["players"], "awbw": 5550123})
     assert any(x["tier"] == "T4" for x in tour.state("ex")["locked"])
     asyncio.run(tour.poll_once())
     assert tour.doc("ex")["games"][[x["key"] for x in tour.doc("ex")["games"]].index(g["key"])]["status"] == "not_started"
@@ -295,7 +295,7 @@ def test_reschedule_keeps_begun_games_and_waiting(tmp_path):
     status, out = tour.reschedule("ex")
     assert status == 200 and out["locked"] and not any(x["tier"] == "T4" for x in out["games"])
     d = tour.doc("ex")
-    assert next(x for x in d["games"] if x["key"] == g["key"])["awbw"] == 1782191
+    assert next(x for x in d["games"] if x["key"] == g["key"])["awbw"] == 5550123
     assert next(x for x in d["games"] if x["key"] == g["key"])["tier"] == "T2"
     # A week on, still no turns: not found.
     t[0] += tm.WAITING_FOR + tm.POLL_IDLE
@@ -319,3 +319,141 @@ def test_map_json_only_for_the_tournaments_maps(tmp_path):
             assert (await c.get("/tournament/ex/map/999.json")).status == 404   # not this tournament's
             assert asked == [128505]
     asyncio.run(go())
+
+
+WAITING_HTML = (Path(__file__).resolve().parent / "fixtures/awbw-gameswait-waiting.html").read_text()
+NO_REPLAY = {"err": True, "message": "Replay file does not exist for loading replay"}   # AWBW: waiting, or no such game
+# The waiting page with its table but not this game (assumed shape for a started game or an unknown id).
+NOT_LISTED_HTML = '<table><tr><td class=bordertitle align=left colspan=3><b>Games Waiting to Start</b> (0)</td></tr></table>'
+
+
+def test_waiting_page_parse():
+    assert tm.waiting_on_page(WAITING_HTML, 1234567) is True
+    assert tm.waiting_on_page(WAITING_HTML, 123456) is False        # another game's anchor isn't this one
+    assert tm.waiting_on_page(NOT_LISTED_HTML, 1234567) is False
+    assert tm.waiting_on_page("<html>maintenance</html>", 1234567) is None
+    assert tm.waiting_on_page(None, 1234567) is None
+
+
+def waiting_setup(tmp_path, page):
+    calls = []
+    async def fetch(payload):
+        calls.append(("replay", payload["gameId"]))
+        return page["replay"]
+    async def fetch_page(url):
+        calls.append(("page", url))
+        return page["html"]
+    store = appmod.LocalStore(tmp_path)
+    store.write("tournaments/ex.json", json.dumps(EXAMPLE))
+    t = [1_800_000_000.0]
+    tour = tm.Tournaments(store, fetch=fetch, key="k", clock=lambda: t[0], fetch_page=fetch_page)
+    return store, tour, t, calls
+
+
+def status_of(tour, gid):
+    return next(g for g in tour.doc("ex")["games"] if g.get("awbw") == gid)["status"]
+
+
+def test_waiting_game_creator_left_is_not_started(tmp_path):
+    page = {"html": WAITING_HTML, "replay": NO_REPLAY}
+    store, tour, t, calls = waiting_setup(tmp_path, page)
+    tour.set_game("ex", {"players": ["player-one", "player-two"], "awbw": 1234567})
+    t[0] += tm.WAITING_FOR * 2                           # long after the id was set: still waiting, not lost
+    tour.doc("ex")
+    assert asyncio.run(tour.poll_once()) == 1 and calls == [("page", tm.WAIT_PAGE.format(gid=1234567))]
+    assert status_of(tour, 1234567) == "not_started"
+    assert asyncio.run(tour.poll_once()) == 0            # one request a game per POLL_VIEWED
+    t[0] += tm.POLL_VIEWED
+    tour.doc("ex")
+    asyncio.run(tour.poll_once())
+    assert calls[-1][0] == "page" and status_of(tour, 1234567) == "not_started"
+    # It starts: the page stops listing it, the next poll asks the replay API.
+    page.update(html=NOT_LISTED_HTML, replay=rec([(1, 11), (1, 22)]))
+    for _ in range(2):
+        t[0] += tm.POLL_VIEWED
+        tour.doc("ex")
+        assert asyncio.run(tour.poll_once()) == 1
+    assert [c[0] for c in calls[-2:]] == ["page", "replay"] and status_of(tour, 1234567) == "in_progress"
+
+
+def test_mistyped_id_is_still_not_found(tmp_path):
+    page = {"html": NOT_LISTED_HTML, "replay": NO_REPLAY}
+    store, tour, t, calls = waiting_setup(tmp_path, page)
+    tour.set_game("ex", {"players": ["player-one", "player-two"], "awbw": 9999999})
+    asyncio.run(tour.poll_once())
+    assert status_of(tour, 9999999) == "pending"         # not on the waiting page: started, or no such game
+    t[0] += tm.POLL_VIEWED
+    tour.doc("ex")
+    asyncio.run(tour.poll_once())
+    assert [c[0] for c in calls] == ["page", "replay"] and status_of(tour, 9999999) == "not_found"
+    # A page that can't be read changes nothing.
+    page["html"] = "<html>maintenance</html>"
+    t[0] += tm.POLL_VIEWED
+    tour.doc("ex")
+    asyncio.run(tour.poll_once())
+    assert calls[-1][0] == "page" and status_of(tour, 9999999) == "not_found"
+
+
+def test_stale_instance_never_drops_ids(tmp_path):
+    # Two relay instances on one store (a deploy's old revision still running): neither writes back a stale copy.
+    async def fetch(payload):
+        return NO_REPLAY
+    store, a, t = setup(tmp_path, fetch)
+    b = tm.Tournaments(store, fetch=fetch, key="k", clock=lambda: t[0])
+    a.set_game("ex", {"players": ["player-one", "player-two"], "awbw": 1111111})
+    b.doc("ex")                                          # b caches the state with one id
+    a.set_game("ex", {"players": ["player-one", "player-three"], "awbw": 2222222})
+    asyncio.run(b.poll_once())                           # b polls and saves
+    b.set_game("ex", {"players": ["player-two", "player-three"], "awbw": 3333333})
+    ids = {e["awbw"] for e in json.loads(store.read("tournament-state/ex.json"))["games"].values()}
+    assert ids == {1111111, 2222222, 3333333}
+    t[0] += tm.STATE_TTL + 1
+    assert {g.get("awbw") for g in a.doc("ex")["games"]} >= {1111111, 2222222, 3333333}
+
+
+def test_reschedule_keeps_ids_by_pairing_and_refuses_tier_moves(tmp_path):
+    store, tour, t = setup(tmp_path)
+    games = tour.doc("ex")["games"]
+    for i, g in enumerate(games[:3]):
+        tour.set_game("ex", {"players": g["players"], "awbw": 4000000 + i})
+    ids = {g["key"]: 4000000 + i for i, g in enumerate(games[:3])}
+    # Same definition: every id stays with its pairing.
+    status, out = tour.reschedule("ex")
+    assert status == 200 and "warnings" not in out
+    assert {g["key"]: g.get("awbw") for g in tour.doc("ex")["games"] if g.get("awbw")} == ids
+    # The tiers' order changes, so begun games would move tier: refused, ids untouched.
+    store.write("tournaments/ex.json", json.dumps({**EXAMPLE, "tiers": list(reversed(EXAMPLE["tiers"])), "fixed": []}))
+    new = {g["key"]: g["tier"] for g in tm.schedule({**EXAMPLE, "tiers": list(reversed(EXAMPLE["tiers"])), "fixed": []})}
+    old = {g["key"]: g["tier"] for g in games}
+    moving = [k for k in ids if new.get(k) != old[k]]
+    assert moving                                        # the test needs at least one begun game to move
+    status, out = tour.reschedule("ex")
+    assert status == 409 and "force=1" in out["error"]
+    assert {g["key"]: g["tier"] for g in tour.doc("ex")["games"]} == old
+    # Forced: ids kept, the moved games warn of the tier their AWBW game was made with.
+    status, out = tour.reschedule("ex", force=True)
+    assert status == 200 and out["warnings"]
+    d = {g["key"]: g for g in tour.doc("ex")["games"]}
+    assert {k: d[k].get("awbw") for k in ids} == ids
+    for k in moving:
+        assert d[k]["tier_warning"] == {"created_as": old[k]} and d[k]["tier"] == new[k]
+    assert not any("tier_warning" in d[k] for k in ids if k not in moving)
+
+
+def test_reschedule_route_force(tmp_path):
+    store, tour, t = setup(tmp_path)
+    g = tour.doc("ex")["games"][0]
+    tour.set_game("ex", {"players": g["players"], "awbw": 4100000})
+    store.write("tournaments/ex.json", json.dumps({**EXAMPLE, "players": [p for p in EXAMPLE["players"]
+                                                   if (p if isinstance(p, str) else p["name"]) not in g["players"][:1]], "fixed": []}))
+    async def go():
+        app = web.Application()
+        tm.routes(app, tour)
+        async with TestClient(TestServer(app)) as c:
+            h = {"Authorization": "Bearer k"}
+            r = await c.post("/tournament/ex/reschedule", headers=h)
+            assert r.status == 409                       # the begun game's pairing is gone
+            r = await c.post("/tournament/ex/reschedule?force=1", headers=h)
+            assert r.status == 200
+    asyncio.run(go())
+    assert tour.state("ex")["games"][g["key"]]["awbw"] == 4100000   # kept, for if the pairing comes back

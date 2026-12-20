@@ -1700,6 +1700,23 @@ def tournament_fetch(app):
     return fetch
 
 
+def tournament_page(app):
+    """One GET of an AWBW page (a tournament game's waiting page), through the live games' pacer and session."""
+    async def fetch(url):
+        live = app["live"]
+        if time.time() < live.cool_until:
+            raise tournament.RateLimited()
+        http = await live.session()
+        async def go():
+            async with http.get(url, headers={"User-Agent": live_games.HEADERS["User-Agent"]}) as r:
+                if r.status == 429:
+                    raise tournament.RateLimited()
+                r.raise_for_status()
+                return await r.text(errors="replace")
+        return await live.pacer.run("awbw.amarriner.com", go)
+    return fetch
+
+
 def make_app(store=None, background=True):
     app = web.Application(middlewares=[cors], client_max_size=INGEST_MAX)
     app["hub"] = Hub(store or make_store(os.environ.get("STORE", str(ROOT / "var"))))
@@ -1799,6 +1816,7 @@ def make_app(store=None, background=True):
     # Tournaments (server/tournament.py, /t/SLUG, unlisted): a round robin's schedule, standings and AWBW games;
     # TOURNAMENT_KEY (a secret) lets the operator set each game's AWBW id.
     app["tournaments"] = tournament.Tournaments(app["hub"].store, fetch=None if EXHIBITION_ONLY_ENV() else tournament_fetch(app),
+                                                fetch_page=None if EXHIBITION_ONLY_ENV() else tournament_page(app),
                                                 key=os.environ.get("TOURNAMENT_KEY", "").strip() or None)
     app["tournaments"].get_map = app["playtest"].map_info   # the dialog's map picture: AWBW's map_info, once a map
     tournament.routes(app, app["tournaments"])
