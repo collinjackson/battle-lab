@@ -174,6 +174,9 @@ def clean_entry(e, funds_all, cos_all, max_side, max_area, allow_http=False):
     return {"name": name, "author": author, "link": link or None, "mode": mode, "endpoint": ep, "version": str(e.get("version") or "")[:40] or None,
             "enabled": e.get("enabled", True) is not False, "hidden": e.get("hidden") is True, "think_ms": think, "reply": "act", "token_secret": secret,
             "arena": e.get("arena") is True, **({"awbw": awbw} if awbw else {}),
+            # "operated": a connect-mode bot Battle Lab runs itself (e.g. on its own VM), not its author
+            # (playtest.self_run: its games' seeds show from the start).
+            **({"operated": True} if e.get("operated") is True and mode == "connect" else {}),
             "rules": rules, "caps": caps}
 
 

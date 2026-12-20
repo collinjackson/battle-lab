@@ -471,3 +471,11 @@ def test_monthly_topup():
     assert c.set_monthly("author", 0) == 100 and "monthly" not in c.all()["author"]
     t[0] += 31 * 86400
     assert c.balance("author") == 100                      # stopped: no more top-ups
+
+
+def test_operated_flag_only_for_connect_bots():
+    base = {"name": "jm-test", "author": "someone", "mode": "connect"}
+    assert pb.clean_entry({**base, "operated": True}, pt.FUNDS, ["Andy"], pt.MAX_SIDE, pt.MAX_AREA)["operated"] is True
+    assert "operated" not in pb.clean_entry(base, pt.FUNDS, ["Andy"], pt.MAX_SIDE, pt.MAX_AREA)
+    hosted = {**base, "mode": "hosted", "endpoint": "https://example.com", "operated": True}
+    assert "operated" not in pb.clean_entry(hosted, pt.FUNDS, ["Andy"], pt.MAX_SIDE, pt.MAX_AREA)

@@ -537,11 +537,26 @@ def test_seeds_luck_and_bot_split_shown_when_done_and_rerun(tmp_path):
         assert (await p.cancel(half["id"]))
         j = await p.claim("offline")
         assert j["seed"] == 10 + j["n"] and j["bot_seed"] == 20 + j["n"]
-        # A game's seeds appear only once it's done (a bot in a game still playing could read its rolls).
-        assert all("seeds" not in s for s in p.public(p.get(rec["id"]))["slots"])
+        # Bots Battle Lab runs on every seat: every game's seeds show from the start (queued, playing, done).
+        assert [s["seeds"] for s in p.public(p.get(rec["id"]))["slots"]] == [{"luck": 10, "bot": 20}, {"luck": 11, "bot": 21}]
         assert (await p.result(rec["id"], j["n"], game("1")))[0]
         pub = p.public(p.get(rec["id"]))["slots"]
-        assert pub[j["n"]]["seeds"] == {"luck": 10 + j["n"], "bot": 20 + j["n"]} and "seeds" not in pub[1 - j["n"]]
+        assert pub[j["n"]]["seeds"] == {"luck": 10 + j["n"], "bot": 20 + j["n"]} and pub[1 - j["n"]]["seeds"]["luck"] == 11 - j["n"]
+        # A bot its author runs (connect mode, not operated by Battle Lab) on a seat: seeds wait until each game is done.
+        class Reg:
+            def __init__(self, e): self.e = e
+            def get(self, name): return self.e
+        out_rec = {**p.get(rec["id"]), "lineup": [{"outside": "theirs"}, {"outside": "theirs"}]}
+        p.bots = Reg({"name": "theirs", "mode": "connect"})
+        pub = p.public(out_rec)["slots"]
+        assert "seeds" in pub[j["n"]] and "seeds" not in pub[1 - j["n"]] and p.self_run(out_rec)
+        p.bots = Reg({"name": "theirs", "mode": "connect", "operated": True})   # run on Battle Lab's VM
+        assert not p.self_run(out_rec) and all("seeds" in s for s in p.public(out_rec)["slots"])
+        p.bots = Reg({"name": "theirs", "mode": "hosted"})
+        assert not p.self_run(out_rec)
+        p.bots = Reg(None)   # no longer registered: treated as self-run
+        assert p.self_run(out_rec)
+        p.bots = None
         assert (await p.create(u, "ip", {"rerun": rec["id"]}))[1] == (400, "That playtest isn't finished yet.")
         j2 = await p.claim("offline")
         assert (await p.result(rec["id"], j2["n"], game("2")))[0]

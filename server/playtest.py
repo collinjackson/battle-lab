@@ -71,7 +71,8 @@ Signed in (the session cookie, server/twitch_session.py):
                                     {"rerun": ID, "visibility"?}: the finished playtest ID again (map, rules,
                                     lineup, each game's seeds), so its games replay move for move.
                                     Seeds: luck rolls the damage, bot picks among near-equal moves; a
-                                    game's pair is in its public slot ("seeds") only once it's done, never
+                                    game's pair is in its public slot ("seeds") from the start, or only once
+                                    it's done when a seat's bot is run by its author (self_run); never
                                     in Arena sets. Bots never see the luck seed; an outside bot's act
                                     "game" ends in "~" + a one-way hash of the bot seed (game_key).
                                     public (the default): may be featured on the stream, and listed;
@@ -634,6 +635,17 @@ class Playtests:
             self.recs[rec["id"]] = rec
             await asyncio.get_running_loop().run_in_executor(None, self._save, rec)
 
+    def self_run(self, rec):
+        """Whether a seat's bot runs on its author's machine (a connect-mode bot Battle Lab doesn't operate
+        itself, or one no longer registered): that author could read the page mid-game, so those games'
+        seeds wait until each is done."""
+        for x in lineup_of(rec):
+            if "outside" in x:
+                e = self.bots.get(x["outside"]) if self.bots else None
+                if not e or (e.get("mode") == "connect" and not e.get("operated")):
+                    return True
+        return False
+
     def public(self, rec):
         out = {k: rec.get(k) for k in ("id", "created", "map", "cos", "games", "status", "started", "finished", "error", "feature", "report", "bot", "credits")}
         if out["bot"] and self.bots:
@@ -653,12 +665,15 @@ class Playtests:
         out["caveat"] = CAVEAT
         if rec.get("arena"):
             out["arena"] = {"source": (rec["arena"] or {}).get("source") if isinstance(rec["arena"], dict) else None}
+        early = not self.self_run(rec)
         out["slots"] = [{"n": s["n"], "state": s["state"], "by": s.get("by"), "swap": s["n"] % 2 == 1,
                          **({"arena_game": s["game"]} if rec.get("arena") and s.get("game") else {}),
                          **({"live_day": s.get("live_day"), "live_odds": s.get("live_odds")} if s["state"] == "claimed" and s.get("live_day") else {}),
                          **({k: s["stats"].get(k) for k in ("winner", "day", "reason")} if s.get("stats") else {}),
                          # Only once the game is over: a bot in a game still playing could read its rolls ahead.
-                         **({"seeds": dict(zip(("luck", "bot"), slot_seeds(s)))} if s["state"] == "done" and not rec.get("arena") else {})}
+                         # From the start when every seat is a bot Battle Lab runs; with a bot its author runs
+                         # (self_run) only once the game is over, since its author could read the rolls ahead.
+                         **({"seeds": dict(zip(("luck", "bot"), slot_seeds(s)))} if not rec.get("arena") and (early or s["state"] == "done") else {})}
                         for s in rec["slots"]]
         if rec["status"] == "queued":
             ahead = [r for r in self.recs.values() if r["status"] in ("queued", "running") and r["created"] < rec["created"]
