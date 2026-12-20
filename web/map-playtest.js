@@ -268,7 +268,7 @@ function heatCard(p, caps) {
     };
     for (const c of caps.slice().reverse()) {   // the darkest last, on top
       const fill = heatColor(max <= 1 ? 1 : (c.captures - 1) / (max - 1) * 0.9999);
-      const sq = svg('rect', { x: c.x * TILE + 3, y: c.y * TILE + 3, width: TILE - 6, height: TILE - 6, rx: 6, fill, stroke: HEAT[HEAT.length - 1], class: 'heat-sq', tabindex: 0 });
+      const sq = svg('rect', { x: c.x * TILE, y: c.y * TILE, width: TILE, height: TILE, rx: 4, fill, class: 'heat-sq', tabindex: 0 });
       const t = svg('title'); t.textContent = label(c); sq.append(t);
       sq.addEventListener('pointerenter', (e) => show(c, sq, e));
       sq.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse') show(c, sq, e); });
