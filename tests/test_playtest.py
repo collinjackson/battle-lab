@@ -261,3 +261,12 @@ def test_private_playtest_routes_404_for_others(tmp_path):
             for path in (f"/playtest/api/p/{unl}.json", f"/playtest/api/p/{unl}/game/1.json"):
                 assert (await c.get(path)).status == 200                                       # unlisted: the link is enough
     asyncio.run(go())
+
+
+def test_operator_tests_skip_the_daily_limits(tmp_path):
+    async def go():
+        p, t = make(tmp_path)
+        op = {"id": "operator", "login": "battle-lab-test"}
+        for _ in range(pt.DAILY + 1):
+            assert (await p.create(op, "vm", {"map": "7", "games": 2}))[1] is None
+    asyncio.run(go())

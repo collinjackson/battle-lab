@@ -362,9 +362,10 @@ class Playtests:
             return None, (400, "Fog is on or off.")
         async with self.lock:
             lim = self._limits()
-            if lim["user"].get(str(user["id"]), 0) >= DAILY:
+            op = user["id"] == "operator"   # the operator's test playtests (worker token): no daily limits
+            if not op and lim["user"].get(str(user["id"]), 0) >= DAILY:
                 return None, (429, f"You've asked for {DAILY} playtests today. Come back tomorrow (UTC).")
-            if lim["ip"].get(self.ip_key(ip), 0) >= IP_DAILY:
+            if not op and lim["ip"].get(self.ip_key(ip), 0) >= IP_DAILY:
                 return None, (429, "Too many playtests from this address today. Come back tomorrow (UTC).")
             if self.waiting() >= QUEUE_CAP:
                 return None, (503, f"The queue is full ({QUEUE_CAP} waiting). Try again in a while.")
@@ -378,7 +379,7 @@ class Playtests:
             return None, (422, why)
         async with self.lock:
             lim = self._limits()
-            if lim["user"].get(str(user["id"]), 0) >= DAILY or self.waiting() >= QUEUE_CAP:
+            if (not op and lim["user"].get(str(user["id"]), 0) >= DAILY) or self.waiting() >= QUEUE_CAP:
                 return None, (429, "Limit reached while checking the map. Try again later.")
             lim["user"][str(user["id"])] = lim["user"].get(str(user["id"]), 0) + 1
             k = self.ip_key(ip)
