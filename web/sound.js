@@ -201,6 +201,16 @@ export class Sound {
   }
 
   /** Play one file of the theme `url` (the theme stays this.trackURL). */
+  /** Skip to the set's next theme (a single-theme set has nothing to skip to). Returns whether it skipped. */
+  skip() {
+    const files = themeFiles(this.trackURL || '');
+    if (!this.track || files.length < 2) return false;
+    const k = (this.setAt.get(this.trackURL) ?? 0) + 1;
+    this.setAt.set(this.trackURL, k);
+    this.startFile(this.trackURL, files[k % files.length]);
+    this.track._through = true;
+    return true;
+  }
   startFile(url, file) {
     const old = this.track;
     const a = new Audio(file);
