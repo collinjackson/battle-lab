@@ -13,12 +13,13 @@ off AWBW, by workers that ask this relay for work (bearer EXHIBITION_TOKEN, the 
 token; they hold no other key):
 
   POST /playtest/work/claim   {"worker": "offline"} or {"worker": "stream", "game": GID}, with "rules":
-                              ["funds", "fog"] from a worker that plays those options (without it,
-                              only standard playtests are handed out)
+                              ["funds", "fog", "units"] from a worker that plays those options (a
+                              playtest needing one the worker doesn't name is never handed to it)
         -> {"job": {"id", "n", "map": map_info, "name", "cos", "seed", "max_days", "swap",
-           "featured", "funds", "fog"}} or {"job": null}
+           "featured", "funds", "fog", "banned", "lab_units"}} or {"job": null}
         funds: funds per property (starting funds stay 0; the first player gets day 1's income, as
-        on AWBW); fog: fog of war (each bot sees only its own view; viewers and replays see all)
+        on AWBW); fog: fog of war (each bot sees only its own view; viewers and replays see all);
+        banned: unit names nobody builds; lab_units: names buildable only while owning a Lab (default none)
   POST /playtest/work/result?id=ID&n=N   the game's libaw game storyboard (gzipped JSON body)
   POST /playtest/work/fail?id=ID&n=N     {"error": "..."}
 
@@ -32,9 +33,11 @@ Public, no sign-in:
   GET /playtest/api/recent           {"playtests": [...]}: the newest RECENT public ones (never unlisted or private)
 Signed in (the session cookie, server/twitch_session.py):
   GET  /playtest/api/me             {"signin_ready", "user", "left_today", "waiting", "cap"}
+  GET  /playtest/api/map?m=LINK     {"id", "name", "author", "lab"}: the map, fetched once (the form's Lab units)
   GET  /playtest/api/mine           {"playtests": [...]}: all of the user's, any visibility, newest first
   POST /playtest/api/new            {"map": link or id, "cos": [co, co], "games": 2|4, "feature": bool,
-                                     "funds": 1000|2000|3000|5000|9000, "fog": bool,
+                                     "funds": 1000|2000|3000|5000|9000, "fog": bool, "banned": [unit],
+                                     "lab_units": [unit] (used only on a map with a Lab),
                                      "visibility": "public"|"unlisted"|"private"} -> {"id"}
                                     public (the default): may be featured on the stream, and listed;
                                     unlisted: never featured (feature state "off") or listed, open to
@@ -56,7 +59,16 @@ from pathlib import Path
 from aiohttp import web
 
 GAMES = (2, 4)
-FUNDS = (1000, 2000, 3000, 5000, 9000)   # funds per property: AWBW's standard 1000, and High Funds
+FUNDS = (1000, 2000, 3000, 5000, 9000)
+# AWBW's units in its order (libaw data/units.json names). Bans and Lab units are game settings, as in
+# AWBW's game creation. Default bans: Stealth and Black Bomb (libaw State::banned's default). Lab units
+# (buildable only while owning a Lab): none unless picked, as AWBW's games and leagues default (libaw
+# State::lab_units), and only on a map with a Lab.
+UNITS = ("Infantry", "Mech", "Md.Tank", "Tank", "Recon", "APC", "Artillery", "Rocket", "Anti-Air", "Missile",
+         "Fighter", "Bomber", "B-Copter", "T-Copter", "Battleship", "Cruiser", "Lander", "Sub", "Black Boat",
+         "Carrier", "Stealth", "Neotank", "Piperunner", "Black Bomb", "Mega Tank")
+DEFAULT_BANS = ["Stealth", "Black Bomb"]
+DEFAULT_LAB = []   # funds per property: AWBW's standard 1000, and High Funds
 DAILY = 2
 IP_DAILY = 4
 QUEUE_CAP = 5
@@ -149,13 +161,26 @@ def game_stats(doc, kinds):
 def rules_of(rec):
     """A playtest's rules (a record from before the options: standard funds, no fog)."""
     r = rec.get("rules") or {}
-    return {"funds": r.get("funds", 1000), "fog": bool(r.get("fog", False))}
+    return {"funds": r.get("funds", 1000), "fog": bool(r.get("fog", False)),
+            "banned": list(r.get("banned", DEFAULT_BANS)), "lab_units": list(r.get("lab_units") or [])}
+
+
+def unit_list(v):
+    """A list of unit names in AWBW's order, or None when it isn't one."""
+    if not isinstance(v, list) or not all(isinstance(x, str) and x in UNITS for x in v):
+        return None
+    return [u for u in UNITS if u in v]
+
+
+def has_lab(m, kinds):
+    return any(kinds.get(t) == "Lab" for col in (m or {}).get("Terrain Map") or [] for t in col)
 
 
 def needs(rec):
     """The options a worker must support to play this playtest."""
     r = rules_of(rec)
-    return {k for k, on in (("funds", r["funds"] != 1000), ("fog", r["fog"])) if on}
+    units = r["banned"] != DEFAULT_BANS or bool(r["lab_units"])
+    return {k for k, on in (("funds", r["funds"] != 1000), ("fog", r["fog"]), ("units", units)) if on}
 
 
 def visibility_of(rec):
@@ -277,7 +302,7 @@ class Playtests:
 
     def recent(self, limit=RECENT):
         """Public playtests only (listed), newest first."""
-        out = [x for x in self.index.values() if x["visibility"] == "public"]
+        out = [x for x in self.index.values() if x["visibility"] == "public" and x["twitch_id"] != "operator"]   # never test runs
         return [_short(x) for x in sorted(out, key=lambda x: -x["created"])[:limit]]
 
     def get(self, pid):
@@ -382,8 +407,8 @@ class Playtests:
         if not (isinstance(cos, list) and len(cos) == 2 and all(c in self.cos for c in cos)):
             return None, (400, "Pick a CO for each side from the list.")
         vis = body.get("visibility")
-        if vis is None:
-            vis = "unlisted" if body.get("feature", True) is False else "public"
+        if vis is None:   # the operator's test playtests default to unlisted
+            vis = "unlisted" if body.get("feature", True) is False or user["id"] == "operator" else "public"
         if vis not in VISIBILITY:
             return None, (400, "Visibility is public, unlisted or private.")
         feature_ok = vis == "public"
@@ -395,6 +420,14 @@ class Playtests:
         fog = body.get("fog", False)
         if not isinstance(fog, bool):
             return None, (400, "Fog is on or off.")
+        banned = unit_list(body.get("banned", DEFAULT_BANS))
+        if banned is None:
+            return None, (400, "Unknown unit in the bans.")
+        if len(banned) == len(UNITS):
+            return None, (400, "Leave at least one unit unbanned.")
+        lab = body.get("lab_units")
+        if lab is not None and unit_list(lab) is None:
+            return None, (400, "Unknown unit in the Lab units.")
         async with self.lock:
             lim = self._limits()
             op = user["id"] == "operator"   # the operator's test playtests (worker token): no daily limits
@@ -412,6 +445,7 @@ class Playtests:
         why = policy(check)
         if why:
             return None, (422, why)
+        lab = unit_list(lab) if lab is not None and has_lab(m, self.kinds) else []   # only on a map with a Lab
         async with self.lock:
             lim = self._limits()
             if (not op and lim["user"].get(str(user["id"]), 0) >= DAILY) or self.waiting() >= QUEUE_CAP:
@@ -421,7 +455,7 @@ class Playtests:
             lim["ip"][k] = lim["ip"].get(k, 0) + 1
             now = int(self.clock())
             rec = {"id": secrets.token_hex(5), "created": now, "status": "queued", "games": games, "cos": cos,
-                   "rules": {"funds": funds, "fog": fog}, "visibility": vis,
+                   "rules": {"funds": funds, "fog": fog, "banned": banned, "lab_units": lab}, "visibility": vis,
                    "map": {"id": mid, "name": str(m.get("Name") or f"Map {mid}")[:80], "author": str(m.get("Author") or "")[:40] or None,
                            "width": check["width"], "height": check["height"],
                            "armies": [{"code": a["code"], "country": a["country"]} for a in check["armies"]]},
@@ -571,6 +605,7 @@ def routes(app, pt, session, worker_token=None, signin_ready=lambda: False):
         return _json({"signin_ready": signin_ready(), "user": {"login": u["login"]} if u else None,
                       "left_today": pt.left_today(u["id"]) if u else None, "daily": DAILY,
                       "waiting": pt.waiting(), "cap": QUEUE_CAP, "cos": pt.cos, "games": list(GAMES), "funds": list(FUNDS),
+                      "units": list(UNITS), "default_bans": DEFAULT_BANS, "default_lab": DEFAULT_LAB,
                       "caveat": CAVEAT})
 
     async def new(r):
@@ -593,6 +628,20 @@ def routes(app, pt, session, worker_token=None, signin_ready=lambda: False):
         if not u:
             return _json({"error": "Sign in with Twitch first."}, 401)
         return _json({"playtests": pt.mine(u)})
+
+    async def map_(r):
+        u = session(r)
+        if not u and not worker_ok(r):
+            return _json({"error": "Sign in with Twitch first."}, 401)
+        mid = map_id_of(r.query.get("m"))
+        if not mid:
+            return _json({"error": "Not a map link or number."}, 400)
+        try:
+            m = await pt.map_info(mid)
+        except ValueError as e:
+            return _json({"error": str(e)}, 502)
+        return _json({"id": mid, "name": str(m.get("Name") or "")[:80], "author": str(m.get("Author") or "")[:40] or None,
+                      "lab": has_lab(m, pt.kinds)})
 
     async def recent(r):
         return _json({"playtests": pt.recent()})
@@ -659,6 +708,7 @@ def routes(app, pt, session, worker_token=None, signin_ready=lambda: False):
     app.router.add_get("/playtest/api/me", me)
     app.router.add_post("/playtest/api/new", new)
     app.router.add_get("/playtest/api/mine", mine)
+    app.router.add_get("/playtest/api/map", map_)
     app.router.add_get("/playtest/api/recent", recent)
     app.router.add_get("/playtest/api/p/{pid}.json", get_one)
     app.router.add_get("/playtest/api/p/{pid}/game/{n}.json", game)

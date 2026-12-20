@@ -24,6 +24,12 @@
   form.req input, form.req select { font: inherit; padding: 7px 9px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg, transparent); color: inherit; min-height: 38px; }
   form.req input[name=map] { width: 100%; box-sizing: border-box; }
   .pt-foot { margin: 24px 0 0; padding: 16px 0 calc(24px + env(safe-area-inset-bottom)); }
+  form.req details.units { font-size: .85rem; margin-bottom: 4px; }
+  form.req details.units[open] { margin-bottom: 10px; }
+  form.req details.units summary { cursor: pointer; font-weight: 600; }
+  form.req .ulabel { font-weight: 600; margin: 8px 0 4px; }
+  form.req .ugrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 2px 10px; }
+  form.req .ugrid label.opt { font-size: .8rem; padding: 2px 0; gap: 6px; }
   form.req fieldset.vis { border: 0; padding: 0; margin: 0; min-width: 0; display: grid; gap: 4px; }
   form.req fieldset.vis legend { padding: 0; margin-bottom: 4px; font-size: .85rem; font-weight: 600; }
   form.req label.opt { display: flex; align-items: center; gap: 8px; font-weight: normal; font-size: .9rem; cursor: pointer; padding: 3px 0; }
@@ -85,6 +91,14 @@
             <label>Funds per property<select name="funds"><option value="1000" selected>1,000 (standard)</option><option value="2000">2,000</option><option value="3000">3,000</option><option value="5000">5,000</option><option value="9000">9,000</option></select></label>
             <label class="opt" style="padding-bottom:10px"><input type="checkbox" name="fog"><span><b>Fog of war</b><span class="muted">replays show everything</span></span></label>
           </div>
+          <details class="units">
+            <summary>Units <span class="muted" id="units-sum"></span></summary>
+            <div class="ulabel">Banned</div>
+            <div class="ugrid" id="bans"></div>
+            <div class="ulabel">Lab units <span class="muted">(buildable only while owning a Lab)</span></div>
+            <div class="muted" id="lab-note">Enter a map to set them.</div>
+            <div class="ugrid" id="labs" hidden></div>
+          </details>
           <fieldset class="vis">
             <legend>Visibility</legend>
             <label class="opt"><input type="radio" name="visibility" value="public" checked><span><b>Public</b><span class="muted">listed; may be shown on stream</span></span></label>

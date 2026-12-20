@@ -8,8 +8,9 @@ import twitch_session as ts  # noqa: E402
 
 # A tiny made-up terrain table: 1 plain, 2 Orange Star HQ, 3 Blue Moon HQ, 4 a neutral City, 5 OS City.
 TERRAIN = {"1": {"name": "Plain"}, "2": {"name": "Orange Star HQ", "building": "HQ"}, "3": {"name": "Blue Moon HQ", "building": "HQ"},
-           "4": {"name": "Neutral City", "building": "City"}, "5": {"name": "Orange Star City", "building": "City"}}
+           "4": {"name": "Neutral City", "building": "City"}, "5": {"name": "Orange Star City", "building": "City"}, "6": {"name": "Lab", "building": "Lab"}}
 MAP = {"Name": "Test Map", "Author": "someone", "Terrain Map": [[2, 1], [4, 1], [3, 1]], "Predeployed Units": []}
+LAB_MAP = {**MAP, "Name": "Lab Map", "Terrain Map": [[2, 6], [4, 1], [3, 1]]}
 CHECK = {"ok": True, "width": 3, "height": 2, "errors": [], "armies": [
     {"code": "os", "country": "Orange Star", "hq": 1, "properties": 1, "units": 0},
     {"code": "bm", "country": "Blue Moon", "hq": 1, "properties": 1, "units": 0}]}
@@ -33,7 +34,7 @@ def game(winner="1", last_day=3):
 def make(tmp_path, t=None):
     t = t or [1_000_000.0]
     async def fetch(mid):
-        return MAP if mid == 7 else None
+        return MAP if mid == 7 else LAB_MAP if mid == 9 else None
     p = pt.Playtests(appmod.LocalStore(tmp_path), "awbw-replay", fetch_map=fetch, terrain=TERRAIN, cos=["Andy", "Sami", "No CO"],
                      clock=lambda: t[0], log=lambda *a: None)
     p.map_check = lambda m: CHECK
@@ -188,8 +189,8 @@ def test_high_funds_and_fog_options(tmp_path):
         for bad in ({"funds": 1500}, {"funds": "lots"}, {"funds": True}, {"fog": "yes"}):
             assert (await p.create(u, "ip9", {"map": "7", **bad}))[1][0] == 400
         rec, err = await p.create(u, "ip9", {"map": "7", "games": 2, "funds": "5000", "fog": True})
-        assert err is None and rec["rules"] == {"funds": 5000, "fog": True}
-        assert p.public(p.get(rec["id"]))["rules"] == {"funds": 5000, "fog": True}
+        assert err is None and (rec["rules"]["funds"], rec["rules"]["fog"]) == (5000, True)
+        assert (p.public(p.get(rec["id"]))["rules"]["funds"], p.public(p.get(rec["id"]))["rules"]["fog"]) == (5000, True)
         # Both games, seats swapped, carry the same rules (the mirrored set); the stream's too.
         assert await p.claim("offline") is None and await p.claim("stream", game=1, rules=["funds"]) is None   # old workers
         a = await p.claim("offline", rules=["funds", "fog"])
@@ -198,9 +199,10 @@ def test_high_funds_and_fog_options(tmp_path):
         assert all((j["funds"], j["fog"]) == (5000, True) for j in (a, b))
         # Default: standard funds, no fog; a record from before the options reads the same.
         rec2, _ = await p.create(u, "ip9", {"map": "7", "games": 2})
-        assert rec2["rules"] == {"funds": 1000, "fog": False}
+        std = {"funds": 1000, "fog": False, "banned": ["Stealth", "Black Bomb"], "lab_units": []}
+        assert rec2["rules"] == std
         old = {k: v for k, v in rec2.items() if k != "rules"}
-        assert pt.rules_of(old) == {"funds": 1000, "fog": False} and p.public(old)["rules"] == {"funds": 1000, "fog": False}
+        assert pt.rules_of(old) == std and p.public(old)["rules"] == std
     asyncio.run(go())
 
 
@@ -292,7 +294,7 @@ def test_mine_and_recent_lists(tmp_path):
         assert all(x["visibility"] == "public" and "twitch_id" not in x for x in p.recent())
         mine = p.mine(ada)
         assert [x["id"] for x in mine] == [ids[("ada", "private")], ids[("ada", "unlisted")], ids[("ada", "public")]]
-        assert mine[0]["map"]["name"] == "Test Map" and mine[0]["rules"] == {"funds": 1000, "fog": False}
+        assert mine[0]["map"]["name"] == "Test Map" and mine[0]["rules"]["funds"] == 1000
         # Restarted: the lists come back from the store.
         again, _ = make(tmp_path, t)
         again.load()
@@ -306,4 +308,61 @@ def test_mine_and_recent_lists(tmp_path):
             assert sorted(x["id"] for x in got["playtests"]) == sorted([ids[("eve", "private")], ids[("eve", "public")]])
             rc = await (await c.get("/playtest/api/recent", headers={"X-Test-User": "ada"})).json()
             assert [x["id"] for x in rc["playtests"]] == recent
+    asyncio.run(go())
+
+
+def test_unit_bans_and_lab_units(tmp_path):
+    async def go():
+        p, t = make(tmp_path)
+        op = {"id": "operator", "login": "t"}
+        for bad in ({"banned": ["Zeppelin"]}, {"banned": "Bomber"}, {"banned": list(pt.UNITS)}, {"lab_units": ["Nope"]}):
+            assert (await p.create(op, "ip", {"map": "7", **bad}))[1][0] == 400
+        rec, err = await p.create(op, "ip", {"map": "7", "games": 2, "banned": ["Bomber", "Stealth", "Bomber"], "lab_units": ["Tank"]})
+        assert err is None and rec["rules"]["banned"] == ["Bomber", "Stealth"]
+        assert rec["rules"]["lab_units"] == []                       # no Lab on the map: ignored
+        lab, _ = await p.create(op, "ip", {"map": "9", "games": 2, "lab_units": ["Mega Tank", "Neotank"]})
+        assert lab["rules"]["lab_units"] == ["Neotank", "Mega Tank"]
+        dflt, _ = await p.create(op, "ip", {"map": "9", "games": 2, "lab_units": []})
+        assert dflt["rules"]["lab_units"] == [] and pt.needs(dflt) == set()   # the default: a standard playtest
+        assert pt.needs(rec) == {"units"} and pt.needs(lab) == {"units"}
+    asyncio.run(go())
+
+
+def test_units_jobs_and_gating(tmp_path):
+    async def go():
+        p, t = make(tmp_path)
+        op = {"id": "operator", "login": "t"}
+        rec, _ = await p.create(op, "ip", {"map": "9", "games": 2, "banned": ["Bomber"], "lab_units": ["Neotank"], "visibility": "unlisted"})
+        assert await p.claim("offline") is None and await p.claim("offline", rules=["funds", "fog"]) is None
+        a = await p.claim("offline", rules=["funds", "fog", "units"])
+        b = await p.claim("offline", rules=["funds", "fog", "units"])
+        assert {a["n"], b["n"]} == {0, 1}
+        assert all((j["banned"], j["lab_units"]) == (["Bomber"], ["Neotank"]) for j in (a, b))
+    asyncio.run(go())
+
+
+def test_operator_test_playtests_stay_out_of_recent(tmp_path):
+    async def go():
+        p, t = make(tmp_path)
+        op = {"id": "operator", "login": "battle-lab-test"}
+        a, _ = await p.create(op, "vm", {"map": "7", "games": 2})
+        assert a["visibility"] == "unlisted"
+        b, _ = await p.create(op, "vm", {"map": "7", "games": 2, "visibility": "public"})
+        assert b["visibility"] == "public" and p.recent() == []
+    asyncio.run(go())
+
+
+def test_map_route_says_whether_there_is_a_lab(tmp_path):
+    from aiohttp import web
+    from aiohttp.test_utils import TestClient, TestServer
+    async def go():
+        p, t = make(tmp_path)
+        a = web.Application()
+        pt.routes(a, p, lambda r: {"id": "1", "login": "a"} if r.headers.get("X-Test-User") else None, worker_token="tok", signin_ready=lambda: True)
+        async with TestClient(TestServer(a)) as c:
+            assert (await c.get("/playtest/api/map?m=9")).status == 401
+            h = {"X-Test-User": "a"}
+            assert (await (await c.get("/playtest/api/map?m=9", headers=h)).json())["lab"] is True
+            assert (await (await c.get("/playtest/api/map?m=7", headers=h)).json())["lab"] is False
+            assert (await c.get("/playtest/api/map?m=8", headers=h)).status == 502
     asyncio.run(go())

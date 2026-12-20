@@ -59,18 +59,49 @@ async function requestPage() {
     if (!me.left_today) { fs.disabled = true; note.hidden = false; note.textContent = 'No playtests left today. More at 00:00 UTC.'; }
   }
   lists(!!(me.signin_ready && me.user));
+  units(me);
   $('form').onsubmit = async (e) => {
     e.preventDefault();
     const f = new FormData(e.target);
     $('formerr').textContent = ''; $('go').disabled = true; $('go').textContent = 'Checking the map…';
     const { ok, d } = await getJSON(`${API}/new`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ map: f.get('map'), cos: [f.get('co1'), f.get('co2')], games: Number(f.get('games')), visibility: f.get('visibility') || 'public',
-        funds: Number(f.get('funds')), fog: f.get('fog') === 'on' }) });
+        funds: Number(f.get('funds')), fog: f.get('fog') === 'on', banned: f.getAll('ban'),
+        ...($('labs').hidden ? {} : { lab_units: f.getAll('lab') }) }) });
     if (ok && d.id) { location.href = `/maps/playtest?id=${d.id}&new=1`; return; }
     $('formerr').textContent = d.error || 'Something went wrong. Try again.';
     $('go').disabled = false; $('go').textContent = 'Start playtest';
   };
 }
+
+// ---------- units: bans and Lab units ----------
+const DEFAULT_BANS = ['Stealth', 'Black Bomb'];
+function units(me) {
+  const all = me.units ?? [], bans = me.default_bans ?? DEFAULT_BANS, lab = me.default_lab ?? [];
+  const box = (name, u, on) => el('label', { className: 'opt' }, el('input', { type: 'checkbox', name, value: u, checked: on }), el('span', { textContent: u }));
+  $('bans').replaceChildren(...all.map((u) => box('ban', u, bans.includes(u))));
+  $('labs').replaceChildren(...all.map((u) => box('lab', u, lab.includes(u))));
+  const sum = () => {
+    const b = [...document.querySelectorAll('input[name=ban]:checked')].map((i) => i.value);
+    $('units-sum').textContent = b.join(',') === bans.join(',') ? '' : `· ${b.length} banned`;
+  };
+  $('bans').onchange = sum;
+  let timer = null, last = '';
+  const look = async () => {
+    const m = document.querySelector('input[name=map]').value.trim();
+    if (!m || m === last) return;
+    last = m;
+    const { ok, d } = await getJSON(`${API}/map?m=${encodeURIComponent(m)}`);
+    if (m !== last) return;
+    $('labs').hidden = !(ok && d.lab);
+    $('lab-note').hidden = !!(ok && d.lab);
+    $('lab-note').textContent = ok ? `${d.name || 'This map'} has no Lab.` : 'Enter a map to set them.';
+  };
+  document.querySelector('input[name=map]').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(look, 700); });
+}
+const unitsText = (r) => [
+  r?.banned && r.banned.join(',') !== DEFAULT_BANS.join(',') ? `banned: ${r.banned.join(', ') || 'none'}` : null,
+  r?.lab_units?.length ? `Lab units: ${r.lab_units.join(', ')}` : null].filter(Boolean).join(' · ');
 
 // ---------- the lists ----------
 const STATUS = { queued: 'Queued', running: 'Running', done: 'Finished', failed: 'Failed' };
@@ -98,7 +129,8 @@ async function lists(signedIn) {
 // The set's rules (a playtest from before the options has none: standard funds, no fog).
 const rulesText = (r) => {
   const funds = r?.funds ?? 1000, fog = !!r?.fog;
-  return `${funds === 1000 ? 'Standard funds' : `High Funds ${num(funds)}`} · ${fog ? 'fog' : 'no fog'}`;
+  const u = unitsText(r);
+  return `${funds === 1000 ? 'Standard funds' : `High Funds ${num(funds)}`} · ${fog ? 'fog' : 'no fog'}${u ? ` · ${u}` : ''}`;
 };
 const seatName = (p, i) => p.map?.armies?.[i]?.country || `Seat ${i + 1}`;
 
@@ -186,7 +218,7 @@ function render(p) {
       stat('Wins by seat', `${w1} – ${w2}`, `${names[0]} (first) – ${names[1]} (second)${dr ? ` · ${dr} drawn` : ''}`),
       stat('First player wins', pct(r.first_player_rate), `${r.first_player_wins} of ${r.games} games`),
       stat('Average ending day', String(r.avg_day), `days: ${r.days.join(', ')}`),
-      stat('Rules', (p.rules?.funds ?? 1000) === 1000 ? 'Standard' : 'High Funds', `${num(p.rules?.funds ?? 1000)} per property · ${p.rules?.fog ? 'fog' : 'no fog'}`)));
+      stat('Rules', (p.rules?.funds ?? 1000) === 1000 ? 'Standard' : 'High Funds', `${num(p.rules?.funds ?? 1000)} per property · ${p.rules?.fog ? 'fog' : 'no fog'}${unitsText(p.rules) ? ` · ${unitsText(p.rules)}` : ''}`)));
     const ds = r.series.days;
     parts.push(el('div', { className: 'charts', style: 'margin-top:12px' },
       lineChart('Income (average)', ds, [r.series.income['1'], r.series.income['2']], num, names),
