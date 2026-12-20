@@ -448,3 +448,24 @@ def test_strikes_are_operator_only_and_never_public(tmp_path):
             g = await c.get(f"/playtest/api/p/{rec['id']}/game/{j['n']}.json")
             assert "strikes" not in json.loads(await g.read())["meta"]
     run(go())
+
+
+def test_monthly_topup():
+    class S(dict):
+        def read(self, k): return self.get(k)
+        def write(self, k, v): self[k] = v
+    t = [1796083200]   # 2026-12-01 UTC
+    c = pb.Credits(S(), clock=lambda: t[0])
+    assert c.set_monthly("Author", 100) == 100           # this month's fill happens at once
+    assert c.spend("author", 30) == 70
+    assert c.balance("author") == 70                       # same month: no refill
+    assert c.grant("author", 50) == 120                    # manual grants still add
+    t[0] += 40 * 86400                                     # next month
+    assert c.balance("author") == 120                      # filled up to 100, never lowered
+    assert c.spend("author", 110) == 10
+    t[0] += 31 * 86400
+    assert c.balance("author") == 100
+    assert c.all()["author"]["log"][-1]["kind"] == "topup"
+    assert c.set_monthly("author", 0) == 100 and "monthly" not in c.all()["author"]
+    t[0] += 31 * 86400
+    assert c.balance("author") == 100                      # stopped: no more top-ups

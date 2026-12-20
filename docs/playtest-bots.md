@@ -191,6 +191,8 @@ operator's: a bot being set up, tested through operator playtests. `token_secret
   above 8. The credits are taken when the playtest is asked for, and given back for games that
   weren't played (failed or cancelled).
 - Credits are per Twitch login and granted only by the operator. There is no way to buy them.
+- A login can also get a monthly allowance (`"monthly": n` on the same route): on its first use each
+  month (UTC) the balance is filled back up to n, never lowered. `"monthly": 0` stops it.
 
 ```sh
 curl -sS -X POST "$RELAY/playtest/admin/credits" -H "$OP" -H 'Content-Type: application/json' \

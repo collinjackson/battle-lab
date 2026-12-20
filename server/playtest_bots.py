@@ -40,7 +40,8 @@ Operator routes (bearer EXHIBITION_TOKEN, as playtest.py's worker routes):
   POST   /playtest/admin/bots                 an entry (above) to add or replace -> {"ok", "bot"}
   DELETE /playtest/admin/bots?name=NAME        remove it (its finished playtests keep their credit)
   GET    /playtest/admin/credits[?login=L]     balances
-  POST   /playtest/admin/credits              {"login", "add": n, "note"} -> {"ok", "login", "balance"}
+  POST   /playtest/admin/credits              {"login", "add": n, "note", "monthly": m} -> {"ok", "login", "balance", "monthly"}
+                                               ("monthly": refilled to m on the first use each month, UTC; 0 stops it)
 Public:
   GET    /playtest/api/bots                   {"bots": [{name, author, link, version, rules, caps, games, up}]}
 """
@@ -329,8 +330,39 @@ class Credits:
             d = None
         return d if isinstance(d, dict) else {}
 
+    def _topup(self, d, login):
+        """A monthly allowance ("monthly": n): on the first use in a new month (UTC), the balance is
+        filled back up to n (never lowered; manual grants still add on top). True if it changed d."""
+        a = d.get(login)
+        m = month(self.clock())
+        if not a or not a.get("monthly") or a.get("topped") == m:
+            return False
+        a["topped"] = m
+        n = max(0, int(a["monthly"]) - int(a.get("balance", 0)))
+        if n:
+            a["balance"] += n
+            a["granted"] = a.get("granted", 0) + n
+            a["log"] = (a.get("log") or [])[-(CREDIT_LOG - 1):] + [{"at": int(self.clock()), "n": n, "kind": "topup", "note": f"monthly {a['monthly']}"}]
+        return True
+
     def balance(self, login):
-        return int((self._doc().get(str(login or "").lower()) or {}).get("balance", 0))
+        login = str(login or "").lower()
+        d = self._doc()
+        if self._topup(d, login):
+            self.store.write("playtest/credits.json", json.dumps(d))
+        return int((d.get(login) or {}).get("balance", 0))
+
+    def set_monthly(self, login, n):
+        """The monthly allowance (0 stops it); this month's top-up happens now."""
+        login = str(login or "").lower()
+        d = self._doc()
+        a = d.setdefault(login, {"balance": 0, "granted": 0, "spent": 0, "log": []})
+        a["monthly"], a["topped"] = int(n), None
+        if not n:
+            a.pop("monthly"); a.pop("topped")
+        self._topup(d, login)
+        self.store.write("playtest/credits.json", json.dumps(d))
+        return a["balance"]
 
     def all(self):
         return self._doc()
@@ -338,6 +370,7 @@ class Credits:
     def _change(self, login, n, kind, note=""):
         login = str(login or "").lower()
         d = self._doc()
+        self._topup(d, login)
         a = d.setdefault(login, {"balance": 0, "granted": 0, "spent": 0, "log": []})
         if n < 0 and a["balance"] + n < 0:
             return None
@@ -863,11 +896,19 @@ def routes(app, registry, credits, worker_token=None, runner=None):
         except Exception:
             body = {}
         login = str((body or {}).get("login") or "").lower().lstrip("@")
-        n = (body or {}).get("add")
-        if not LOGIN.match(login) or isinstance(n, bool) or not isinstance(n, int) or not -10000 <= n <= 10000 or n == 0:
-            return _json({"error": "login (a Twitch login) and add (a whole number, negative to take back)"}, 400)
-        bal = await asyncio.get_running_loop().run_in_executor(None, credits.grant, login, n, (body or {}).get("note") or "")
-        return _json({"ok": True, "login": login, "balance": bal})
+        n, mo = (body or {}).get("add"), (body or {}).get("monthly")
+        ok_n = n is None or (not isinstance(n, bool) and isinstance(n, int) and -10000 <= n <= 10000 and n != 0)
+        ok_mo = mo is None or (not isinstance(mo, bool) and isinstance(mo, int) and 0 <= mo <= 1000)
+        if not LOGIN.match(login) or not ok_n or not ok_mo or (n is None and mo is None):
+            return _json({"error": "login (a Twitch login), and add (a whole number, negative to take back) and/or monthly (0-1000, 0 stops it)"}, 400)
+        loop = asyncio.get_running_loop()
+        bal = None
+        if mo is not None:
+            bal = await loop.run_in_executor(None, credits.set_monthly, login, mo)
+        if n is not None:
+            bal = await loop.run_in_executor(None, credits.grant, login, n, (body or {}).get("note") or "")
+        mo_now = (credits.all().get(login) or {}).get("monthly")
+        return _json({"ok": True, "login": login, "balance": bal, **({"monthly": mo_now} if mo_now else {})})
 
     async def worker_auth(r):
         """The connect-mode bot named by ?bot=, if the bearer is its token."""
