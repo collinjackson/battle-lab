@@ -1,3 +1,4 @@
+import { portrait } from './co-portrait.js';
 // The map playtest page (/maps/playtest; server/playtest.py). Without ?id: the request form (Twitch
 // sign-in needed). With ?id=ID: that playtest, queued, running or finished, with its report. The API
 // is on this site's own address (/playtest/api/..., passed to the relay), so the sign-in cookie is ours.
@@ -40,6 +41,10 @@ async function requestPage() {
   for (const name of ['co1', 'co2']) {
     const s = document.querySelector(`select[name=${name}]`);
     for (const c of me.cos ?? ['Andy']) s.append(el('option', { value: c, textContent: c, selected: c === 'Andy' }));
+    // The CO's portrait beside its dropdown (AWBW's art, loaded at view time).
+    const img = document.querySelector(`img.co-face[data-for=${name}]`);
+    const face = () => { const c = s.value; img.alt = c; img.title = c; portrait(c).then((src) => { if (s.value !== c) return; if (src) img.src = src; else img.removeAttribute('src'); }); };
+    s.addEventListener('change', face); face();
   }
   const back = encodeURIComponent('/maps/playtest');
   const fs = $('fs'), who = $('who'), note = $('formnote');
