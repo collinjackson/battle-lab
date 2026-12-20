@@ -785,10 +785,10 @@ export function seatStats(state, pid, cost = COST) {
   };
 }
 function seatsHtml(i, won, state, pic) {
-  const row = (p) => {
+  const row = (p, k) => {
     const st = seatStats(state, p.id), hidden = p.funds == null;
     const x = { ...st, income: p.income, unitCount: hidden ? null : st.unitCount, armyValue: hidden ? null : st.armyValue };
-    const on = won.length ? won.includes(p) : p.now, co = coName(p.co), brain = BRAIN.get(p.name), country = COUNTRY.get(p.id);
+    const on = won.length ? won.includes(p) : p.now, co = coName(p.co), brain = BRAIN.get(p.name), country = COUNTRY.get(k + 1);   // seat order, as the record's armies
     const bot = country ? `<small class="sx-bot">${esc(String(p.name).replace(/ \([AB]\)$/, ''))}</small>` : '';
     return seatCard({ army: p.colour, on, toMove: on && !won.length, won: won.includes(p), out: p.out, pic: co ? pic(co) : '', name: country || p.name, co: co ?? '',
       after: (brain ? `<small>${brainTag(brain, '')}</small>` : '') + bot, funds: p.funds, meter: co && !p.out ? meterHtml(x, STARS[co]) : '', stats: statsLine(x) });
