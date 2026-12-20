@@ -560,19 +560,21 @@ function render(p) {
     games.append(el('tr', {}, el('td', { textContent: `${s.n + 1}` }), el('td', { textContent: res }), el('td', { textContent: s.day ?? (s.state === 'claimed' ? s.live_day ?? '' : '') }),
       el('td', { textContent: s.seeds ? String(s.seeds.luck) : '' }), el('td', { textContent: s.seeds ? String(s.seeds.bot) : '' }), el('td', { className: 'go' }, link)));
   }
-  parts.splice(gamesAt, 0, el('div', { className: 'card', style: 'margin-top:12px' }, el('h3', { textContent: 'Games', style: 'margin:0 0 6px;font-size:1rem' }), games));
+  // The games' heading; a run with seeds gets "Rerun with these seeds" at its right, next to the seed columns.
+  const head = el('div', { style: 'display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 6px' }, el('h3', { textContent: 'Games', style: 'margin:0;font-size:1rem' }));
   if ((p.status === 'done' || p.status === 'failed') && !p.arena && p.slots.some((s) => s.seeds)) {
     // The same map, rules, bots and every game's seeds: the games replay move for move.
-    const btn = el('button', { className: 'btn', type: 'button', textContent: 'Rerun with these seeds' });
-    const err = el('span', { className: 'err' });
+    const btn = el('button', { className: 'btn', type: 'button', textContent: 'Rerun with these seeds', style: 'font-size:.8rem;padding:4px 10px' });
+    const err = el('span', { className: 'err', style: 'font-size:.8rem' });
     btn.onclick = async () => {
       btn.disabled = true; err.textContent = '';
       const { ok, d } = await getJSON(`${API}/new`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rerun: p.id }) });
       if (ok && d.id) { location.href = `/maps/playtest?id=${d.id}&new=1`; return; }
-      err.textContent = ` ${d?.error || 'Something went wrong. Try again.'}`; btn.disabled = false;
+      err.textContent = `${d?.error || 'Something went wrong. Try again.'} `; btn.disabled = false;
     };
-    parts.push(el('p', { style: 'margin-top:12px' }, btn, err));
+    head.append(el('span', {}, err, btn));
   }
+  parts.splice(gamesAt, 0, el('div', { className: 'card', style: 'margin-top:12px' }, head, games));
   parts.push(el('p', { className: 'muted pt-foot' }, el('a', { href: '/maps/playtest', textContent: 'Playtest another map' })));
   out.replaceChildren(...parts);
 }
