@@ -8,6 +8,7 @@ WORKDIR /src
 RUN cargo build --release --locked -p libaw-arena
 
 FROM gcr.io/google.com/cloudsdktool/google-cloud-cli:slim
+RUN apt-get update && apt-get install -y --no-install-recommends python3 && rm -rf /var/lib/apt/lists/*
 COPY --from=build /src/target/release/arena /opt/libaw-arena/arena
 COPY --from=build /src/scripts /opt/libaw-arena/scripts
 COPY --from=build /src/models /opt/libaw-arena/models
