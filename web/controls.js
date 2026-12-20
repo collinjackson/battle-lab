@@ -6,7 +6,7 @@
 import { Sound } from './sound.js';
 const $ = (id) => document.getElementById(id);
 
-export const CONTROLS = `      <span id="vote" class="vote" hidden><span id="vote-name"></span><button id="vote-up" class="icon" aria-pressed="false" title="Hot: more like this track">🔥</button><button id="vote-down" class="icon" aria-pressed="false" title="Not: less like this track">👎</button></span>
+export const CONTROLS = `      <span id="vote" class="vote" hidden><button id="vote-name" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="vote-menu"></button><span id="vote-menu" class="vote-menu" role="menu" hidden><button id="vote-up" class="icon" role="menuitemcheckbox" aria-pressed="false" title="More like this track">👍</button><button id="vote-down" class="icon" role="menuitemcheckbox" aria-pressed="false" title="Less like this track">👎</button></span></span>
       <button id="speaker" class="icon speaker" aria-pressed="false" aria-label="Sound" title="Sound off"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5z" fill="currentColor"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg></button>
       <span class="gear"><button id="gear" class="icon" aria-haspopup="true" aria-expanded="false" aria-label="Settings" title="Settings"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
         <div class="menu" id="menu" hidden>
@@ -255,7 +255,7 @@ export function initMenu() {
   return closeMenu;
 }
 
-/** Hot or not for the Endless soundtrack: 🔥 / 👎 beside the speaker on the track playing, one vote
+/** Hot or not for the Endless soundtrack: 👍 / 👎 beside the speaker on the track playing, one vote
  *  a track per browser (a random id kept in localStorage; the relay keeps only a hash of it, see
  *  server/track_votes.py), changed or taken back by clicking again. Settings → Sound lists the
  *  tracks by their votes. */
@@ -275,7 +275,7 @@ function trackVotes(sound) {
   const show = () => {
     $('vote').hidden = !track;
     if (!track) return;
-    $('vote-name').textContent = '♪ ' + trackName(track);
+    $('vote-name').textContent = '♪ ' + trackName(track) + (mine[track] === 1 ? ' 👍' : mine[track] === -1 ? ' 👎' : '');
     $('vote-name').title = `Now playing: ${trackName(track)} (CC0: Endless)`;
     $('vote-up').setAttribute('aria-pressed', String(mine[track] === 1));
     $('vote-down').setAttribute('aria-pressed', String(mine[track] === -1));
@@ -288,18 +288,23 @@ function trackVotes(sound) {
     try { localStorage.setItem('battle-lab-votes', JSON.stringify(mine)); } catch {}
     show();
     fetch(`${RELAY_URL}/music/vote`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ track: t, voter, v: next }) })
-      .then((r) => (r.ok ? r.json() : null)).then((d) => { if (d && t === track) $('vote-name').title = `Now playing: ${trackName(t)} · 🔥 ${d.up} · 👎 ${d.down}`; }).catch(() => {});
+      .then((r) => (r.ok ? r.json() : null)).then((d) => { if (d && t === track) $('vote-name').title = `Now playing: ${trackName(t)} · 👍 ${d.up} · 👎 ${d.down}`; }).catch(() => {});
   };
-  $('vote-up').onclick = () => cast(1);
-  $('vote-down').onclick = () => cast(-1);
+  const menu = $('vote-menu'), nameBtn = $('vote-name');
+  const setOpen = (o) => { menu.hidden = !o; nameBtn.setAttribute('aria-expanded', String(o)); };
+  nameBtn.onclick = (e) => { e.stopPropagation(); setOpen(menu.hidden); };
+  document.addEventListener('click', (e) => { if (!$('vote').contains(e.target)) setOpen(false); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !menu.hidden) { setOpen(false); nameBtn.focus(); } });
+  $('vote-up').onclick = () => { cast(1); setOpen(false); };
+  $('vote-down').onclick = () => { cast(-1); setOpen(false); };
   // Settings → Sound: the tracks by their votes, fetched when the menu opens.
   $('gear')?.addEventListener('click', () => {
     fetch(`${RELAY_URL}/music/votes.json?voter=${encodeURIComponent(voter)}`).then((r) => r.json()).then((d) => {
       const rows = d.tracks || [];
       $('s-votes').innerHTML = rows.length
-        ? `<p class="hint">Endless tracks, hot or not (vote with 🔥 / 👎 beside the speaker while one plays):</p><ol>${rows.map((r) =>
-          `<li${r.mine ? ' class="mine"' : ''}>${trackName(r.track).replace(/[&<>]/g, '')} <span class="n">🔥 ${r.up} · 👎 ${r.down}</span></li>`).join('')}</ol>`
-        : '<p class="hint">Endless tracks, hot or not: vote with 🔥 / 👎 beside the speaker while one plays.</p>';
+        ? `<p class="hint">Endless tracks, hot or not (vote with 👍 / 👎 beside the speaker while one plays):</p><ol>${rows.map((r) =>
+          `<li${r.mine ? ' class="mine"' : ''}>${trackName(r.track).replace(/[&<>]/g, '')} <span class="n">👍 ${r.up} · 👎 ${r.down}</span></li>`).join('')}</ol>`
+        : '<p class="hint">Endless tracks, hot or not: vote with 👍 / 👎 beside the speaker while one plays.</p>';
     }).catch(() => {});
   });
 }
