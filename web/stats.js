@@ -134,7 +134,8 @@ C.monthly = S => {
   return {
     links: [['mooo archive', 'https://awbw.mooo.com']],
     title: `About ${fmt(Math.round(avg / 1000) * 1000)} AWBW games finish each month; ${pct(mir)} are mirrored so far`,
-    sub: `Games per month by the date they ended, full months only. The mooo archive: ${fmt(S.coverage.archive.games)} games, ${range(S.coverage.archive.dates)}. Mirrored replays so far: ${fmt(S.coverage.mirrored.games)}.`,
+    sub: `Games per month, by end date: all ${fmt(S.coverage.archive.games)} in the mooo archive and the ${fmt(S.coverage.mirrored.games)} mirrored so far.`,
+    method: `Full months only, ${range(S.coverage.archive.dates)}.`,
     draw(box, W, H, fs) {
       const series = [['archive', css('--s1'), 'All archived games'], ['mirrored', css('--s2'), 'Mirrored replays']];
       legend(box, series.map(([, c, l]) => [c, l]), 'line');
@@ -231,8 +232,9 @@ C.cos = S => {
 C.first = S => {
   const D = S.first, ys = D.by_year.filter(r => r.games >= 100);
   return {
-    title: Math.abs(D.rate - .5) < .01 ? `First-turn advantage is almost zero: the first player wins ${pct(D.rate, 1)} of 1v1 games` : `First-turn advantage: the first player wins ${pct(D.rate, 1)} of 1v1 games`,
-    sub: `${fmt(D.games)} decided mirrored 1v1 games (mostly high-funds league games), ${range(D.dates)}; turn order from the archive, winner from the replay. Dots: by year (years with 100+ games), with 95% intervals; the axis runs 45% to 55%.`,
+    title: `The first player wins ${pct(D.rate, 1)} of 1v1 games`,
+    sub: `${fmt(D.games)} decided mirrored 1v1 games, ${range(D.dates)}. Dots: by year, with 95% intervals.`,
+    method: `Mostly high-funds league games. Turn order from the archive's search index, winner from the replay. Years with under 100 games are left out of the dots but counted in the total. The axis runs 45% to 55%.`,
     draw(box, W, H, fs) {
       const tile = h('div', 'tile', box);
       h('div', 'k', tile, 'First player wins');
@@ -284,7 +286,8 @@ C.co_tiers = S => {
       const hi = own[0], lo = own[own.length - 1];
       return `${lo.co} is the least-picked T1 CO in T1 games (${pct(share(lo, 'T1'))} of picks, against ${hi.co}'s ${pct(share(hi, 'T1'))})`;
     })(),
-    sub: `Share of CO picks within each league tier, from ${fmt(ng)} archived 2-player games with a tier in the title, ${range(D.pick_dates)}. Each tier sorted by pick share, same scale throughout; COs under 0.5% of a tier's picks left out of that panel. Higher tiers ban the strongest COs. Games count for a tier only if both COs are allowed in it under AWBW's current Standard tier list (titles are typed freely, and the list in force when older games were played isn't recorded).`,
+    sub: `Share of picks in each tier, ${fmt(ng)} 2-player games with a tier in the title.`,
+    method: `${range(D.pick_dates)}. COs under 0.5% of a tier's picks are left out of that panel. A game counts for a tier only if both COs are allowed in it under AWBW's current Standard tier list (${S.cos.tier_list.source.replace(/^https?:\/\//, '')}, read ${S.cos.tier_list.read}): titles are typed freely, and the list in force when older games were played isn't recorded.`,
     draw(box, W, H, fs) {
       // Strong: the panel's own tier COs (AWBW's current list); muted: weaker COs merely allowed there.
       legend(box, [[css('--s1'), "This tier's COs"], [css('--q2'), 'Lower-tier COs']]);
@@ -330,11 +333,9 @@ C.matchups = S => {
   const pool = D.cos.map((_, i) => i);
   const idx = groups.flatMap(t => pool.filter(i => tierOf.get(D.cos[i]) === t));
   const N = idx.length, cos = idx.map(i => D.cos[i]), grp = cos.map(c => tierOf.get(c));
-  const tierNote = `COs grouped by AWBW's current Standard tier list (T0 strongest; ${S.cos.tier_list.source.replace(/^https?:\/\//, '')}, read ${S.cos.tier_list.read}), by pick share within a tier.`;
   const subs = {
-    wr: `Row CO's win rate against the column CO in all ${fmt(D.wr_n.reduce((t, row, a) => t + row.reduce((u, n, b) => u + (b > a ? n : 0), 0), 0))} decided mirrored 1v1 games, any tier or none (no mirror matches), ${range(D.dates)}; blue when the row CO wins more than half, orange when less, deeper further from even; hatched cells have under ${D.min_games} decided games; the grey diagonal is mirror matches. Mostly high-funds league games. ${tierNote}` +
-      (CARD ? '' : ' Hover or tap for the 95% interval, the edge against player ratings and the games played.'),
-    games: `Games for each pair of COs in ${fmt(D.games)} archived 1v1 games, ${range(D.dates)}; the diagonal is mirror matches, color on a log scale. ${tierNote}`,
+    wr: `Row CO's win rate against the column CO, ${fmt(D.wr_n.reduce((t, row, a) => t + row.reduce((u, n, b) => u + (b > a ? n : 0), 0), 0))} decided mirrored 1v1 games (any tier or none).`,
+    games: `Games for each pair of COs, ${fmt(D.games)} archived 1v1 games; log color scale.`,
   };
   // Diverging by sign around 50%: orange when the row CO wins less, blue when it wins more; deeper further from even.
   // Four steps a side, darker/more saturated further from 50% (in dark mode, further from the dark surface);
@@ -344,54 +345,14 @@ C.matchups = S => {
   const wrBin = v => WR_BINS.filter(t => v >= t).length;
   const sgn = v => `${v >= 0 ? '+' : '−'}${Math.abs(v * 100).toFixed(1)}`;
   const wrRamp = () => ['--d1', '--d2', '--d3', '--d4', '--d5', '--d6', '--d7', '--d8'].map(css);
-  // Phone view: a CO picker, then every opponent with enough decided games, best matchup first, as
-  // rows (portrait, name and tier, a bar from 50%, the win rate, games); thin pairs listed after.
-  function matchList(box, start) {
-    const sub = box.parentElement?.querySelector('.sub');
-    if (sub) sub.textContent = `Each CO's win rate against every other CO with ${D.min_games}+ decided games, best matchup first, from ${fmt(D.wr_n.reduce((t, row, a) => t + row.reduce((u, n, b) => u + (b > a ? n : 0), 0), 0))} decided mirrored 1v1 games, ${range(D.dates)}; mostly high-funds league games. The bar runs from 50%: blue when the CO wins more, orange when less. On a wider screen this is a grid of all 28 COs.`;
-    const pick = h('label', 'mpick', box);
-    h('span', null, pick, 'CO ');
-    const sel = h('select', null, pick);
-    for (const t of groups) {
-      const og = h('optgroup', null, sel); og.label = t === 'untiered' ? 'Untiered' : t;
-      for (let k = 0; k < N; k++) if (grp[k] === t) { const o = h('option', null, og, cos[k]); o.value = idx[k]; }
-    }
-    sel.value = start;
-    const list = h('ol', 'mlist', box), thin = h('p', 'note', box);
-    const render = () => {
-      const a = +sel.value, ramp = wrRamp(), rows = [], few = [];
-      for (const b of idx) {
-        if (b === a) continue;
-        if (D.wr[a][b] == null) { if (D.wr_n[a][b]) few.push(`${D.cos[b]} (${D.wr_n[a][b]})`); continue; }
-        rows.push(b);
-      }
-      rows.sort((x, y) => D.wr[a][y] - D.wr[a][x]);
-      list.replaceChildren();
-      list.setAttribute('aria-label', `${D.cos[a]}'s matchups, best first`);
-      if (!rows.length) h('li', 'mempty', list, `No opponent has ${D.min_games}+ decided games against ${D.cos[a]} yet.`);
-      for (const b of rows) {
-        const w = D.wr[a][b], ci = D.wr_ci?.[a]?.[b], e = D.edge?.[a]?.[b], li = h('li', null, list);
-        const who = h('span', 'mwho', li);
-        { const i = h('img', null, who); i.alt = ''; i.width = i.height = 20; portrait(D.cos[b]).then(src => src ? (i.src = src) : i.remove()); }
-        h('span', null, who, D.cos[b]); h('span', 'mt', who, tierOf.get(D.cos[b]));
-        const bar = h('span', 'mbar', li), f = h('span', null, bar);
-        const d = Math.min(.25, Math.abs(w - .5)) / .25 * 50;   // half the track = 25 points from even
-        f.style.left = (w >= .5 ? 50 : 50 - d) + '%'; f.style.width = d + '%'; f.style.background = ramp[wrBin(w)];
-        h('b', 'num', li, pct(w));
-        h('span', 'mn num', li, `${fmt(D.wr_n[a][b])} games${e != null ? ` · ${sgn(e)} vs ratings` : ''}${ci ? ` · 95% ${pct(ci[0])}–${pct(ci[1])}` : ''}`);
-      }
-      thin.textContent = few.length ? `Under ${D.min_games} decided games (left out): ${few.join(', ')}.` : '';
-    };
-    sel.onchange = render;
-    render();
-  }
   return {
     // Plain title: no single pair has enough games for a robust headline (rule: 1,000+ games, tight interval).
     title: 'CO matchup win rates (1v1)',
     sub: subs.wr,
+    method: `${range(D.dates)}, mostly high-funds league games. Hatched: under ${D.min_games} decided games; grey diagonal: mirror matches. COs grouped by AWBW's current Standard tier list (T0 strongest; ${S.cos.tier_list.source.replace(/^https?:\/\//, '')}, read ${S.cos.tier_list.read}), then by pick share. Hover or tap a cell for its 95% interval, the edge against player ratings, and games played.`,
     draw(box, W, H, fs) {
       const sub = () => box.parentElement?.querySelector('.sub');
-      if (!CARD && W >= 900) {
+      if (!CARD) {
         const tg = h('div', 'toggle', box);
         for (const [m, label] of [['wr', 'Win rate'], ['games', 'Games played']]) {
           const bt = h('button', null, tg, label); bt.type = 'button'; bt.dataset.mode = m;
@@ -399,10 +360,12 @@ C.matchups = S => {
           bt.onclick = () => { tg.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === bt)); if (sub()) sub().textContent = subs[m]; paint(m); };
         }
       }
-      // Phones and tablets: a 28x28 grid can't be read under 900px, so pick a CO and list its matchups, best first.
-      if (!CARD && W < 900) return matchList(box, 0);
-      let wrap = box;
+      // Narrow screens: draw the full grid at its desktop size and scale the whole SVG to the width,
+      // so nothing is squeezed or hidden and pinch-zoom shows it sharp (vector); tap a cell for numbers.
+      let wrap = box, fit = false;
+      if (!CARD && W < 900) { fit = true; W = 900; fs = 13.75; H = Math.min(W, 22 * N) + 90; }
       const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: 'img' }, wrap);
+      if (fit) { svg.setAttribute('width', '100%'); svg.removeAttribute('height'); svg.style.height = 'auto'; h('p', 'note', box, 'Pinch to zoom; tap a cell for its numbers.'); }
       const hatchId = `hatch-${Math.random().toString(36).slice(2, 8)}`;
       const paint = mode => {
         svg.replaceChildren();
@@ -496,7 +459,8 @@ C.strength = S => {
   return {
     // Plain title: no CO has 1,000+ rated games in a tier yet, so no insight headline.
     title: 'CO win rates against player ratings, by tier',
-    sub: `Each CO's win rate minus the win rate its players' ratings predict (Elo formula, both players' ratings), within each league tier: above zero means players win more with this CO than their ratings suggest. Each panel counts only rated games tagged with that tier (both COs legal in it), so a CO can appear in several panels: ${fmt(D.games)} decided mirrored 1v1 games, ${range(D.dates)}; no mirror matches.${D.t0_proxy?.used ? ` T0 games are unrated, so T0 uses each player's rating from their nearest rated game within ${D.t0_proxy.days} days (${fmt(D.t0_proxy.covered)} of ${fmt(D.t0_proxy.games)} T0 games had both).` : ''} Lines: 95% intervals. COs with ${D.min_games}–${D.solid_games - 1} games in a tier are faded; fewer are left out. Games count for a tier only if both COs are allowed in it under AWBW's current Standard tier list (titles are typed freely, and the list in force when older games were played isn't recorded).`,
+    sub: `Win rate minus what both players' ratings predict (Elo), per tier: ${fmt(D.games)} rated, decided mirrored 1v1 games.`,
+    method: `${range(D.dates)}; no mirror matches. A panel counts only games tagged with that tier where both COs are legal in it under AWBW's current Standard list, so a CO can appear in several panels. Lines: 95% intervals. Faded: ${D.min_games}–${D.solid_games - 1} games; fewer are left out.${D.t0_proxy?.used ? ` T0 games are unrated, so T0 uses each player's rating from their nearest rated game within ${D.t0_proxy.days} days (${fmt(D.t0_proxy.covered)} of ${fmt(D.t0_proxy.games)} T0 games had both).` : ''}`,
     draw(box, W, H, fs) {
       const narrow = !CARD && W / T.length < 210, cols = narrow ? 1 : T.length;   // panels under ~210px stack
       const panels = T.map(t => D.rows.filter(r => r.tier === t).sort((a, b) => b.edge - a.edge));
@@ -544,7 +508,8 @@ C.days = S => {
   const D = S.days, a = D.series['1v1'], b = D.series.multi;
   return {
     title: `Half of 1v1 games are over by day ${a.median}; nine in ten by day ${a.p90}`,
-    sub: `Share of games ending on each day. ${fmt(a.games)} archived 1v1 games and ${fmt(b.games)} with 3 or more players, ${range(D.dates)}. The last point holds day ${D.cap} and later.`,
+    sub: `Share of games ending on each day: ${fmt(a.games)} archived 1v1 games and ${fmt(b.games)} with 3+ players.`,
+    method: `${range(D.dates)}. The last point holds day ${D.cap} and later.`,
     draw(box, W, H, fs) {
       const series = [['1v1', css('--s1'), '1v1', a], ['multi', css('--s2'), '3+ players', b]];
       legend(box, series.map(([, c, l]) => [c, l]), 'line');
@@ -576,7 +541,8 @@ C.maps = S => {
   const D = S.maps, rows = D.rows;
   return {
     title: `${rows[0].map} is the most played map, with ${fmt(rows[0].games)} games`,
-    sub: `Games per map, all ${fmt(D.games)} archived games, ${range(D.dates)}.`,
+    sub: `Games per map, all ${fmt(D.games)} archived games.`,
+    method: `${range(D.dates)}.`,
     draw(box, W, H, fs) { hbars(box, W, H, fs, rows.map(r => [r.map, r.games, `${pct(r.games / D.games, 2)} of games`, r.maps_id ? mapUrl(r.maps_id) : null]), v => fmt(v)); },
     table: [['Map', 'Games'], rows.map(r => [r.maps_id ? { text: r.map, href: mapUrl(r.maps_id) } : r.map, fmt(r.games)])],
   };
@@ -616,7 +582,8 @@ C.formats = S => {
   const fogShare = (sum('fog') + sum('hfog')) / n4, hfShare = (sum('hf') + sum('hfog')) / n4;
   return {
     title: `About ${pct(fogShare)} of tagged 1v1 games use fog and ${pct(hfShare)} high funds`,
-    sub: `Share by quarter of 2-player archived games whose title names a format (Live League and Queue, Global League, Z games): ${fmt(D.games)} games, ${range(D.dates)}. The headline uses the last four full quarters. Faded: under ${fmt(D.min_games)} games.`,
+    sub: `Share by quarter of ${fmt(D.games)} 2-player games whose title names a format.`,
+    method: `Formats: Live League and Queue, Global League, Z games. ${range(D.dates)}. The headline uses the last four full quarters. Faded: under ${fmt(D.min_games)} games.`,
     draw(box, W, H, fs) {
       legend(box, cats.map(([, c, l]) => [css(c), l]));
       stackedShare(box, W, H, fs, rows, cats, r => r.quarter.replace('-', ' '), r => r.quarter.endsWith('Q1') ? r.quarter.slice(0, 4) : null, D.min_games, null);
@@ -668,7 +635,8 @@ C.tiers = S => {
   const top = D.tiers.reduce((a, t) => tot[t] > tot[a] ? t : a);
   return {
     title: `${top} is the most played tier, with ${pct(tot[top] / D.games)} of tiered 1v1 games; T0 has ${pct(tot.T0 / D.games, 1)}`,
-    sub: `2-player archived games with a tier in the title ("[T2]", "(T3, fog)"): ${fmt(D.games)} games, ${range(D.dates)}. T0 allows every CO; higher tiers ban the strongest, and a game counts only if both COs are allowed in its tier under AWBW's current Standard list. 2022 (from late August) and 2026 are partial.`,
+    sub: `${fmt(D.games)} 2-player games with a tier in the title, by year.`,
+    method: `${range(D.dates)}; 2022 (from late August) and 2026 are partial. A game counts only if both COs are allowed in its tier under AWBW's current Standard list.`,
     draw(box, W, H, fs) {
       const ramp = ['--o1', '--o2', '--o3', '--o4', '--o5'].map(css);
       legend(box, D.tiers.map((t, i) => [ramp[i], t]));
@@ -708,16 +676,17 @@ C.validity = S => {
   // line for the current checker. Denominator: games compared (couldn't-check and map-edited left out).
   const series = V && V.series.length >= 3
     ? V.series.map(v => ({ label: v.tag, rows: v.rows.filter(r => r.month >= FROM) }))
-    : [{ label: D.checker || 'libaw', rows: D.rows.filter(r => r.month >= FROM).map(r => ({ month: r.month, clean: r.ok, n: r.checked - r.error })) }];
+    : [{ label: D.checker || 'libaw', rows: D.rows.filter(r => r.month >= FROM).map(r => ({ month: r.month, clean: r.ok, n: r.checked - r.error, uncompared: r.error })) }];
   const months = [...new Set(series.flatMap(v => v.rows.map(r => r.month)))].sort();
-  const cur = series[series.length - 1], tot = cur.rows.reduce((a, r) => ({ n: a.n + r.n, ok: a.ok + r.clean }), { n: 0, ok: 0 });
+  const cur = series[series.length - 1], tot = cur.rows.reduce((a, r) => ({ n: a.n + r.n, ok: a.ok + r.clean, u: a.u + (r.uncompared || 0) }), { n: 0, ok: 0, u: 0 });
   const prelim = tot.n < 5000, last = months[months.length - 1];
   const multi = series.length > 1;
   return {
     // Insight headline only once 1,000+ games are compared; otherwise a plain title (the rate is in the caption).
     title: tot.n >= 1000 ? `libaw ${cur.label} replays ${pct(tot.ok / tot.n)} of ${fmt(tot.n)} sampled games cleanly` : `${prelim ? 'Preliminary: ' : ''}libaw replay check by month`,
     links: [['libaw', 'https://github.com/collinjackson/libaw', 'an open-source AWBW rules engine']],
-    sub: `Share of sampled mirrored games that libaw replays with no mismatch, by the month the game ended, ${monthName(FROM)} to ${monthName(last)}${multi ? `, one line per libaw release on the same frozen sample (${V.sample}); newest darkest` : ''}: ${fmt(tot.n)} games compared${multi ? ` by ${cur.label}` : ''}, ${pct(tot.ok / tot.n)} clean. Games libaw couldn't compare and games on since-edited maps are left out of the share. A dip flags an AWBW rule or engine change, or a rule libaw misses from some date. Earlier months, before an apparent AWBW change in how CO powers are recorded, are in the CSV.`,
+    sub: `Share of sampled games libaw replays with no mismatch, by month played: ${pct(tot.ok / tot.n)} of ${fmt(tot.n)} compared${multi ? ` (${cur.label})` : ''}; ${pct(tot.u / (tot.n + tot.u))} couldn't be compared.`,
+    method: `${monthName(FROM)} to ${monthName(last)}${multi ? `; one line per libaw release on the same frozen sample (${V.sample}), newest darkest` : ''}. Games libaw couldn't compare (no comparable turn, or an unreadable file) and games on since-edited maps are left out of the share. Earlier months, before an apparent AWBW change in how CO powers are recorded, are in the CSV.`,
     draw(box, W, H, fs) {
       // Newest version boldest; older ones progressively lighter, in version order.
       const shade = i => multi ? `color-mix(in srgb, ${css('--s1')} ${Math.round(25 + 75 * i / (series.length - 1))}%, ${css('--surface')})` : css('--s1');
@@ -771,6 +740,7 @@ function mount(parent, S, id, W, H, fs) {
   const box = h('div', id === 'first' ? 'box row' : 'box', card);
   c.draw(box, W, H, fs);
   for (const svg of box.querySelectorAll('svg')) svg.setAttribute('aria-label', `${c.title}. ${c.table && !CARD ? 'The numbers are in the table below the chart.' : ''}`.trim());
+  if (c.method && !CARD) { const d = h('details', 'tbl', card); h('summary', null, d, 'How it’s counted'); h('p', 'method', d, c.method); }
   if (c.table) table(card, ...c.table);
   if (!CARD) {
     const dl = h('p', 'dl', card);
