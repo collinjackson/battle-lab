@@ -209,10 +209,52 @@ tr.house td { color: var(--muted); font-style: italic; }
 .armypop button:focus-visible { outline: 2px solid var(--accent, #4c8dff); outline-offset: 2px; }
 .armypop small { color: var(--muted); font-size: 11px; }
 
-/* Pages: Battleground | Bot exhibition. */
+/* The site's navigation (nav.js): wide, a group of links per section (Spectate, Maps, Play, Data);
+   720 px or less, a menu button opening a full-width panel with a heading per section. Pages with
+   their own small nav (the campaign's) keep the plain nav.pages look. */
 nav.pages { display: inline-flex; gap: 2px; background: var(--chip); border-radius: 8px; padding: 2px; }
 nav.pages a { color: var(--muted); text-decoration: none; font-size: 13px; font-weight: 600; padding: 3px 10px; border-radius: 6px; white-space: nowrap; }
 nav.pages a[aria-current="page"] { background: var(--panel); color: var(--ink); box-shadow: 0 1px 2px rgb(0 0 0 / 0.08); }
+header { position: relative; }
+nav.site-nav { background: none; padding: 0; align-items: center; align-self: center; }
+nav.site-nav .nav-toggle { display: none; }
+nav.site-nav .nav-panel { display: flex; gap: 6px; align-items: center; }
+nav.site-nav .nav-sec { display: inline-flex; gap: 2px; background: var(--chip); border-radius: 8px; padding: 2px; }
+nav.site-nav .nav-h { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+nav.site-nav a:hover { color: var(--ink); }
+nav.site-nav a:focus-visible, nav.site-nav .nav-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+@media (min-width: 721px) and (max-width: 1180px) {   /* a laptop or tablet: tighter, so the header stays one row */
+  nav.site-nav .nav-panel { gap: 4px; }
+  nav.site-nav a { padding: 3px 7px; font-size: 12px; }
+}
+@media (min-width: 721px) and (max-width: 960px) {   /* the status dot says the status, the GitHub icon its link */
+  header:has(nav.site-nav) #livetext, header:has(nav.site-nav) .gh .ghtext { display: none; }
+  header:has(nav.site-nav) .live.warn #livetext, header:has(nav.site-nav) .live.bad #livetext { display: inline; }
+  header:has(nav.site-nav) .gh { padding: 3px 5px; }
+}
+@media (min-width: 721px) and (max-width: 900px) {   /* as on a phone: no Stream link or GitHub badge, so the header stays one row */
+  header:has(nav.site-nav) .sub, header:has(nav.site-nav) .gh { display: none; }
+  header:has(nav.site-nav) { gap: 10px; }
+}
+@media (max-width: 720px) {
+  header nav.site-nav { order: -1; flex-shrink: 0; }   /* the menu button first, then the title */
+  nav.site-nav .nav-toggle { display: inline-flex; align-items: center; gap: 6px; max-width: 46vw; min-height: 34px; padding: 4px 10px 4px 8px;
+    font: 600 13px/1.2 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--chip); border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+  nav.site-nav .nav-toggle[aria-expanded="true"] { border-color: var(--muted); }
+  nav.site-nav .nav-toggle svg { flex: none; }
+  nav.site-nav .nav-toggle-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  nav.site-nav .nav-panel { display: none; position: absolute; left: 0; right: 0; top: 100%; z-index: 60; flex-direction: column; align-items: stretch; gap: 0;
+    background: var(--panel); border-bottom: 1px solid var(--line); box-shadow: 0 14px 28px rgb(0 0 0 / .22); padding: 4px 12px 14px;
+    max-height: calc(100vh - 56px); max-height: calc(100dvh - 56px); overflow-y: auto; overscroll-behavior: contain; }
+  nav.site-nav.open .nav-panel { display: flex; }
+  nav.site-nav .nav-sec { display: flex; flex-direction: column; background: none; padding: 0; border-radius: 0; gap: 2px; }
+  nav.site-nav .nav-sec + .nav-sec { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 4px; }
+  nav.site-nav .nav-h { position: static; width: auto; height: auto; overflow: visible; clip-path: none; display: block; padding: 8px 12px 2px;
+    color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+  nav.site-nav a { display: block; padding: 10px 12px; font-size: 16px; color: var(--ink); border-radius: 8px; }
+  nav.site-nav a:hover { background: var(--chip); }
+  nav.site-nav a[aria-current="page"] { background: var(--chip); box-shadow: inset 3px 0 0 var(--accent); }
+}
 
 /* The exhibition page: compact seats by team in a fixed-height scroll area (it follows the seat
    to move), then the commentary and the leaderboard. */
@@ -286,7 +328,7 @@ nav.pages a[aria-current="page"] { background: var(--panel); color: var(--ink); 
 #xlb td.brain .verified, #xlb td.brain .unranked, #xlbut td.brain .verified, #xlbut td.brain .unranked { display: block; width: fit-content; margin-top: 1px; }
 @media (max-width: 900px) { #xpanes { flex: none; height: max(520px, 78vh); } .seats { max-height: 40vh; } }
 @media (max-width: 520px) {
-  nav.pages a { padding: 3px 7px; font-size: 12px; } .seat .stats { font-size: 11px; }
+  nav.pages:not(.site-nav) a { padding: 3px 7px; font-size: 12px; } .seat .stats { font-size: 11px; }
   header:has(nav.pages) h1 { font-size: 16px; white-space: nowrap; }
   header:has(nav.pages) .gh { display: none; }   /* no room on a phone */
 }
@@ -295,15 +337,14 @@ nav.pages a[aria-current="page"] { background: var(--panel); color: var(--ink); 
 @media (max-width: 430px) {
   header { padding: 10px 10px; gap: 6px; }
   header .controls { gap: 4px; }
-  nav.pages a { padding: 3px 5px; }
-  nav.pages a > span[aria-hidden] { display: none; }   /* the Arena's 🤖 */
+  nav.pages:not(.site-nav) a { padding: 3px 5px; }
   header:has(nav.pages) h1 { font-size: 15px; }
 }
 /* Narrower than the header (360 and 390 px): the title steps aside (still read out), as on the
    Campaign page, so the pages, the status dot, the speaker and the gear fit with no sideways scroll
    (they ran up to 73 px past a 360 px screen, and the page zoomed out to fit). */
 @media (max-width: 413px) {
-  header:has(nav.pages) h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  header:has(nav.pages):has(.controls) h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
 #arena-link { color: var(--muted); font-size: 12px; margin: 4px 0 8px; }
 #arena-link a { color: inherit; }
@@ -661,7 +702,7 @@ html.stream.vertical .sx-line p { margin: 2px 0 0; font-size: 15px; line-height:
 /* A phone's header: the page links give way (and scroll sideways) before the buttons do, so the
    vote buttons beside the speaker never push the settings off the screen. */
 @media (max-width: 560px) {
-  header nav.pages { min-width: 0; flex-shrink: 1; overflow-x: auto; scrollbar-width: none; }
-  header nav.pages::-webkit-scrollbar { display: none; }
+  header nav.pages:not(.site-nav) { min-width: 0; flex-shrink: 1; overflow-x: auto; scrollbar-width: none; }
+  header nav.pages:not(.site-nav)::-webkit-scrollbar { display: none; }
   header .controls { flex-shrink: 0; }
 }
