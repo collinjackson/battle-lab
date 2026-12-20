@@ -159,7 +159,7 @@ async function bots(me) {
   const whyHouse = (b) => {
     const f = new FormData(form), r = b.rules || {};
     if (f.get('fog') === 'on' && !r.fog) return 'no fog';
-    if (!r.funds && Number(f.get('funds')) !== 1000) return 'standard funds only';
+    if (!r.funds && Number(document.querySelector('select[name=funds]')?.value || 1000) !== 1000) return 'standard funds only';
     if (!r.units && unitsChanged()) return 'default units only';
     return '';
   };
@@ -167,7 +167,8 @@ async function bots(me) {
     const f = new FormData(form), r = b.rules;
     if (b.up === false) return 'offline';
     if (f.get('fog') === 'on' && !r.fog) return 'no fog';
-    if (!r.funds.includes(Number(f.get('funds')))) return `funds ${r.funds.map(num).join('/')}`;
+    // The select itself: a signed-out form is disabled, and FormData skips disabled fields.
+    if (!r.funds.includes(Number(document.querySelector('select[name=funds]')?.value || 1000))) return `funds ${r.funds.map(num).join('/')}`;
     if (r.cos && ![f.get('co1'), f.get('co2')].every((c) => r.cos.includes(c))) return 'other COs';
     if (MAP_SIZE && (Math.max(...MAP_SIZE) > r.max_side || MAP_SIZE[0] * MAP_SIZE[1] > r.max_area)) return `maps up to ${r.max_side} a side`;
     return '';
@@ -181,9 +182,9 @@ async function bots(me) {
     // Two different outside bots can't meet yet: with one picked on the other seat, the rest are off.
     const outside = list.map((b) => {
       const w = why(b) || (other && list.some((x) => x.name === other) && other !== b.name ? 'one outside bot a set' : '');
-      return el('option', { value: b.name, disabled: !!w, textContent: `${b.name} by ${b.author}${w ? ` (${w})` : ''}` });
+      return el('option', { value: b.name, disabled: !!w, textContent: `${b.awbw || b.name} by ${b.author}${w ? ` (${w})` : ''}` });
     });
-    const soon = SOON.map((n) => el('option', { value: `soon:${n}`, disabled: true, textContent: `${n} (coming soon)` }));
+    const soon = SOON.filter((n) => !list.some((b) => b.awbw === n)).map((n) => el('option', { value: `soon:${n}`, disabled: true, textContent: `${n} (coming soon)` }));
     return [...house, el('optgroup', { label: 'Outside bots' }, ...outside, ...soon)];
   };
   const usable = (v) => HOUSE.some((b) => b.id === v && !whyHouse(b)) || list.some((b) => b.name === v && !why(b));
@@ -196,7 +197,7 @@ async function bots(me) {
     const note = (v) => {
       const h = HOUSE.find((x) => x.id === v), b = list.find((x) => x.name === v);
       return h ? []
-        : b ? [`${b.name} by ${b.author} · ${num(b.games)} playtest game${b.games === 1 ? '' : 's'}`,
+        : b ? [`${b.awbw || b.name} by ${b.author} · ${num(b.games)} playtest game${b.games === 1 ? '' : 's'}`,
           b.link ? ' · ' : '', b.link ? el('a', { href: b.link, target: '_blank', rel: 'noopener', textContent: 'about ↗' }) : ''] : [];
     };
     const [a, b] = pickedBots();
