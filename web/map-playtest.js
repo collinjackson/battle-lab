@@ -201,7 +201,7 @@ function render(p) {
   const done = p.slots.filter((s) => s.state === 'done').length;
   const st = el('div', { className: 'card status' });
   if (p.status === 'queued') st.append(el('span', { className: 'pill', textContent: 'Queued' }), p.queue_place ? `Number ${p.queue_place} in line.` : '');
-  else if (p.status === 'running') st.append(el('span', { className: 'pill running', textContent: 'Playing' }), `${done} of ${p.games} games done.`);
+  else if (p.status === 'running') { st.classList.add('provisional'); st.append(el('span', { className: 'pill running', textContent: 'Playing' }), `${done} of ${p.games} games done${done ? '; the numbers below will change as the rest finish' : ''}.`); }
   else if (p.status === 'done') st.append(el('span', { className: 'pill', textContent: 'Finished' }), `${done} of ${p.games} games${p.finished ? `, ${when(p.finished)}` : ''}.`);
   else if (p.status === 'cancelled') st.append(el('span', { className: 'pill', textContent: 'Cancelled' }), `${done} of ${p.games} games played.`);
   else st.append(el('span', { className: 'pill', textContent: 'Failed' }), p.error || 'The games couldn’t be played.');
@@ -216,8 +216,6 @@ function render(p) {
   if (r) {
     const w1 = r.wins['1'], w2 = r.wins['2'], dr = r.wins.draw;
     const partial = p.status === 'running' || p.status === 'queued';
-    if (partial) parts.push(el('p', { className: 'provisional' }, el('span', { className: 'dot-live' }),
-      `So far: ${r.games} of ${p.games} games. These numbers will change as the rest finish.`));
     parts.push(el('div', { className: partial ? 'stats provisional-box' : 'stats' },
       el('div', { className: 'stat' }, el('div', { className: 'k', textContent: 'Wins' }),
         el('div', { className: 'v wins' }, el('div', { textContent: `${names[0]}: ${w1}` }), el('div', { textContent: `${names[1]}: ${w2}` })),
