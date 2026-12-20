@@ -646,3 +646,22 @@ html.stream.vertical .sx-note { -webkit-line-clamp: 3; }
 html.stream.vertical .sx-line:not([hidden]) { display: block; border-left: 4px solid var(--army, var(--accent)); flex: none; }
 html.stream.vertical .sx-line small { display: block; color: var(--muted); font-size: 12px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; }
 html.stream.vertical .sx-line p { margin: 2px 0 0; font-size: 15px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* Hot or not on the Endless track playing (controls.js trackVotes). */
+.vote { display: inline-flex; gap: 4px; align-items: center; }
+.vote[hidden] { display: none; }
+#vote-name { font-size: 12px; color: var(--muted); white-space: nowrap; max-width: 12em; overflow: hidden; text-overflow: ellipsis; margin-right: 2px; }
+.vote .icon { font-size: 14px; line-height: 1; filter: grayscale(1); opacity: .6; }
+.vote .icon:hover, .vote .icon[aria-pressed="true"] { filter: none; opacity: 1; }
+.vote .icon[aria-pressed="true"] { border-color: var(--accent); }
+.votes ol { margin: 4px 0 8px; padding-left: 22px; font-size: 13px; }
+.votes li.mine { font-weight: 600; }
+.votes .n { color: var(--muted); white-space: nowrap; }
+@media (max-width: 560px) { #vote-name { display: none; } }
+/* A phone's header: the page links give way (and scroll sideways) before the buttons do, so the
+   vote buttons beside the speaker never push the settings off the screen. */
+@media (max-width: 560px) {
+  header nav.pages { min-width: 0; flex-shrink: 1; overflow-x: auto; scrollbar-width: none; }
+  header nav.pages::-webkit-scrollbar { display: none; }
+  header .controls { flex-shrink: 0; }
+}

@@ -105,6 +105,7 @@ import suggest  # noqa: E402
 import lobby  # noqa: E402
 import hosted_bot  # noqa: E402
 import campaign_stats  # noqa: E402
+import track_votes  # noqa: E402
 import analytics  # noqa: E402
 import campaign_board  # noqa: E402
 import fog_view  # noqa: E402
@@ -953,6 +954,26 @@ async def practice_count(r):
     return web.Response(status=204 if ok else 400)
 
 
+async def music_vote(r):
+    """A vote on an Endless track (server/track_votes.py): the track's tally and this vote."""
+    if (r.content_length or 0) > track_votes.MAX_BODY:
+        return web.Response(status=413)
+    body = await r.content.read(track_votes.MAX_BODY + 1)
+    got = r.app["votes"].vote(body.decode("utf-8", "replace"))
+    return json_resp(got) if got else web.Response(status=400)
+
+
+async def music_votes_json(r):
+    """Every Endless track's votes, best first; with ?voter=, that browser's own votes too."""
+    v = r.app["votes"]
+    rows = v.tally()
+    voter = r.query.get("voter")
+    if voter:
+        for row in rows:
+            row["mine"] = v.mine(voter, row["track"])
+    return json_resp({"tracks": rows}, headers={"Cache-Control": "no-store" if voter else "public, max-age=10"})
+
+
 async def analytics_visit(r):
     """One page's anonymous visit beacon (server/analytics.py). Always 204 to the page."""
     if (r.content_length or 0) > analytics.MAX_BODY:
@@ -1298,6 +1319,7 @@ async def start_stats(app):
             await asyncio.sleep(campaign_stats.FLUSH_S)
             await asyncio.get_running_loop().run_in_executor(None, app["cstats"].flush)
             await asyncio.get_running_loop().run_in_executor(None, app["analytics"].flush)
+            await asyncio.get_running_loop().run_in_executor(None, app["votes"].flush)
     app["stats_task"] = asyncio.create_task(loop())
     tw_id, tw_secret = os.environ.get("TWITCH_CLIENT_ID"), os.environ.get("TWITCH_CLIENT_SECRET")
     app["twitch_task"] = None
@@ -1596,7 +1618,7 @@ async def config_js(r):
 async def cors(request, handler):
     """The page is served from elsewhere (Vercel): let it read the board and the season."""
     resp = await handler(request)
-    if request.path.endswith(".json") or request.path == "/health" or request.path.startswith(("/practice/bot/", "/practice/count", "/stream-mode", "/stream-picks", "/campaign/run", "/analytics/", "/market/v1/", "/market/preview/v1/", "/market/agent/")):
+    if request.path.endswith(".json") or request.path == "/health" or request.path.startswith(("/practice/bot/", "/practice/count", "/stream-mode", "/stream-picks", "/campaign/run", "/analytics/", "/music/vote", "/market/v1/", "/market/preview/v1/", "/market/agent/")):
         resp.headers["Access-Control-Allow-Origin"] = "*"
         if request.method == "OPTIONS":
             resp.headers["Access-Control-Allow-Methods"] = "POST, GET, DELETE, OPTIONS"
@@ -1690,6 +1712,11 @@ def make_app(store=None, background=True):
     app["cstats"] = campaign_stats.CampaignStats(app["hub"].store, log=log)
     app.router.add_post("/practice/count", practice_count)
     app.router.add_route("OPTIONS", "/practice/count", lambda r: web.Response(status=204))
+    endless = {f.stem for f in (ROOT / "web" / "music" / "cc0").glob("endless-*.mp3")} or None
+    app["votes"] = track_votes.TrackVotes(app["hub"].store, tracks=endless, log=log)
+    app.router.add_post("/music/vote", music_vote)
+    app.router.add_route("OPTIONS", "/music/vote", lambda r: web.Response(status=204))
+    app.router.add_get("/music/votes.json", music_votes_json)
     app["analytics"] = analytics.Analytics(app["hub"].store, log=log)
     app["background_on"] = background
     app.router.add_post("/analytics/visit", analytics_visit)

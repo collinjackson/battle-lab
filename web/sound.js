@@ -142,6 +142,7 @@ export class Sound {
     this.recent = new Map();   // effect name -> when it last started (play: no pile-ups)
     this.stats = { played: 0, failed: 0 };   // for checking from the console / tests
     this.resume = null;   // {url, file, t}: where a theme was when the page went away (a reload)
+    this.onTrack = () => {};   // (file | null): a theme's file started playing, or the music stopped
     this.onBlocked = () => {};   // (blocked: boolean) the browser is holding sound back until a click
   }
 
@@ -161,6 +162,7 @@ export class Sound {
   off() {
     this.enabled = false;
     this.track?.pause();
+    this.onTrack(null);
     this.stopAll();
   }
 
@@ -240,6 +242,7 @@ export class Sound {
     go();
     if (old) { old.pause(); old.removeAttribute('src'); old.load(); }   // release its player
     this.track = a;
+    this.onTrack(file);
   }
 
   /** Seconds left in the theme's first play (0 once it has played through, or if unknown). */
