@@ -1,4 +1,7 @@
 tier,co,rated_games,wins,win_rate,expected_from_ratings,edge_vs_ratings,ci95_half_width
+T0,Colin,91,34,0.3736,0.4556,-0.0819,0.0994
+T0,Hachi,100,70,0.7,0.5303,0.1697,0.0898
+T0,Kanbei,65,34,0.5231,0.5023,0.0208,0.1214
 T1,Andy,70,16,0.2286,0.4366,-0.208,0.0984
 T1,Drake,118,55,0.4661,0.49,-0.0238,0.09
 T1,Eagle,907,550,0.6064,0.5414,0.065,0.0318

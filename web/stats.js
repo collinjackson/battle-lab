@@ -257,7 +257,7 @@ C.first = S => {
         for (const v of [r.lo, r.hi]) s('line', { x1: cx - 5, x2: cx + 5, y1: y(v), y2: y(v), stroke: css('--s1'), 'stroke-width': 2 }, g);
         s('circle', { cx, cy: y(r.rate), r: CARD ? 8 : 5, fill: css('--s1'), stroke: css('--surface'), 'stroke-width': 2 }, g);
         // Values beside the dots on desktop and cards only; phones get them on tap and in the table.
-        if ((CARD || W >= 700) && band > fs * 4) text(g, cx + (CARD ? 14 : 10), y(r.rate) + fs * .33, pct(r.rate, 1), { 'text-anchor': 'start', 'font-size': fs * .9, fill: css('--ink'), class: 'num' });
+        if ((CARD || W >= 900) && band > fs * 4) text(g, cx + (CARD ? 14 : 10), y(r.rate) + fs * .33, pct(r.rate, 1), { 'text-anchor': 'start', 'font-size': fs * .9, fill: css('--ink'), class: 'num' });
         text(g, cx, H - fs * .8, band < fs * 3.6 ? `’${String(r.year).slice(2)}` : r.year, { 'text-anchor': 'middle', 'font-size': fs, fill: css('--ink-2') });
         const hit = s('rect', { x: cx - band / 2, y: m.t, width: band, height: ph, fill: 'transparent' }, g);
         hover(hit, ev => showTip(ev, r.year, [[css('--s1'), pct(r.rate, 1), `first player wins (${pct(r.lo, 1)}–${pct(r.hi, 1)})`], [null, fmt(r.games), 'games']]));
@@ -327,21 +327,9 @@ C.matchups = S => {
   const pool = D.cos.map((_, i) => i);
   const idx = groups.flatMap(t => pool.filter(i => tierOf.get(D.cos[i]) === t));
   const N = idx.length, cos = idx.map(i => D.cos[i]), grp = cos.map(c => tierOf.get(c));
-  // The most one-sided matchup with enough decided games, for the title.
-  // Headline: the biggest upset, a CO beating one from a stronger tier (widest tier gap first, then
-  // win rate) with enough decided games; T0 beating T4 would be no news.
-  const TI = c => T.indexOf(tierOf.get(c));
-  const HOLD = new Set();   // COs kept out of the headline (none)
-  let best = null, bestKey = null;
-  for (let a = 0; a < D.cos.length; a++) for (let b = 0; b < D.cos.length; b++) {
-    const w = D.wr[a][b], gap = TI(D.cos[a]) - TI(D.cos[b]);
-    if (w == null || w <= .5 || gap <= 0 || TI(D.cos[b]) < 0 || HOLD.has(D.cos[a]) || HOLD.has(D.cos[b])) continue;
-    const k = gap * 10 + w;
-    if (bestKey == null || k > bestKey) { best = [a, b]; bestKey = k; }
-  }
   const tierNote = `COs grouped by AWBW's current Standard tier list (T0 strongest; ${S.cos.tier_list.source.replace(/^https?:\/\//, '')}, read ${S.cos.tier_list.read}), by pick share within a tier.`;
   const subs = {
-    wr: `Row CO's win rate against the column CO in ${fmt(D.wr_n.reduce((t, row, a) => t + row.reduce((u, n, b) => u + (b > a ? n : 0), 0), 0))} decided mirrored 1v1 games (no mirror matches), ${range(D.dates)}; blue when the row CO wins more than half, orange when less, deeper further from even; hatched cells have under ${D.min_games} decided games; the grey diagonal is mirror matches. Mostly high-funds league games. ${tierNote}` +
+    wr: `Row CO's win rate against the column CO in all ${fmt(D.wr_n.reduce((t, row, a) => t + row.reduce((u, n, b) => u + (b > a ? n : 0), 0), 0))} decided mirrored 1v1 games, any tier or none (no mirror matches), ${range(D.dates)}; blue when the row CO wins more than half, orange when less, deeper further from even; hatched cells have under ${D.min_games} decided games; the grey diagonal is mirror matches. Mostly high-funds league games. ${tierNote}` +
       (CARD ? '' : ' Hover or tap for the 95% interval, the edge against player ratings and the games played.'),
     games: `Games for each pair of COs in ${fmt(D.games)} archived 1v1 games, ${range(D.dates)}; the diagonal is mirror matches, color on a log scale. ${tierNote}`,
   };
@@ -395,15 +383,12 @@ C.matchups = S => {
     render();
   }
   return {
-    title: best ? (([a, b]) => {
-      const e = D.edge?.[a]?.[b];
-      return `Upset: ${D.cos[a]} (${tierOf.get(D.cos[a])}) wins ${pct(D.wr[a][b])} of ${fmt(D.wr_n[a][b])} games against ${D.cos[b]} (${tierOf.get(D.cos[b])})` +
-        (e != null && e > 0 ? `, ${Math.round(e * 100)} points over ratings` : '');
-    })(best) : 'CO matchups in 1v1',
+    // Plain title: no single pair has enough games for a robust headline (rule: 1,000+ games, tight interval).
+    title: 'CO matchup win rates (1v1)',
     sub: subs.wr,
     draw(box, W, H, fs) {
       const sub = () => box.parentElement?.querySelector('.sub');
-      if (!CARD && W >= 600) {
+      if (!CARD && W >= 900) {
         const tg = h('div', 'toggle', box);
         for (const [m, label] of [['wr', 'Win rate'], ['games', 'Games played']]) {
           const bt = h('button', null, tg, label); bt.type = 'button'; bt.dataset.mode = m;
@@ -411,8 +396,8 @@ C.matchups = S => {
           bt.onclick = () => { tg.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === bt)); if (sub()) sub().textContent = subs[m]; paint(m); };
         }
       }
-      // Phones: a 28x28 grid can't be read at this width, so pick a CO and list its matchups, best first.
-      if (!CARD && W < 600) return matchList(box, best ? best[0] : 0);
+      // Phones and tablets: a 28x28 grid can't be read under 900px, so pick a CO and list its matchups, best first.
+      if (!CARD && W < 900) return matchList(box, 0);
       let wrap = box;
       const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: 'img' }, wrap);
       const hatchId = `hatch-${Math.random().toString(36).slice(2, 8)}`;
@@ -505,14 +490,12 @@ C.strength = S => {
   if (!D || !D.rows.length) return null;
   const T = D.tiers.filter(t => D.rows.some(r => r.tier === t));
   const pp = v => `${v >= 0 ? '+' : '−'}${Math.abs(v * 100).toFixed(1)}`;
-  // Headline from well-measured COs only (500+ games in the tier), so a thin panel can't set it.
-  const big = D.rows.filter(r => r.games >= 500).length ? D.rows.filter(r => r.games >= 500) : D.rows;
-  const top = big.reduce((a, r) => r.edge > a.edge ? r : a), low = big.reduce((a, r) => r.edge < a.edge ? r : a);
   return {
-    title: `Against player ratings, ${top.co} in ${top.tier} wins ${Math.abs(top.edge * 100).toFixed(0)} points more often than expected, and ${low.co} in ${low.tier} ${Math.abs(low.edge * 100).toFixed(0)} points less`,
-    sub: `Each CO's win rate minus the win rate its players' ratings predict (Elo formula, both players' ratings), within each league tier: above zero means players win more with this CO than their ratings suggest. ${fmt(D.games)} decided mirrored 1v1 games with a tier in the title and both players rated, ${range(D.dates)}; no mirror matches. Lines: 95% intervals. COs with ${D.min_games}–${D.solid_games - 1} games in a tier are faded; fewer are left out. Games count for a tier only if both COs are allowed in it under AWBW's current Standard tier list (titles are typed freely, and the list in force when older games were played isn't recorded).`,
+    // Plain title: no CO has 1,000+ rated games in a tier yet, so no insight headline.
+    title: 'CO win rates against player ratings, by tier',
+    sub: `Each CO's win rate minus the win rate its players' ratings predict (Elo formula, both players' ratings), within each league tier: above zero means players win more with this CO than their ratings suggest. Each panel counts only rated games tagged with that tier (both COs legal in it), so a CO can appear in several panels: ${fmt(D.games)} decided mirrored 1v1 games, ${range(D.dates)}; no mirror matches.${D.t0_proxy?.used ? ` T0 games are unrated, so T0 uses each player's rating from their nearest rated game within ${D.t0_proxy.days} days (${fmt(D.t0_proxy.covered)} of ${fmt(D.t0_proxy.games)} T0 games had both).` : ''} Lines: 95% intervals. COs with ${D.min_games}–${D.solid_games - 1} games in a tier are faded; fewer are left out. Games count for a tier only if both COs are allowed in it under AWBW's current Standard tier list (titles are typed freely, and the list in force when older games were played isn't recorded).`,
     draw(box, W, H, fs) {
-      const narrow = !CARD && W < 700, cols = narrow ? 1 : T.length;
+      const narrow = !CARD && W / T.length < 210, cols = narrow ? 1 : T.length;   // panels under ~210px stack
       const panels = T.map(t => D.rows.filter(r => r.tier === t).sort((a, b) => b.edge - a.edge));
       const nmax = Math.max(...panels.map(p => p.length)), rowH = narrow ? fs * 1.9 : Math.min(fs * 2, (H - fs * 4) / nmax);
       const ext = Math.max(...D.rows.map(r => Math.abs(r.edge) + r.ci)), lim = Math.ceil(ext * 20) / 20;
@@ -526,7 +509,7 @@ C.strength = S => {
         const p = panels[ti], x0 = narrow ? 0 : ti * (pwid + gap), y0 = narrow ? yOff : 0, xb = x0 + lab;
         const xs = v => xb + (v + lim) / (2 * lim) * plotW, top = y0 + fs * 2.2, bot = top + rowH * p.length;
         const n = p.reduce((a, r) => a + r.games, 0);
-        text(g, x0, y0 + fs * 1.1, `${t} · ${compact(n)} CO-games`, { 'font-size': fs, 'font-weight': 600, fill: css('--ink') });
+        text(g, x0, y0 + fs * 1.1, `${t} · ${compact(n)} CO-games${t === 'T0' ? ' (proxy)' : ''}`, { 'font-size': fs, 'font-weight': 600, fill: css('--ink') });
         for (const v of [-lim, -lim / 2, 0, lim / 2, lim]) {
           s('line', { x1: xs(v), x2: xs(v), y1: top, y2: bot, stroke: v === 0 ? css('--ink-2') : css('--grid'), 'stroke-width': v === 0 ? 1.2 : 1 }, g);
           text(g, xs(v), bot + fs * 1.1, v === 0 ? '0' : `${v > 0 ? '+' : '−'}${Math.round(Math.abs(v) * 100)}`, { 'text-anchor': 'middle', 'font-size': fs * .8, fill: css('--ink-2'), class: 'num' });
@@ -723,9 +706,10 @@ C.validity = S => {
   const prelim = D.games < 5000, last = rows[rows.length - 1].month;
   const cats = [['ok', '--s1', 'Replays cleanly'], ['defect', '--s2', 'Mismatch: likely old-replay defect (ammo, Pipe Seams)'], ['mismatch', '--s3', 'Mismatch: other'], ['error', '--s4', 'Couldn’t check (unreadable or no comparable turn)']];
   return {
-    title: `${prelim ? 'Preliminary: ' : ''}libaw replays ${pct(tot.ok / tot.n)} of ${fmt(tot.n)} ${prelim ? 'sampled' : 'checked'} games cleanly`,
+    // Insight headline only once 1,000+ games are checked; a sample stays a plain title (the rate is in the caption).
+    title: tot.n >= 1000 ? `libaw replays ${pct(tot.ok / tot.n)} of ${fmt(tot.n)} checked games cleanly` : `${prelim ? 'Preliminary: ' : ''}libaw replay check by month`,
     links: [['libaw', 'https://github.com/collinjackson/libaw', 'an open-source AWBW rules engine']],
-    sub: `libaw replay check by the month the game ended, ${monthName(FROM)} to ${monthName(last)}${prelim ? `, preliminary: ${fmt(tot.n)} mirrored games sampled (about ${Math.round(tot.n / rows.length)} a month)` : `: ${fmt(tot.n)} checked mirrored games`}. A jump flags an AWBW rule or engine change, or a rule libaw misses from some date.${rows.some(r => r.checked < D.min_games) ? ` Faded months: under ${D.min_games} checked.` : ''} Earlier months, before an apparent AWBW change in how CO powers are recorded, are in the CSV.`,
+    sub: `libaw replay check by the month the game ended, ${monthName(FROM)} to ${monthName(last)}${prelim ? `, preliminary: ${fmt(tot.n)} mirrored games sampled (about ${Math.round(tot.n / rows.length)} a month)` : `: ${fmt(tot.n)} checked mirrored games`}; ${pct(tot.ok / tot.n)} replay with no mismatch. A jump flags an AWBW rule or engine change, or a rule libaw misses from some date.${rows.some(r => r.checked < D.min_games) ? ` Faded months: under ${D.min_games} checked.` : ''} Earlier months, before an apparent AWBW change in how CO powers are recorded, are in the CSV.`,
     draw(box, W, H, fs) {
       legend(box, cats.map(([, c, l]) => [css(c), l]));
       stackedShare(box, W, H, fs, rows, cats, r => monthName(r.month), r => r.month.endsWith('-01') ? r.month.slice(0, 4) : null, D.min_games, 'Checked games per month',
@@ -792,7 +776,7 @@ async function main() {
   const draw = () => {
     root.replaceChildren();
     const W = Math.min(root.clientWidth, 1100) - 34;
-    for (const id of ORDER) mount(root, S, id, W, id === 'co_tiers' ? 420 : id === 'strength' ? 440 : id === 'cos' ? 17 * S.cos.rows.length + 60 : id === 'matchups' ? Math.min(W, 22 * S.matchups.cos.length) + 90 : id === 'first' ? 300 : Math.max(240, W * .34), W < 520 ? 13.75 : 12.5);
+    for (const id of ORDER) mount(root, S, id, W, id === 'co_tiers' ? 420 : id === 'strength' ? 440 : id === 'cos' ? 17 * S.cos.rows.length + 60 : id === 'matchups' ? Math.min(W, 22 * S.matchups.cos.length) + 90 : id === 'first' ? 300 : Math.max(240, W * .34), 13.75);   // smallest labels (0.8 of this) stay at 11px or more
   };
   draw();
   // Redraw only when the width changes: phones fire resize as the toolbar hides on scroll, and a
