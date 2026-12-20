@@ -163,7 +163,7 @@ C.monthly = S => {
 function crosshair(svg, g, rows, x, m, ph, content) {
   const line = s('line', { y1: m.t, y2: m.t + ph, stroke: css('--axis'), 'stroke-width': 1, visibility: 'hidden' }, g);
   const hit = s('rect', { x: m.l, y: m.t, width: x(rows.length - 1) - m.l, height: ph, fill: 'transparent' }, svg);
-  hit.addEventListener('pointermove', ev => {
+  const show = ev => {
     const p = svg.createSVGPoint(); p.x = ev.clientX; p.y = ev.clientY;
     const lx = p.matrixTransform(svg.getScreenCTM().inverse()).x;
     let best = 0;
@@ -171,8 +171,11 @@ function crosshair(svg, g, rows, x, m, ph, content) {
     line.setAttribute('x1', x(best)); line.setAttribute('x2', x(best)); line.setAttribute('visibility', 'visible');
     const [t, r] = content(rows[best]);
     showTip(ev, t, r);
-  });
-  hit.addEventListener('pointerleave', () => { line.setAttribute('visibility', 'hidden'); hideTip(); });
+  };
+  // Mouse: follows the pointer; touch: a tap picks the nearest point (a tap elsewhere hides the tip).
+  hit.addEventListener('pointermove', ev => { if (ev.pointerType !== 'touch') show(ev); });
+  hit.addEventListener('click', ev => { ev.stopPropagation(); show(ev); });
+  hit.addEventListener('pointerleave', ev => { if (ev.pointerType !== 'touch') { line.setAttribute('visibility', 'hidden'); hideTip(); } });
 }
 
 C.cos = S => {
@@ -696,27 +699,54 @@ C.tiers = S => {
 };
 
 C.validity = S => {
-  const D = S.validity;
+  const D = S.validity, V = S.validity_versions;
   if (!D || !D.rows.length) return null;
   // From Aug 2024 only: earlier months mismatch on CO powers, apparently a change in how AWBW
   // recorded them. They stay in the CSV.
   const FROM = '2024-08';
-  const rows = D.rows.filter(r => r.month >= FROM);
-  const tot = rows.reduce((a, r) => ({ n: a.n + r.checked, ok: a.ok + r.ok }), { n: 0, ok: 0 });
-  const prelim = D.games < 5000, last = rows[rows.length - 1].month;
-  const cats = [['ok', '--s1', 'Replays cleanly'], ['defect', '--s2', 'Mismatch: likely old-replay defect (ammo, Pipe Seams)'], ['mismatch', '--s3', 'Mismatch: other'], ['error', '--s4', 'Couldn’t check (unreadable or no comparable turn)']];
+  // One line per libaw version on the same frozen sample once 3+ versions are scored; until then one
+  // line for the current checker. Denominator: games compared (couldn't-check and map-edited left out).
+  const series = V && V.series.length >= 3
+    ? V.series.map(v => ({ label: v.tag, rows: v.rows.filter(r => r.month >= FROM) }))
+    : [{ label: D.checker || 'libaw', rows: D.rows.filter(r => r.month >= FROM).map(r => ({ month: r.month, clean: r.ok, n: r.checked - r.error })) }];
+  const months = [...new Set(series.flatMap(v => v.rows.map(r => r.month)))].sort();
+  const cur = series[series.length - 1], tot = cur.rows.reduce((a, r) => ({ n: a.n + r.n, ok: a.ok + r.clean }), { n: 0, ok: 0 });
+  const prelim = tot.n < 5000, last = months[months.length - 1];
+  const multi = series.length > 1;
   return {
-    // Insight headline only once 1,000+ games are checked; a sample stays a plain title (the rate is in the caption).
-    title: tot.n >= 1000 ? `libaw replays ${pct(tot.ok / tot.n)} of ${fmt(tot.n)} checked games cleanly` : `${prelim ? 'Preliminary: ' : ''}libaw replay check by month`,
+    // Insight headline only once 1,000+ games are compared; otherwise a plain title (the rate is in the caption).
+    title: tot.n >= 1000 ? `libaw ${cur.label} replays ${pct(tot.ok / tot.n)} of ${fmt(tot.n)} sampled games cleanly` : `${prelim ? 'Preliminary: ' : ''}libaw replay check by month`,
     links: [['libaw', 'https://github.com/collinjackson/libaw', 'an open-source AWBW rules engine']],
-    sub: `libaw replay check by the month the game ended, ${monthName(FROM)} to ${monthName(last)}${prelim ? `, preliminary: ${fmt(tot.n)} mirrored games sampled (about ${Math.round(tot.n / rows.length)} a month)` : `: ${fmt(tot.n)} checked mirrored games`}; ${pct(tot.ok / tot.n)} replay with no mismatch. A jump flags an AWBW rule or engine change, or a rule libaw misses from some date.${rows.some(r => r.checked < D.min_games) ? ` Faded months: under ${D.min_games} checked.` : ''} Earlier months, before an apparent AWBW change in how CO powers are recorded, are in the CSV.`,
+    sub: `Share of sampled mirrored games that libaw replays with no mismatch, by the month the game ended, ${monthName(FROM)} to ${monthName(last)}${multi ? `, one line per libaw release on the same frozen sample (${V.sample}); newest darkest` : ''}: ${fmt(tot.n)} games compared${multi ? ` by ${cur.label}` : ''}, ${pct(tot.ok / tot.n)} clean. Games libaw couldn't compare and games on since-edited maps are left out of the share. A dip flags an AWBW rule or engine change, or a rule libaw misses from some date. Earlier months, before an apparent AWBW change in how CO powers are recorded, are in the CSV.`,
     draw(box, W, H, fs) {
-      legend(box, cats.map(([, c, l]) => [css(c), l]));
-      stackedShare(box, W, H, fs, rows, cats, r => monthName(r.month), r => r.month.endsWith('-01') ? r.month.slice(0, 4) : null, D.min_games, 'Checked games per month',
-        r => r.top.length ? [[null, r.top.map(([k, n]) => `${k} ${n}`).join(', '), 'top mismatches']] : []);
+      // Newest version boldest; older ones progressively lighter, in version order.
+      const shade = i => multi ? `color-mix(in srgb, ${css('--s1')} ${Math.round(25 + 75 * i / (series.length - 1))}%, ${css('--surface')})` : css('--s1');
+      if (multi) legend(box, series.map((v, i) => [shade(i), v.label]), 'line');
+      const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: 'img' }, box);
+      const m = { l: fs * 3.6, r: fs * 5, t: fs, b: fs * 2.4 }, pw = W - m.l - m.r, ph = H - m.t - m.b;
+      // Axis from 50% (lower if a line goes there): with ~20 games a month, one game is 5 points, so a tight axis would exaggerate.
+      const lo = Math.min(.5, Math.max(0, Math.floor(Math.min(...series.flatMap(v => v.rows.filter(r => r.n).map(r => r.clean / r.n))) * 10) / 10));
+      const x = i => m.l + (months.length > 1 ? i / (months.length - 1) : .5) * pw, y = v => m.t + ph - (v - lo) / (1 - lo) * ph;
+      const g = s('g', {}, svg);
+      for (let v = lo; v <= 1 + 1e-9; v += .1) {
+        s('line', { x1: m.l, x2: m.l + pw, y1: y(v), y2: y(v), stroke: css('--grid'), 'shape-rendering': 'crispEdges' }, g);
+        text(g, m.l - 8, y(v) + fs * .35, pct(v), { 'text-anchor': 'end', 'font-size': fs, fill: css('--ink-2'), class: 'num' });
+      }
+      const yr = (x(12) - x(0)) < fs * 3.2 ? k => `’${k.slice(2, 4)}` : k => k.slice(0, 4);
+      months.forEach((k, i) => { if (k.endsWith('-01')) text(g, x(i), H - fs * .8, yr(k), { 'text-anchor': 'middle', 'font-size': fs, fill: css('--ink-2') }); });
+      series.forEach((v, si) => {
+        const pts = v.rows.filter(r => r.n).map(r => [months.indexOf(r.month), r.clean / r.n]);
+        const newest = si === series.length - 1;
+        s('polyline', { points: pts.map(([i, r]) => `${x(i)},${y(r)}`).join(' '), fill: 'none', stroke: shade(si), 'stroke-width': newest ? 2.5 : 1.5, 'stroke-linejoin': 'round' }, g);
+        if (newest && pts.length) { const [i, r] = pts[pts.length - 1]; text(g, x(i) + 8, y(r) + fs * .35, v.label, { 'font-size': fs * .9, 'font-weight': 600, fill: css('--ink') }); }
+      });
+      crosshair(svg, g, months, i => x(i), m, ph, k => [monthName(k), series.map((v, si) => {
+        const r = v.rows.find(q => q.month === k);
+        return [shade(si), r && r.n ? pct(r.clean / r.n, 1) : '—', `${v.label} (n=${r ? fmt(r.n) : 0})`];
+      }).reverse()]);
     },
-    table: [['Month', 'Checked', 'Clean', 'Old-replay defect', 'Other mismatch', 'Couldn’t check', 'Top mismatches'],
-      rows.map(r => [r.month, fmt(r.checked), pct(r.ok / r.checked, 1), pct(r.defect / r.checked, 1), pct(r.mismatch / r.checked, 1), pct(r.error / r.checked, 1), r.top.map(([k, n]) => `${k} ${n}`).join(', ')])],
+    table: [['Month', ...series.flatMap(v => [`${v.label} clean`, `${v.label} n`])],
+      months.map(k => [k, ...series.flatMap(v => { const r = v.rows.find(q => q.month === k); return r && r.n ? [pct(r.clean / r.n, 1), fmt(r.n)] : ['—', '0']; })])],
   };
 };
 
