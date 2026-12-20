@@ -649,7 +649,7 @@ class Hub:
                 await mkt.on_board(doc)
             except Exception as e:
                 log(f"{mkt.name}:", type(e).__name__, e)
-        if doc.get("over") and doc.get("game"):   # the game is over: its recap Short
+        if doc.get("over") and doc.get("game") and not (doc.get("exhibition") or {}).get("no_recap"):   # the game is over: its recap Short
             self.recaps.enqueue("arena", doc["game"], [self.exhibition_turns[t] for t in sorted(self.exhibition_turns)])
         await self.send(json.dumps({"type": "exhibition", "board": doc, "age": 0}))
 

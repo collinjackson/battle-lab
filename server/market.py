@@ -1263,6 +1263,8 @@ class Market:
     async def on_board(self, doc):
         if not isinstance(doc, dict) or doc.get("none") or doc.get("game") is None:
             return
+        if isinstance(doc.get("exhibition"), dict) and doc["exhibition"].get("no_market"):
+            return                               # an operator's spotlight (a map playtest's game): no market
         async with self.lock:
             changed = False
             b = self.book

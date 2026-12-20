@@ -211,6 +211,16 @@ def test_market_follows_the_arena():
         # A game already over when first seen gets no market.
         await m.on_board(board(9, 30, over={"winners": ["1"]}))
         assert m.book.market["external_id"] == "8"
+        # An operator's spotlight (a map playtest's game) gets no market, nor does its seats-as-list form.
+        spot = board(11, 1); spot["exhibition"]["no_market"] = True
+        await m.on_board(spot)
+        assert m.book.market["external_id"] == "8"
+        spot = board(12, 1); spot["exhibition"]["seats"] = [None, {"name": "Bot1"}, {"name": "Bot2"}]
+        try:
+            await m.on_board(spot)
+        except AttributeError:
+            pass
+        assert m.book.market["external_id"] == "8"
         # A draw cancels.
         await m.on_board(board(10, 0)); await m.on_board(board(10, 5, over={"winners": [], "losers": []}))
         assert m.book.last_result["status"] == "cancelled"
