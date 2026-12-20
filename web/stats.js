@@ -321,12 +321,14 @@ C.matchups = S => {
     if (D.wr[a][b] != null && (!best || D.wr[a][b] > D.wr[best[0]][best[1]])) best = [a, b];
   const tierNote = `COs grouped by AWBW's current Standard tier list (T0 strongest; ${S.cos.tier_list.source.replace(/^https?:\/\//, '')}, read ${S.cos.tier_list.read}), by pick share within a tier.`;
   const subs = {
-    wr: `Row CO's win rate against the column CO in ${fmt(D.wr_n.reduce((t, row, a) => t + row.reduce((u, n, b) => u + (b > a ? n : 0), 0), 0))} decided mirrored 1v1 games (no mirror matches), ${range(D.dates)}; gray is even, blank cells have under ${D.min_games} decided games. Mostly high-funds league games. ${tierNote}` +
+    wr: `Row CO's win rate against the column CO in ${fmt(D.wr_n.reduce((t, row, a) => t + row.reduce((u, n, b) => u + (b > a ? n : 0), 0), 0))} decided mirrored 1v1 games (no mirror matches), ${range(D.dates)}; blue when the row CO wins more than half, orange when less, deeper further from even; blank cells have under ${D.min_games} decided games, and the diagonal (mirror matches) has none. Mostly high-funds league games. ${tierNote}` +
       (CARD ? '' : ' Hover for the 95% interval, the edge against player ratings and the games played.'),
     games: `Games for each pair of COs in ${fmt(D.games)} archived 1v1 games, ${range(D.dates)}; the diagonal is mirror matches, color on a log scale. ${tierNote}`,
   };
-  // Diverging bins around 50%: orange below, gray at even, blue above.
-  const WR_BINS = [.38, .44, .48, .52, .56, .62], WR_LABELS = ['under 38%', '38–44%', '44–48%', '48–52%', '52–56%', '56–62%', '62% and up'];
+  // Diverging by sign around 50%: orange when the row CO wins less, blue when it wins more; deeper further from even.
+  // Validated (dataviz validator): the orange/blue anchors pass CVD and normal-vision separation in light
+  // and dark; the near-50% tints are light on purpose, with hover and the table as relief.
+  const WR_BINS = [.38, .44, .5, .56, .62], WR_LABELS = ['under 38%', '38–44%', '44–50%', '50–56%', '56–62%', '62% and up'];
   const wrBin = v => WR_BINS.filter(t => v >= t).length;
   const sgn = v => `${v >= 0 ? '+' : '−'}${Math.abs(v * 100).toFixed(1)}`;
   return {
@@ -365,21 +367,22 @@ C.matchups = S => {
           legendTitle = 'Games';
           legendItems = ramp.map((c, i) => [c, `${fmt(Math.round(10 ** (lo + (hi - lo) * i / ramp.length)))}+`]);
         } else {
-          const ramp = ['--d1', '--d2', '--d3', '--d4', '--d5', '--d6', '--d7'].map(css);
+          const ramp = ['--d1', '--d2', '--d3', '--d4', '--d5', '--d6'].map(css);
           color = (ia, ib) => ia === ib || D.wr[ia][ib] == null ? null : ramp[wrBin(D.wr[ia][ib])];
-          legendTitle = 'Row CO wins';
+          legendTitle = 'Row CO wins more';
           legendItems = ramp.map((c, i) => [c, WR_LABELS[i]]).reverse();
         }
         // legend, right of the grid
         const lx = lab + side + fs * 2, sw = Math.min(28, cell);
         text(g, lx, top - fs * .6, legendTitle, { 'font-size': fs * .9, 'font-weight': 600, fill: css('--ink') });
         legendItems.forEach(([c, l], i) => {
-          const y = top + i * (sw + 4);
+          const split = mode === 'wr' && i >= 3, y = top + i * (sw + 4) + (split ? fs * 1.6 : 0);
+          if (mode === 'wr' && i === 3) text(g, lx, y - fs * .6, 'Row CO wins less', { 'font-size': fs * .9, 'font-weight': 600, fill: css('--ink') });
           s('rect', { x: lx, y, width: sw, height: sw, rx: 3, fill: c }, g);
           text(g, lx + sw + 8, y + sw / 2 + fs * .33, l, { 'font-size': fs * .9, fill: css('--ink-2'), class: 'num' });
         });
         if (mode === 'wr') {
-          const y = top + legendItems.length * (sw + 4);
+          const y = top + legendItems.length * (sw + 4) + fs * 2.2;
           s('rect', { x: lx + .5, y: y + .5, width: sw - 1, height: sw - 1, rx: 3, fill: 'none', stroke: css('--axis') }, g);
           text(g, lx + sw + 8, y + sw / 2 + fs * .33, `under ${D.min_games} games`, { 'font-size': fs * .9, fill: css('--ink-2') });
         }
@@ -392,6 +395,10 @@ C.matchups = S => {
         });
         for (let a = 0; a < N; a++) for (let b = 0; b < N; b++) {
           const ia = idx[a], ib = idx[b], x = lab + cell * b, y = top + cell * a, fill = color(ia, ib);
+          if (a === b && mode === 'wr') {   // mirror match: no win rate, so no fill; a hairline marks the diagonal
+            s('line', { x1: x + 2, y1: y + cell - 2, x2: x + cell - 2, y2: y + 2, stroke: css('--axis'), 'stroke-width': 1 }, g);
+            continue;
+          }
           const r = s('rect', fill ? { x: x + 1, y: y + 1, width: Math.max(0, cell - 2), height: Math.max(0, cell - 2), rx: Math.min(3, cell / 6), fill }
             : { x: x + 1.5, y: y + 1.5, width: Math.max(0, cell - 3), height: Math.max(0, cell - 3), rx: Math.min(3, cell / 6), fill: 'transparent', stroke: css('--grid') }, g);
           hover(r, ev => {
