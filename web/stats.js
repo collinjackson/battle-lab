@@ -319,10 +319,11 @@ C.matchups = S => {
   // Headline: the biggest upset, a CO beating one from a stronger tier (widest tier gap first, then
   // win rate) with enough decided games; T0 beating T4 would be no news.
   const TI = c => T.indexOf(tierOf.get(c));
+  const HOLD = new Set(['Grit']);   // kept out of the headline while its records are being checked against the replays
   let best = null, bestKey = null;
   for (let a = 0; a < D.cos.length; a++) for (let b = 0; b < D.cos.length; b++) {
     const w = D.wr[a][b], gap = TI(D.cos[a]) - TI(D.cos[b]);
-    if (w == null || w <= .5 || gap <= 0 || TI(D.cos[b]) < 0) continue;
+    if (w == null || w <= .5 || gap <= 0 || TI(D.cos[b]) < 0 || HOLD.has(D.cos[a]) || HOLD.has(D.cos[b])) continue;
     const k = gap * 10 + w;
     if (bestKey == null || k > bestKey) { best = [a, b]; bestKey = k; }
   }
