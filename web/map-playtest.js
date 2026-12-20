@@ -173,7 +173,10 @@ async function bots(me) {
     if (MAP_SIZE && (Math.max(...MAP_SIZE) > r.max_side || MAP_SIZE[0] * MAP_SIZE[1] > r.max_area)) return `maps up to ${r.max_side} a side`;
     return '';
   };
-  const def = (HOUSE.find((b) => b.default) ?? HOUSE[0]).id;
+  const houseDef = (HOUSE.find((b) => b.default) ?? HOUSE[0]).id;
+  // The default for now: JuggerMaster_BOT when it can play the request, else FlakBot.
+  const DEFAULT_OUTSIDE = 'JuggerMaster_BOT';
+  const pick = () => { const j = list.find((b) => b.awbw === DEFAULT_OUTSIDE); return j && !why(j) ? j.name : houseDef; };
   const options = (other) => {
     const house = HOUSE.map((b) => {
       const w = whyHouse(b);
@@ -189,7 +192,7 @@ async function bots(me) {
   };
   const usable = (v) => HOUSE.some((b) => b.id === v && !whyHouse(b)) || list.some((b) => b.name === v && !why(b));
   const show = () => {
-    const keep = sel.value || def, keep2 = sel2.value;
+    const def = pick(), keep = sel.value || def, keep2 = sel2.value;
     sel.replaceChildren(...options(keep2));
     sel.value = usable(keep) ? keep : def;
     sel2.replaceChildren(el('option', { value: SAME, textContent: 'Same bot (mirror)' }), ...options(sel.value));
