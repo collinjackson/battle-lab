@@ -19,8 +19,8 @@ token; they hold no other key):
                               worker that plays an outside seat through /playtest/work/act; none: "search")
         -> {"job": {"id", "n", "map": map_info, "name", "cos", "seed", "max_days", "swap",
            "featured", "funds", "fog", "banned", "lab_units", "lineup", "bot"}} or {"job": null}
-        lineup: bots A and B (A is player 1 unless swap); bot: the in-house id when one plays both
-        seats. The lineup, claims, the act route and the report: docs/playtest-bots.md
+        lineup: bots A and B (A is player 1 unless swap; an in-house entry's "id" is the HOUSE_BOTS
+        variant to play, its "label" the name shown); bot: that variant when one plays both seats. The lineup, claims, the act route and the report: docs/playtest-bots.md
   POST /playtest/work/act?id=ID&n=N      one decision of a game's outside seat, sent on to that bot
         funds: funds per property (starting funds stay 0; the first player gets day 1's income, as
         on AWBW); fog: fog of war (each bot sees only its own view; viewers and replays see all);
@@ -45,9 +45,10 @@ Game 0 of each playtest is offered to the stream (the Arena runner asks between 
 FEATURE_WAIT s after the playtest starts; until then the offline worker plays the others, and after
 it, game 0 too. Only the default bot (search) is featured: the stream plays nothing else.
 
-In-house bots (HOUSE_BOTS): "bot" in POST /playtest/api/new may name one ("search", the default when
-none is named; "learned"; "greedy"), as well as a registered outside bot. Each plays only the options
-in its "rules". The Cloud Run backend plays CLOUD_BOTS (PLAYTEST_CLOUD_BOTS, default search); with that
+In-house bots: the page offers FlakBot ("flakbot", the default), played by the variant FLAKBOT_VARIANT
+names (PLAYTEST_FLAKBOT, default search); the operator (worker token) may also name the variants
+themselves (HOUSE_BOTS: "search", "learned", "greedy") to compare them. Each plays only the options in
+its "rules". The Cloud Run backend plays CLOUD_BOTS (PLAYTEST_CLOUD_BOTS, default search); with that
 backend the VM worker still claims the in-house bots Cloud Run doesn't play. A claim not answered within CLAIM_TTL goes back in the queue (at most TRIES times).
 
 Public, no sign-in:
@@ -120,22 +121,30 @@ CLOUDRUN_JOB = os.environ.get("PLAYTEST_CLOUDRUN_JOB", "projects/awbw-eval-1162/
 CLOUD_MAX = int(os.environ.get("PLAYTEST_CLOUD_MAX", "8"))   # Cloud Run games in flight at once
 CLOUD_TIMEOUT_S = 195 * 60   # a task's limit: the worker's 180-min game, start-up and upload; under CLAIM_TTL
 ALL_RULES = ("funds", "fog", "units")
-# The in-house bots a playtest may name ("bot"), both seats the same bot. label: the name Battle Lab
-# shows (as the Arena's brains, web/recap-text.js); rules: the options it plays (the Learned AI refuses
+# The public in-house bot is FlakBot ("flakbot"), our best bot: FLAKBOT_VARIANT (PLAYTEST_FLAKBOT,
+# default search) says which variant plays it, so switching it is a config change. Records keep the
+# variant that played ({"house": "flakbot", "variant": ID}). The variants themselves (HOUSE_BOTS) are
+# for the operator only (the worker token), to compare our own bots; the page never offers them.
+# label: the name shown for a variant picked by the operator; rules: the options it plays (the Learned AI refuses
 # fog; Greedy AI and the Learned AI would see the whole board in fog, and the Learned AI plans with
 # AWBW's default units, so custom bans or Lab units would cut its turns short); minutes and lanes: a
 # game's usual length and how many play at once where it runs (search: the backend's LANES and
 # GAME_MINUTES; the others on the bot VM's worker, 2 at once).
-DEFAULT_BOT = "search"
+FLAKBOT = "flakbot"
+DEFAULT_BOT = FLAKBOT
 HOUSE_BOTS = {
     "search": {"label": "Search AI", "rules": ALL_RULES, "minutes": None, "lanes": None,
-               "note": "Plans each whole turn with a search over move sequences. The default."},
+               "note": "Plans each whole turn with a search over move sequences."},
     "learned": {"label": "Learned AI", "rules": ("funds",), "minutes": int(os.environ.get("PLAYTEST_LEARNED_MINUTES", "40")), "lanes": 2,
                 "note": "A neural network trained on bot self-play and human games, with a short search each turn. No fog or unit changes."},
     "greedy": {"label": "Greedy AI", "rules": ("funds", "units"), "minutes": int(os.environ.get("PLAYTEST_GREEDY_MINUTES", "5")), "lanes": 2,
                "note": "Plays the best-scoring action one step ahead (open source, by hevol-awbw). Weak, fast; no fog."},
 }
 OUTSIDE = "outside"   # in a claim's "bots": the worker plays an outside seat through POST /playtest/work/act
+FLAKBOT_VARIANT = os.environ.get("PLAYTEST_FLAKBOT", "search")
+if FLAKBOT_VARIANT not in HOUSE_BOTS:
+    FLAKBOT_VARIANT = "search"
+FLAKBOT_LABEL = "FlakBot"
 CLOUD_BOTS = tuple(b for b in os.environ.get("PLAYTEST_CLOUD_BOTS", "search").split(",") if b in HOUSE_BOTS)
 MAP_FAIL_FOR = 3600
 CAVEAT = "Bots don't play like humans: treat this as a first look at balance, not a verdict."
@@ -277,7 +286,8 @@ def needs(rec):
 
 
 def lineup_of(rec):
-    """The set's two bots, A then B: each {"house": HOUSE_BOTS id} or {"outside": registered name}.
+    """The set's two bots, A then B: each {"house": "flakbot", "variant": HOUSE_BOTS id}, {"house":
+    HOUSE_BOTS id} (the operator's pick of a variant) or {"outside": registered name}.
     Bot A plays player 1 (the first mover) in even games and player 2 in odd ones ("swap"), so each
     bot plays both sides. A record from before per-seat bots: its outside bot ("bot"), else its
     in-house bot ("brain"), else the search AI, on both seats."""
@@ -287,7 +297,14 @@ def lineup_of(rec):
     if rec.get("bot"):
         return [{"outside": rec["bot"]["name"]}] * 2
     b = rec.get("brain")
-    return [{"house": b if b in HOUSE_BOTS else DEFAULT_BOT}] * 2
+    return [{"house": FLAKBOT, "variant": b if b in HOUSE_BOTS else "search"}] * 2
+
+
+def variant_of(spec):
+    """The HOUSE_BOTS variant an in-house lineup entry is played by, else None."""
+    if "house" not in spec:
+        return None
+    return spec.get("variant") or FLAKBOT_VARIANT if spec["house"] == FLAKBOT else spec["house"]
 
 
 def mirrored(rec):
@@ -296,9 +313,8 @@ def mirrored(rec):
 
 
 def brain_of(rec):
-    """The in-house bot when it plays both seats (a HOUSE_BOTS id), else None."""
-    a = lineup_of(rec)[0]
-    return a.get("house") if mirrored(rec) else None
+    """The in-house variant when one plays both seats (a HOUSE_BOTS id), else None."""
+    return variant_of(lineup_of(rec)[0]) if mirrored(rec) else None
 
 
 def outside_of(rec):
@@ -307,14 +323,23 @@ def outside_of(rec):
 
 
 def label_of(spec):
-    return HOUSE_BOTS[spec["house"]]["label"] if "house" in spec else str(spec.get("outside"))
+    if "house" not in spec:
+        return str(spec.get("outside"))
+    return FLAKBOT_LABEL if spec["house"] == FLAKBOT else HOUSE_BOTS[spec["house"]]["label"]
 
 
-def spec_public(spec, credit=None):
-    """A lineup entry as the page and the jobs show it."""
+def flakbot_note(variant=None):
+    return "Battle Lab's strongest bot. " + HOUSE_BOTS[variant or FLAKBOT_VARIANT]["note"]
+
+
+def spec_public(spec, credit=None, job=False):
+    """A lineup entry as the page shows it, or as a job names it (job: the variant to play as "id";
+    the page sees only "flakbot" for FlakBot)."""
     if "house" in spec:
-        b = HOUSE_BOTS[spec["house"]]
-        return {"kind": "house", "id": spec["house"], "label": b["label"], "note": b["note"]}
+        v = variant_of(spec)
+        fb = spec["house"] == FLAKBOT
+        return {"kind": "house", "id": v if job or not fb else FLAKBOT, "label": label_of(spec),
+                "note": flakbot_note(v) if fb else HOUSE_BOTS[v]["note"]}
     out = {"kind": "outside", "name": spec["outside"], "label": spec["outside"]}
     if credit and credit.get("name") == spec["outside"]:
         out.update({k: credit.get(k) for k in ("author", "link", "version")})
@@ -322,14 +347,12 @@ def spec_public(spec, credit=None):
 
 
 def house_bots(lanes=None, minutes=None):
-    """The in-house bots as the form needs them (GET /playtest/api/me): id, label, note, the options
-    they play, and a game's minutes and lanes (the search AI's from the backend)."""
-    out = []
-    for k, b in HOUSE_BOTS.items():
-        out.append({"id": k, "label": b["label"], "note": b["note"], "default": k == DEFAULT_BOT,
-                    "rules": {"fog": "fog" in b["rules"], "funds": "funds" in b["rules"], "units": "units" in b["rules"]},
-                    "game_minutes": b["minutes"] or minutes or GAME_MINUTES, "lanes": b["lanes"] or lanes or LANES})
-    return out
+    """The in-house bots the page offers (GET /playtest/api/me): FlakBot only, with its current
+    variant's options and a game's minutes and lanes (the search AI's from the backend)."""
+    b = HOUSE_BOTS[FLAKBOT_VARIANT]
+    return [{"id": FLAKBOT, "label": FLAKBOT_LABEL, "note": flakbot_note(), "default": True,
+             "rules": {"fog": "fog" in b["rules"], "funds": "funds" in b["rules"], "units": "units" in b["rules"]},
+             "game_minutes": b["minutes"] or minutes or GAME_MINUTES, "lanes": b["lanes"] or lanes or LANES}]
 
 
 def visibility_of(rec):
@@ -346,7 +369,7 @@ def summary_of(rec):
     return {"id": rec["id"], "created": rec.get("created") or 0, "status": rec.get("status"), "games": rec.get("games"),
             "map": {"id": m.get("id"), "name": m.get("name"), "author": m.get("author")}, "cos": rec.get("cos"),
             "rules": rules_of(rec), "visibility": visibility_of(rec), "by": (rec.get("by") or {}).get("login"),
-            "bot": (rec.get("bot") or {}).get("name"), "brain": brain_of(rec),
+            "bot": (rec.get("bot") or {}).get("name"),
             "lineup": [label_of(x) for x in lineup_of(rec)],
             "twitch_id": str((rec.get("by") or {}).get("twitch_id"))}
 
@@ -522,8 +545,6 @@ class Playtests:
             out["bot"] = {**out["bot"], "games": self.bots.doc["played"].get(out["bot"]["name"], 0)}
         if out["report"] and "captured" not in out["report"]:   # a report kept from before "captured": made again from the games' stats
             out["report"] = report(rec, self.tnames)
-        b = brain_of(rec)
-        out["brain"] = {"id": b, "label": HOUSE_BOTS[b]["label"], "note": HOUSE_BOTS[b]["note"]} if b else None
         out["lineup"] = [spec_public(x, rec.get("bot") or rec.get("outside")) for x in lineup_of(rec)]
         out["rules"] = rules_of(rec)
         out["visibility"] = visibility_of(rec)
@@ -595,7 +616,9 @@ class Playtests:
             return None, (400, "Pick a bot for each seat.")
         lineup = []
         for x in pick:
-            if x in HOUSE_BOTS:
+            if x == FLAKBOT:
+                lineup.append({"house": FLAKBOT, "variant": FLAKBOT_VARIANT})
+            elif x in HOUSE_BOTS and user["id"] == "operator":   # the variants: the operator only
                 lineup.append({"house": x})
             elif self.bots and self.bots.get(x):
                 lineup.append({"outside": x})
@@ -605,7 +628,7 @@ class Playtests:
         if len(outs) > 1:
             return None, (400, "Two different outside bots can't play each other yet.")
         bot = outs[0] if outs and lineup[0] == lineup[1] else None   # an outside bot on both seats: the relay's HostedRunner
-        houses = [x["house"] for x in lineup if "house" in x]
+        houses = [variant_of(x) for x in lineup if "house" in x]
         n = cost(games)
         cos = body.get("cos") or ["Andy", "Andy"]
         if isinstance(cos, str):
@@ -640,7 +663,7 @@ class Playtests:
                 return None, (400, f"{hb['label']} doesn't play fog. Turn fog off or pick another bot.")
             if "funds" not in hb["rules"] and funds != 1000:
                 return None, (400, f"{hb['label']} plays standard funds only.")
-        if lineup != [{"house": DEFAULT_BOT}] * 2:
+        if not (len(houses) == 2 and set(houses) == {"search"} and lineup[0] == lineup[1]):
             feature_ok = False   # the stream plays the search AI on both seats only
         async with self.lock:
             lim = self._limits()
@@ -720,7 +743,7 @@ class Playtests:
         return {"id": rec["id"], "n": s["n"], "map": json.loads(m) if m else None, "name": rec["map"]["name"],
                 "maps_id": rec["map"]["id"], "cos": rec["cos"], "seed": s["seed"], "max_days": MAX_DAYS,
                 "swap": s["n"] % 2 == 1, "featured": featured, **rules_of(rec),
-                "lineup": [spec_public(x) for x in lineup_of(rec)],
+                "lineup": [spec_public(x, job=True) for x in lineup_of(rec)],
                 **({"bot": brain_of(rec)} if brain_of(rec) else {})}
 
     async def job_of(self, pid, n):
@@ -763,10 +786,10 @@ class Playtests:
         """rules: the options the worker can play ("funds", "fog"); a playtest needing others waits for
         a worker that can (a worker from before the options sends none and gets standard ones only).
         bot: the hosted bot the worker plays (worker "hosted"); every other worker plays in-house bots,
-        bots (HOUSE_BOTS ids; None: the search AI only, as workers from before the choice), and gets
+        bots (HOUSE_BOTS variant ids; None: the search AI only, as workers from before the choice), and gets
         only playtests of one of them. Big runs come after every smaller playtest, and wait while the
         month's compute estimate is past its cap."""
-        caps = set(bots if bots is not None else (DEFAULT_BOT,))
+        caps = set(bots if bots is not None else ("search",))
         house = caps & set(HOUSE_BOTS)
         can_outside = OUTSIDE in caps and worker == "offline"
         async with self.lock:
@@ -825,12 +848,12 @@ class Playtests:
         if rec.get("bot"):
             return False   # an outside bot on both seats: the relay's HostedRunner
         lu = lineup_of(rec)
-        hs = {x["house"] for x in lu if "house" in x}
+        hs = {variant_of(x) for x in lu if "house" in x}
         outs = {x["outside"] for x in lu if "outside" in x}
         if not hs <= house:
             return False
         if worker == "stream":
-            return hs == {DEFAULT_BOT} and not outs
+            return hs == {"search"} and not outs
         if outs and not (can_outside and all(self._outside_free(o) for o in outs)):
             return False
         if worker == "offline" and self.backend == "cloudrun" and not outs and hs <= set(CLOUD_BOTS):

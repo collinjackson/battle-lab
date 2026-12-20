@@ -107,15 +107,15 @@ function bigGames(me) {
 
 // ---------- the bots: one for each seat (the second "Same bot" unless picked), in-house first ----------
 let MAP_SIZE = null;   // [width, height] of the map entered, once looked up
-// The relay's in-house bots (GET /playtest/api/me "bots"); a relay from before the choice has only the search AI.
-const HOUSE_FALLBACK = [{ id: 'search', label: 'Search AI', default: true, rules: { fog: true, funds: true, units: true },
-  note: 'Plans each whole turn with a search over move sequences. The default.' }];
+// The relay's in-house bot (GET /playtest/api/me "bots": FlakBot, our best bot); a relay from before the choice sends none.
+const HOUSE_FALLBACK = [{ id: 'flakbot', label: 'FlakBot', default: true, rules: { fog: true, funds: true, units: true },
+  note: 'Battle Lab\'s strongest bot. Plans each whole turn with a search over move sequences.' }];
 let HOUSE = HOUSE_FALLBACK;
 // Shown, never selectable: not registered yet.
 const SOON = ['JuggerMaster_BOT'];
 const SAME = '';   // the second seat's "Same bot"
 const pickedBots = () => {
-  const a = document.querySelector('select[name=bot]')?.value || 'search';
+  const a = document.querySelector('select[name=bot]')?.value || 'flakbot';
   const b = document.querySelector('select[name=bot2]')?.value || SAME;
   return [a, b === SAME ? a : b];
 };
@@ -127,7 +127,7 @@ const pace = () => {
 const houseLabel = (id) => (HOUSE.find((b) => b.id === id) ?? {}).label ?? id;
 // A list row's bots: "Search AI", or "Search AI vs Learned AI".
 const botOf = (x) => {
-  const l = x.lineup?.length === 2 ? x.lineup : [x.bot || houseLabel(x.brain || 'search')];
+  const l = x.lineup?.length === 2 ? x.lineup : [x.bot || 'FlakBot'];
   return l[0] === l[1] || l.length === 1 ? l[0] : `${l[0]} vs ${l[1]}`;
 };
 async function bots(me) {

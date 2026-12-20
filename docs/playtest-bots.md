@@ -10,9 +10,13 @@ slots (`n` = 0, 2, ...) and player 2 in odd ones (the job's `"swap": true`), so 
 sides. The default is the search AI on both seats, so a request that names no bot is mirrored as
 before.
 
-**In-house bots** (`HOUSE_BOTS` in `server/playtest.py`; `GET /playtest/api/me` lists them as `"bots"`):
+**In-house bots.** The page offers one: **FlakBot** (`"flakbot"`, the default), our best bot. Which
+variant plays it is one relay setting, `PLAYTEST_FLAKBOT` (default `search`), so switching it is a
+config change; records keep the variant that played (`{"house": "flakbot", "variant": "search"}`).
+The variants (`HOUSE_BOTS` in `server/playtest.py`) can be named directly only by the operator (the
+worker token), to compare our own bots; `GET /playtest/api/me` lists FlakBot only (`"bots"`).
 
-| id | label | options it plays | where it runs |
+| variant | label (operator runs) | options it plays | where it runs |
 |---|---|---|---|
 | `search` | Search AI | funds, fog, units | Cloud Run (`PLAYTEST_CLOUD_BOTS`, default `search`) or the bot VM's worker |
 | `learned` | Learned AI | funds | the bot VM's worker |
@@ -23,16 +27,17 @@ before.
 bot, its registry rules (`refusal`). Each entry also has `game_minutes` and `lanes` for the form's
 estimate.
 
-**Request** (`POST /playtest/api/new`): `"bots": [A, B]`, each an in-house id or a registered bot's
-name. `"bot": X` still means `[X, X]`. At most one outside bot per set (two different outside bots
+**Request** (`POST /playtest/api/new`): `"bots": [A, B]`, each `"flakbot"`, a registered bot's name,
+or (operator only) a variant. `"bot": X` still means `[X, X]`. At most one outside bot per set (two different outside bots
 can't meet yet). Only search vs search is featured on the stream.
 
-**Record** (`playtest/p/ID.json`): `"lineup": [A, B]`, each `{"house": ID}` or `{"outside": NAME}`.
+**Record** (`playtest/p/ID.json`): `"lineup": [A, B]`, each `{"house": "flakbot", "variant": ID}`,
+`{"house": ID}` (an operator's variant) or `{"outside": NAME}`.
 An outside bot's credit is kept in `"bot"` when it plays both seats (the relay's `HostedRunner`) and in
 `"outside"` when it plays one. Records from before have no lineup: `lineup_of()` reads them as their
 outside bot, else `"brain"`, else the search AI on both seats.
 
-**Who claims what** (`POST /playtest/work/claim`, body `"bots"`: the in-house ids the worker plays,
+**Who claims what** (`POST /playtest/work/claim`, body `"bots"`: the variants the worker plays,
 plus `"outside"` when it can play an outside seat; no `"bots"` = `["search"]`):
 
 - an outside bot on both seats: the relay's `HostedRunner` (worker `"hosted"`);
@@ -49,12 +54,13 @@ token). It answers with the action, or 502 `{"error"}`, which the worker's refer
 strike. The relay adds the strikes to the game's stats.
 
 **Job** (claim's answer): as before (`id`, `n`, `map`, `cos`, `seed`, `swap`, rules), plus
-`"lineup": [A, B]`, each `{"kind": "house", "id", "label", "note"}` or `{"kind": "outside", "name",
-"label"}`, and `"bot"` (the in-house id) when one in-house bot plays both seats. In a game, player 1's
+`"lineup": [A, B]`, each `{"kind": "house", "id": VARIANT, "label", "note"}` (FlakBot's label is
+"FlakBot", its id the variant to play) or `{"kind": "outside", "name",
+"label"}`, and `"bot"` (the variant) when one variant plays both seats. In a game, player 1's
 bot is `lineup[1 if swap else 0]`.
 
-**Report** (`GET /playtest/api/p/ID.json`): `"lineup"` as in the job (outside entries with `author`,
-`link`, `version`); `report.seats` stays per player (1 and 2). With two different bots,
+**Report** (`GET /playtest/api/p/ID.json`): `"lineup"` as in the job, except FlakBot's id is
+`"flakbot"` (the variant stays private), and outside entries carry `author`, `link`, `version`; `report.seats` stays per player (1 and 2). With two different bots,
 `report.bots` = `{"A": {"label", "wins", "rate", "lo", "hi"}, "B": {...}, "draws", "decided",
 "a_share": [lo, hi], "separates"}`: each bot's wins over both seats with a 95% Wilson interval, and
 whether A's share of the decided games leaves out 50%. Lists (`/recent`, `/mine`) carry `"lineup"`

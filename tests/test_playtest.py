@@ -462,40 +462,44 @@ def test_cloudrun_backend_claims_and_starts_one_execution_per_playtest(tmp_path)
     asyncio.run(go())
 
 
-def test_house_bots_choice_claims_and_lists(tmp_path):
+def test_house_bots_flakbot_public_variants_operator_only(tmp_path):
     async def go():
         p, t = make(tmp_path)
-        u = {"id": "42", "login": "ada"}
-        # The default (nothing picked) is the search AI, as before; it may be featured.
+        u, op = {"id": "42", "login": "ada"}, {"id": "operator", "login": "battle-lab-test"}
+        # The default (nothing picked) is FlakBot, played by its current variant (the search AI); it may be featured.
         d, err = await p.create(u, "1.2.3.4", {"map": "7", "games": 2})
-        assert err is None and pt.brain_of(d) == "search" and d["feature"]["state"] == "waiting"
-        # Learned: no fog, no unit changes; never featured.
-        assert (await p.create(u, "1.2.3.4", {"map": "7", "bot": "learned", "fog": True}))[1][0] == 400
-        assert (await p.create(u, "1.2.3.4", {"map": "7", "bot": "learned", "banned": []}))[1][0] == 400
-        ln, err = await p.create(u, "1.2.3.4", {"map": "7", "games": 2, "bot": "learned", "funds": 2000})
+        assert err is None and d["lineup"] == [{"house": "flakbot", "variant": pt.FLAKBOT_VARIANT}] * 2
+        assert pt.brain_of(d) == "search" and d["feature"]["state"] == "waiting"
+        f, err = await p.create(u, "1.2.3.4", {"map": "7", "games": 2, "bots": ["flakbot", "flakbot"], "visibility": "unlisted"})
+        assert err is None and f["lineup"] == d["lineup"]
+        # The variants are the operator's only.
+        assert (await p.create(u, "1.2.3.4", {"map": "7", "bot": "learned"}))[1][0] == 400
+        assert (await p.create(op, "op", {"map": "7", "bot": "learned", "fog": True}))[1][0] == 400
+        assert (await p.create(op, "op", {"map": "7", "bot": "learned", "banned": []}))[1][0] == 400
+        ln, err = await p.create(op, "op", {"map": "7", "games": 2, "bot": "learned", "funds": 2000})
         assert err is None and pt.brain_of(ln) == "learned" and ln["feature"]["state"] == "off" and "bot" not in ln
-        g, err = await p.create(u, "1.2.3.4", {"map": "7", "games": 2, "bot": "greedy", "banned": ["Bomber"]})
+        g, err = await p.create(op, "op", {"map": "7", "games": 2, "bot": "greedy", "banned": ["Bomber"]})
         assert err is None and pt.brain_of(g) == "greedy"
-        assert (await p.create(u, "1.2.3.4", {"map": "7", "bot": "greedy", "fog": True}))[1][0] == 400
+        assert (await p.create(op, "op", {"map": "7", "bot": "greedy", "fog": True}))[1][0] == 400
         assert (await p.create(u, "1.2.3.4", {"map": "7", "bot": "nope"}))[1][0] == 400
-        # A worker from before the choice (no "bots") gets only the search AI's games.
+        # A worker from before the choice (no "bots") gets only the search AI's games; the job names the variant.
         j = await p.claim("offline", rules=pt.ALL_RULES)
-        assert j["id"] == d["id"] and j["bot"] == "search"
+        assert j["id"] == d["id"] and j["bot"] == "search" and j["lineup"][0] == {"kind": "house", "id": "search", "label": "FlakBot", "note": pt.flakbot_note()}
+        await p.claim("offline", rules=pt.ALL_RULES); await p.claim("offline", rules=pt.ALL_RULES)
         assert await p.claim("offline", rules=pt.ALL_RULES) is None
-        # The stream never plays anything else.
         t[0] += pt.FEATURE_WAIT + 1
         assert (await p.claim("stream", game=1, bots=["learned", "greedy"])) is None
-        # A worker naming its bots gets their games; the job names the bot.
         j = await p.claim("offline", rules=pt.ALL_RULES, bots=["greedy"])
         assert j["id"] == g["id"] and j["bot"] == "greedy" and j["banned"] == ["Bomber"]
         j = await p.claim("offline", rules=pt.ALL_RULES, bots=["learned"])
-        assert j["id"] == ln["id"] and j["bot"] == "learned" and j["funds"] == 2000
-        # Lists and the playtest say which bot played; a record from before the choice is the search AI's.
-        assert {x["id"]: x["brain"] for x in p.recent()} == {d["id"]: "search", ln["id"]: "learned", g["id"]: "greedy"}
-        assert p.public(p.get(ln["id"]))["brain"]["label"] == "Learned AI"
+        assert j["id"] == ln["id"] and j["bot"] == "learned" and j["funds"] == 2000 and j["lineup"][0]["label"] == "Learned AI"
+        # The page sees FlakBot, never the variant; lists carry the labels; a record from before is FlakBot (search).
+        pub = p.public(p.get(d["id"]))
+        assert pub["lineup"][0]["id"] == "flakbot" and pub["lineup"][0]["label"] == "FlakBot"
+        assert {x["id"]: x["lineup"] for x in p.recent()} == {d["id"]: ["FlakBot", "FlakBot"]}   # operator runs aren't listed
         old = {k: v for k, v in p.get(d["id"]).items() if k != "lineup"}
-        assert pt.brain_of(old) == "search" and pt.brain_of({"bot": {"name": "x"}}) is None
-        assert [b["id"] for b in pt.house_bots()] == ["search", "learned", "greedy"]
+        assert pt.lineup_of(old) == [{"house": "flakbot", "variant": "search"}] * 2 and pt.brain_of({"bot": {"name": "x"}}) is None
+        assert [(b["id"], b["label"]) for b in pt.house_bots()] == [("flakbot", "FlakBot")]
     asyncio.run(go())
 
 
@@ -503,7 +507,7 @@ def test_cloudrun_backend_leaves_vm_only_bots_to_the_vm(tmp_path):
     async def go():
         p, t = make(tmp_path)
         p.backend = "cloudrun"
-        u = {"id": "42", "login": "ada"}
+        u = {"id": "operator", "login": "op"}
         s, _ = await p.create(u, "1.2.3.4", {"map": "7", "games": 2, "visibility": "unlisted"})
         ln, _ = await p.create(u, "1.2.3.4", {"map": "7", "games": 2, "bot": "learned"})
         # The VM worker gets the learned games only; Cloud Run gets the search AI's only.

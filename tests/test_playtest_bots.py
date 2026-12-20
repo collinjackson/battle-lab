@@ -328,29 +328,31 @@ def test_a_bot_per_seat_in_house_and_against_an_outside_bot(tmp_path):
         p, t, reg = setup(tmp_path)
         reg.upsert(ENTRY)
         # In-house vs in-house: the lineup, never featured; a worker playing both takes it.
-        mix, err = await p.create(USER, "1.1.1.1", {"map": "7", "games": 4, "bots": ["search", "learned"]})
-        assert err is None and mix["lineup"] == [{"house": "search"}, {"house": "learned"}] and mix["feature"]["state"] == "off"
+        OP = {"id": "operator", "login": "op"}
+        assert (await p.create(USER, "1.1.1.1", {"map": "7", "bots": ["flakbot", "learned"]}))[1][0] == 400   # variants: operator only
+        mix, err = await p.create(OP, "1.1.1.1", {"map": "7", "games": 4, "bots": ["flakbot", "learned"]})
+        assert err is None and mix["lineup"] == [{"house": "flakbot", "variant": "search"}, {"house": "learned"}] and mix["feature"]["state"] == "off"
         assert "bot" not in mix and pt.brain_of(mix) is None
         # Each seat's bot's rules hold: the Learned AI doesn't play fog.
-        assert (await p.create(USER, "1.1.1.1", {"map": "7", "bots": ["search", "learned"], "fog": True}))[1][0] == 400
-        assert (await p.create(USER, "1.1.1.1", {"map": "7", "bots": ["search"]}))[1][0] == 400
+        assert (await p.create(OP, "1.1.1.1", {"map": "7", "bots": ["search", "learned"], "fog": True}))[1][0] == 400
+        assert (await p.create(USER, "1.1.1.1", {"map": "7", "bots": ["flakbot"]}))[1][0] == 400
         assert await p.claim("offline", rules=pt.ALL_RULES, bots=["search"]) is None
         j = await p.claim("offline", rules=pt.ALL_RULES, bots=["search", "learned"])
-        assert [x["label"] for x in j["lineup"]] == ["Search AI", "Learned AI"] and "bot" not in j
+        assert [(x["id"], x["label"]) for x in j["lineup"]] == [("search", "FlakBot"), ("learned", "Learned AI")] and "bot" not in j
         # Each bot's wins over both seats: A wins game 0 as player 1, B wins game 1 as player 1 (swapped).
         for n, w in ((0, "1"), (1, "1"), (2, "2"), (3, "1")):
             if p.get(mix["id"])["slots"][n]["state"] != "claimed":
                 p.get(mix["id"])["slots"][n].update(state="claimed", by="offline", at=int(t[0]))
             assert (await p.result(mix["id"], n, game(w)))[0]
         r = p.get(mix["id"])["report"]
-        assert r["bots"]["A"]["label"] == "Search AI" and r["bots"]["A"]["wins"] == 1 and r["bots"]["B"]["wins"] == 3
+        assert r["bots"]["A"]["label"] == "FlakBot" and r["bots"]["A"]["wins"] == 1 and r["bots"]["B"]["wins"] == 3
         assert r["bots"]["decided"] == 4 and "a_share" in r["bots"] and r["seats"]["1"]["wins"] == 3
         assert p.public(p.get(mix["id"]))["lineup"][1]["label"] == "Learned AI"
         # In-house vs an outside bot: the VM worker (bots naming "outside") plays it; the outside seat's
         # decisions go through outside_act to the bot's hosted path; HostedRunner never takes it.
-        vs, err = await p.create(USER, "1.1.1.1", {"map": "7", "games": 2, "bots": ["stub", "search"], "cos": ["Sami", "Andy"]})
+        vs, err = await p.create(USER, "1.1.1.1", {"map": "7", "games": 2, "bots": ["stub", "flakbot"], "cos": ["Sami", "Andy"]})
         assert err is None and "bot" not in vs and vs["outside"]["name"] == "stub"
-        assert (await p.create(USER, "1.1.1.1", {"map": "7", "bots": ["stub", "search"], "fog": True}))[1] == (422, "stub doesn't play fog.")
+        assert (await p.create(USER, "1.1.1.1", {"map": "7", "bots": ["stub", "flakbot"], "fog": True}))[1] == (422, "stub doesn't play fog.")
         assert not p.has_pending(bot="stub") and await p.claim("hosted", rules=pt.ALL_RULES, bot="stub") is None
         assert await p.claim("offline", rules=pt.ALL_RULES, bots=["search"]) is None
         j = await p.claim("offline", rules=pt.ALL_RULES, bots=["search", "outside"])
