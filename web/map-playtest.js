@@ -180,7 +180,7 @@ async function bots(me) {
   const options = (other) => {
     const house = HOUSE.map((b) => {
       const w = whyHouse(b);
-      return el('option', { value: b.id, disabled: !!w, textContent: `${b.label}${b.game_minutes ? ` · ~${dur(b.game_minutes)} a game` : ''}${w ? ` (${w})` : ''}` });
+      return el('option', { value: b.id, disabled: !!w, textContent: `${b.label}${w ? ` (${w})` : ''}` });
     });
     // Two different outside bots can't meet yet: with one picked on the other seat, the rest are off.
     const outside = list.map((b) => {
