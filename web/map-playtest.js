@@ -1,6 +1,20 @@
 // The map playtest page (/maps/playtest; server/playtest.py). Without ?id: the request form (Twitch
 // sign-in needed). With ?id=ID: that playtest, queued, running or finished, with its report. The API
 // is on this site's own address (/playtest/api/..., passed to the relay), so the sign-in cookie is ours.
+// "Read this first": dismissible, remembered on this device.
+const CAVEAT_KEY = 'playtest-caveat-dismissed';
+function caveatBox(box) {
+  if (!box) return box;
+  if (localStorage.getItem(CAVEAT_KEY)) { box.hidden = true; return box; }
+  if (!box.querySelector('.x')) {
+    const x = document.createElement('button');
+    x.type = 'button'; x.className = 'x'; x.textContent = '×'; x.setAttribute('aria-label', 'Dismiss');
+    x.onclick = () => { localStorage.setItem(CAVEAT_KEY, '1'); document.querySelectorAll('.caveat').forEach((c) => { c.hidden = true; }); };
+    box.append(x);
+  }
+  return box;
+}
+
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter((k) => k != null && k !== '')); return e; };
 const q = new URLSearchParams(location.search);
@@ -22,6 +36,7 @@ async function requestPage() {
   $('request').hidden = false;
   const { d: me } = await getJSON(`${API}/me`);
   document.querySelector('.caveat-text').textContent = me.caveat || "Bots don't play like humans: treat this as a first look at balance, not a verdict.";
+  caveatBox(document.querySelector('.caveat'));
   for (const name of ['co1', 'co2']) {
     const s = document.querySelector(`select[name=${name}]`);
     for (const c of me.cos ?? ['Andy']) s.append(el('option', { value: c, textContent: c, selected: c === 'Andy' }));
@@ -127,7 +142,7 @@ function render(p) {
     el('p', { className: 'lead' }, `${p.map?.author ? `Map by ${p.map.author} · ` : ''}`,
       p.map?.id ? el('a', { href: `https://awbw.amarriner.com/prevmaps.php?maps_id=${p.map.id}`, target: '_blank', rel: 'noopener', textContent: `AWBW map ${p.map.id} ↗` }) : null,
       ` · ${p.map?.width}x${p.map?.height} · ${p.games} games · ${p.cos?.[0]} (${names[0]}) vs ${p.cos?.[1]} (${names[1]}) · ${rulesText(p.rules)} · requested by ${p.by ?? 'someone'} · ${when(p.created)}`),
-    el('div', { className: 'caveat' }, el('b', { textContent: 'Read this first' }), p.caveat));
+    caveatBox(el('div', { className: 'caveat' }, el('b', { textContent: 'Read this first' }), p.caveat)));
   const done = p.slots.filter((s) => s.state === 'done').length;
   const st = el('div', { className: 'card status' });
   if (p.status === 'queued') st.append(el('span', { className: 'pill', textContent: 'Queued' }), `Waiting to start${p.queue_place ? `: number ${p.queue_place} in line` : ''}. This page updates by itself.`);
