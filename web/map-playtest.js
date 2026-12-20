@@ -202,16 +202,6 @@ async function bots(me) {
     sel.value = usable(keep) ? keep : def;
     sel2.replaceChildren(el('option', { value: SAME, textContent: 'Same bot (mirror)' }), ...options(sel.value));
     sel2.value = keep2 && usable(keep2) && !(list.some((x) => x.name === keep2) && list.some((x) => x.name === sel.value) && keep2 !== sel.value) ? keep2 : SAME;
-    const note = (v) => {
-      const h = HOUSE.find((x) => x.id === v), b = list.find((x) => x.name === v);
-      return h ? []
-        : b ? [`${b.awbw || b.name} · ${num(b.games)} playtest game${b.games === 1 ? '' : 's'}`,
-          b.link ? ' · ' : '', b.link ? el('a', { href: b.link, target: '_blank', rel: 'noopener', textContent: 'about ↗' }) : ''] : [];
-    };
-    const [a, b] = pickedBots();
-    // Credit for an outside bot (its author and link); nothing for our own.
-    const lines = [note(a), a === b ? [] : note(b)].filter((x) => x.length);
-    $('bot-note').replaceChildren(...lines.flatMap((x, i) => (i ? [el('br'), ...x] : x)));
     document.dispatchEvent(new Event('playtest-bot'));
   };
   form.addEventListener('change', show);
