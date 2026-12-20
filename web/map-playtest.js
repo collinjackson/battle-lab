@@ -94,9 +94,10 @@ function eta(me) {
   const show = () => {
     const h = pace();
     const n = Number(sel.value), per = h?.game_minutes ?? me.game_minutes ?? 20, lanes = h?.lanes ?? me.lanes ?? 2;
-    const credits = n > (me.free_games ?? 8) ? `; ${n - (me.free_games ?? 8)} credits` : '';
+    // The balance, once a big run is picked (the option itself says what it costs).
+    const credits = me.credits && n > (me.free_games ?? 8) ? `; ${num(me.credits)} credits in your balance` : '';
     const wait = n > (me.free_games ?? 8) && me.budget && !me.budget.open ? `; this month's compute is used up, so it starts ${new Date(me.budget.resets * 1000).toLocaleDateString([], { month: 'short', day: 'numeric' })}` : '';
-    // Only what costs something: credits for a big run, and a wait when the month's compute is used up.
+    // Only for big runs: the balance, and a wait when the month's compute is used up.
     $('eta').textContent = credits || wait ? `${(credits + wait).replace(/^; /, '')}.`.replace(/^./, (c) => c.toUpperCase()) : '';
   };
   sel.addEventListener('change', show);
