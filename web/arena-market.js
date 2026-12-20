@@ -631,7 +631,11 @@ function streamFit() {
 
 function streamDraw() {
   if (!STREAM) return;
-  const st = M.state, m = st?.market, stats = st?.stats;
+  const st = M.state, stats = st?.stats;
+  // A board with no market of its own (an operator's spotlight on a map playtest's game, which comes
+  // after the market's game): the game before's odds and desk picks don't belong next to it.
+  const on = window.arenaBoardGame, mg = st?.market?.external_id;
+  const m = on && mg && Number(on) > Number(mg) && st.market.status !== 'open' ? null : st?.market;
   const open = m?.status === 'open';
   const seated = streamSeats();
   $('sx-title').hidden = seated;
@@ -640,7 +644,7 @@ function streamDraw() {
   const map = seated ? window.arenaSeats?.map : null;   // with the seat panel up, the map goes by the day
   $('sx-day').textContent = [day, map].filter(Boolean).join(' · ');
   // A generated map: its name and who made it (exhibition.map_credit), under the title.
-  const mc = open ? window.arenaSeats?.mapCredit : null;
+  const mc = open || (st?.market && !m) ? window.arenaSeats?.mapCredit : null;   // (or a spotlight's board, above)
   $('sx-credit').hidden = !mc;
   $('sx-credit').textContent = mc ? mc.text : '';   // the map's name is already in the header (sx-day)
   $('sx-credit').title = mc?.seed != null ? `Seed ${mc.seed}` : '';
@@ -654,9 +658,9 @@ function streamDraw() {
         : oddsBar('Odds', outs, (o) => o.price));
   } else $('sx-odds').innerHTML = '<p class="sx-muted">Odds open with the next game.</p>';
   // Desk cards: one per seat, its newest trade in this market.
-  const seats = [...S.seats.entries()];
-  $('sx-desk').hidden = !seats.length;
-  $('sx-desk').innerHTML = seats.map(([id, s]) => {
+  const seats = [...S.seats.entries()], desk = m || !st?.market ? seats : [];
+  $('sx-desk').hidden = !desk.length;
+  $('sx-desk').innerHTML = desk.map(([id, s]) => {
     const t = S.last.get(id);
     const what = !t ? '<span class="sx-muted">No pick yet</span>'
       : `<b>${esc(t.outcome_name)}</b> · ${t.shares < 0 ? 'sold ' : ''}${gold(Math.abs(t.cost))} gold at ${t.shares ? Math.round(100 * Math.abs(t.cost / t.shares)) : Math.round(100 * t.price_at_trade)}¢`;
