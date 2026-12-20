@@ -211,6 +211,12 @@ BIG_GAMES = tuple(range(10, 101, 2))   # with credits (server/playtest_bots.py)
 FREE_GAMES = 8
 
 
+def big_run(rec):
+    """Whether a set is past its free games (its bot's own "free_games", else FREE_GAMES): such runs
+    wait behind smaller ones, and for the month's compute."""
+    return rec.get("games", 0) > (rec.get("pricing") or {}).get("free_games", FREE_GAMES)
+
+
 def wilson(k, n, z=1.96):
     """The 95% Wilson score interval of k successes in n, as (low, high)."""
     if not n:
@@ -405,8 +411,10 @@ def outside_of(rec):
 
 
 # An outside bot's public name: its AWBW username when the registry has one (JuggerMaster_BOT),
-# else its registry name. Kept current by playtest_bots.Registry.load/save.
+# else its label, else its registry name. Kept current by playtest_bots.Registry.load/save, as is
+# OPERATED: the connect-mode bots Battle Lab runs itself (a job's outside entry says "operated").
 OUTSIDE_NAMES = {}
+OPERATED = set()
 
 
 def label_of(spec):
@@ -427,9 +435,12 @@ def spec_public(spec, credit=None, job=False):
         fb = spec["house"] == FLAKBOT
         return {"kind": "house", "id": v if job or not fb else FLAKBOT, "label": label_of(spec),
                 "note": flakbot_note(v) if fb else HOUSE_BOTS[v]["note"], **({"awbw": FLAKBOT_AWBW} if fb and not job else {})}
-    out = {"kind": "outside", "name": spec["outside"], "label": label_of(spec)}
+    out = {"kind": "outside", "name": spec["outside"], "label": label_of(spec),
+           **({"operated": True} if job and spec["outside"] in OPERATED else {})}
     if credit and credit.get("name") == spec["outside"]:
         out.update({k: credit.get(k) for k in ("author", "link", "version")})
+        if credit.get("license"):
+            out["license"] = credit["license"]
         if credit.get("awbw"):
             out["awbw"] = credit["awbw"]
     return out
@@ -692,7 +703,7 @@ class Playtests:
             ahead = [r for r in self.recs.values() if r["status"] in ("queued", "running") and r["created"] < rec["created"]
                      and (rec.get("arena") or not r.get("arena"))]   # the Arena's sets never stand ahead of a user's
             out["queue_place"] = len(ahead) + 1
-        if rec["status"] in ("queued", "running") and rec.get("games", 0) > FREE_GAMES and self.budget and not self.budget.open():
+        if rec["status"] in ("queued", "running") and big_run(rec) and self.budget and not self.budget.open():
             out["budget_wait"] = self.budget.public()["resets"]   # big runs wait for next month's compute
         return out
 
@@ -737,19 +748,6 @@ class Playtests:
         mid = map_id_of(body.get("map"))
         if not mid:
             return None, (400, "Paste an AWBW map link (prevmaps.php?maps_id=…) or a map number.")
-        games = body.get("games", 4)
-        if isinstance(games, str) and games.isdigit():
-            games = int(games)
-        big = not isinstance(games, bool) and games in BIG_GAMES and self.credits is not None
-        if isinstance(games, bool) or (games not in GAMES and not big):
-            return None, (400, "A playtest is 2, 4, 6 or 8 games" + (", or 10 to 100 (even) with credits." if self.credits else "."))
-        charge = games - FREE_GAMES if big else 0
-        seeds = seeds_in(body.get("seeds"), games)
-        if isinstance(seeds, str):
-            return None, (400, seeds)
-        seeds = seeds or [(secrets.randbelow(SEED_MAX), secrets.randbelow(SEED_MAX)) for _ in range(games)]
-        if charge and self.credits.balance(user["login"]) < charge and user["id"] != "operator":
-            return None, (402, f"{games} games take {charge} credits (1 a game above {FREE_GAMES}); you have {self.credits.balance(user['login'])}.")
         # The two bots: "bots": [A, B] (each a HOUSE_BOTS id or a registered bot's name), or "bot": X
         # for X on both seats, or nothing: the search AI on both.
         pick = body.get("bots")
@@ -757,6 +755,9 @@ class Playtests:
             pick = [body.get("bot") or DEFAULT_BOT] * 2
         if not (isinstance(pick, list) and len(pick) == 2 and all(isinstance(x, str) and x for x in pick)):
             return None, (400, "Pick a bot for each seat.")
+        import playtest_bots
+        if not playtest_bots.paired_ok(pick):
+            return None, (400, "These two bots don't play each other.")
         lineup = []
         for x in pick:
             if x == FLAKBOT:
@@ -771,6 +772,21 @@ class Playtests:
         if len(outs) > 1:
             return None, (400, "Two different outside bots can't play each other yet.")
         bot = outs[0] if outs and lineup[0] == lineup[1] else None   # an outside bot on both seats: the relay's HostedRunner
+        # A run's free games and its price above them: an outside bot's own (its registry entry), else 8 and 1 a game.
+        free, rate = playtest_bots.pricing([self.bots.get(o) if self.bots else None for o in outs])
+        games = body.get("games", 4)
+        if isinstance(games, str) and games.isdigit():
+            games = int(games)
+        big = not isinstance(games, bool) and games in BIG_GAMES and self.credits is not None
+        if isinstance(games, bool) or (games not in GAMES and not big):
+            return None, (400, "A playtest is 2, 4, 6 or 8 games" + (", or 10 to 100 (even) with credits." if self.credits else "."))
+        charge = playtest_bots.credit_cost(games, free, rate) if big else 0
+        seeds = seeds_in(body.get("seeds"), games)
+        if isinstance(seeds, str):
+            return None, (400, seeds)
+        seeds = seeds or [(secrets.randbelow(SEED_MAX), secrets.randbelow(SEED_MAX)) for _ in range(games)]
+        if charge and self.credits.balance(user["login"]) < charge and user["id"] != "operator":
+            return None, (402, f"{games} games take {charge} credits ({playtest_bots.rate_text(rate)} above {free}); you have {self.credits.balance(user['login'])}.")
         houses = [variant_of(x) for x in lineup if "house" in x]
         n = cost(games)
         cos = body.get("cos") or ["Andy", "Andy"]
@@ -836,7 +852,6 @@ class Playtests:
                 return None, (400, f"{HOUSE_BOTS[h]['label']} plays only the default units (no bans changed, no Lab units).")
         entry = None
         if outs:
-            import playtest_bots
             entry = self.bots.get(outs[0])
             why = playtest_bots.refusal(entry, {"funds": funds, "fog": fog}, (check["width"], check["height"]), cos)
             if why:
@@ -871,6 +886,8 @@ class Playtests:
                 rec["bot" if bot else "outside"] = playtest_bots.credit_of(entry)
             if charge and user["id"] != "operator":
                 rec["credits"] = charge
+            if free != FREE_GAMES or rate != 1:
+                rec["pricing"] = {"free_games": free, "credit_per_game": rate}
             self.recs[rec["id"]] = rec
             loop = asyncio.get_running_loop()
             await loop.run_in_executor(None, self._save, rec)
@@ -949,7 +966,8 @@ class Playtests:
         paid = rec.get("credits") or 0
         if not paid or rec.get("refunded") is not None or not self.credits:
             return
-        back = min(paid, sum(1 for s in rec["slots"] if s["state"] != "done"))
+        rate = (rec.get("pricing") or {}).get("credit_per_game", 1)
+        back = min(paid, int(sum(1 for s in rec["slots"] if s["state"] != "done") * rate))
         rec["refunded"] = back
         if back:
             self.credits.refund((rec.get("by") or {}).get("login"), back, f"playtest {rec['id']}: {back} games not played")
@@ -972,7 +990,7 @@ class Playtests:
             now = int(self.clock())
             self._expire(now)
             order = sorted((r for r in self.recs.values() if r["status"] in ("queued", "running")),
-                           key=lambda r: (bool(r.get("arena")), r.get("games", 0) > FREE_GAMES, r["created"]))
+                           key=lambda r: (bool(r.get("arena")), big_run(r), r["created"]))
             budget_open = self.budget.open() if self.budget else True
             pick = None
             for rec in order:
@@ -984,7 +1002,7 @@ class Playtests:
                     continue
                 if worker != "hosted" and not self._fits(rec, worker, house, can_outside):
                     continue
-                if rec.get("games", 0) > FREE_GAMES and not budget_open:
+                if big_run(rec) and not budget_open:
                     continue
                 for s in rec["slots"]:
                     if s["state"] != "pending":
@@ -1030,13 +1048,15 @@ class Playtests:
         if rec.get("bot"):
             return False   # an outside bot on both seats: the relay's HostedRunner
         lu = lineup_of(rec)
+        import playtest_bots
+        if not playtest_bots.paired_ok([x.get("outside") or variant_of(x) for x in lu]):
+            return False   # never handed out (playtest_bots.NEVER_PAIRED), whatever queued it
         hs = {variant_of(x) for x in lu if "house" in x}
         outs = {x["outside"] for x in lu if "outside" in x}
         if not hs <= house:
             return False
         if worker == "stream" and rec.get("arena"):
             # An outside bot plays in the Arena only with its registry's "arena": true (never by default).
-            import playtest_bots
             return not outs or (can_outside and all(playtest_bots.arena_ok(self.bots.get(o) if self.bots else None) and self._outside_free(o) for o in outs))
         if worker == "stream":
             return hs == {"search"} and not outs

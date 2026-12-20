@@ -479,3 +479,76 @@ def test_operated_flag_only_for_connect_bots():
     assert "operated" not in pb.clean_entry(base, pt.FUNDS, ["Andy"], pt.MAX_SIDE, pt.MAX_AREA)
     hosted = {**base, "mode": "hosted", "endpoint": "https://example.com", "operated": True}
     assert "operated" not in pb.clean_entry(hosted, pt.FUNDS, ["Andy"], pt.MAX_SIDE, pt.MAX_AREA)
+
+
+def test_a_bots_own_free_games_and_price_per_game(tmp_path):
+    """A registry entry may set its own free games and credits a game above them (a cheaper bot:
+    16 free, half a credit a game); runs against it follow those, refunds included."""
+    async def go():
+        p, t, reg = setup(tmp_path)
+        cheap = {**ENTRY, "name": "cheap", "free_games": 16, "credit_per_game": 0.5, "label": "Cheap AI",
+                 "note": "Weaker, about 5 minutes a game.", "license": "LGPL-3.0"}
+        e = reg.upsert(cheap)
+        assert e["free_games"] == 16 and e["credit_per_game"] == 0.5 and e["label"] == "Cheap AI"
+        assert "free_games" not in reg.upsert(ENTRY)   # the defaults aren't stored
+        (pub,) = [b for b in reg.public() if b["name"] == "cheap"]
+        assert (pub["free_games"], pub["credit_per_game"], pub["label"], pub["note"], pub["license"]) == (16, 0.5, "Cheap AI", "Weaker, about 5 minutes a game.", "LGPL-3.0")
+        assert [b["free_games"] for b in reg.public() if b["name"] == "stub"] == [8]
+        for bad in ({"free_games": 9}, {"free_games": 102}, {"credit_per_game": 0.3}, {"credit_per_game": 0}, {"credit_per_game": True}, {"label": "x" * 41}):
+            with pytest.raises(ValueError):
+                pb.clean_entry({**cheap, **bad}, pt.FUNDS, ["Andy", "Sami"], 40, 1000)
+        assert pb.credit_cost(20) == 12 and pb.credit_cost(20, 16, 0.5) == 2 and pb.credit_cost(16, 16, 0.5) == 0 and pb.credit_cost(100, 16, 0.5) == 42
+        # 16 games against it: free, with no credits at all; and not a big run (no wait behind smaller ones).
+        rec, err = await p.create(USER, "1.1.1.1", {"map": "7", "games": 16, "bots": ["cheap", "flakbot"], "cos": ["Andy", "Sami"]})
+        assert err is None and "credits" not in rec and rec["pricing"] == {"free_games": 16, "credit_per_game": 0.5} and not pt.big_run(rec)
+        assert (await p.create(USER, "1.1.1.1", {"map": "7", "games": 16}))[1][0] == 402   # FlakBot alone: 8 free
+        rec, err = await p.create(USER, "1.1.1.1", {"map": "7", "games": 20, "bots": ["cheap", "cheap"], "cos": ["Andy", "Sami"]})
+        assert err[0] == 402 and "2 credits (half a credit a game above 16)" in err[1]
+        p.credits.grant("mapmaker", 3)
+        rec, err = await p.create(USER, "1.1.1.1", {"map": "7", "games": 20, "bots": ["cheap", "cheap"], "cos": ["Andy", "Sami"]})
+        assert err is None and rec["credits"] == 2 and p.credits.balance("mapmaker") == 1 and pt.big_run(rec)
+        await p.cancel(rec["id"])   # nothing played: both back (at most what it cost)
+        assert p.credits.balance("mapmaker") == 3
+    run(go())
+
+
+def test_juggermaster_and_commander_wars_never_play_each_other(tmp_path):
+    """NEVER_PAIRED: refused when asked for (even by the operator), never handed to a worker if such a
+    set got queued anyway, and refused as an Arena lineup."""
+    async def go():
+        import arena_schedule as A
+        p, t, reg = setup(tmp_path)
+        for name in ("juggermaster", "commanderwars"):
+            reg.upsert({**ENTRY, "name": name, "mode": "connect"})
+        assert pb.paired_ok(["flakbot", "commanderwars"]) and pb.paired_ok(["juggermaster", "flakbot"]) and pb.paired_ok(["commanderwars", "commanderwars"])
+        assert not pb.paired_ok(["juggermaster", "commanderwars"]) and not pb.paired_ok(["commanderwars", "JuggerMaster_BOT"])
+        OP = {"id": "operator", "login": "op"}
+        for who in (USER, OP):
+            for pair in (["juggermaster", "commanderwars"], ["commanderwars", "juggermaster"]):
+                assert (await p.create(who, "1.1.1.1", {"map": "7", "games": 2, "bots": pair, "cos": ["Andy", "Sami"]}))[1] == (400, "These two bots don't play each other.")
+        # A set with that lineup however it got in (an old record, a bug): no worker gets its games.
+        rec, err = await p.create(OP, "1.1.1.1", {"map": "7", "games": 2, "bots": ["commanderwars", "flakbot"], "cos": ["Andy", "Sami"]})
+        assert err is None
+        rec["lineup"] = [{"outside": "commanderwars"}, {"outside": "juggermaster"}]
+        assert await p.claim("offline", rules=pt.ALL_RULES, bots=["search", "outside"]) is None
+        rec["lineup"] = [{"outside": "commanderwars"}, {"house": "flakbot", "variant": "search"}]
+        assert (await p.claim("offline", rules=pt.ALL_RULES, bots=["search", "outside"]))["id"] == rec["id"]
+        # The Arena: never as a lineup, whatever the entries say.
+        reg.upsert({**ENTRY, "name": "commanderwars", "mode": "connect", "arena": True})
+        assert A.clean_config({"lineups": [["commanderwars", "search"]]}, A.CONFIG, p.cos, reg)["lineups"] == [["commanderwars", "search"]]
+        with pytest.raises(ValueError, match="never play each other"):
+            A.clean_config({"lineups": [["juggermaster", "commanderwars"]]}, A.CONFIG, p.cos, reg)
+        assert A.Arena(p, reg)._fits(["commanderwars", "juggermaster"], {"funds": 1000}, (5, 5), ["Andy", "Andy"]) == "these two bots never play each other"
+    run(go())
+
+
+def test_an_operated_bots_job_says_so_and_its_label_names_it(tmp_path):
+    async def go():
+        p, t, reg = setup(tmp_path)
+        reg.upsert({**ENTRY, "name": "cw", "mode": "connect", "operated": True, "label": "Commander Wars AI"})
+        rec, err = await p.create(USER, "1.1.1.1", {"map": "7", "games": 2, "bots": ["cw", "flakbot"], "cos": ["Andy", "Sami"]})
+        assert err is None and rec["outside"]["label"] == "Commander Wars AI"
+        j = await p.claim("offline", rules=pt.ALL_RULES, bots=["search", "outside"])
+        assert j["lineup"][0] == {"kind": "outside", "name": "cw", "label": "Commander Wars AI", "operated": True}
+        assert "operated" not in p.public(p.get(rec["id"]))["lineup"][0]
+    run(go())

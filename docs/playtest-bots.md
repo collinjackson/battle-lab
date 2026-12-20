@@ -121,8 +121,10 @@ between engines:
   game (`playtest.STRIKE_STATES`); later ones have only `ref`.
 
 Sources: hosted games, libaw's referee writes each strike (`MATCH_STRIKES=FILE`) and the relay adds
-its reason for the failed calls; worker-played games, the relay logs the outside seat's failed calls
-in `outside_act`, and the worker posts the illegal ones its referee refused.
+its reason for the failed calls; worker-played games (an outside bot against FlakBot, and Arena sets),
+the relay logs the outside seat's failed calls in `outside_act`, and the worker posts the illegal ones
+its referee refused (exhibit's strike lines on stderr, with the action the bot sent and its turn file)
+when the game ends, before its result.
 
 Routes (bearer `EXHIBITION_TOKEN`, as the other `/playtest/admin/*` routes):
 
@@ -172,12 +174,31 @@ curl -sS "$RELAY/playtest/admin/bots" -H "$OP"                          # the re
 curl -sS -X DELETE "$RELAY/playtest/admin/bots?name=NAME" -H "$OP"     # remove (reports keep the credit)
 ```
 
+**Never paired.** `NEVER_PAIRED` in `server/playtest_bots.py` lists bots that never play each other,
+whatever their entries say: JuggerMaster and Commander Wars' AI. A request with both is refused (the
+operator's too), a worker is never handed such a set, and the Arena refuses the lineup.
+
 `"arena": true` lets the bot play in Arena games (below). It is false unless set: only set it when
 the author has said yes to the Arena, not just to playtests. A bot whose author agreed to playtests
 only can never get it (`NEVER_ARENA`).
 
 `"awbw": "USERNAME"` (optional): the bot's AWBW account; reports link its profile (e.g.
 `"JuggerMaster_BOT"`). Without it they link `link`.
+
+`"label"` (optional, 40 characters): the bot's public name when it has no AWBW account (form,
+reports, game seats), e.g. `"Commander Wars AI"`; else its registry name. `"note"` (160): what the
+form shows under the bots when it is picked (how it plays, how strong, how fast). `"license"` (40):
+shown with the author and a Source link on the form and the report, e.g. `"LGPL-3.0"`.
+
+`"free_games"` and `"credit_per_game"` (optional): a set with this bot in its lineup is free up to
+`free_games` (8 by default; 8 or an even number from 10 to 100) and costs `credit_per_game` (1 by
+default; 0.5 to 5 in halves) a game above that, rounded up. The form's Games list and the 402 message
+follow them. `commanderwars`: 16 free, half a credit a game.
+
+`"operated": true` (connect mode only): Battle Lab runs the bot itself, on its own jailed machine
+(awbw-bot's outside-bot host). Its games' seeds show from the start, its job entries say
+`"operated": true`, and the Arena runner rates its Arena games under its label as the brain (other
+outside bots' Arena games stay unranked).
 
 `"enabled": false` keeps an entry but stops offering it. `"hidden": true` keeps an enabled entry off
 `GET /playtest/api/bots` (so the page doesn't offer it) and refuses it in anyone's playtest but the
@@ -188,7 +209,8 @@ operator's: a bot being set up, tested through operator playtests. `token_secret
 ## Credits and the monthly cap
 
 - Playtests of up to 8 games are free, as before. 10 to 100 games (even) cost 1 credit per game
-  above 8. The credits are taken when the playtest is asked for, and given back for games that
+  above 8. A bot in the lineup may set its own (`free_games`, `credit_per_game`, above): the
+  Commander Wars AI is free up to 16 games and half a credit a game above. The credits are taken when the playtest is asked for, and given back for games that
   weren't played (failed or cancelled).
 - Credits are per Twitch login and granted only by the operator. There is no way to buy them.
 - A login can also get a monthly allowance (`"monthly": n` on the same route): on its first use each

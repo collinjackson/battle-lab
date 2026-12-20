@@ -5,6 +5,8 @@ Registry (store playtest/bots.json, written only by the operator):
   {"bots": {NAME: {"name", "author", "link", "awbw" (optional: its AWBW username, linked from reports), "endpoint", "version", "enabled", "hidden", "think_ms",
                     "reply": "act", "token_secret", "arena" (false unless the author lets it play
                     Arena games: server/arena_schedule.py),
+                    "label", "note", "license" (optional public name, form note, license),
+                    "free_games", "credit_per_game" (optional: its runs' own price),
                     "rules": {"max_side", "max_area", "fog", "funds": [..], "cos": [..] | null},
                     "caps": {"at_once", "per_day"}}},
    "usage": {"day": "YYYY-MM-DD", "games": {NAME: n}}, "played": {NAME: games finished}}
@@ -29,7 +31,8 @@ on. MAX_ERRORS failed calls in a row (the bot is down) stop the game, which goes
 Credits (store playtest/credits.json, keyed by Twitch login, lower case): granted by the operator only
 (POST /playtest/admin/credits, the worker token), never bought. A playtest of up to FREE_GAMES games
 costs nothing; BIG_GAMES (10 to 100) cost 1 credit a game above FREE_GAMES, taken when it's asked for
-and given back for games that couldn't be played.
+and given back for games that couldn't be played. An outside bot's entry may set its own
+"free_games" and "credit_per_game" (pricing(); the set keeps them in rec["pricing"]).
 
 Compute (store playtest/compute/YYYY-MM.json): every game claimed adds its backend's estimated cost
 (GAME_USD). Once the month's estimate reaches PLAYTEST_MONTHLY_USD (default 30), big runs wait in the
@@ -45,7 +48,7 @@ Operator routes (bearer EXHIBITION_TOKEN, as playtest.py's worker routes):
 Public:
   GET    /playtest/api/bots                   {"bots": [{name, author, link, version, rules, caps, games, up}]}
 """
-import asyncio, gzip, hmac, json, os, re, secrets, tempfile, time
+import asyncio, gzip, hmac, json, math, os, re, secrets, tempfile, time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -65,6 +68,10 @@ GAME_USD = {"cloudrun": float(os.environ.get("PLAYTEST_GAME_USD_CLOUDRUN", "0.05
             "offline": 0.0, "stream": 0.0}
 # Bots whose authors agreed to playtests only: never in an Arena game, whatever their entry says.
 NEVER_ARENA = re.compile(r"jugger", re.I)
+# Pairs of bots that never play each other, in a playtest, an Arena set or anywhere else (an operator
+# rule, whatever their entries say): registry names matching both sides of a pair. Checked on every
+# lineup (playtest.Playtests.create and claim, arena_schedule's lineups and sets).
+NEVER_PAIRED = ((re.compile(r"jugger", re.I), re.compile(r"commander", re.I)),)
 NAME = re.compile(r"^[a-z0-9][a-z0-9-]{1,30}$")
 LOGIN = re.compile(r"^[a-z0-9_]{1,40}$")
 GRACE_S = 5             # past think_ms before an answer counts as late
@@ -99,9 +106,30 @@ def month(now):
     return datetime.fromtimestamp(now, timezone.utc).strftime("%Y-%m")
 
 
-def credit_cost(games):
-    """Credits a playtest of `games` games costs."""
-    return max(0, int(games) - FREE_GAMES)
+def credit_cost(games, free=FREE_GAMES, rate=1):
+    """Credits a playtest of `games` games costs: `rate` a game above `free` (a bot's own
+    "free_games" and "credit_per_game"; FREE_GAMES and 1 otherwise), rounded up."""
+    return max(0, math.ceil((int(games) - free) * rate - 1e-9))
+
+
+def rate_text(rate):
+    """ "1 credit a game", "half a credit a game", "1.5 credits a game"."""
+    return "half a credit a game" if rate == 0.5 else f"{rate:g} credit{'' if rate == 1 else 's'} a game"
+
+
+def paired_ok(names):
+    """Whether these bots (registry names, in-house ids) may play in one game (NEVER_PAIRED)."""
+    names = [str(n or "") for n in names]
+    return not any(any(a.search(x) for x in names) and any(b.search(x) for x in names) for a, b in NEVER_PAIRED)
+
+
+def pricing(entries):
+    """(free games, credits a game above them) of a lineup with these registry entries (None for an
+    in-house seat): the outside bot's own, else FREE_GAMES and 1."""
+    for e in entries:
+        if e:
+            return e.get("free_games", FREE_GAMES), e.get("credit_per_game", 1)
+    return FREE_GAMES, 1
 
 
 # ---------- the registry ----------
@@ -168,12 +196,23 @@ def clean_entry(e, funds_all, cos_all, max_side, max_area, allow_http=False):
         raise ValueError("arena: true or false (whether the author lets the bot play in Arena games)")
     if e.get("arena") is True and NEVER_ARENA.search(name):
         raise ValueError("arena: this bot's author agreed to playtests only")
+    label, note, lic = (str(e.get(k) or "").strip() for k in ("label", "note", "license"))
+    if len(label) > 40 or len(note) > 160 or len(lic) > 40:
+        raise ValueError("label (40 characters), note (160) and license (40): shorter")
+    free = e.get("free_games", FREE_GAMES)
+    if isinstance(free, bool) or not isinstance(free, int) or free not in (FREE_GAMES, *BIG_GAMES):
+        raise ValueError(f"free_games: {FREE_GAMES} or an even number from {BIG_GAMES[0]} to {BIG_GAMES[-1]}")
+    rate = e.get("credit_per_game", 1)
+    if isinstance(rate, bool) or not isinstance(rate, (int, float)) or not 0.5 <= rate <= 5 or (rate * 2) % 1:
+        raise ValueError("credit_per_game: 0.5 to 5, in halves")
     secret = str(e.get("token_secret") or f"playtest-bot-{name}")
     if not re.match(r"^[A-Za-z0-9_-]{1,255}$", secret):
         raise ValueError("token_secret: a Secret Manager secret name")
     return {"name": name, "author": author, "link": link or None, "mode": mode, "endpoint": ep, "version": str(e.get("version") or "")[:40] or None,
             "enabled": e.get("enabled", True) is not False, "hidden": e.get("hidden") is True, "think_ms": think, "reply": "act", "token_secret": secret,
             "arena": e.get("arena") is True, **({"awbw": awbw} if awbw else {}),
+            **({"label": label} if label else {}), **({"note": note} if note else {}), **({"license": lic} if lic else {}),
+            **({"free_games": free} if free != FREE_GAMES else {}), **({"credit_per_game": rate} if rate != 1 else {}),
             # "operated": a connect-mode bot Battle Lab runs itself (e.g. on its own VM), not its author
             # (playtest.self_run: its games' seeds show from the start).
             **({"operated": True} if e.get("operated") is True and mode == "connect" else {}),
@@ -183,18 +222,19 @@ def clean_entry(e, funds_all, cos_all, max_side, max_area, allow_http=False):
 def refusal(entry, rules, size, cos):
     """Why this bot can't play this playtest (a sentence), or None. rules: playtest.rules_of's;
     size: (width, height); cos: the two COs."""
+    nm = entry.get("awbw") or entry.get("label") or entry["name"]
     if not entry.get("enabled"):
-        return f"{entry['name']} isn't taking playtests right now."
+        return f"{nm} isn't taking playtests right now."
     r = entry["rules"]
     w, h = size
     if max(w, h) > r["max_side"] or w * h > r["max_area"]:
-        return f"{entry['name']} plays maps up to {r['max_side']} a side and {r['max_area']:,} tiles; this one is {w}x{h}."
+        return f"{nm} plays maps up to {r['max_side']} a side and {r['max_area']:,} tiles; this one is {w}x{h}."
     if rules.get("fog") and not r["fog"]:
-        return f"{entry['name']} doesn't play fog."
+        return f"{nm} doesn't play fog."
     if rules.get("funds", 1000) not in r["funds"]:
-        return f"{entry['name']} plays with funds of " + ", ".join(f"{f:,}" for f in r["funds"]) + "."
+        return f"{nm} plays with funds of " + ", ".join(f"{f:,}" for f in r["funds"]) + "."
     if r["cos"] is not None and any(c not in r["cos"] for c in cos):
-        return f"{entry['name']} plays " + ", ".join(r["cos"]) + "."
+        return f"{nm} plays " + ", ".join(r["cos"]) + "."
     return None
 
 
@@ -208,7 +248,8 @@ def arena_ok(entry):
 
 def credit_of(entry):
     """What a playtest keeps of the bot that played it (its report's credit)."""
-    return {**{k: entry.get(k) for k in ("name", "author", "link", "version")}, **({"awbw": entry["awbw"]} if entry.get("awbw") else {})}
+    return {**{k: entry.get(k) for k in ("name", "author", "link", "version")},
+            **{k: entry[k] for k in ("awbw", "label", "license") if entry.get(k)}}
 
 
 class Registry:
@@ -233,10 +274,13 @@ class Registry:
         self._names()
 
     def _names(self):
-        """Public names: each bot's AWBW username when it has one (playtest.OUTSIDE_NAMES)."""
+        """Public names: each bot's AWBW username, else its label, when it has one (playtest.OUTSIDE_NAMES)."""
         import playtest
         playtest.OUTSIDE_NAMES.clear()
-        playtest.OUTSIDE_NAMES.update({n: e["awbw"] for n, e in self.doc["bots"].items() if isinstance(e, dict) and e.get("awbw")})
+        playtest.OUTSIDE_NAMES.update({n: e.get("awbw") or e["label"] for n, e in self.doc["bots"].items()
+                                       if isinstance(e, dict) and (e.get("awbw") or e.get("label"))})
+        playtest.OPERATED.clear()
+        playtest.OPERATED.update(n for n, e in self.doc["bots"].items() if isinstance(e, dict) and e.get("operated"))
 
     def get(self, name):
         return self.doc["bots"].get(str(name or ""))
@@ -277,7 +321,8 @@ class Registry:
                 continue
             h = self.health.get(e["name"])
             out.append({**credit_of(e), "rules": e["rules"], "caps": e["caps"], "games": self.doc["played"].get(e["name"], 0),
-                        "up": h[1] if h else None})
+                        "up": h[1] if h else None, **({"note": e["note"]} if e.get("note") else {}),
+                        "free_games": e.get("free_games", FREE_GAMES), "credit_per_game": e.get("credit_per_game", 1)})
         return out
 
 
@@ -797,7 +842,7 @@ class HostedRunner:
             with open(start, "w") as f:
                 json.dump(start_turn(job["map"], armies, job["cos"], job.get("funds", 1000), self.terrain, self.units, self.co_table), f)
             url = f"http://127.0.0.1:{self.port}/playtest/hosted/{key}"
-            shown = entry.get("awbw") or entry["name"]   # the replay's seat names: the bot's AWBW username
+            shown = entry.get("awbw") or entry.get("label") or entry["name"]   # the replay's seat names: the bot's AWBW username
             a, b = f"{shown} (A)", f"{shown} (B)"
             seats = [f"{url}#{b}", f"{url}#{a}"] if job.get("swap") else [f"{url}#{a}", f"{url}#{b}"]
             env = {**os.environ, "MATCH_POWERS": "1", "MATCH_DIVES": "1", "MATCH_BANS": ",".join(job.get("banned") or []),

@@ -28,6 +28,7 @@
   header .acct-out { font: inherit; color: var(--muted); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
   header .acct-out:hover { color: var(--ink); }
   form.req .ask-big { align-self: flex-end; padding-bottom: 10px; font-size: .85rem; }
+  form.req .bot-note, .bot-credit { font-size: .85rem; margin: 6px 0 0; }
   form.req .player { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
   form.req .player .p-label { font-weight: 600; min-width: 64px; padding-bottom: 10px; }
   form.req .co-face { width: 48px; height: 48px; image-rendering: pixelated; border-radius: 6px; background: var(--card2, rgba(127,127,127,.12)); }
@@ -153,6 +154,7 @@
             <label>CO<select name="co2"></select></label>
             <label>Bot<select name="bot2"><option value="">Same bot (mirror)</option></select></label>
           </div>
+          <p id="bot-note" class="muted bot-note" hidden></p>
           <div class="row" style="margin-top:10px">
             <label>Games<select name="games"><option value="2">2</option><option value="4" selected>4</option><option value="6">6</option><option value="8">8</option></select></label>
             <label>Funds per property<select name="funds"><option value="1000" selected>1,000 (standard)</option><option value="1500">1,500 (medium)</option><option value="2000">2,000 (high)</option></select></label>

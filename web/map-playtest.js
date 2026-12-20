@@ -61,7 +61,7 @@ async function requestPage() {
     const out = el('button', { className: 'acct-out', type: 'button', textContent: 'Sign out' });
     out.onclick = async () => { await fetch('/auth/logout', { method: 'POST', credentials: 'same-origin' }); location.reload(); };
     document.querySelector('header .controls')?.prepend(el('span', { className: 'acct', title: `Signed in with Twitch as ${me.user.login}` }, el('span', { className: 'acct-name', textContent: me.user.login }),
-      ...(me.credits ? [el('span', { className: 'acct-credits', title: 'Playtest credits: 1 per game above 8 in a run', textContent: `${num(me.credits)} credits` })] : []), out));
+      ...(me.credits ? [el('span', { className: 'acct-credits', title: 'Playtest credits: 1 a game above 8 in a run, or the bot\'s own price', textContent: `${num(me.credits)} credits` })] : []), out));
     who.replaceChildren();
     who.hidden = true;
     $('left').textContent = `${me.left_today} of ${me.daily} left today · queue ${me.waiting}/${me.cap}${me.credits ? ` · ${me.credits} credits` : ''}`;
@@ -69,10 +69,10 @@ async function requestPage() {
   }
   lists(!!(me.signin_ready && me.user));
   units(me);
-  bigGames(me);
   const seeds = seedRows();
   const src = q.get('rerun') ? getJSON(`${API}/p/${encodeURIComponent(q.get('rerun'))}.json`) : null;
   await bots(me);
+  bigGames(me);
   eta(me);
   if (src) { const { ok, d } = await src; if (ok && d.slots) prefill(d, seeds); else $('formerr').textContent = 'Couldn’t load that playtest to rerun.'; }
   $('form').onsubmit = async (e) => {
@@ -154,8 +154,9 @@ function eta(me) {
     const h = pace();
     const n = Number(sel.value), per = h?.game_minutes ?? me.game_minutes ?? 20, lanes = h?.lanes ?? me.lanes ?? 2;
     // The balance, once a big run is picked (the option itself says what it costs).
-    const credits = me.credits && n > (me.free_games ?? 8) ? `; ${num(me.credits)} credits in your balance` : '';
-    const wait = n > (me.free_games ?? 8) && me.budget && !me.budget.open ? `; this month's compute is used up, so it starts ${new Date(me.budget.resets * 1000).toLocaleDateString([], { month: 'short', day: 'numeric' })}` : '';
+    const free = price(me).free;
+    const credits = me.credits && n > free ? `; ${num(me.credits)} credits in your balance` : '';
+    const wait = n > free && me.budget && !me.budget.open ? `; this month's compute is used up, so it starts ${new Date(me.budget.resets * 1000).toLocaleDateString([], { month: 'short', day: 'numeric' })}` : '';
     // Only for big runs: the balance, and a wait when the month's compute is used up.
     $('eta').textContent = credits || wait ? `${(credits + wait).replace(/^; /, '')}.`.replace(/^./, (c) => c.toUpperCase()) : '';
   };
@@ -164,21 +165,35 @@ function eta(me) {
   show();
 }
 
-// Big runs (10 to 100 games) for an account with credits: 1 credit a game above me.free_games.
+// Runs past the free 8: free up to a bot's own "free_games" (an outside bot in the lineup may allow
+// more), then credits ("credit_per_game" each above them, else 1). Redrawn when the bots change.
 const ASK_URL = 'https://discord.com/users/225477151032475649';   // where to ask for big-run access (the maintainer's Discord profile)
+const BIG_SHOWN = [10, 20, 30, 50, 100];
 function bigGames(me) {
-  const sel = document.querySelector('select[name=games]'), free = me.free_games ?? 8;
-  if (!me.credits) {
-    // Without credits: show that bigger runs exist, and where to ask.
-    sel.append(el('option', { value: '', disabled: true, textContent: 'Up to 100 (needs approval)' }));
-    sel.closest('label').after(el('a', { className: 'ask-big muted', href: ASK_URL, target: '_blank', rel: 'noopener', textContent: 'Ask for up to 100 games ↗' }));
-    return;
-  }
-  if (!me.big_games) return;
-  for (const n of [10, 20, 30, 50, 100]) {
-    if (!me.big_games.includes(n)) continue;
-    sel.append(el('option', { value: n, textContent: `${n} (${n - free} credits)`, disabled: n - free > me.credits }));
-  }
+  const sel = document.querySelector('select[name=games]');
+  const base = [...sel.options].filter((o) => Number(o.value) > 0 && Number(o.value) <= 8);
+  let ask = null;
+  const draw = () => {
+    const { free, rate } = price(me), keep = sel.value;
+    const opts = [...base];
+    for (let n = 10; n <= free; n += 2) opts.push(el('option', { value: n, textContent: `${n} (free with this bot)` }));
+    if (me.credits && me.big_games) {
+      for (const n of BIG_SHOWN) {
+        if (n <= free || !me.big_games.includes(n)) continue;
+        const c = Math.ceil((n - free) * rate - 1e-9);
+        opts.push(el('option', { value: n, textContent: `${n} (${c} credit${c === 1 ? '' : 's'})`, disabled: c > me.credits }));
+      }
+    } else {
+      // Without credits: show that bigger runs exist, and where to ask.
+      opts.push(el('option', { value: '', disabled: true, textContent: 'Up to 100 (needs approval)' }));
+      if (!ask) { ask = el('a', { className: 'ask-big muted', href: ASK_URL, target: '_blank', rel: 'noopener', textContent: 'Ask for up to 100 games ↗' }); sel.closest('label').after(ask); }
+    }
+    sel.replaceChildren(...opts);
+    sel.value = opts.some((o) => o.value === keep && !o.disabled) ? keep : '4';
+    sel.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  document.addEventListener('playtest-bot', draw);
+  draw();
 }
 
 // ---------- the bots: one for each seat (the second "Same bot" unless picked), in-house first ----------
@@ -190,6 +205,12 @@ let HOUSE = HOUSE_FALLBACK;
 // Shown, never selectable: not registered yet.
 const SOON = ['JuggerMaster_BOT'];
 const SAME = '';   // the second seat's "Same bot"
+let OUTSIDE = [];   // GET /playtest/api/bots: the registered bots on offer
+// The lineup's free games and credits a game above them: an outside bot's own, else 8 and 1.
+const price = (me) => {
+  const o = pickedBots().map((id) => OUTSIDE.find((b) => b.name === id)).find(Boolean);
+  return { free: o?.free_games ?? me.free_games ?? 8, rate: o?.credit_per_game ?? 1 };
+};
 const pickedBots = () => {
   const a = document.querySelector('select[name=bot]')?.value || 'flakbot';
   const b = document.querySelector('select[name=bot2]')?.value || SAME;
@@ -211,6 +232,7 @@ async function bots(me) {
   HOUSE = me.bots?.length ? me.bots : HOUSE_FALLBACK;
   const { ok, d } = await getJSON(`${API}/bots`);
   const list = ok ? d.bots || [] : [];
+  OUTSIDE = list;
   const form = $('form');
   const unitsChanged = () => {
     const b = [...document.querySelectorAll('input[name=ban]:checked')].map((i) => i.value).join(',');
@@ -246,7 +268,7 @@ async function bots(me) {
     // Two different outside bots can't meet yet: with one picked on the other seat, the rest are off.
     const outside = list.map((b) => {
       const w = why(b) || (other && list.some((x) => x.name === other) && other !== b.name ? 'one outside bot a set' : '');
-      return el('option', { value: b.name, disabled: !!w, textContent: `${b.awbw || b.name}${w ? ` (${w})` : ''}` });
+      return el('option', { value: b.name, disabled: !!w, textContent: `${b.awbw || b.label || b.name}${w ? ` (${w})` : ''}` });
     });
     const soon = SOON.filter((n) => !list.some((b) => b.awbw === n)).map((n) => el('option', { value: `soon:${n}`, disabled: true, textContent: `${n} (coming soon)` }));
     // One list, no house/outside split (every bot is hosted here); JuggerMaster_BOT first for now.
@@ -261,7 +283,11 @@ async function bots(me) {
     sel.value = usable(keep) ? keep : def;
     sel2.replaceChildren(el('option', { value: SAME, textContent: 'Same bot (mirror)' }), ...options(sel.value));
     sel2.value = keep2 && usable(keep2) && !(list.some((x) => x.name === keep2) && list.some((x) => x.name === sel.value) && keep2 !== sel.value) ? keep2 : SAME;
-    document.dispatchEvent(new Event('playtest-bot'));
+    // The picked outside bot's note and credit (its author, license and source).
+    const o = pickedBots().map((id) => list.find((b) => b.name === id)).find(Boolean);
+    $('bot-note').replaceChildren(...(o ? botCredit(o) : []));
+    $('bot-note').hidden = !o;
+    if (form.dataset.botsShown !== String(pickedBots())) { form.dataset.botsShown = String(pickedBots()); document.dispatchEvent(new Event('playtest-bot')); }
   };
   form.addEventListener('change', show);
   document.addEventListener('playtest-map', show);
@@ -521,6 +547,13 @@ function botLink(b) {
   const title = [b.author && `by ${b.author}`, b.version && `version ${b.version}`].filter(Boolean).join(', ') || b.note || '';
   return href ? el('a', { href, target: '_blank', rel: 'noopener', textContent: b.label, title }) : el('span', { textContent: b.label, title });
 }
+// An outside bot's note and credit: "Commander Wars AI: <note> By Robosturm · LGPL-3.0 · Source ↗".
+function botCredit(b) {
+  const name = b.awbw || b.label || b.name;
+  const by = [b.author && `By ${b.author}`, b.license].filter(Boolean).join(' · ');
+  return [el('strong', { textContent: `${name}: ` }), b.note ? `${b.note} ` : '', by,
+    b.link ? el('span', {}, by ? ' · ' : '', el('a', { href: b.link, target: '_blank', rel: 'noopener', textContent: 'Source ↗' })) : ''];
+}
 function gameList(n, odd) {
   const g = [];
   for (let k = odd ? 1 : 2; k <= n; k += 2) g.push(k);
@@ -553,6 +586,8 @@ function render(p) {
       p.map?.id ? el('a', { href: `https://awbw.amarriner.com/prevmaps.php?maps_id=${p.map.id}`, target: '_blank', rel: 'noopener', textContent: `AWBW map ${p.map.id} ↗` }) : null,
       ` · ${p.map?.width}x${p.map?.height} · ${p.games} games · ${rulesText(p.rules)} · requested by ${p.by ?? 'someone'} · ${when(p.created)}`),
     playersHead(p),
+    ...[...new Map((p.lineup ?? []).filter((b) => b.kind === 'outside' && b.link && b.license).map((b) => [b.name, b])).values()]
+      .map((b) => el('p', { className: 'muted bot-credit' }, ...botCredit(b))),
     caveatBox(el('div', { className: 'caveat' }, p.caveat)));
   const done = p.slots.filter((s) => s.state === 'done').length;
   // Status: the first card in the row of headline numbers.
