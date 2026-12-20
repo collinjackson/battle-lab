@@ -1,5 +1,5 @@
-// A tournament's page (/t/SLUG, unlisted): its rules, one table of standings and who plays whom, the
-// tier list with each tier's map, and every game (played on AWBW), from the relay's GET
+// A tournament's page (/t/SLUG, unlisted): its rules and one table of standings and who plays whom
+// (each game's tier and map; games are played on AWBW), from the relay's GET
 // /tournament/SLUG.json (server/tournament.py). A game opens in a dialog (?game=KEY links straight to
 // it). The operator (with the key, from #key=... once) sees each game's password in its dialog and sets
 // its AWBW id, creator, a forfeit's winner, or cancels it.
@@ -74,6 +74,20 @@ const coRule = (d) => `Tn: COs of tier n or lower on ${ext(TIERS_PAGE, d.tier_li
 const pair = (g) => [...g.players].sort(alpha);
 const gameName = (d, g) => { const [a, b] = pair(g); return `${d.awbw_prefix} ${g.tier}: ${a} vs ${b}`.slice(0, NAME_MAX); };
 
+// Each map's exceptions as one short note, maps with the same ones together: "Malachite Trail, Data Downer: no Javier".
+function mapNotes(d) {
+  const r = d.rules, groups = new Map();
+  for (const t of d.tiers) {
+    const mid = t.map && t.map.id;
+    if (!mid) continue;
+    const no = [...byMap(r.unit_bans_by_map || r.banned_by_map, mid), ...byMap(r.co_bans_by_map, mid)];
+    const lab = byMap(r.lab_units_by_map, mid);
+    const text = [no.length ? `no ${no.join(', ')}` : '', lab.length ? `${lab.join(', ')} Lab only` : ''].filter(Boolean).join('; ');
+    if (text) groups.set(text, [...(groups.get(text) || []), t.map.name || `Map ${mid}`]);
+  }
+  return [...groups].map(([text, maps]) => `${maps.join(', ')}: ${text}`);
+}
+
 function header(d) {
   const chips = rulesChips(d.rules).map((c) => `<span class="chip">${esc(c)}</span>`).join('');
   const full = d.players.length <= d.max_games + 1;
@@ -83,7 +97,7 @@ function header(d) {
   const tags = (p) => (p.tbd ? `<span class="tag">${esc(p.label || 'name to come')}</span>` : '') + (p.maybe ? '<span class="tag">maybe</span>' : '') + (p.dropped ? '<span class="tag">dropped out</span>' : '');
   const marked = d.players.filter((p) => p.tbd || p.maybe || p.dropped);
   return `<h2>${esc(d.name)}</h2>
-    <div class="rules">${chips}<span class="chip wrap">${coRule(d)}</span></div>
+    <div class="rules">${chips}<span class="chip wrap">${coRule(d)}</span>${mapNotes(d).map((n) => `<span class="chip wrap">${esc(n)}</span>`).join('')}</div>
     <p class="muted">${esc(fmt)}</p>
     ${marked.length || d.out.length ? `<p class="muted">${marked.map((p) => `${esc(p.name)}${tags(p)}`).join(', ')}${d.out.length ? `${marked.length ? ' · ' : ''}Sitting out: ${d.out.map((p) => esc(p.name)).join(', ')}` : ''}</p>` : ''}`;
 }
@@ -104,34 +118,11 @@ function tableCard(d) {
     else if (g.winner) { cls = g.winner === r.name ? 'won' : 'lost'; res = g.winner === r.name ? 'W' : 'L'; }
     else if (g.status === 'in_progress') { cls = 'live'; res = `day ${g.day || 1}`; }
     else if (g.status === 'draw') res = 'D';
-    return `<td class="${cls}"><button type="button" class="cell" data-game="${esc(g.key)}" aria-label="${esc(`${g.tier}: ${r.name} vs ${c}${res ? `, ${res}` : ''}`)}"><span class="tier${g.fill ? ' fill' : ''}">${esc(g.tier)}</span><span class="res">${esc(res)}</span></button></td>`;
+    return `<td class="${cls}"><button type="button" class="cell" data-game="${esc(g.key)}" aria-label="${esc(`${g.tier}, ${g.map.name || ''}: ${r.name} vs ${c}${res ? `, ${res}` : ''}`)}" title="${esc(`${g.tier} · ${g.map.name || ''}`)}"><span class="tier${g.fill ? ' fill' : ''}">${esc(g.tier)}</span><span class="mapn">${esc(g.map.name || '')}</span><span class="res">${esc(res)}</span></button></td>`;
   }).join('')}<td class="n">${r.wins}–${r.losses}${draws ? `–${r.draws}` : ''}</td><td class="n">${r.left}</td></tr>`).join('');
   return `<section class="card"><h3>Standings</h3>
     <div class="scroll"><table class="grid">${head}${body}</table></div>
     <p class="muted">Read across: the row player’s game against each column. ${esc(d.tiebreak)}</p></section>`;
-}
-
-function tiersCard(d) {
-  const rows = d.tiers.map((g) => {
-    const t = g.tier;
-    const mp = g && g.map && g.map.id ? `${ext(g.map.url, esc(g.map.name || `Map ${g.map.id}`))}<span class="author" data-mid="${g.map.id}"></span>${g.map.labs ? `<div class="muted">Labs: ${esc(g.map.labs)}</div>` : ''}` : '';
-    const tr = g ? mapRules(d, g).join(' · ') : '';
-    return `<tr><td><span class="tier${g.fill ? ' fill' : ''}">${esc(t)}</span></td><td>${mp}</td><td class="trule-cell">${tr ? `<span class="trule">${esc(tr)}</span>` : ''}</td></tr>`;
-  }).join('');
-  const alts = d.alternates.length ? `<p class="muted">Alternate maps: ${d.alternates.map((a) => ext(a.url, esc(a.name || a.id)) + `<span class="author" data-mid="${a.id}"></span>`).join(', ')}</p>` : '';
-  return `<section class="card"><h3>Maps</h3>
-    ${d.tiers.some((t) => t.fill) ? '<p class="muted">Dashed: fills a player\u2019s schedule.</p>' : ''}
-    <div class="scroll"><table class="t tiers"><tr><th>Tier</th><th>Map</th><th>Map rules</th></tr>${rows}</table></div>${alts}</section>`;
-}
-
-function gamesCard(d) {
-  const list = d.games.map((g) => {
-    const st = status(g), [a, b] = pair(g);
-    return `<li><button type="button" class="game${g.status === 'cancelled' ? ' cancelled' : ''}" data-game="${esc(g.key)}">
-      <span class="tier${g.fill ? ' fill' : ''}">${esc(g.tier)}</span><span class="who">${esc(a)} vs ${esc(b)}</span>
-      <span class="map muted">${esc(g.map.name || '')}</span>${mapRules(d, g).length ? `<span class="trule">${esc(mapRules(d, g).join(' · '))}</span>` : ''}<span class="st ${st.cls}">${esc(st.text)}</span></button></li>`;
-  }).join('');
-  return `<section class="card"><h3>Games</h3><ul class="games">${list}</ul></section>`;
 }
 
 // The game dialog ---------------------------------------------------------------------------------
@@ -218,7 +209,7 @@ async function authors(root = document) {
 function render() {
   const d = doc;
   document.title = `Battle Lab · ${d.name}`;
-  $('out').innerHTML = header(d) + tableCard(d) + gamesCard(d) + tiersCard(d);
+  $('out').innerHTML = header(d) + tableCard(d);
   authors();
   if (openKey && $('game-dialog').open && !document.activeElement?.closest?.('form.op')) openGame(openKey);
 }

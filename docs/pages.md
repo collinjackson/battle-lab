@@ -126,13 +126,13 @@ The optional path arrows and cursor follow
 
 ## Tournaments
 
-- **A tournament's page** (`/t/SLUG`, unlisted: noindex, not in the nav): the rules (funds, fog, powers,
-  weather, banned units, Lab units), standings (wins; ties go to head-to-head wins among the tied
-  players, then fewest total days in games won), a grid of who plays whom (blank where a pair doesn't
-  meet), the tier list (rules.tier_list, `co_tiers`) with each tier's map, and every game: its tier and map (players pick
-  either seat), who
-  creates it on AWBW, the settings to create it with, and once it has an AWBW id, its status ("In
-  progress, day N", the winner) with links to watch it here (`/spectate?awbw=ID`) and on AWBW.
+- **A tournament's page** (`/t/SLUG`, unlisted: noindex, not in the nav): the rules in one line (funds, fog,
+  powers, weather, clock, banned units, the CO-tier rule linked to AWBW's tier list, each map's exceptions),
+  then one table: players by standing (wins; ties go to head-to-head wins among the tied players, then
+  fewest total days in games won), each cell the game against that opponent (tier, map, then W, L or the
+  day it's on), then W-L and games left. A cell opens the game in a dialog (`?game=KEY` opens it on
+  load): its map, allowed COs, rules, status, the AWBW settings to create it with, and once it has an
+  AWBW id, links to it on AWBW and to watch it here (`/spectate?awbw=ID`). Players pick either seat.
   Games are played on AWBW; Battle Lab only organizes them (server/tournament.py).
 - **The schedule** is made from the player list: one game per pairing, at most `max_games` each
   (everyone plays everyone when that fits, else the first rounds of the circle method), each player
