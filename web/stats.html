@@ -26,6 +26,15 @@
       --q1: #0e3d7e; --q2: #1757ac; --q3: #2370cd; --q4: #338ced; --q5: #6aabf1; --q6: #9dc8f7; --q7: #cce3fd; }
   main.viz { display: block; max-width: 1140px; width: 100%; margin: 0 auto; padding: 18px 16px 48px; }
   .intro h2 { margin: 0 0 4px; }
+  .titlerow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; }
+  .hfbadge { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: 999px; font-size: .85rem; font-weight: 600;
+    text-decoration: none; color: #1f2328; background: #fff4cc; border: 1px solid #f0d77a; white-space: nowrap; }
+  .hfbadge:hover { background: #ffeaa0; }
+  :root[data-theme="dark"] .hfbadge { color: #fdf3d0; background: #3a3320; border-color: #6b5a24; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .hfbadge { color: #fdf3d0; background: #3a3320; border-color: #6b5a24; } }
+  .intro a.hfbadge, .intro a.hfbadge:visited { color: #1f2328; }
+  :root[data-theme="dark"] .intro a.hfbadge, :root[data-theme="dark"] .intro a.hfbadge:visited { color: #fdf3d0; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .intro a.hfbadge, :root:not([data-theme="light"]) .intro a.hfbadge:visited { color: #fdf3d0; } }
   .intro p { color: var(--muted); margin: 4px 0; font-size: .92rem; }
   #charts { display: grid; gap: 14px; margin-top: 14px; }
   .chart { background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
@@ -75,9 +84,11 @@
 </header>
 <main class="viz">
   <div class="intro">
-    <h2>AWBW replay archive in numbers</h2>
+    <div class="titlerow">
+      <h2>AWBW replay archive in numbers</h2>
+      <a class="hfbadge" href="https://huggingface.co/datasets/battlelab/awbw-replays" rel="noopener"><span aria-hidden="true">🤗</span> Dataset on Hugging Face</a>
+    </div>
     <p>Counts from the archive of finished Advance Wars By Web games kept by the awbw.mooo.com mirror. Aggregates only; the mirror of the replays themselves is still filling in, so each chart says what it covers.</p>
-    <p>The replays are an open dataset on Hugging Face: <a href="https://huggingface.co/datasets/battlelab/awbw-replays">battlelab/awbw-replays</a>.</p>
     <p id="coverage"></p>
     <p>Every chart's numbers are downloadable as CSV (<a href="/stats/data/">all data</a>), CC BY 4.0: credit the awbw.mooo.com replay mirror and Advance Wars By Web.</p>
   </div>

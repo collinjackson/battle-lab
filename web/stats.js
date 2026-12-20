@@ -272,22 +272,31 @@ C.co_tiers = S => {
 };
 
 C.matchups = S => {
-  const D = S.matchups, N = CARD ? Math.min(20, D.cos.length) : D.cos.length;
-  const cos = D.cos.slice(0, N), G = D.games_matrix;
+  const D = S.matchups, G = D.games_matrix, T = S.cos.tiers;
+  // Group COs by primary tier (the tier holding most of their tier-tagged picks), T0 to T4, then
+  // "untiered"; by pick share within a group (D.cos is already in pick-share order).
+  const tierOf = new Map(S.cos.rows.map(r => {
+    const best = T.reduce((x, t) => (r.tiers[t] || 0) > (r.tiers[x] || 0) ? t : x, T[0]);
+    return [r.co, (r.tiers[best] || 0) > 0 ? best : 'untiered'];
+  }));
+  const groups = [...T, 'untiered'];
+  let pool = D.cos.map((_, i) => i);
+  if (CARD) pool = pool.slice(0, 20);
+  const idx = groups.flatMap(t => pool.filter(i => tierOf.get(D.cos[i]) === t));
+  const N = idx.length, cos = idx.map(i => D.cos[i]), grp = cos.map(c => tierOf.get(c));
   let best = [0, 1];
   for (let a = 0; a < D.cos.length; a++) for (let b = a + 1; b < D.cos.length; b++) if (G[a][b] > G[best[0]][best[1]]) best = [a, b];
   return {
     title: `${D.cos[best[0]]} vs ${D.cos[best[1]]} is the most played 1v1 matchup, with ${fmt(G[best[0]][best[1]])} games`,
-    sub: `Games for each pair of COs in ${fmt(D.games)} archived 1v1 games, ${range(D.dates)}; COs ordered by pick share, the diagonal is mirror matches. Color is on a log scale.` +
-      (CARD ? ` Top ${N} COs shown; battlelab.tv/stats has all ${D.cos.length} and each side's win rate.` : ` Hover for the row CO's win rate where the mirrored replays hold ${D.min_games}+ decided games.`),
+    sub: `Games for each pair of COs in ${fmt(D.games)} archived 1v1 games, ${range(D.dates)}. COs grouped by the league tier most of their tier-tagged picks come from, then by pick share; the diagonal is mirror matches. Color is on a log scale.` +
+      (CARD ? ` Top ${N} COs by pick share shown; battlelab.tv/stats has all ${D.cos.length} and each side's win rate.` : ` Hover for the row CO's win rate where the mirrored replays hold ${D.min_games}+ decided games.`),
     draw(box, W, H, fs) {
       const ramp = ['--q1', '--q2', '--q3', '--q4', '--q5', '--q6', '--q7'].map(css);
       const vals = [];
-      for (let a = 0; a < N; a++) for (let b = 0; b < N; b++) if (G[a][b]) vals.push(G[a][b]);
+      for (const a of idx) for (const b of idx) if (G[a][b]) vals.push(G[a][b]);
       const lo = Math.log10(Math.max(1, Math.min(...vals))), hi = Math.log10(Math.max(...vals));
       const cls = v => Math.min(ramp.length - 1, Math.floor((Math.log10(v) - lo) / (hi - lo + 1e-9) * ramp.length));
-      // legend: the seven log classes with their lower bounds
-      const lab = fs * 6, top = fs * 5.5, side = Math.min(W - lab - fs * 12, H - top - 2), cell = side / N;
+      const tl = fs * 4.2, lab = tl + fs * 5.6, top = fs * 6.6, side = Math.min(W - lab - fs * 12, H - top - 2), cell = side / N;
       const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: 'img' }, box);
       const g = s('g', {}, svg);
       // scale legend, right of the grid: the seven log classes with their lower bounds
@@ -304,17 +313,31 @@ C.matchups = S => {
         text(g, x, y, c, { 'text-anchor': 'start', 'font-size': fs * .9, fill: css('--ink'), transform: `rotate(-50 ${x} ${y})` });
       });
       for (let a = 0; a < N; a++) for (let b = 0; b < N; b++) {
-        const v = G[a][b], x = lab + cell * b, y = top + cell * a;
+        const ia = idx[a], ib = idx[b], v = G[ia][ib], x = lab + cell * b, y = top + cell * a;
         const r = s('rect', { x: x + 1, y: y + 1, width: Math.max(0, cell - 2), height: Math.max(0, cell - 2), rx: Math.min(3, cell / 6), fill: v ? ramp[cls(v)] : css('--grid') }, g);
         hover(r, ev => {
           const rows = [[v ? ramp[cls(v)] : null, fmt(v), a === b ? 'mirror matches' : 'games']];
-          const wr = D.wr[a][b], n = D.wr_n[a][b];
+          const wr = D.wr[ia][ib], n = D.wr_n[ia][ib];
           if (a !== b) rows.push([null, wr != null ? pct(wr, 1) : '—', wr != null ? `${cos[a]} wins (${fmt(n)} decided replays)` : `win rate: n<${D.min_games} (${fmt(n)})`]);
-          showTip(ev, a === b ? `${cos[a]} mirror` : `${cos[a]} vs ${cos[b]}`, rows);
+          showTip(ev, a === b ? `${cos[a]} mirror (${grp[a]})` : `${cos[a]} (${grp[a]}) vs ${cos[b]} (${grp[b]})`, rows);
         });
       }
+      // tier groups: separators between groups, labels left of the rows and above the columns
+      let start = 0;
+      for (let i = 1; i <= N; i++) {
+        if (i < N && grp[i] === grp[start]) continue;
+        const p0 = cell * start, p1 = cell * i, name = grp[start] === 'untiered' ? 'Untiered' : grp[start];
+        if (i < N) {
+          s('line', { x1: tl, x2: lab + side, y1: top + p1, y2: top + p1, stroke: css('--ink-2'), 'stroke-width': 1.5 }, g);
+          s('line', { x1: lab + p1, x2: lab + p1, y1: top, y2: top + side, stroke: css('--ink-2'), 'stroke-width': 1.5 }, g);
+          s('line', { x1: lab + p1, x2: lab + p1, y1: fs * .2, y2: fs * 1.6, stroke: css('--ink-2'), 'stroke-width': 1.5 }, g);
+        }
+        text(g, tl - fs * .5, top + (p0 + p1) / 2 + fs * .33, name, { 'text-anchor': 'end', 'font-size': fs * .9, 'font-weight': 600, fill: css('--ink') });
+        text(g, lab + (p0 + p1) / 2, fs * 1.1, name, { 'text-anchor': 'middle', 'font-size': fs * .9, 'font-weight': 600, fill: css('--ink') });
+        start = i;
+      }
     },
-    table: [['CO', ...cos], cos.map((c, a) => [c, ...cos.map((_, b) => fmt(G[a][b]))])],
+    table: [['CO', 'Tier', ...cos], cos.map((c, a) => [c, grp[a], ...idx.map(ib => fmt(G[idx[a]][ib]))])],
   };
 };
 
@@ -523,7 +546,7 @@ async function main() {
     document.querySelector('header')?.remove();
     document.querySelector('.intro')?.remove();
     // 1600x900: title and subtitle, then the chart; the legend takes a line when present.
-    const small = { cos: [640, 14], co_tiers: [640, 14], matchups: [640, 15] }[CARD] ?? [610, 20];
+    const small = { cos: [640, 14], co_tiers: [640, 14], matchups: [650, 14] }[CARD] ?? [610, 20];
     const card = mount(root, S, CARD, 1500, small[0], small[1]);
     document.body.dataset.ready = card ? '1' : 'none';
     return;
