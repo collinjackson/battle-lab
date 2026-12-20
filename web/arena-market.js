@@ -778,7 +778,7 @@ function rotate() {
     fetch(RELAY + '/tournament-stream.json', { cache: 'no-store' }).then((r) => r.json())).then((d) => {
     if (d && tourneyLive(d)) { console.info('battle-lab: stream: tournament game live'); location.replace(tourneyUrl(location.search)); }
   }).catch(() => {});
-  setTimeout(tourney, 5000); setInterval(tourney, 30000);
+  if (!/[?&]layout=vertical(&|$)/.test(location.search)) { setTimeout(tourney, 5000); setInterval(tourney, 30000); }   // the phone view stays on the Arena (the tournament page is 1280x720 only)
   if (R.rotateNow) {   // test hook: go as soon as Battleground is live
     const t = setInterval(() => check('now').then((went) => { if (went) clearInterval(t); }), 15000);
     check('now').then((went) => { if (went) clearInterval(t); });
