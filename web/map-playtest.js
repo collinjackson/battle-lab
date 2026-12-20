@@ -90,7 +90,6 @@ async function requestPage() {
 const dur = (m) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`);
 function eta(me) {
   const sel = document.querySelector('select[name=games]');
-  let shown = false;   // the first draw takes the default, not the page's placeholder option
   const show = () => {
     const h = pace();
     const n = Number(sel.value), per = h?.game_minutes ?? me.game_minutes ?? 20, lanes = h?.lanes ?? me.lanes ?? 2;
@@ -191,6 +190,7 @@ async function bots(me) {
     const soon = SOON.filter((n) => !list.some((b) => b.awbw === n)).map((n) => el('option', { value: `soon:${n}`, disabled: true, textContent: `${n} (coming soon)` }));
     return [...house, el('optgroup', { label: 'Outside bots' }, ...outside, ...soon)];
   };
+  let shown = false;   // the first draw takes the default, not the page's placeholder option
   const usable = (v) => HOUSE.some((b) => b.id === v && !whyHouse(b)) || list.some((b) => b.name === v && !why(b));
   const show = () => {
     const def = pick(), keep = (shown && sel.value) || def, keep2 = sel2.value;
