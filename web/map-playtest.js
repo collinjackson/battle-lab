@@ -477,7 +477,7 @@ function playersHead(p) {
     portrait(co).then((src) => { if (src) img.src = src; });
     const bot = mirror ? [botLink(l[0])]
       : [botLink(l[i]), ` (${gameList(p.games, true)}) · `, botLink(l[1 - i]), ` (${gameList(p.games, false)})`];
-    return el('div', { className: 'player' }, el('span', { className: 'p-label' }, seatBadge(p, i), `Player ${i + 1}`), img,
+    return el('div', { className: 'player' }, el('span', { className: 'p-label', title: `Player ${i + 1}` }, seatBadge(p, i), p.map?.armies?.[i]?.country || `Player ${i + 1}`), img,
       el('span', { className: 'p-co', textContent: co }), el('span', { className: 'p-bot' }, ...bot));
   };
   return el('div', { className: 'players-head' }, row(0), row(1));
