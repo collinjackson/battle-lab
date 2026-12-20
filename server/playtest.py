@@ -14,9 +14,14 @@ token; they hold no other key):
 
   POST /playtest/work/claim   {"worker": "offline"} or {"worker": "stream", "game": GID}, with "rules":
                               ["funds", "fog", "units"] from a worker that plays those options (a
-                              playtest needing one the worker doesn't name is never handed to it)
+                              playtest needing one the worker doesn't name is never handed to it), and
+                              "bots": the in-house bots it plays (HOUSE_BOTS ids, and "outside" for a
+                              worker that plays an outside seat through /playtest/work/act; none: "search")
         -> {"job": {"id", "n", "map": map_info, "name", "cos", "seed", "max_days", "swap",
-           "featured", "funds", "fog", "banned", "lab_units"}} or {"job": null}
+           "featured", "funds", "fog", "banned", "lab_units", "lineup", "bot"}} or {"job": null}
+        lineup: bots A and B (A is player 1 unless swap); bot: the in-house id when one plays both
+        seats. The lineup, claims, the act route and the report: docs/playtest-bots.md
+  POST /playtest/work/act?id=ID&n=N      one decision of a game's outside seat, sent on to that bot
         funds: funds per property (starting funds stay 0; the first player gets day 1's income, as
         on AWBW); fog: fog of war (each bot sees only its own view; viewers and replays see all);
         banned: unit names nobody builds; lab_units: names buildable only while owning a Lab (default none)
@@ -38,7 +43,12 @@ stream's game 0 is the Arena runner's either way. Back to the VM: PLAYTEST_BACKE
 
 Game 0 of each playtest is offered to the stream (the Arena runner asks between Arena games) for
 FEATURE_WAIT s after the playtest starts; until then the offline worker plays the others, and after
-it, game 0 too. A claim not answered within CLAIM_TTL goes back in the queue (at most TRIES times).
+it, game 0 too. Only the default bot (search) is featured: the stream plays nothing else.
+
+In-house bots (HOUSE_BOTS): "bot" in POST /playtest/api/new may name one ("search", the default when
+none is named; "learned"; "greedy"), as well as a registered outside bot. Each plays only the options
+in its "rules". The Cloud Run backend plays CLOUD_BOTS (PLAYTEST_CLOUD_BOTS, default search); with that
+backend the VM worker still claims the in-house bots Cloud Run doesn't play. A claim not answered within CLAIM_TTL goes back in the queue (at most TRIES times).
 
 Public, no sign-in:
   GET /playtest/api/p/ID.json        the playtest: status, queue place, each game, and the report
@@ -63,7 +73,7 @@ Playtest records and replays live only in the relay's private store (never a pub
 these routes are the only way to them.
 
 Outside bots, credits and the monthly compute cap: server/playtest_bots.py (docs/playtest-bots.md).
-"bot": NAME in POST /playtest/api/new names a registered hosted bot for both seats (never featured on
+"bot": NAME in POST /playtest/api/new (a name that isn't a HOUSE_BOTS id) names a registered hosted bot for both seats (never featured on
 the stream; played by the relay's HostedRunner, worker "hosted"); "games" may be 10 to 100 (even) for
 a user with the credits (1 a game above 8). Big runs start games only while the month's compute
 estimate is under its cap, and after every smaller playtest waiting. The report's "seats": each
@@ -110,6 +120,23 @@ CLOUDRUN_JOB = os.environ.get("PLAYTEST_CLOUDRUN_JOB", "projects/awbw-eval-1162/
 CLOUD_MAX = int(os.environ.get("PLAYTEST_CLOUD_MAX", "8"))   # Cloud Run games in flight at once
 CLOUD_TIMEOUT_S = 195 * 60   # a task's limit: the worker's 180-min game, start-up and upload; under CLAIM_TTL
 ALL_RULES = ("funds", "fog", "units")
+# The in-house bots a playtest may name ("bot"), both seats the same bot. label: the name Battle Lab
+# shows (as the Arena's brains, web/recap-text.js); rules: the options it plays (the Learned AI refuses
+# fog; Greedy AI and the Learned AI would see the whole board in fog, and the Learned AI plans with
+# AWBW's default units, so custom bans or Lab units would cut its turns short); minutes and lanes: a
+# game's usual length and how many play at once where it runs (search: the backend's LANES and
+# GAME_MINUTES; the others on the bot VM's worker, 2 at once).
+DEFAULT_BOT = "search"
+HOUSE_BOTS = {
+    "search": {"label": "Search AI", "rules": ALL_RULES, "minutes": None, "lanes": None,
+               "note": "Plans each whole turn with a search over move sequences. The default."},
+    "learned": {"label": "Learned AI", "rules": ("funds",), "minutes": int(os.environ.get("PLAYTEST_LEARNED_MINUTES", "40")), "lanes": 2,
+                "note": "A neural network trained on bot self-play and human games, with a short search each turn. No fog or unit changes."},
+    "greedy": {"label": "Greedy AI", "rules": ("funds", "units"), "minutes": int(os.environ.get("PLAYTEST_GREEDY_MINUTES", "5")), "lanes": 2,
+               "note": "Plays the best-scoring action one step ahead (open source, by hevol-awbw). Weak, fast; no fog."},
+}
+OUTSIDE = "outside"   # in a claim's "bots": the worker plays an outside seat through POST /playtest/work/act
+CLOUD_BOTS = tuple(b for b in os.environ.get("PLAYTEST_CLOUD_BOTS", "search").split(",") if b in HOUSE_BOTS)
 MAP_FAIL_FOR = 3600
 CAVEAT = "Bots don't play like humans: treat this as a first look at balance, not a verdict."
 INCOME = {"HQ", "City", "Base", "Airport", "Port"}
@@ -249,6 +276,62 @@ def needs(rec):
     return {k for k, on in (("funds", r["funds"] != 1000), ("fog", r["fog"]), ("units", units)) if on}
 
 
+def lineup_of(rec):
+    """The set's two bots, A then B: each {"house": HOUSE_BOTS id} or {"outside": registered name}.
+    Bot A plays player 1 (the first mover) in even games and player 2 in odd ones ("swap"), so each
+    bot plays both sides. A record from before per-seat bots: its outside bot ("bot"), else its
+    in-house bot ("brain"), else the search AI, on both seats."""
+    lu = rec.get("lineup")
+    if isinstance(lu, list) and len(lu) == 2 and all(isinstance(x, dict) for x in lu):
+        return lu
+    if rec.get("bot"):
+        return [{"outside": rec["bot"]["name"]}] * 2
+    b = rec.get("brain")
+    return [{"house": b if b in HOUSE_BOTS else DEFAULT_BOT}] * 2
+
+
+def mirrored(rec):
+    a, b = lineup_of(rec)
+    return a == b
+
+
+def brain_of(rec):
+    """The in-house bot when it plays both seats (a HOUSE_BOTS id), else None."""
+    a = lineup_of(rec)[0]
+    return a.get("house") if mirrored(rec) else None
+
+
+def outside_of(rec):
+    """The outside bots' names in the lineup (at most one)."""
+    return {x["outside"] for x in lineup_of(rec) if "outside" in x}
+
+
+def label_of(spec):
+    return HOUSE_BOTS[spec["house"]]["label"] if "house" in spec else str(spec.get("outside"))
+
+
+def spec_public(spec, credit=None):
+    """A lineup entry as the page and the jobs show it."""
+    if "house" in spec:
+        b = HOUSE_BOTS[spec["house"]]
+        return {"kind": "house", "id": spec["house"], "label": b["label"], "note": b["note"]}
+    out = {"kind": "outside", "name": spec["outside"], "label": spec["outside"]}
+    if credit and credit.get("name") == spec["outside"]:
+        out.update({k: credit.get(k) for k in ("author", "link", "version")})
+    return out
+
+
+def house_bots(lanes=None, minutes=None):
+    """The in-house bots as the form needs them (GET /playtest/api/me): id, label, note, the options
+    they play, and a game's minutes and lanes (the search AI's from the backend)."""
+    out = []
+    for k, b in HOUSE_BOTS.items():
+        out.append({"id": k, "label": b["label"], "note": b["note"], "default": k == DEFAULT_BOT,
+                    "rules": {"fog": "fog" in b["rules"], "funds": "funds" in b["rules"], "units": "units" in b["rules"]},
+                    "game_minutes": b["minutes"] or minutes or GAME_MINUTES, "lanes": b["lanes"] or lanes or LANES})
+    return out
+
+
 def visibility_of(rec):
     """public, unlisted or private (a record from before the choice: unlisted if kept off the stream)."""
     v = rec.get("visibility")
@@ -263,7 +346,8 @@ def summary_of(rec):
     return {"id": rec["id"], "created": rec.get("created") or 0, "status": rec.get("status"), "games": rec.get("games"),
             "map": {"id": m.get("id"), "name": m.get("name"), "author": m.get("author")}, "cos": rec.get("cos"),
             "rules": rules_of(rec), "visibility": visibility_of(rec), "by": (rec.get("by") or {}).get("login"),
-            "bot": (rec.get("bot") or {}).get("name"),
+            "bot": (rec.get("bot") or {}).get("name"), "brain": brain_of(rec),
+            "lineup": [label_of(x) for x in lineup_of(rec)],
             "twitch_id": str((rec.get("by") or {}).get("twitch_id"))}
 
 
@@ -320,8 +404,18 @@ def report(rec, terrain_names=None):
     name = lambda tid: terrain_names.get(tid) if terrain_names else tid
     n = len(done)
     strikes = [s["stats"]["strikes"] for s in done if "strikes" in s["stats"]]
+    lu = lineup_of(rec)
+    bots = None
+    if lu[0] != lu[1]:   # two different bots: each bot's wins over both seats (A is player 1 in even games)
+        bw = {"1": 0, "2": 0, "draw": 0}
+        for s in done:
+            w = s["stats"].get("winner")
+            bw["draw" if w not in ("1", "2") else "1" if (w == "1") != (s.get("n", 0) % 2 == 1) else "2"] += 1
+        so = seats_of(bw, n)
+        bots = {"A": {"label": label_of(lu[0]), **so["1"]}, "B": {"label": label_of(lu[1]), **so["2"]},
+                "draws": so["draws"], "decided": so["decided"], "a_share": so["first_share"], "separates": so["separates"]}
     return {"games": n, "wins": wins, "first_player_wins": wins["1"], "first_player_rate": round(wins["1"] / n, 3),
-            "seats": seats_of(wins, n), **({"strikes": sum(strikes)} if strikes else {}),
+            "seats": seats_of(wins, n), **({"bots": bots} if bots else {}), **({"strikes": sum(strikes)} if strikes else {}),
             "avg_day": round(sum(days) / n, 1), "days": days, "series": series,
             # contested: the top 8 (older pages read it); captured: every property that changed owner.
             "contested": [{"x": x, "y": y, "captures": c, "terrain": name(tid)} for (x, y), (c, tid) in ranked[:8]],
@@ -348,6 +442,7 @@ class Playtests:
         self.lock = asyncio.Lock()
         self.limits = None      # (day, {"user": {id: n}, "ip": {hash: n}})
         self.bots = self.credits = self.budget = None   # server/playtest_bots.py's Registry, Credits, Budget (optional)
+        self.runner = None      # playtest_bots.HostedRunner: outside seats in games a worker plays (outside_act)
 
     # store ---------------------------------------------------------------
     def load(self):
@@ -427,6 +522,9 @@ class Playtests:
             out["bot"] = {**out["bot"], "games": self.bots.doc["played"].get(out["bot"]["name"], 0)}
         if out["report"] and "captured" not in out["report"]:   # a report kept from before "captured": made again from the games' stats
             out["report"] = report(rec, self.tnames)
+        b = brain_of(rec)
+        out["brain"] = {"id": b, "label": HOUSE_BOTS[b]["label"], "note": HOUSE_BOTS[b]["note"]} if b else None
+        out["lineup"] = [spec_public(x, rec.get("bot") or rec.get("outside")) for x in lineup_of(rec)]
         out["rules"] = rules_of(rec)
         out["visibility"] = visibility_of(rec)
         out["by"] = (rec.get("by") or {}).get("login")
@@ -488,9 +586,26 @@ class Playtests:
         charge = games - FREE_GAMES if big else 0
         if charge and self.credits.balance(user["login"]) < charge and user["id"] != "operator":
             return None, (402, f"{games} games take {charge} credits (1 a game above {FREE_GAMES}); you have {self.credits.balance(user['login'])}.")
-        bot = body.get("bot") or None
-        if bot is not None and (not isinstance(bot, str) or not self.bots or not self.bots.get(bot)):
-            return None, (400, "No such bot.")
+        # The two bots: "bots": [A, B] (each a HOUSE_BOTS id or a registered bot's name), or "bot": X
+        # for X on both seats, or nothing: the search AI on both.
+        pick = body.get("bots")
+        if pick is None:
+            pick = [body.get("bot") or DEFAULT_BOT] * 2
+        if not (isinstance(pick, list) and len(pick) == 2 and all(isinstance(x, str) and x for x in pick)):
+            return None, (400, "Pick a bot for each seat.")
+        lineup = []
+        for x in pick:
+            if x in HOUSE_BOTS:
+                lineup.append({"house": x})
+            elif self.bots and self.bots.get(x):
+                lineup.append({"outside": x})
+            else:
+                return None, (400, "No such bot.")
+        outs = sorted({x["outside"] for x in lineup if "outside" in x})
+        if len(outs) > 1:
+            return None, (400, "Two different outside bots can't play each other yet.")
+        bot = outs[0] if outs and lineup[0] == lineup[1] else None   # an outside bot on both seats: the relay's HostedRunner
+        houses = [x["house"] for x in lineup if "house" in x]
         n = cost(games)
         cos = body.get("cos") or ["Andy", "Andy"]
         if isinstance(cos, str):
@@ -519,6 +634,14 @@ class Playtests:
         lab = body.get("lab_units")
         if lab is not None and unit_list(lab) is None:
             return None, (400, "Unknown unit in the Lab units.")
+        for h in houses:
+            hb = HOUSE_BOTS[h]
+            if fog and "fog" not in hb["rules"]:
+                return None, (400, f"{hb['label']} doesn't play fog. Turn fog off or pick another bot.")
+            if "funds" not in hb["rules"] and funds != 1000:
+                return None, (400, f"{hb['label']} plays standard funds only.")
+        if lineup != [{"house": DEFAULT_BOT}] * 2:
+            feature_ok = False   # the stream plays the search AI on both seats only
         async with self.lock:
             lim = self._limits()
             op = user["id"] == "operator"   # the operator's test playtests (worker token): no daily limits
@@ -540,14 +663,16 @@ class Playtests:
         if why:
             return None, (422, why)
         lab = unit_list(lab) if lab is not None and has_lab(m, self.kinds) else []   # only on a map with a Lab
+        for h in houses:
+            if "units" not in HOUSE_BOTS[h]["rules"] and (banned != DEFAULT_BANS or lab):
+                return None, (400, f"{HOUSE_BOTS[h]['label']} plays only the default units (no bans changed, no Lab units).")
         entry = None
-        if bot:
+        if outs:
             import playtest_bots
-            entry = self.bots.get(bot)
+            entry = self.bots.get(outs[0])
             why = playtest_bots.refusal(entry, {"funds": funds, "fog": fog}, (check["width"], check["height"]), cos)
             if why:
                 return None, (422, why)
-            feature_ok = False   # the stream plays the built-in bot
         async with self.lock:
             lim = self._limits()
             if (not op and lim["user"].get(str(user["id"]), 0) + n > DAILY) or self.waiting() >= QUEUE_CAP:
@@ -566,9 +691,10 @@ class Playtests:
                    "by": {"twitch_id": str(user["id"]), "login": str(user["login"])[:40]},
                    "slots": [{"n": n, "state": "pending", "by": None, "at": None, "tries": 0, "seed": secrets.randbelow(2**31)} for n in range(games)],
                    "feature": {"state": "waiting" if feature_ok else "off", "game": None}, "started": None, "finished": None, "error": None, "report": None}
+            rec["lineup"] = lineup
             if entry:
                 import playtest_bots
-                rec["bot"] = playtest_bots.credit_of(entry)
+                rec["bot" if bot else "outside"] = playtest_bots.credit_of(entry)
             if charge and user["id"] != "operator":
                 rec["credits"] = charge
             self.recs[rec["id"]] = rec
@@ -576,7 +702,7 @@ class Playtests:
             await loop.run_in_executor(None, self._save, rec)
             await loop.run_in_executor(None, self.store.write, f"playtest/limits/{self.limits[0]}.json", json.dumps(lim))
         self.log(f"playtest {rec['id']}: {rec['map']['name']} ({mid}) for {rec['by']['login']}, {games} games, {funds} funds{', fog' if fog else ''}"
-                 + (f", bot {bot}" if bot else "") + (f", {charge} credits" if charge else ""))
+                 + ", " + " vs ".join(label_of(x) for x in lineup) + (f", {charge} credits" if charge else ""))
         return rec, None
 
     def _expire(self, now):
@@ -593,7 +719,9 @@ class Playtests:
         m = self.store.read(f"awbw/maps/{rec['map']['id']}.json")
         return {"id": rec["id"], "n": s["n"], "map": json.loads(m) if m else None, "name": rec["map"]["name"],
                 "maps_id": rec["map"]["id"], "cos": rec["cos"], "seed": s["seed"], "max_days": MAX_DAYS,
-                "swap": s["n"] % 2 == 1, "featured": featured, **rules_of(rec)}
+                "swap": s["n"] % 2 == 1, "featured": featured, **rules_of(rec),
+                "lineup": [spec_public(x) for x in lineup_of(rec)],
+                **({"bot": brain_of(rec)} if brain_of(rec) else {})}
 
     async def job_of(self, pid, n):
         """The job of game n, if it is claimed (a runner elsewhere fetching what the dispatcher claimed)."""
@@ -631,14 +759,16 @@ class Playtests:
         if back:
             self.credits.refund((rec.get("by") or {}).get("login"), back, f"playtest {rec['id']}: {back} games not played")
 
-    async def claim(self, worker, game=None, rules=(), bot=None):
+    async def claim(self, worker, game=None, rules=(), bot=None, bots=None):
         """rules: the options the worker can play ("funds", "fog"); a playtest needing others waits for
         a worker that can (a worker from before the options sends none and gets standard ones only).
-        bot: the hosted bot the worker plays (worker "hosted"); every other worker plays the built-in
-        bot, and gets only playtests without one. Big runs come after every smaller playtest, and
-        wait while the month's compute estimate is past its cap."""
-        if worker == "offline" and self.backend == "cloudrun":
-            return None   # this relay runs the offline games on Cloud Run (CloudRunner)
+        bot: the hosted bot the worker plays (worker "hosted"); every other worker plays in-house bots,
+        bots (HOUSE_BOTS ids; None: the search AI only, as workers from before the choice), and gets
+        only playtests of one of them. Big runs come after every smaller playtest, and wait while the
+        month's compute estimate is past its cap."""
+        caps = set(bots if bots is not None else (DEFAULT_BOT,))
+        house = caps & set(HOUSE_BOTS)
+        can_outside = OUTSIDE in caps and worker == "offline"
         async with self.lock:
             now = int(self.clock())
             self._expire(now)
@@ -650,6 +780,8 @@ class Playtests:
                 if not needs(rec) <= set(rules or ()):
                     continue
                 if (rec.get("bot") or {}).get("name") != bot:
+                    continue
+                if worker != "hosted" and not self._fits(rec, worker, house, can_outside):
                     continue
                 if rec.get("games", 0) > FREE_GAMES and not budget_open:
                     continue
@@ -671,6 +803,9 @@ class Playtests:
                 return None
             rec, s = pick
             s.update(state="claimed", by=worker, at=now)
+            if worker != "hosted" and self.bots:
+                for o in outside_of(rec):   # an outside seat played by this worker: the bot's daily count
+                    await asyncio.get_running_loop().run_in_executor(None, self.bots.count_game, o)
             if worker == "stream":
                 rec["feature"] = {"state": "live", "game": game}
             elif s["n"] == 0 and rec["feature"]["state"] == "waiting":
@@ -683,6 +818,57 @@ class Playtests:
             await asyncio.get_running_loop().run_in_executor(None, self._save, rec)
         self.log(f"playtest {rec['id']}: game {s['n']} to {worker}")
         return job
+
+    def _fits(self, rec, worker, house, can_outside):
+        """Whether a worker (not "hosted") that plays the in-house bots `house`, and outside seats
+        when can_outside, may take this playtest's games."""
+        if rec.get("bot"):
+            return False   # an outside bot on both seats: the relay's HostedRunner
+        lu = lineup_of(rec)
+        hs = {x["house"] for x in lu if "house" in x}
+        outs = {x["outside"] for x in lu if "outside" in x}
+        if not hs <= house:
+            return False
+        if worker == "stream":
+            return hs == {DEFAULT_BOT} and not outs
+        if outs and not (can_outside and all(self._outside_free(o) for o in outs)):
+            return False
+        if worker == "offline" and self.backend == "cloudrun" and not outs and hs <= set(CLOUD_BOTS):
+            return False   # this relay runs those on Cloud Run (CloudRunner); the VM plays the rest
+        return True
+
+    def _outside_free(self, name):
+        """Whether an outside bot may start another game now: enabled, under its daily and at-once
+        caps, and not known to be down."""
+        e = self.bots.get(name) if self.bots else None
+        if not e or not e.get("enabled"):
+            return False
+        if self.bots.used_today(name) >= e["caps"]["per_day"]:
+            return False
+        running = sum(1 for r in self.recs.values() if name in outside_of(r) for s in r["slots"] if s["state"] == "claimed")
+        if running >= e["caps"]["at_once"]:
+            return False
+        h = self.bots.health.get(name)
+        return not (h and not h[1] and self.clock() - h[0] < 120)
+
+    async def outside_act(self, pid, n, body):
+        """One decision of the outside seat in a game a worker plays (POST /playtest/work/act): the
+        request goes to the bot as act v1, through the relay's hosted/connect path (self.runner,
+        playtest_bots.HostedRunner.ask), with its token. (action, why): action None on a failure,
+        which the worker's referee counts as a strike."""
+        rec = self.recs.get(pid)
+        s = rec["slots"][n] if rec and 0 <= n < len(rec["slots"]) else None
+        if not s or s["state"] != "claimed" or not outside_of(rec) or not self.runner:
+            return None, "no such game"
+        import playtest_bots
+        entry = self.bots.get(next(iter(outside_of(rec))))
+        if not entry:
+            return None, "no such bot"
+        action, why = await self.runner.ask(entry, playtest_bots.act_body(body, f"playtest-{pid}-{n}", entry["think_ms"]))
+        s["calls"] = s.get("calls", 0) + 1
+        if action is None:
+            s["strikes"] = s.get("strikes", 0) + 1
+        return action, why
 
     def _finish_if_done(self, rec):
         if all(s["state"] in ("done", "failed") for s in rec["slots"]):
@@ -712,6 +898,11 @@ class Playtests:
                 return False, "no such game waiting"
             loop = asyncio.get_running_loop()
             await loop.run_in_executor(None, self.store.write_bytes, f"playtest/g/{pid}-{n}.json.gz", data)
+            if s.get("calls"):   # an outside seat through outside_act: its strikes, and a game played
+                stats["strikes"] = s.get("strikes", 0)
+                if self.bots:
+                    for o in outside_of(rec):
+                        self.bots.count_played(o)
             s.update(state="done", stats=stats, at=int(self.clock()))
             if n == 0 and rec["feature"]["state"] == "live":
                 rec["feature"]["state"] = "done"
@@ -804,7 +995,7 @@ class CloudRunner:
     async def tick(self):
         got = []
         while self.in_flight() < self.max:
-            j = await self.pt.claim("cloudrun", rules=ALL_RULES)
+            j = await self.pt.claim("cloudrun", rules=ALL_RULES, bots=CLOUD_BOTS)
             if not j:
                 break
             got.append((j["id"], j["n"]))
@@ -866,7 +1057,7 @@ def routes(app, pt, session, worker_token=None, signin_ready=lambda: False):
                       "left_today": pt.left_today(u["id"]) if u else None, "daily": DAILY,
                       "waiting": pt.waiting(), "cap": QUEUE_CAP, "cos": pt.cos, "games": list(GAMES), "game_minutes": GAME_MINUTES, "lanes": LANES, "funds": list(FUNDS),
                       "units": list(UNITS), "default_bans": DEFAULT_BANS, "default_lab": DEFAULT_LAB,
-                      "caveat": CAVEAT,
+                      "caveat": CAVEAT, "bots": house_bots(), "default_bot": DEFAULT_BOT,
                       **({"credits": pt.credits.balance(u["login"]) if u else None, "big_games": list(BIG_GAMES), "free_games": FREE_GAMES}
                          if pt.credits else {}),
                       **({"budget": pt.budget.public()} if pt.budget else {})})
@@ -946,7 +1137,8 @@ def routes(app, pt, session, worker_token=None, signin_ready=lambda: False):
         if w not in ("offline", "stream"):
             return _json({"error": "worker: offline or stream"}, 400)
         rules = body.get("rules") if isinstance(body.get("rules"), list) else ()
-        return _json({"job": await pt.claim(w, body.get("game"), [x for x in rules if isinstance(x, str)])})
+        bots = [x for x in body["bots"] if isinstance(x, str)] if isinstance(body.get("bots"), list) else None
+        return _json({"job": await pt.claim(w, body.get("game"), [x for x in rules if isinstance(x, str)], bots=bots)})
 
     def slot(r):
         pid, n = r.query.get("id", ""), r.query.get("n", "")
@@ -977,6 +1169,19 @@ def routes(app, pt, session, worker_token=None, signin_ready=lambda: False):
         if pid is None:
             return _json({"error": "id and n"}, 400)
         return _json({"job": await pt.job_of(pid, n)})
+
+    async def act(r):
+        if not worker_ok(r):
+            return _json({"error": "unauthorized"}, 401)
+        pid, n = slot(r)
+        try:
+            body = await r.json()
+        except Exception:
+            body = None
+        if pid is None or not isinstance(body, dict):
+            return _json({"error": "id, n and a JSON body"}, 400)
+        action, why = await pt.outside_act(pid, n, body)
+        return _json(action) if action else _json({"error": why or "no action"}, 502)
 
     async def cancel(r):
         if not worker_ok(r):
@@ -1009,3 +1214,4 @@ def routes(app, pt, session, worker_token=None, signin_ready=lambda: False):
     app.router.add_post("/playtest/work/progress", progress)
     app.router.add_post("/playtest/work/cancel", cancel)
     app.router.add_post("/playtest/work/job", job)
+    app.router.add_post("/playtest/work/act", act)

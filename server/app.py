@@ -1914,6 +1914,7 @@ def make_app(store=None, background=True):
     app["playtest_runner"] = playtest_bots.HostedRunner(app["playtest"], ptb, BIN, int(os.environ.get("PORT", "8080")), None,
                                                         playtest_bots.Tokens(), terrain, unit_table, co_table, log=log)
     playtest_bots.routes(app, ptb, app["playtest"].credits, worker_token=EXHIBITION_TOKEN, runner=app["playtest_runner"])
+    app["playtest"].runner = app["playtest_runner"]   # outside seats in workers' games (POST /playtest/work/act)
 
     async def start_hosted(app):
         async def run():

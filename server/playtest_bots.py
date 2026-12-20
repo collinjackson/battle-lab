@@ -582,6 +582,20 @@ class HostedRunner:
         g.in_a_row = 0
         return web.json_response(action)
 
+    async def ask(self, entry, body):
+        """One act v1 request to an outside bot for a game a worker plays (playtest.Playtests.outside_act:
+        an in-house bot against it), by the same hosted/connect path as this runner's own games."""
+        if entry.get("mode") == "connect":
+            return await self._ask_worker(entry, None, body)
+        if self.http is None:   # not the lease holder's runner loop: a session of its own
+            self.http = ClientSession(timeout=ClientTimeout(total=120))
+            if getattr(self.tokens, "http", None) is None:
+                self.tokens.http = self.http
+        token = await self.tokens.get(entry)
+        if not token:
+            return None, "no token"
+        return await self._ask_http(entry, Game(entry, token, {"id": "-", "n": 0}), body)
+
     async def _ask_http(self, e, g, body):
         """A hosted request: ENDPOINT/act with the bot's token, answered within think_ms + GRACE_S."""
         try:

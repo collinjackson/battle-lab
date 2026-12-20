@@ -3,15 +3,72 @@
 The proposal is [battle-lab#4](https://github.com/collinjackson/battle-lab/issues/4). The code is
 `server/playtest_bots.py`; the queue and the report are in `server/playtest.py`.
 
+## Bots per seat (the lineup)
+
+A playtest names two bots, **A** and **B**. Bot A plays player 1 (the first mover) in even-numbered
+slots (`n` = 0, 2, ...) and player 2 in odd ones (the job's `"swap": true`), so each bot plays both
+sides. The default is the search AI on both seats, so a request that names no bot is mirrored as
+before.
+
+**In-house bots** (`HOUSE_BOTS` in `server/playtest.py`; `GET /playtest/api/me` lists them as `"bots"`):
+
+| id | label | options it plays | where it runs |
+|---|---|---|---|
+| `search` | Search AI | funds, fog, units | Cloud Run (`PLAYTEST_CLOUD_BOTS`, default `search`) or the bot VM's worker |
+| `learned` | Learned AI | funds | the bot VM's worker |
+| `greedy` | Greedy AI (hevol-awbw's open-source bot) | funds, units | the bot VM's worker |
+
+"Options" are the playtest rules a bot may be asked to play (`needs()`: `funds` = High Funds,
+`fog`, `units` = changed bans or Lab units); a lineup must fit both bots' options and, for an outside
+bot, its registry rules (`refusal`). Each entry also has `game_minutes` and `lanes` for the form's
+estimate.
+
+**Request** (`POST /playtest/api/new`): `"bots": [A, B]`, each an in-house id or a registered bot's
+name. `"bot": X` still means `[X, X]`. At most one outside bot per set (two different outside bots
+can't meet yet). Only search vs search is featured on the stream.
+
+**Record** (`playtest/p/ID.json`): `"lineup": [A, B]`, each `{"house": ID}` or `{"outside": NAME}`.
+An outside bot's credit is kept in `"bot"` when it plays both seats (the relay's `HostedRunner`) and in
+`"outside"` when it plays one. Records from before have no lineup: `lineup_of()` reads them as their
+outside bot, else `"brain"`, else the search AI on both seats.
+
+**Who claims what** (`POST /playtest/work/claim`, body `"bots"`: the in-house ids the worker plays,
+plus `"outside"` when it can play an outside seat; no `"bots"` = `["search"]`):
+
+- an outside bot on both seats: the relay's `HostedRunner` (worker `"hosted"`);
+- the stream (the Arena runner): search vs search only;
+- Cloud Run (`CloudRunner`): lineups made only of `PLAYTEST_CLOUD_BOTS`;
+- the VM worker (`"offline"`): any lineup of its bots. With the Cloud Run backend, only lineups Cloud
+  Run can't play (a VM-only bot, or an outside seat).
+
+An outside seat in a worker's game is still the bot's own caps (`at_once`, `per_day`) and health. The
+worker sends each of that seat's decisions to `POST /playtest/work/act?id=ID&n=N` (worker token; the
+body as an HTTP seat's request: `state`, `powers`, `dives`, `banned`), and the relay asks the bot
+through the same hosted or connect path as its own games (`HostedRunner.ask`, act v1, the bot's
+token). It answers with the action, or 502 `{"error"}`, which the worker's referee counts as a
+strike. The relay adds the strikes to the game's stats.
+
+**Job** (claim's answer): as before (`id`, `n`, `map`, `cos`, `seed`, `swap`, rules), plus
+`"lineup": [A, B]`, each `{"kind": "house", "id", "label", "note"}` or `{"kind": "outside", "name",
+"label"}`, and `"bot"` (the in-house id) when one in-house bot plays both seats. In a game, player 1's
+bot is `lineup[1 if swap else 0]`.
+
+**Report** (`GET /playtest/api/p/ID.json`): `"lineup"` as in the job (outside entries with `author`,
+`link`, `version`); `report.seats` stays per player (1 and 2). With two different bots,
+`report.bots` = `{"A": {"label", "wins", "rate", "lo", "hi"}, "B": {...}, "draws", "decided",
+"a_share": [lo, hi], "separates"}`: each bot's wins over both seats with a 95% Wilson interval, and
+whether A's share of the decided games leaves out 50%. Lists (`/recent`, `/mine`) carry `"lineup"`
+as two labels.
+
 ## How a playtest uses an outside bot
 
 - The operator registers a bot (below). `GET /playtest/api/bots` lists the enabled ones with their
   rules, caps, total playtest games and whether they're up. The form offers a bot only when the
   map size, fog, funds and both COs are inside its rules, and the relay checks the same on
   `POST /playtest/api/new` (`"bot": NAME`).
-- The bot plays both seats, mirrored, with seats swapped every other game, as the built-in bot
-  does. Bot playtests are never featured on the stream.
-- The relay plays these games itself (`HostedRunner`, worker `"hosted"`, on the lease holder), so a
+- An outside bot plays both seats (mirrored, seats swapped every other game), or one seat against an
+  in-house bot (above). Playtests with an outside bot are never featured on the stream.
+- With the bot on both seats, the relay plays these games itself (`HostedRunner`, worker `"hosted"`, on the lease holder), so a
   game costs no new machine. libaw's referee (`awbw-replay --match`, with `MATCH_STORYBOARD` for
   the replay) runs one process per game. Both seats are HTTP agents on the relay's loopback
   (`/playtest/hosted/KEY/act`, KEY random per game). Each request is turned into act v1 and sent to

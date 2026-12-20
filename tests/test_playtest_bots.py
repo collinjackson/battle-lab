@@ -321,3 +321,52 @@ def test_a_connect_mode_bot_plays_through_the_worker_end_to_end(tmp_path, monkey
         g = json.loads(gzip.decompress(p.store.read_bytes(f"playtest/g/{rec['id']}-0.json.gz")))
         assert g["meta"]["calls"] > 4 and any(st.get("type") == "build" for t in g["turns"] for st in t.get("steps") or [])
     run(go())
+
+
+def test_a_bot_per_seat_in_house_and_against_an_outside_bot(tmp_path):
+    async def go():
+        p, t, reg = setup(tmp_path)
+        reg.upsert(ENTRY)
+        # In-house vs in-house: the lineup, never featured; a worker playing both takes it.
+        mix, err = await p.create(USER, "1.1.1.1", {"map": "7", "games": 4, "bots": ["search", "learned"]})
+        assert err is None and mix["lineup"] == [{"house": "search"}, {"house": "learned"}] and mix["feature"]["state"] == "off"
+        assert "bot" not in mix and pt.brain_of(mix) is None
+        # Each seat's bot's rules hold: the Learned AI doesn't play fog.
+        assert (await p.create(USER, "1.1.1.1", {"map": "7", "bots": ["search", "learned"], "fog": True}))[1][0] == 400
+        assert (await p.create(USER, "1.1.1.1", {"map": "7", "bots": ["search"]}))[1][0] == 400
+        assert await p.claim("offline", rules=pt.ALL_RULES, bots=["search"]) is None
+        j = await p.claim("offline", rules=pt.ALL_RULES, bots=["search", "learned"])
+        assert [x["label"] for x in j["lineup"]] == ["Search AI", "Learned AI"] and "bot" not in j
+        # Each bot's wins over both seats: A wins game 0 as player 1, B wins game 1 as player 1 (swapped).
+        for n, w in ((0, "1"), (1, "1"), (2, "2"), (3, "1")):
+            if p.get(mix["id"])["slots"][n]["state"] != "claimed":
+                p.get(mix["id"])["slots"][n].update(state="claimed", by="offline", at=int(t[0]))
+            assert (await p.result(mix["id"], n, game(w)))[0]
+        r = p.get(mix["id"])["report"]
+        assert r["bots"]["A"]["label"] == "Search AI" and r["bots"]["A"]["wins"] == 1 and r["bots"]["B"]["wins"] == 3
+        assert r["bots"]["decided"] == 4 and "a_share" in r["bots"] and r["seats"]["1"]["wins"] == 3
+        assert p.public(p.get(mix["id"]))["lineup"][1]["label"] == "Learned AI"
+        # In-house vs an outside bot: the VM worker (bots naming "outside") plays it; the outside seat's
+        # decisions go through outside_act to the bot's hosted path; HostedRunner never takes it.
+        vs, err = await p.create(USER, "1.1.1.1", {"map": "7", "games": 2, "bots": ["stub", "search"], "cos": ["Sami", "Andy"]})
+        assert err is None and "bot" not in vs and vs["outside"]["name"] == "stub"
+        assert (await p.create(USER, "1.1.1.1", {"map": "7", "bots": ["stub", "search"], "fog": True}))[1] == (422, "stub doesn't play fog.")
+        assert not p.has_pending(bot="stub") and await p.claim("hosted", rules=pt.ALL_RULES, bot="stub") is None
+        assert await p.claim("offline", rules=pt.ALL_RULES, bots=["search"]) is None
+        j = await p.claim("offline", rules=pt.ALL_RULES, bots=["search", "outside"])
+        assert j["id"] == vs["id"] and j["lineup"][0] == {"kind": "outside", "name": "stub", "label": "stub"}
+        assert reg.used_today("stub") == 1
+
+        class Runner:
+            async def ask(self, entry, body):
+                assert entry["name"] == "stub" and body["game"] == f"playtest-{vs['id']}-{j['n']}" and body["think_ms"] == 2000
+                return ({"type": "end_turn"}, None) if body["state"] else (None, "not an action")
+        p.runner = Runner()
+        assert await p.outside_act(vs["id"], j["n"], {"state": {"x": 1}}) == ({"type": "end_turn"}, None)
+        assert (await p.outside_act(vs["id"], j["n"], {"state": None}))[0] is None
+        assert (await p.result(vs["id"], j["n"], game("1")))[0]
+        assert p.get(vs["id"])["slots"][j["n"]]["stats"]["strikes"] == 1 and reg.doc["played"]["stub"] == 1
+        # Two different outside bots can't meet yet.
+        reg.upsert({**ENTRY, "name": "stub2"})
+        assert (await p.create(USER, "1.1.1.1", {"map": "7", "bots": ["stub", "stub2"]}))[1][0] == 400
+    run(go())
