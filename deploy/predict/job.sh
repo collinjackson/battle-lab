@@ -39,7 +39,7 @@ gcloud storage buckets add-iam-policy-binding ${REPLAYS%%/replays*}  --member se
 gcloud secrets add-iam-policy-binding battle-lab-exhibition-token --project $P --member serviceAccount:$SA --role roles/secretmanager.secretAccessor >/dev/null
 RELAY=$(gcloud run services describe battle-lab --project $P --region $R --format 'value(status.url)')
 gcloud run jobs deploy $JOB --project $P --region $R --image $IMAGE --service-account $SA \
-  --cpu 4 --memory 8Gi --task-timeout 3600 --max-retries 0 \
+  --cpu 4 --memory 8Gi --task-timeout 10800 --max-retries 0 \
   --set-env-vars "REPLAYS=$REPLAYS,MAPS=$MAPS,ARENA_TURNS=gs://$BUCKET/battle-lab/arena-turns,STATE=gs://$BUCKET/battle-lab/predict-state,RELAY=$RELAY" \
   --set-secrets EXHIBITION_TOKEN=battle-lab-exhibition-token:latest
 # Nightly at 09:00 UTC (after US evening games end), by Cloud Scheduler with the job's own account.
