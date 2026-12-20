@@ -554,7 +554,9 @@ function render(p) {
     // Two different bots: who played the winning seat (bot A is player 1 unless the game is swapped).
     const by = (k) => (p.lineup?.length === 2 && p.lineup[0].label !== p.lineup[1].label ? ` (${p.lineup[(k === '1') !== !!s.swap ? 0 : 1].label})` : '');
     // The reason only when it adds something (a day limit, say), not "X wins" or a bot's seat name.
-    const why = s.reason && !/\bwins$|\((A|B)\)|resigns$/i.test(s.reason) ? ` (${s.reason})` : '';
+    // "Day limit (30): most properties" reads "day 30 limit, most properties"; "…: a draw" just "day 30 limit".
+    const tidy = (r) => r.replace(/^Day limit \((\d+)\):?\s*/i, (_, d) => `day ${d} limit, `).replace(/,?\s*(a )?draw$/i, '').replace(/,\s*$/, '');
+    const why = s.reason && !/\bwins$|\((A|B)\)|resigns$/i.test(s.reason) ? ` · ${tidy(s.reason)}` : '';
     const res = s.state === 'done' ? (s.winner ? `${names[Number(s.winner) - 1]}${by(String(s.winner))} wins${why}` : `Draw${why}`)
       : s.state === 'claimed' ? (s.by === 'stream' ? 'Playing live in the Arena' : `Playing${oddsText(s.live_odds, names)}`) : s.state === 'failed' ? 'Couldn’t be played' : s.state === 'cancelled' ? 'Cancelled' : 'Waiting';
     const replay = `/replay?game=${encodeURIComponent(`/playtest/api/p/${p.id}/game/${s.n}.json`)}&kind=arena`;
