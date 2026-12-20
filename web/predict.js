@@ -28,9 +28,9 @@ function table(rows, ranked) {
     const by = Object.entries(e.by_source || {}).map(([s, v]) => `${s === 'awbw' ? 'human' : s} ${v.games}: ${f3(v.log_loss)}`).join(' · ');
     const tr = el('tr', { className: e.name === SEL ? 'sel' : '' },
       el('td', { textContent: ranked ? String(i + 1) : '' }),
-      el('td', {}, el('b', { textContent: e.name }), e.author ? el('span', { className: 'tag', textContent: ` by ${e.author}` }) : null,
-        el('div', { className: 'tag', textContent: [kindLabel(e), e.note].filter(Boolean).join(' · ') }),
-        by ? el('div', { className: 'tag', textContent: by }) : null,
+      el('td', {}, el('b', { textContent: e.name }), e.author ? el('span', { className: 'pmeta', textContent: ` by ${e.author}` }) : null,
+        el('div', { className: 'pmeta', textContent: [kindLabel(e), e.note].filter(Boolean).join(' · ') }),
+        by ? el('div', { className: 'pmeta', textContent: by }) : null,
         e.error ? el('div', { className: 'err', textContent: e.error }) : null),
       el('td', { className: 'n', textContent: String(e.games ?? 0) }),
       el('td', { className: 'n' }, f3(e.log_loss), e.log_loss_se != null ? el('span', { className: 'se', textContent: ` ± ${f3(e.log_loss_se)}` }) : null),
@@ -87,7 +87,7 @@ function draw() {
   const g = RES.games || [];
   const human = g.filter((x) => x.source === 'awbw').length, arena = g.length - human;
   $('stamp').textContent = RES.generated ? `Updated ${new Date(RES.generated).toLocaleString()} · ${g.length} games scored (${human} human, ${arena} Arena)` +
-    (RES.config?.public_dataset_snapshot ? ` · public dataset snapshot ${RES.config.public_dataset_snapshot}` : '') : 'Not scored yet.';
+    (RES.config?.public_dataset_snapshot ? ` · human games count once they end after ${RES.config.public_dataset_snapshot}, the public replay dataset's newest game` : '') : 'Not scored yet.';
   const recent = g.filter((x) => x.source === 'awbw').slice(-12).reverse();
   $('gamesline').replaceChildren(`${human} human games and ${arena} Arena games. Latest human games: `,
     ...recent.flatMap((x, i) => [i ? ', ' : '', el('a', { href: x.link, textContent: `#${x.id}`, rel: 'noopener' })]), recent.length ? '. Every id is in results.json.' : '');
@@ -102,7 +102,7 @@ function backtest() {
     .sort((a, b) => a.h.log_loss - b.h.log_loss);
   const head = el('tr', {}, ...['Model', 'Games', 'Log loss ± SE', 'Brier ± SE'].map((h, i) => el('th', { className: i ? 'n' : '', textContent: h })));
   $('bttable').replaceChildren(el('table', { className: 't' }, el('thead', {}, head), el('tbody', {}, ...rows.map(({ e, h }) => el('tr', {},
-    el('td', {}, el('b', { textContent: e.name }), el('span', { className: 'tag', textContent: ` ${kindLabel(e)}` })),
+    el('td', {}, el('b', { textContent: e.name }), el('span', { className: 'pmeta', textContent: ` ${kindLabel(e)}` })),
     el('td', { className: 'n', textContent: String(h.games) }),
     el('td', { className: 'n' }, f3(h.log_loss), el('span', { className: 'se', textContent: ` ± ${f3(h.log_loss_se)}` })),
     el('td', { className: 'n' }, f3(h.brier), el('span', { className: 'se', textContent: ` ± ${f3(h.brier_se)}` })))))));

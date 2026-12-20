@@ -22,7 +22,9 @@
   table.t tr.sel td { background: color-mix(in srgb, var(--accent, #3b6fd4) 10%, transparent); }
   table.t tr { cursor: pointer; }
   .se { color: var(--muted); font-size: .78rem; }
-  .tag { font-size: .7rem; color: var(--muted); }
+  .pmeta { display: block; font-size: .74rem; color: var(--muted); white-space: normal; overflow-wrap: anywhere; margin-top: 2px; }
+  span.pmeta { display: inline; }
+  table.t { table-layout: auto; } table.t td:nth-child(2) { max-width: 460px; }
   .grid2 { display: grid; grid-template-columns: minmax(280px, 360px) 1fr; gap: 14px; align-items: start; }
   @media (max-width: 760px) { .grid2 { grid-template-columns: 1fr; } }
   .chart { position: relative; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
@@ -57,11 +59,11 @@
   <h3>Ranked</h3>
   <div id="ranked"></div>
 
-  <h3>Reference and exhibition <span class="tag">(not ranked)</span></h3>
+  <h3>Reference and exhibition <span class="pmeta">(not ranked)</span></h3>
   <div id="exhib"></div>
 
   <div id="backtest" hidden>
-    <h3>Pre-launch backtest <span class="tag">(not a leaderboard)</span></h3>
+    <h3>Pre-launch backtest <span class="pmeta">(not a leaderboard)</span></h3>
     <p class="muted" id="btnote"></p>
     <div id="bttable"></div>
   </div>
