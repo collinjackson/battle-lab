@@ -1,3 +1,4 @@
+import { portrait } from './co-portrait.js';
 // AWBW replay statistics (/stats, unlisted): charts drawn as SVG from stats.json, which holds
 // aggregates only (counts and rates, no players, no per-game rows). The same page renders each
 // chart alone at 1600x900 for the dataset card (?card=<chart>), screenshotted by tools/stats_png.mjs.
@@ -22,6 +23,24 @@ function s(tag, attrs = {}, parent) {
 }
 function text(parent, x, y, str, attrs = {}) { const t = s('text', { x, y, ...attrs }, parent); t.textContent = str; return t; }
 function h(tag, cls, parent, str) { const e = document.createElement(tag); if (cls) e.className = cls; if (str != null) e.textContent = str; if (parent) parent.appendChild(e); return e; }
+// Tiny CO portraits beside CO names, on the page only (never in the PNG cards, so no AWBW art
+// goes into exports). Linked from AWBW at view time by co-portrait.js; fetched once the chart
+// scrolls into view; dropped if AWBW has none. The name stays as text beside it.
+const FACE = CARD ? 0 : 18;
+const faceQueue = new WeakMap();
+const faceIO = 'IntersectionObserver' in window ? new IntersectionObserver(es => es.forEach(e => {
+  if (!e.isIntersecting) return;
+  faceIO.unobserve(e.target);
+  for (const [img, co] of faceQueue.get(e.target) || []) portrait(co).then(src => src ? img.setAttribute('href', src) : img.remove());
+}), { rootMargin: '200px' }) : null;
+function face(g, x, cy, co, z = FACE) {
+  if (!FACE) return;
+  const img = s('image', { x: x + (FACE - z) / 2, y: cy - z / 2, width: z, height: z, 'aria-hidden': 'true', style: 'image-rendering: pixelated' }, g);
+  const svg = g.ownerSVGElement || g;
+  if (!faceIO) return portrait(co).then(src => src ? img.setAttribute('href', src) : img.remove());
+  if (!faceQueue.has(svg)) { faceQueue.set(svg, []); requestAnimationFrame(() => faceIO.observe(svg)); }
+  faceQueue.get(svg).push([img, co]);
+}
 function niceMax(v, ticks = 4, steps = [1, 2, 2.5, 5, 10]) {
   const step0 = v / ticks, mag = 10 ** Math.floor(Math.log10(step0));
   const step = steps.map(m => m * mag).find(st => st >= step0);
@@ -160,7 +179,7 @@ C.cos = S => {
     sub: `Every CO. Left: share of CO picks in ${fmt(D.pick_games)} archived 2-player games, ${range(D.pick_dates)}. Right: win rate with 95% intervals in ${fmt(D.wr_games)} decided mirrored 1v1 games, mirror matches left out. Mostly high-funds league games (${pct(D.wr_high_funds)}), and tiers pair COs of similar strength, so read these as within-tier records. No dot under ${D.min_games} games.`,
     draw(box, W, H, fs) {
       const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: 'img' }, box);
-      const lab = fs * 6.5, gap = fs * 7, m = { t: fs * 1.8, b: fs * 2.2 };
+      const lab = fs * 6.5 + (FACE && FACE + 4), gap = fs * 7, m = { t: fs * 1.8, b: fs * 2.2 };
       const pw = (W - lab - gap - fs * 3) / 2, ph = H - m.t - m.b, band = ph / rows.length;
       const bh = Math.min(24, band * .62);
       const g = s('g', {}, svg);
@@ -180,7 +199,8 @@ C.cos = S => {
       }
       rows.forEach((r, i) => {
         const cy = m.t + band * i + band / 2;
-        text(g, lab - fs * .6, cy + fs * .35, r.co, { 'text-anchor': 'end', 'font-size': fs, fill: css('--ink') });
+        text(g, lab - fs * .6 - (FACE && FACE + 4), cy + fs * .35, r.co, { 'text-anchor': 'end', 'font-size': fs, fill: css('--ink') });
+        face(g, lab - fs * .6 - FACE, cy, r.co);
         const b = bar(g, x1, cy - bh / 2, xs(r.share) - x1, bh, css('--s1'), 'right');
         text(g, xs(r.share) + 6, cy + fs * .35, pct(r.share, 1), { 'font-size': fs * .9, fill: css('--ink-2'), class: 'num' });
         const tipRows = [[css('--s1'), pct(r.share, 1), `of picks (${fmt(r.picks)})`]];
@@ -299,7 +319,7 @@ C.matchups = S => {
       for (const a of idx) for (const b of idx) if (G[a][b]) vals.push(G[a][b]);
       const lo = Math.log10(Math.max(1, Math.min(...vals))), hi = Math.log10(Math.max(...vals));
       const cls = v => Math.min(ramp.length - 1, Math.floor((Math.log10(v) - lo) / (hi - lo + 1e-9) * ramp.length));
-      const tl = fs * 4.2, lab = tl + fs * 5.6, top = fs * 6.6, side = Math.min(W - lab - fs * 12, H - top - 2), cell = side / N;
+      const tl = fs * 4.2, lab = tl + fs * 5.6 + (FACE && FACE + 4), top = fs * 6.6 + (FACE && FACE + 4), side = Math.min(W - lab - fs * 12, H - top - 2), cell = side / N;
       const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: 'img' }, box);
       const g = s('g', {}, svg);
       // scale legend, right of the grid: the seven log classes with their lower bounds
@@ -311,8 +331,10 @@ C.matchups = S => {
         text(g, lx + sw + 8, y + sw / 2 + fs * .33, `${fmt(Math.round(10 ** (lo + (hi - lo) * i / ramp.length)))}+`, { 'font-size': fs * .9, fill: css('--ink-2'), class: 'num' });
       });
       cos.forEach((c, i) => {
-        text(g, lab - fs * .4, top + cell * i + cell / 2 + fs * .33, c, { 'text-anchor': 'end', 'font-size': fs * .9, fill: css('--ink') });
-        const x = lab + cell * i + cell / 2, y = top - fs * .4;
+        text(g, lab - fs * .4 - (FACE && FACE + 4), top + cell * i + cell / 2 + fs * .33, c, { 'text-anchor': 'end', 'font-size': fs * .9, fill: css('--ink') });
+        face(g, lab - fs * .4 - FACE, top + cell * i + cell / 2, c, Math.min(FACE, cell - 1));
+        if (FACE) face(g, lab + cell * i + cell / 2 - FACE / 2, top - FACE / 2 - 3, c, Math.min(FACE, cell - 1));
+        const x = lab + cell * i + cell / 2, y = top - fs * .4 - (FACE && FACE + 4);
         text(g, x, y, c, { 'text-anchor': 'start', 'font-size': fs * .9, fill: css('--ink'), transform: `rotate(-50 ${x} ${y})` });
       });
       for (let a = 0; a < N; a++) for (let b = 0; b < N; b++) {
@@ -341,6 +363,54 @@ C.matchups = S => {
       }
     },
     table: [['CO', 'Tier', ...cos], cos.map((c, a) => [c, grp[a], ...idx.map(ib => fmt(G[idx[a]][ib]))])],
+  };
+};
+
+C.strength = S => {
+  const D = S.strength;
+  if (!D || !D.rows.length) return null;
+  const T = D.tiers.filter(t => D.rows.some(r => r.tier === t));
+  const pp = v => `${v >= 0 ? '+' : '−'}${Math.abs(v * 100).toFixed(1)}`;
+  const top = D.rows.reduce((a, r) => r.edge > a.edge ? r : a), low = D.rows.reduce((a, r) => r.edge < a.edge ? r : a);
+  return {
+    title: `Against player ratings, ${top.co} in ${top.tier} wins ${Math.abs(top.edge * 100).toFixed(0)} points more often than expected, and ${low.co} in ${low.tier} ${Math.abs(low.edge * 100).toFixed(0)} points less`,
+    sub: `Each CO's win rate minus the win rate its players' ratings predict (Elo formula, both players' ratings), within each league tier: above zero means players win more with this CO than their ratings suggest. ${fmt(D.games)} decided mirrored 1v1 games with a tier in the title and both players rated, ${range(D.dates)}; no mirror matches. Lines: 95% intervals. COs under ${D.min_games} games in a tier left out of that panel.`,
+    draw(box, W, H, fs) {
+      const narrow = !CARD && W < 700, cols = narrow ? 1 : T.length;
+      const panels = T.map(t => D.rows.filter(r => r.tier === t).sort((a, b) => b.edge - a.edge));
+      const nmax = Math.max(...panels.map(p => p.length)), rowH = narrow ? fs * 1.9 : Math.min(fs * 2, (H - fs * 4) / nmax);
+      const ext = Math.max(...D.rows.map(r => Math.abs(r.edge) + r.ci)), lim = Math.ceil(ext * 20) / 20;
+      const gap = fs * 1.5, pwid = (W - gap * (cols - 1)) / cols, lab = fs * 5.2 + (FACE && FACE + 4), plotW = pwid - lab - fs * .8;
+      const panelH = p => fs * 2.2 + rowH * p.length + fs * 2.8;
+      const Ht = narrow ? panels.reduce((a, p) => a + panelH(p) + fs, 0) : H;
+      const svg = s('svg', { viewBox: `0 0 ${W} ${Ht}`, width: W, height: Ht, role: 'img' }, box);
+      const g = s('g', {}, svg);
+      let yOff = 0;
+      T.forEach((t, ti) => {
+        const p = panels[ti], x0 = narrow ? 0 : ti * (pwid + gap), y0 = narrow ? yOff : 0, xb = x0 + lab;
+        const xs = v => xb + (v + lim) / (2 * lim) * plotW, top = y0 + fs * 2.2, bot = top + rowH * p.length;
+        const n = p.reduce((a, r) => a + r.games, 0);
+        text(g, x0, y0 + fs * 1.1, `${t} · ${compact(n)} CO-games`, { 'font-size': fs, 'font-weight': 600, fill: css('--ink') });
+        for (const v of [-lim, -lim / 2, 0, lim / 2, lim]) {
+          s('line', { x1: xs(v), x2: xs(v), y1: top, y2: bot, stroke: v === 0 ? css('--ink-2') : css('--grid'), 'stroke-width': v === 0 ? 1.2 : 1 }, g);
+          text(g, xs(v), bot + fs * 1.1, v === 0 ? '0' : `${v > 0 ? '+' : '−'}${Math.round(Math.abs(v) * 100)}`, { 'text-anchor': 'middle', 'font-size': fs * .8, fill: css('--ink-2'), class: 'num' });
+        }
+        p.forEach((r, i) => {
+          const cy = top + rowH * i + rowH / 2;
+          text(g, xb - fs * .5 - (FACE && FACE + 4), cy + fs * .33, r.co, { 'text-anchor': 'end', 'font-size': fs * .9, fill: css('--ink') });
+          face(g, xb - fs * .5 - FACE, cy, r.co);
+          s('line', { x1: xs(r.edge - r.ci), x2: xs(r.edge + r.ci), y1: cy, y2: cy, stroke: css('--s1'), 'stroke-width': 2, 'stroke-linecap': 'round', opacity: .45 }, g);
+          s('circle', { cx: xs(r.edge), cy, r: Math.min(5, rowH / 3), fill: css('--s1') }, g);
+          const hit = s('rect', { x: x0, y: cy - rowH / 2, width: pwid, height: rowH, fill: 'transparent' }, g);
+          hover(hit, ev => showTip(ev, `${r.co} in ${r.tier}`, [[css('--s1'), `${pp(r.edge)} points`, `vs ratings (±${(r.ci * 100).toFixed(1)})`],
+            [null, pct(r.wr, 1), `won; ratings predict ${pct(r.expected, 1)}`], [null, fmt(r.games), 'games']]));
+        });
+        text(g, xs(0), bot + fs * 2.3, 'points vs ratings', { 'text-anchor': 'middle', 'font-size': fs * .8, fill: css('--ink-2') });
+        yOff += panelH(p) + fs;
+      });
+    },
+    table: [['Tier', 'CO', 'Games', 'Win rate', 'Expected from ratings', 'Edge (points)', '95% ±'],
+      D.rows.map(r => [r.tier, r.co, fmt(r.games), pct(r.wr, 1), pct(r.expected, 1), pp(r.edge), (r.ci * 100).toFixed(1)])],
   };
 };
 
@@ -502,23 +572,28 @@ C.tiers = S => {
 C.validity = S => {
   const D = S.validity;
   if (!D || !D.rows.length) return null;
-  const rows = D.rows, ok = rows.filter(r => r.checked >= D.min_games);
+  // From Aug 2024 only: earlier months mismatch on CO powers, apparently a change in how AWBW
+  // recorded them. They stay in the CSV.
+  const FROM = '2024-08';
+  const rows = D.rows.filter(r => r.month >= FROM);
   const tot = rows.reduce((a, r) => ({ n: a.n + r.checked, ok: a.ok + r.ok }), { n: 0, ok: 0 });
+  const prelim = D.games < 5000, last = rows[rows.length - 1].month;
   const cats = [['ok', '--s1', 'Replays cleanly'], ['defect', '--s2', 'Mismatch: likely old-replay defect (ammo, Pipe Seams)'], ['mismatch', '--s3', 'Mismatch: other'], ['error', '--s4', 'Couldn’t check (unreadable or no comparable turn)']];
   return {
-    title: `${D.games < 5000 ? 'Preliminary: ' : ''}libaw replays ${pct(tot.ok / tot.n)} of ${fmt(tot.n)} ${D.games < 5000 ? 'sampled' : 'checked'} games cleanly`,
-    sub: `libaw replay check by the month the game ended${D.games < 5000 ? `, preliminary: ${fmt(D.games)} mirrored games sampled (about ${Math.round(D.games / D.rows.length)} a month)` : `: ${fmt(D.games)} checked mirrored games`}, ${range(D.dates)}. A jump flags an AWBW rule or engine change, or a rule libaw misses from some date. Unchecked games are left out. Faded months: under ${D.min_games} checked.`,
+    title: `${prelim ? 'Preliminary: ' : ''}libaw replays ${pct(tot.ok / tot.n)} of ${fmt(tot.n)} ${prelim ? 'sampled' : 'checked'} games cleanly`,
+    links: [['libaw', 'https://github.com/collinjackson/libaw', 'an open-source AWBW rules engine']],
+    sub: `libaw replay check by the month the game ended, ${monthName(FROM)} to ${monthName(last)}${prelim ? `, preliminary: ${fmt(tot.n)} mirrored games sampled (about ${Math.round(tot.n / rows.length)} a month)` : `: ${fmt(tot.n)} checked mirrored games`}. A jump flags an AWBW rule or engine change, or a rule libaw misses from some date.${rows.some(r => r.checked < D.min_games) ? ` Faded months: under ${D.min_games} checked.` : ''} Earlier months, before an apparent AWBW change in how CO powers are recorded, are in the CSV.`,
     draw(box, W, H, fs) {
       legend(box, cats.map(([, c, l]) => [css(c), l]));
       stackedShare(box, W, H, fs, rows, cats, r => monthName(r.month), r => r.month.endsWith('-01') ? r.month.slice(0, 4) : null, D.min_games, 'Checked games per month',
         r => r.top.length ? [[null, r.top.map(([k, n]) => `${k} ${n}`).join(', '), 'top mismatches']] : []);
     },
-    table: [['Month', 'Checked', 'Clean', 'Old-replay defect', 'Other mismatch', 'Error', 'Top mismatches'],
+    table: [['Month', 'Checked', 'Clean', 'Old-replay defect', 'Other mismatch', 'Couldn’t check', 'Top mismatches'],
       rows.map(r => [r.month, fmt(r.checked), pct(r.ok / r.checked, 1), pct(r.defect / r.checked, 1), pct(r.mismatch / r.checked, 1), pct(r.error / r.checked, 1), r.top.map(([k, n]) => `${k} ${n}`).join(', ')])],
   };
 };
 
-const ORDER = ['first', 'monthly', 'cos', 'co_tiers', 'matchups', 'days', 'maps', 'formats', 'tiers', 'validity'];
+const ORDER = ['first', 'monthly', 'cos', 'co_tiers', 'strength', 'matchups', 'days', 'maps', 'formats', 'tiers', 'validity'];
 
 function mount(parent, S, id, W, H, fs) {
   const c = C[id](S);
@@ -526,7 +601,16 @@ function mount(parent, S, id, W, H, fs) {
   const card = h('section', 'chart', parent);
   card.id = id;
   h('h2', null, card, c.title);
-  h('p', 'sub', card, c.sub);
+  const sub = h('p', 'sub', card, c.sub);
+  // On the page, the first mention of each linked word in a caption becomes a link (cards stay plain text).
+  if (!CARD) for (const [word, href, gloss] of c.links || []) {
+    const t = sub.firstChild, i = t.data.indexOf(word);
+    if (i < 0) continue;
+    const rest = t.splitText(i); rest.data = rest.data.slice(word.length);
+    const a = document.createElement('a'); a.href = href; a.rel = 'noopener'; a.textContent = word;
+    sub.insertBefore(a, rest);
+    if (gloss) sub.insertBefore(document.createTextNode(` (${gloss})`), rest);
+  }
   const box = h('div', id === 'first' ? 'box row' : 'box', card);
   c.draw(box, W, H, fs);
   if (c.table) table(card, ...c.table);
@@ -549,7 +633,7 @@ async function main() {
     document.querySelector('header')?.remove();
     document.querySelector('.intro')?.remove();
     // 1600x900: title and subtitle, then the chart; the legend takes a line when present.
-    const small = { cos: [640, 14], co_tiers: [640, 14], matchups: [640, 12] }[CARD] ?? [610, 20];
+    const small = { strength: [600, 17], cos: [640, 14], co_tiers: [640, 14], matchups: [640, 12] }[CARD] ?? [610, 20];
     const card = mount(root, S, CARD, 1500, small[0], small[1]);
     document.body.dataset.ready = card ? '1' : 'none';
     return;
@@ -559,7 +643,7 @@ async function main() {
   const draw = () => {
     root.replaceChildren();
     const W = Math.min(root.clientWidth, 1100) - 34;
-    for (const id of ORDER) mount(root, S, id, W, id === 'co_tiers' ? 420 : id === 'cos' ? 17 * S.cos.rows.length + 60 : id === 'matchups' ? Math.min(W, 22 * S.matchups.cos.length) + 90 : id === 'first' ? 300 : Math.max(240, W * .34), W < 520 ? 11 : 12.5);
+    for (const id of ORDER) mount(root, S, id, W, id === 'co_tiers' ? 420 : id === 'strength' ? 440 : id === 'cos' ? 17 * S.cos.rows.length + 60 : id === 'matchups' ? Math.min(W, 22 * S.matchups.cos.length) + 90 : id === 'first' ? 300 : Math.max(240, W * .34), W < 520 ? 11 : 12.5);
   };
   draw();
   let t; addEventListener('resize', () => { clearTimeout(t); t = setTimeout(draw, 150); });

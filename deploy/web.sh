@@ -25,7 +25,7 @@ mkdir -p $OUT/campaign && cp $HERE/web/leaderboard.html $OUT/campaign/leaderboar
 cp $HERE/web/predict.html $HERE/web/predict.js $OUT/   # /predict (unlisted, noindex): who predicts AWBW games best (server/predict.py)
 mkdir -p $OUT/maps && cp $HERE/web/map-playtest.html $OUT/maps/playtest.html && cp $HERE/web/map-playtest.js $OUT/   # /maps/playtest (unlisted, noindex): bots playtest an AWBW map
 cp $HERE/web/playtest.html $OUT/campaign/playtest.html   # /campaign/playtest (unlisted, noindex): every mission, for playtesting
-cp $HERE/web/stats.html $HERE/web/stats.js $HERE/web/stats.json $OUT/   # /stats (unlisted, noindex): replay archive statistics, aggregates only
+cp $HERE/web/stats.html $HERE/web/stats.js $HERE/web/stats.json $HERE/web/co-portrait.js $OUT/   # /stats (unlisted, noindex): replay archive statistics, aggregates only
 mkdir -p $OUT/stats/data && cp $HERE/web/stats/data/*.csv $HERE/web/stats/data/index.html $OUT/stats/data/   # /stats/data/<chart>.csv: each chart's numbers (stable URLs for spreadsheets)
 cp $HERE/web/replay.html $OUT/spectate.html    # /spectate: the replay page with its Load AWBW game box (/custom redirects here)
 cp $HERE/web/exhibition.html $OUT/arena.html   # the Arena page's address; /exhibition redirects to it
@@ -56,7 +56,7 @@ cat > $OUT/vercel.json <<JSON
     { "source": "/custom", "destination": "/spectate", "permanent": true }],
   "headers": [
   { "source": "/(index.html|arena|arena.html|battleground|battleground.html|exhibition|exhibition.html|lab.js|lab.css|exhibition.js|arena-market.js|recaps.js|map-credit.js|recap-text.js|registry.js|replay|replay.html|spectate|spectate.html|replay.js|campaign|campaign.html|campaign.js|practice-frame.js|board.js|campaign/leaderboard|campaign/leaderboard.html|campaign/playtest|campaign/playtest.html|plan|plan.html|plan.js|plan-core.js|plan-button.js|controls.js|boardbar.js|arena-game.js|season.js|sound.js|tab-memory.js|visit.js|nav.js|stats/traffic|stats/traffic.html|commentary.js|battleground.js|bg-stream.js|stream-rotation.js|stream-layout.js|config.js)?", "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }] }
-  ,{ "source": "/(maps/playtest|maps/playtest.html|map-playtest.js|editor|editor.html|editor.js|map-core.js|map-image.js|map-check.js|map-png.js|stats|stats.html|stats.js|stats.json|predict|predict.html|predict.js)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }] }
+  ,{ "source": "/(maps/playtest|maps/playtest.html|map-playtest.js|editor|editor.html|editor.js|map-core.js|map-image.js|map-check.js|map-png.js|stats|stats.html|stats.js|stats.json|co-portrait.js|predict|predict.html|predict.js)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }] }
 ] }
 JSON
 cd $OUT && vercel deploy --prod --yes

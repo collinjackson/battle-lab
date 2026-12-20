@@ -536,18 +536,8 @@ function stepEffects(r, from, to) {
 }
 // A CO power plays as a cut-in over the board while its segment runs, and a moment after.
 // The portraits are AWBW's (aw2/ for AW2's COs, ds/ for Dual Strike's), linked, never copied.
-const AWBW_SITE = 'https://awbw.amarriner.com/';
-const portraits = new Map();
-export function portrait(co) {
-  if (portraits.has(co)) return portraits.get(co);
-  const file = String(co).toLowerCase().replace(/[^a-z]/g, '');
-  const p = new Promise((ok) => {
-    const tryDir = (dirs) => { if (!dirs.length) return ok(null); const i = new Image(), src = `${AWBW_SITE}terrain/co-portraits/${dirs[0]}/${file}.png`;
-      i.onload = () => ok(src); i.onerror = () => tryDir(dirs.slice(1)); i.src = src; };
-    tryDir(['aw2', 'ds']);
-  });
-  portraits.set(co, p); return p;
-}
+import { portrait } from './co-portrait.js';
+export { portrait };
 function cutin(r, at) {
   const box = $('cutin');
   const seg = r.segments.find((g) => g.phase === 'power' && at >= g.t0 && at < g.t1 + 1.2);
