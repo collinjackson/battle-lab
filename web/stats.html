@@ -44,7 +44,7 @@
   .chart svg .num { font-variant-numeric: tabular-nums; }
   .chart svg [tabindex]:focus { outline: none; }
   .chart svg [tabindex]:focus-visible { outline: 2px solid var(--ink-2); }
-  .box.row { display: flex; align-items: center; gap: 1.5em; }
+  .box.row { display: flex; flex-wrap: wrap; align-items: center; gap: 1.5em; }
   .legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: .82rem; color: var(--ink-2); margin: 0 0 6px; }
   .legend .li { display: inline-flex; align-items: center; gap: 6px; }
   .legend .lk { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
@@ -89,9 +89,9 @@
       <h2>AWBW replay archive in numbers</h2>
       <a class="hfbadge" href="https://huggingface.co/datasets/battlelab/awbw-replays" rel="noopener"><span aria-hidden="true">🤗</span> Dataset on Hugging Face</a>
     </div>
-    <p>Counts from the archive of finished Advance Wars By Web games kept by the awbw.mooo.com mirror. Aggregates only; the mirror of the replays themselves is still filling in, so each chart says what it covers.</p>
+    <p>Counts from the archive of finished Advance Wars By Web games in the <a href="https://awbw.mooo.com" rel="noopener">mooo archive</a>, run by Truniht. Aggregates only; the mirror of the replays themselves is still filling in, so each chart says what it covers.</p>
     <p id="coverage"></p>
-    <p>Every chart's numbers are downloadable as CSV (<a href="/stats/data/">all data</a>), CC BY 4.0: credit the awbw.mooo.com replay mirror and Advance Wars By Web.</p>
+    <p>Every chart's numbers are downloadable as CSV (<a href="/stats/data/">all data</a>), CC BY 4.0: credit the <a href="https://awbw.mooo.com" rel="noopener">mooo archive</a> and Advance Wars By Web.</p>
   </div>
   <div id="charts"></div>
 </main>

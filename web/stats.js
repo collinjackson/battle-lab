@@ -210,9 +210,9 @@ C.first = S => {
       h('div', 'k', tile, 'First player wins');
       h('div', 'v', tile, pct(D.rate, 1));
       h('div', 's', tile, `95% interval ${pct(D.lo, 1)}–${pct(D.hi, 1)} · ${fmt(D.games)} games`);
-      const tw = CARD ? W * .3 : Math.min(240, W * .36);
+      const narrow = !CARD && W < 600, tw = CARD ? W * .3 : narrow ? W : Math.min(240, W * .36);
       tile.style.width = tw + 'px';
-      const cw = W - tw - fs * 2;
+      const cw = narrow ? W : W - tw - fs * 2;
       const svg = s('svg', { viewBox: `0 0 ${cw} ${H}`, width: cw, height: H, role: 'img' }, box);
       const m = { l: fs * 3.6, r: fs * 6, t: fs * 1.5, b: fs * 2.4 }, pw = cw - m.l - m.r, ph = H - m.t - m.b;
       const y = v => m.t + ph - (v / .6) * ph, band = pw / ys.length, bw = Math.min(CARD ? 48 : 24, band * .5);
@@ -224,7 +224,7 @@ C.first = S => {
         const cx = m.l + band * i + band / 2;
         bar(g, cx - bw / 2, y(r.rate), bw, y(0) - y(r.rate), css('--s1'));
         s('line', { x1: cx, x2: cx, y1: y(r.lo), y2: y(r.hi), stroke: css('--ink'), 'stroke-width': 1.5 }, g);
-        text(g, cx, y(r.hi) - 6, pct(r.rate, 1), { 'text-anchor': 'middle', 'font-size': fs * .9, fill: css('--ink'), class: 'num' });
+        if (band > fs * 4) text(g, cx, y(r.hi) - 6, pct(r.rate, 1), { 'text-anchor': 'middle', 'font-size': fs * .9, fill: css('--ink'), class: 'num' });
         text(g, cx, H - fs * .8, r.year, { 'text-anchor': 'middle', 'font-size': fs, fill: css('--ink-2') });
         const hit = s('rect', { x: cx - band / 2, y: m.t, width: band, height: ph, fill: 'transparent' }, g);
         hover(hit, ev => showTip(ev, r.year, [[css('--s1'), pct(r.rate, 1), `first player wins (${pct(r.lo, 1)}–${pct(r.hi, 1)})`], [null, fmt(r.games), 'games']]));
