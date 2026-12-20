@@ -259,7 +259,14 @@ def attach(app):
         f = Feed(app["hub"].store, t, url=os.environ.get("TOURNAMENT_EVENTS_URL"),
                  secret=os.environ.get("TOURNAMENT_EVENTS_SECRET"))
         app["tournament_feed"] = f
-        app["tournament_feed_task"] = asyncio.create_task(f.run())
+        if app.get("leader") is not None:
+            # Events go out from the lease holder only (server/lease.py): never twice, never from a stale relay.
+            if f.configured:
+                app["leader"].job("tournament-feed", f.run)
+            else:
+                await f.run()   # logs that it's off and returns
+        else:
+            app["tournament_feed_task"] = asyncio.create_task(f.run())
 
     async def stop(app):
         task = app.get("tournament_feed_task")

@@ -1530,6 +1530,11 @@ def routes(app, market, log=print, prefix="/market", target=None):
     async def stream(r):
         ws = web.WebSocketResponse(heartbeat=30)
         await ws.prepare(r)
+        ld = r.app.get("leader")
+        if ld is not None and not ld.may_write():   # a deposed relay (server/lease.py): reconnect to the current one
+            await ws.send_str(json.dumps({"type": "reconnect"}))
+            await ws.close(code=1012, message=b"reconnect")
+            return ws
         w = auth(r)
         market.clients[ws] = w[0] if w else None
         mine = [market.book._public_order(o) for o in (market.book.market or {}).get("resting") or [] if w and o["user"] == w[0]]

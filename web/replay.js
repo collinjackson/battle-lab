@@ -183,12 +183,16 @@ function live(id) {
   loading('Checking whether the game is being played…', 'Games in progress are followed live from AWBW: one connection for everyone watching.');
   const base = (RELAY || location.origin).replace(/^http/, 'ws');
   return new Promise((done) => {
-    let got = false, said = false;
-    const ws = LIVE.ws = new WebSocket(`${base}/awbw-live/${id}`);
+    let got = false, said = false, again = false;
     const stop = (text) => { if (!got && !said) { said = true; fail(text); $('r-load-err').hidden = false; $('r-load-err').textContent = text; done(null); } };
+    // A relay being replaced by a newer one says 'reconnect' and closes: open a new socket, which
+    // reaches the current relay (its first 'game' message brings the board up to date).
+    const open = () => {
+    const ws = LIVE.ws = new WebSocket(`${base}/awbw-live/${id}`);
     ws.onmessage = (e) => {
       let m; try { m = JSON.parse(e.data); } catch { return; }
-      if (m.type === 'status') { if (!got) loading(m.message, 'Games in progress are followed live from AWBW: one connection for everyone watching.'); }
+      if (m.type === 'reconnect') again = true;
+      else if (m.type === 'status') { if (!got) loading(m.message, 'Games in progress are followed live from AWBW: one connection for everyone watching.'); }
       else if (m.type === 'finished') { LIVE.ended = true; if (got) liveState('over', null, true); else if (!said) { said = true; done('finished'); } }
       else if (m.type === 'error' || m.type === 'not_live') { LIVE.ended = true; if (got) liveState(m.reason === 'over' ? 'over' : 'lost', m.message); else stop(m.message); }
       else if (m.type === 'over') { LIVE.ended = true; liveState('over', null, !!m.replay); }
@@ -206,9 +210,12 @@ function live(id) {
       }
     };
     ws.onclose = () => {
+      if (again && !LIVE.ended) { again = false; setTimeout(open, 500 + Math.random() * 1500); return; }
       if (!got) stop('Battle Lab lost its connection to its server. Try again later.');
       else if (!LIVE.ended) liveState('lost');
     };
+    };
+    open();
   });
 }
 // The board takes the game as it is now; a reader at the newest moment is carried along.

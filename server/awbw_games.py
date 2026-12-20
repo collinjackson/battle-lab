@@ -79,6 +79,7 @@ class Pacer:
         self.lock = asyncio.Lock()
         self.last = {}
         self.recent = deque()
+        self.fence = None   # () -> bool: False once this relay is deposed (server/lease.py): no more AWBW requests
 
     def _prune(self):
         now = self.clock()
@@ -95,6 +96,8 @@ class Pacer:
         return 0.0 if len(self.recent) < self.per_hour else 3600 - (self.clock() - self.recent[0])
 
     async def run(self, host, fn, note=None):
+        if self.fence is not None and not self.fence():
+            raise RuntimeError("deposed relay: no AWBW requests (server/lease.py)")
         async with self.lock:
             while True:
                 w = max(self.wait_for_room(), self.gap - (self.clock() - self.last.get(host, -1e9)))
@@ -103,6 +106,8 @@ class Pacer:
                 if note:
                     note(w)
                 await self.sleep(w)
+            if self.fence is not None and not self.fence():
+                raise RuntimeError("deposed relay: no AWBW requests (server/lease.py)")
             self.last[host] = self.clock()
             self.recent.append(self.clock())
             try:

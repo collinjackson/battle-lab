@@ -15,6 +15,13 @@ connected.
   It wires in the optional secrets (the Arena push token, turn cards, recaps, Search AI, the
   market's Twitch app) when they exist, and deletes old revisions so only one relay polls AWBW.
   `BUILD_ONLY=1` builds the image locally and stops.
+- A deleted revision's instance can linger while a WebSocket is open (up to the 3600 s request
+  timeout). So the relay holds a lease in the store (`leader.json`, `server/lease.py`): only its
+  holder runs the background loops (AWBW, Battleground, tournaments, the market's saves). A newer
+  revision takes the lease at once and starts working 20 s later; an older instance that sees it
+  logs `lost lease, stopping background work`, refuses store writes and AWBW requests, and closes
+  its sockets with a `reconnect` frame so viewers move to the new revision. `GET /health` shows
+  the instance's lease state under `leader`.
 - `deploy/web.sh` publishes the static pages to Vercel, with `config.js` naming the relay.
   `RELAY=https://...` overrides the relay's URL.
 - Both scripts vendor libaw's viewer from `LIBAW`. Set it to a current libaw checkout: a stale one

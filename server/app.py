@@ -116,6 +116,7 @@ import predict  # noqa: E402
 import twitch_session  # noqa: E402
 import tournament  # noqa: E402
 import tournament_feed  # noqa: E402
+import lease  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / "web"
@@ -174,6 +175,29 @@ class LocalStore:
     def delete(self, name):
         (self.d / name).unlink(missing_ok=True)
 
+    # Compare-and-swap for the lease (server/lease.py): the file's mtime stands in for a generation,
+    # and a lock file makes the check and the replace one step across processes.
+    def read_gen(self, name):
+        p = self.d / name
+        try:
+            st = p.stat()
+            return p.read_text(), st.st_mtime_ns
+        except FileNotFoundError:
+            return None, 0
+
+    def write_if(self, name, text, gen):
+        import fcntl
+        p = self.d / name; p.parent.mkdir(parents=True, exist_ok=True)
+        with open(p.with_name(p.name + ".lock"), "w") as lk:
+            fcntl.flock(lk, fcntl.LOCK_EX)
+            cur = p.stat().st_mtime_ns if p.exists() else 0
+            if cur != gen:
+                return False
+            tmp = p.with_name(p.name + ".tmp"); tmp.write_text(text)
+            os.utime(tmp, ns=(time.time_ns(), max(time.time_ns(), cur + 1)))
+            tmp.replace(p)
+            return True
+
     def list(self, prefix):
         base = self.d / prefix
         return sorted(f"{prefix}{f.name}" for f in base.glob("*.json")) if base.is_dir() else []
@@ -182,8 +206,8 @@ class LocalStore:
 class GcsStore:
     def __init__(self, url):
         from google.cloud import storage
-        from google.api_core.exceptions import NotFound
-        self.NotFound = NotFound
+        from google.api_core.exceptions import NotFound, PreconditionFailed
+        self.NotFound, self.PreconditionFailed = NotFound, PreconditionFailed
         bucket, _, prefix = url[5:].partition("/")
         self.b, self.prefix = storage.Client().bucket(bucket), prefix.strip("/")
 
@@ -214,6 +238,23 @@ class GcsStore:
         bl = self._blob(name)
         if bl.exists():
             bl.delete()
+
+    # Compare-and-swap for the lease (server/lease.py), on GCS object generations (0: must not exist).
+    def read_gen(self, name):
+        bl = self.b.get_blob(self._blob(name).name)
+        if bl is None:
+            return None, 0
+        try:
+            return bl.download_as_text(if_generation_match=bl.generation), bl.generation
+        except (self.NotFound, self.PreconditionFailed):
+            return self.read_gen(name)   # replaced between the two requests: read it again
+
+    def write_if(self, name, text, gen):
+        try:
+            self._blob(name).upload_from_string(text, content_type="application/json", if_generation_match=gen)
+            return True
+        except self.PreconditionFailed:
+            return False
 
     def list(self, prefix):
         full = f"{self.prefix}/{prefix}" if self.prefix else prefix
@@ -864,6 +905,9 @@ async def ws_handler(req):
     hub = req.app["hub"]
     ws = web.WebSocketResponse(heartbeat=30)
     await ws.prepare(req)
+    if not req.app["leader"].may_write():
+        await say_reconnect(ws)
+        return ws
     await ws.send_str(json.dumps({"type": "board", "board": hub.shown, "age": hub.board_age()}))
     if exhibition_on():
         await ws.send_str(json.dumps({"type": "exhibition", "board": hub.exhibition, "age": hub.exhibition_age()}))
@@ -922,16 +966,19 @@ async def start_background(app):
             except Exception as e:
                 log("results:", type(e).__name__, e)
             await asyncio.sleep(60)
-    extra = [asyncio.create_task(supervise("exhibition", lambda: hub.exhibition_loop(http)))] if EXHIBITION_FEED else []
-    extra.append(asyncio.create_task(supervise("recaps", hub.recaps.run)))
-    extra.append(asyncio.create_task(supervise("tournaments", app["tournaments"].run)))
-    extra.append(asyncio.create_task(supervise("market", app["market"].save_loop)))
+    # Every loop below polls AWBW or Battleground, or writes the store: run only while this
+    # instance holds the lease (server/lease.py), never on a lingering old revision.
+    job = app["leader"].job
+    if EXHIBITION_FEED:
+        job("exhibition", lambda: hub.exhibition_loop(http))
+    job("recaps", hub.recaps.run)
+    job("tournaments", app["tournaments"].run)
+    job("market", app["market"].save_loop)
     if hub.market_preview:
-        extra.append(asyncio.create_task(supervise("market-preview", hub.market_preview.save_loop)))
+        job("market-preview", hub.market_preview.save_loop)
     if os.environ.get("EXHIBITION_ONLY"):
         # Only the exhibition feed: nothing from Battleground or AWBW (a local run, or a relay of its own).
         log("exhibition only: not following Battleground or AWBW")
-        app["tasks"] = extra
         return
     if OWN_GAME:
         async def own_poll():
@@ -941,21 +988,55 @@ async def start_background(app):
                     hub.want.set()
                 await asyncio.sleep(60)
         log("following AWBW game", OWN_GAME, "(GAME is set: no Battleground)")
-        app["tasks"] = [asyncio.create_task(supervise("awbw", lambda: hub.awbw_loop(http))),
-                        asyncio.create_task(supervise("live", lambda: hub.live_loop(http))),
-                        asyncio.create_task(supervise("poll", own_poll))] + extra
+        job("awbw", lambda: hub.awbw_loop(http))
+        job("live", lambda: hub.live_loop(http))
+        job("poll", own_poll)
         return
-    app["tasks"] = [asyncio.create_task(supervise("battleground", lambda: hub.bg_loop(http))),
-                    asyncio.create_task(supervise("awbw", lambda: hub.awbw_loop(http))),
-                    asyncio.create_task(supervise("live", lambda: hub.live_loop(http))),
-                    asyncio.create_task(supervise("season", reload_season)),
-                    asyncio.create_task(supervise("results", results_poll))] + extra
+    job("battleground", lambda: hub.bg_loop(http))
+    job("awbw", lambda: hub.awbw_loop(http))
+    job("live", lambda: hub.live_loop(http))
+    job("season", reload_season)
+    job("results", results_poll)
 
 
 async def stop_background(app):
-    for t in app["tasks"]:
-        t.cancel()
     await app["http"].close()
+
+
+async def start_leader(app):
+    await app["leader"].start()
+
+
+async def stop_leader(app):
+    await app["leader"].stop()
+
+
+RECONNECT = json.dumps({"type": "reconnect", "message": "This server is shutting down; reconnect for the current one."})
+
+
+async def say_reconnect(ws):
+    """Tell a viewer to reconnect (to the current revision) and close its socket."""
+    try:
+        if not ws.closed:
+            await ws.send_str(RECONNECT)
+            await ws.close(code=1012, message=b"reconnect")   # 1012: service restart
+    except Exception:
+        pass
+
+
+async def on_deposed(app):
+    """A newer revision holds the lease: stop following AWBW games and send every viewer away, so
+    they reconnect to the current revision and this instance, with nothing open, goes away."""
+    live = app["live"]
+    socks = list(app["hub"].clients)
+    for f in list(live.games.values()):
+        socks += [v.ws for v in list(f.viewers) if hasattr(v, "ws")]
+        live.stop(f, "deposed")
+    for m in (app["hub"].market, app["hub"].market_preview):
+        if m is not None:
+            socks += list(getattr(m, "clients", {}) or {})
+    log(f"lease: closing {len(socks)} socket(s) with a reconnect frame")
+    await asyncio.gather(*(say_reconnect(ws) for ws in socks))
 
 
 async def practice_count(r):
@@ -1327,12 +1408,18 @@ async def campaign_board_json(r):
 
 
 async def start_stats(app):
+    # Visitors' counts, from requests to this instance: flushed on every instance (a deposed one's
+    # writes are refused, and it soon has no requests).
     async def loop():
         while True:
             await asyncio.sleep(campaign_stats.FLUSH_S)
-            await asyncio.get_running_loop().run_in_executor(None, app["cstats"].flush)
-            await asyncio.get_running_loop().run_in_executor(None, app["analytics"].flush)
-            await asyncio.get_running_loop().run_in_executor(None, app["votes"].flush)
+            for flush in (app["cstats"].flush, app["analytics"].flush, app["votes"].flush):
+                try:
+                    await asyncio.get_running_loop().run_in_executor(None, flush)
+                except lease.Fenced:
+                    pass
+                except Exception as e:
+                    log("stats: flush failed:", type(e).__name__, e)
     app["stats_task"] = asyncio.create_task(loop())
     tw_id, tw_secret = os.environ.get("TWITCH_CLIENT_ID"), os.environ.get("TWITCH_CLIENT_SECRET")
     app["twitch_task"] = None
@@ -1350,14 +1437,15 @@ async def start_stats(app):
                     except Exception as e:   # never the token or secret: the error names the HTTP status only
                         log("analytics: twitch poll failed:", type(e).__name__, str(e)[:120])
                     await asyncio.sleep(analytics.TWITCH_POLL_S)
-        app["twitch_task"] = asyncio.create_task(twitch_loop())
+        app["leader"].job("twitch", twitch_loop)   # polls Twitch and writes the store: the lease holder only
 
 
 async def stop_stats(app):
     app["stats_task"].cancel()
-    if app.get("twitch_task"):
-        app["twitch_task"].cancel()
-    await asyncio.get_running_loop().run_in_executor(None, app["cstats"].flush)
+    try:
+        await asyncio.get_running_loop().run_in_executor(None, app["cstats"].flush)
+    except lease.Fenced:
+        pass
     await asyncio.get_running_loop().run_in_executor(None, app["analytics"].flush)
 
 
@@ -1395,6 +1483,8 @@ def EXHIBITION_ONLY_ENV():
 def lobby_fetch(app):
     """One AWBW current-games page, politely (the relay's User-Agent); a 429 or any error raises."""
     async def fetch(url):
+        if not app["leader"].may_write():
+            raise RuntimeError("deposed relay: no AWBW requests")
         http = await app["live"].session()
         async with http.get(url, headers={"User-Agent": relay.UA}) as res:
             if res.status != 200:
@@ -1475,6 +1565,9 @@ async def awbw_live(r):
     gid = r.match_info.get("gid", "")
     ws = web.WebSocketResponse(heartbeat=30)
     await ws.prepare(r)
+    if not r.app["leader"].may_write():   # deposed: AWBW is followed by the current revision only
+        await say_reconnect(ws)
+        return ws
     if not awbw_games.GID.fullmatch(gid):
         await ws.send_str(json.dumps({"type": "error", "code": "bad_id", "message": "That isn’t an AWBW game id."}))
         await ws.close()
@@ -1593,8 +1686,8 @@ async def season_json(r):
 
 async def healthz(r):
     hub = r.app["hub"]
-    tasks = r.app.get("tasks") or []
-    return json_resp({"ok": all(not t.done() for t in tasks), "heard_s": round(time.time() - hub.heard) if hub.heard else None,
+    ld = r.app["leader"]
+    return json_resp({"ok": all(not t.done() for t in ld.tasks.values()), "leader": ld.doc(), "heard_s": round(time.time() - hub.heard) if hub.heard else None,
                       "board_s": round(time.time() - hub.board_at) if hub.board_at else None, "viewers": len(hub.clients),
                       "season_markets": len(hub.season.ids), "live": r.app["live"].doc()})
 
@@ -1719,11 +1812,19 @@ def tournament_page(app):
 
 def make_app(store=None, background=True):
     app = web.Application(middlewares=[cors], client_max_size=INGEST_MAX)
-    app["hub"] = Hub(store or make_store(os.environ.get("STORE", str(ROOT / "var"))))
+    raw = store or make_store(os.environ.get("STORE", str(ROOT / "var")))
+    # The lease (server/lease.py): on Cloud Run (K_REVISION), background jobs run only on its holder, and an
+    # instance deposed by a newer revision stops them, refuses store writes and AWBW requests, and sends its
+    # viewers away. LEASE=0 turns it off (then this process always leads, as a local run does).
+    rev = os.environ.get("K_REVISION") if background and os.environ.get("LEASE", "1") != "0" else None
+    app["leader"] = lease.Leader(raw, revision=rev, log=log)
+    app["leader"].on_deposed.append(lambda: on_deposed(app))
+    app["hub"] = Hub(lease.FencedStore(raw, app["leader"].may_write))
     app["awbw"] = awbw_games.AwbwGames(app["hub"].store, BIN, replays=app["hub"].replays)
     app["maps"] = map_credit.MapCredit(app["hub"].store, app["awbw"].fetch_map_info)
     app["live"] = live_games.LiveGames(app["hub"].store, app["hub"].replays, BIN, on_finished=app["awbw"].ended)
     app.on_cleanup.append(lambda a: a["live"].close())
+    app["awbw"].pacer.fence = app["live"].pacer.fence = app["leader"].may_write
     app["lobby"] = lobby.Lobby(fetch=None if EXHIBITION_ONLY_ENV() else lobby_fetch(app))
     app["live"].on_over = app["lobby"].ended
     app.router.add_get("/ws", ws_handler)
@@ -1831,7 +1932,7 @@ def make_app(store=None, background=True):
             async def run():
                 async with ClientSession(timeout=ClientTimeout(total=30)) as http:
                     await playtest.CloudRunner(app["playtest"], playtest.cloud_run_job(http), log=log).loop()
-            app["playtest_cloudrun"] = asyncio.create_task(supervise("playtest-cloudrun", run))
+            app["leader"].job("playtest-cloudrun", run)
         app.on_startup.append(start_cloudrun)
     app.router.add_get("/health", healthz)
     app.router.add_get("/", index)
@@ -1884,6 +1985,8 @@ def make_app(store=None, background=True):
         app.on_cleanup.append(stop_background)
         # Tournament events to Com Tower (server/tournament_feed.py): off without TOURNAMENT_EVENTS_URL/_SECRET.
         tournament_feed.attach(app)
+    app.on_startup.append(start_leader)   # last: every job is registered by now
+    app.on_cleanup.insert(0, stop_leader)
     return app
 
 
