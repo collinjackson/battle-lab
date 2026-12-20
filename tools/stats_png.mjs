@@ -9,7 +9,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const WEB = join(dirname(fileURLToPath(import.meta.url)), '..', 'web');
 const statsPath = resolve(process.argv[2] ?? join(WEB, 'stats.json'));
 const out = resolve(process.argv[3] ?? 'stats-png');
-const CHARTS = ['first', 'monthly', 'cos', 'co_tiers', 'strength', 'matchups', 'days', 'maps', 'formats', 'tiers', 'validity'];
+const CHARTS = ['first', 'monthly', 'co_tiers', 'strength', 'matchups', 'days', 'maps', 'formats', 'tiers', 'validity'];
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml' };
 
 const { chromium } = await import(process.env.PLAYWRIGHT ? pathToFileURL(process.env.PLAYWRIGHT).href : 'playwright');
