@@ -273,27 +273,33 @@ C.co_tiers = S => {
     draw(box, W, H, fs) {
       // Strong: the panel's own tier COs (AWBW's current list); muted: weaker COs merely allowed there.
       legend(box, [[css('--s1'), "This tier's COs"], [css('--q2'), 'Lower-tier COs']]);
-      const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: 'img' }, box);
       // Each tier its own panel, sorted by pick share; COs under MIN_SHARE in a tier are left out of that panel.
+      // Side by side on wide screens; stacked one under another on phones.
       const MIN_SHARE = .005;
       const panels = T.map(t => rows.filter(r => share(r, t) >= MIN_SHARE).sort((x, y) => share(y, t) - share(x, t)));
-      const nmax = Math.max(...panels.map(p => p.length));
-      const gap = fs * 1.5, m = { t: fs * 1.8, b: fs * .5 }, pwid = (W - gap * (T.length - 1)) / T.length;
-      const lab = fs * 5.2, val = fs * 3, fw = pwid - lab - val, band = (H - m.t - m.b) / nmax, bh = Math.min(20, band * .66);
+      const nmax = Math.max(...panels.map(p => p.length)), stack = !CARD && W < 700, cols = stack ? 1 : T.length;
+      const gap = fs * 1.5, m = { t: fs * 1.8, b: fs * .5 }, pwid = (W - gap * (cols - 1)) / cols;
+      const band = stack ? fs * 1.7 : (H - m.t - m.b) / nmax, bh = Math.min(20, band * .66);
+      const lab = fs * 5.2, val = fs * 3, fw = pwid - lab - val;
+      const pH = p => m.t + band * p.length + fs * 1.2;
+      if (stack) H = panels.reduce((a, p) => a + pH(p), 0);
+      const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: 'img' }, box);
       const max = Math.max(...panels.flatMap((p, ti) => p.map(r => share(r, T[ti]))));
       const g = s('g', {}, svg);
+      let yo = 0;
       T.forEach((t, ti) => {
-        const x0 = ti * (pwid + gap), xb = x0 + lab, xs = v => xb + v / max * fw;
-        text(g, x0, fs * 1.0, `${t} · ${compact(D.tier_games[t])} games`, { 'font-size': fs, 'font-weight': 600, fill: css('--ink') });
-        s('line', { x1: xb, x2: xb, y1: m.t, y2: m.t + band * panels[ti].length, stroke: css('--axis'), 'shape-rendering': 'crispEdges' }, g);
+        const x0 = stack ? 0 : ti * (pwid + gap), y0 = stack ? yo : 0, xb = x0 + lab, xs = v => xb + v / max * fw;
+        text(g, x0, y0 + fs * 1.0, `${t} · ${compact(D.tier_games[t])} games`, { 'font-size': fs, 'font-weight': 600, fill: css('--ink') });
+        s('line', { x1: xb, x2: xb, y1: y0 + m.t, y2: y0 + m.t + band * panels[ti].length, stroke: css('--axis'), 'shape-rendering': 'crispEdges' }, g);
         panels[ti].forEach((r, i) => {
-          const cy = m.t + band * i + band / 2, v = share(r, t);
+          const cy = y0 + m.t + band * i + band / 2, v = share(r, t);
           text(g, xb - fs * .4, cy + fs * .35, r.co, { 'text-anchor': 'end', 'font-size': fs * .95, fill: css('--ink') });
           bar(g, xb, cy - bh / 2, Math.max(1, xs(v) - xb), bh, css(r.tier === t ? '--s1' : '--q2'), 'right', Math.min(4, bh / 2));
           text(g, xs(v) + 5, cy + fs * .35, pct(v), { 'font-size': fs * .85, fill: css('--ink-2'), class: 'num' });
           const hit = s('rect', { x: x0, y: cy - band / 2, width: pwid, height: band, fill: 'transparent' }, g);
-          hover(hit, ev => showTip(ev, `${r.co} · ${t}`, [[css('--s1'), pct(v, 1), `of ${t} picks (${fmt(r.tiers[t])})`]]));
+          hover(hit, ev => showTip(ev, `${r.co} · ${t}`, [[css(r.tier === t ? '--s1' : '--q2'), pct(v, 1), `of ${t} picks (${fmt(r.tiers[t])})`], [null, r.tier || '—', "the CO's own tier"]]));
         });
+        yo += pH(panels[ti]);
       });
     },
     table: [['CO', ...T], rows.map(r => [r.co, ...T.map(t => `${pct(share(r, t), 1)} (${fmt(r.tiers[t])})`)])],
