@@ -1,0 +1,48 @@
+month,checked,ok,likely_old_replay_defect,other_mismatch,error,top_mismatch_kinds
+2022-08,1,1,0,0,0,
+2023-01,2,1,0,0,1,
+2023-03,1,0,0,1,0,state.unit_fuel 1
+2023-05,1,0,0,1,0,state.unit_fuel 1
+2023-06,1,0,0,1,0,state.unit_fuel 1
+2023-07,1,1,0,0,0,
+2023-08,20,9,0,5,6,power.meter 3; fire.damage 1; power.missile_aim 1
+2023-09,20,13,0,1,6,power.meter 1
+2023-10,20,16,0,4,0,power.missile_aim 2; fire.damage 1; power.effects 1
+2023-11,20,16,0,2,2,power.missile_aim 1; power.effects 1
+2023-12,20,13,0,0,7,
+2024-01,20,8,0,4,8,power.missile_aim 2; fire.counter_damage 1; build.site 1
+2024-02,20,14,0,5,1,power.missile_aim 3; power.effects 1; power.meter 1
+2024-03,20,20,0,0,0,
+2024-04,20,17,1,1,1,power.effects 1; power.missile_aim 1
+2024-05,20,15,0,4,1,power.missile_aim 2; power.meter 1; fire.damage 1
+2024-06,20,14,0,3,3,power.effects 2; power.missile_aim 1
+2024-07,20,17,0,2,1,power.effects 2
+2024-08,20,19,0,0,1,
+2024-09,20,20,0,0,0,
+2024-10,20,20,0,0,0,
+2024-11,20,20,0,0,0,
+2024-12,20,20,0,0,0,
+2025-01,20,19,0,0,1,
+2025-02,20,19,0,0,1,
+2025-03,20,18,0,1,1,turn.next_funds 1
+2025-04,20,16,0,0,4,
+2025-05,20,19,0,1,0,build.site 1
+2025-06,20,16,0,0,4,
+2025-07,20,16,0,0,4,
+2025-08,20,18,0,0,2,
+2025-09,20,19,0,0,1,
+2025-10,20,18,0,0,2,
+2025-11,20,17,0,0,3,
+2025-12,20,19,0,0,1,
+2026-01,20,20,0,0,0,
+2026-02,20,20,0,0,0,
+2026-03,20,19,0,0,1,
+2026-04,20,20,0,0,0,
+2026-05,20,20,0,0,0,
+2026-06,20,18,0,1,1,turn.repaired_hp 1
+2026-07,20,20,0,0,0,
+2026-08,20,17,0,1,2,state.unit_fuel 1
+2026-09,20,17,1,0,2,legal.seam_target 1
+2026-10,20,19,0,1,0,turn.next_funds 1
+2026-11,20,19,0,0,1,
+2026-12,20,18,0,0,2,

@@ -224,8 +224,9 @@ C.first = S => {
         const cx = m.l + band * i + band / 2;
         bar(g, cx - bw / 2, y(r.rate), bw, y(0) - y(r.rate), css('--s1'));
         s('line', { x1: cx, x2: cx, y1: y(r.lo), y2: y(r.hi), stroke: css('--ink'), 'stroke-width': 1.5 }, g);
-        if (band > fs * 4) text(g, cx, y(r.hi) - 6, pct(r.rate, 1), { 'text-anchor': 'middle', 'font-size': fs * .9, fill: css('--ink'), class: 'num' });
-        text(g, cx, H - fs * .8, r.year, { 'text-anchor': 'middle', 'font-size': fs, fill: css('--ink-2') });
+        // Phones: no per-bar labels (the tooltip has them), and two-digit years if four would crowd.
+        if ((CARD || W >= 500) && band > fs * 4) text(g, cx, y(r.hi) - 6, pct(r.rate, 1), { 'text-anchor': 'middle', 'font-size': fs * .9, fill: css('--ink'), class: 'num' });
+        text(g, cx, H - fs * .8, band < fs * 3.6 ? `’${String(r.year).slice(2)}` : r.year, { 'text-anchor': 'middle', 'font-size': fs, fill: css('--ink-2') });
         const hit = s('rect', { x: cx - band / 2, y: m.t, width: band, height: ph, fill: 'transparent' }, g);
         hover(hit, ev => showTip(ev, r.year, [[css('--s1'), pct(r.rate, 1), `first player wins (${pct(r.lo, 1)}–${pct(r.hi, 1)})`], [null, fmt(r.games), 'games']]));
       });
@@ -273,24 +274,26 @@ C.co_tiers = S => {
 
 C.matchups = S => {
   const D = S.matchups, G = D.games_matrix, T = S.cos.tiers;
-  // Group COs by primary tier (the tier holding most of their tier-tagged picks), T0 to T4, then
-  // "untiered"; by pick share within a group (D.cos is already in pick-share order).
-  const tierOf = new Map(S.cos.rows.map(r => {
-    const best = T.reduce((x, t) => (r.tiers[t] || 0) > (r.tiers[x] || 0) ? t : x, T[0]);
-    return [r.co, (r.tiers[best] || 0) > 0 ? best : 'untiered'];
-  }));
+  // Group COs by AWBW's current Standard tier list (a constant in stats.py), T0 to T4, then any
+  // without one; by pick share within a group.
+  const tierOf = new Map(S.cos.rows.map(r => [r.co, r.tier || 'untiered']));
   const groups = [...T, 'untiered'];
-  let pool = D.cos.map((_, i) => i);
-  if (CARD) pool = pool.slice(0, 20);
+  const pool = D.cos.map((_, i) => i);
   const idx = groups.flatMap(t => pool.filter(i => tierOf.get(D.cos[i]) === t));
   const N = idx.length, cos = idx.map(i => D.cos[i]), grp = cos.map(c => tierOf.get(c));
   let best = [0, 1];
   for (let a = 0; a < D.cos.length; a++) for (let b = a + 1; b < D.cos.length; b++) if (G[a][b] > G[best[0]][best[1]]) best = [a, b];
   return {
     title: `${D.cos[best[0]]} vs ${D.cos[best[1]]} is the most played 1v1 matchup, with ${fmt(G[best[0]][best[1]])} games`,
-    sub: `Games for each pair of COs in ${fmt(D.games)} archived 1v1 games, ${range(D.dates)}. COs grouped by the league tier most of their tier-tagged picks come from, then by pick share; the diagonal is mirror matches. Color is on a log scale.` +
-      (CARD ? ` Top ${N} COs by pick share shown; battlelab.tv/stats has all ${D.cos.length} and each side's win rate.` : ` Hover for the row CO's win rate where the mirrored replays hold ${D.min_games}+ decided games.`),
+    sub: `Games for each pair of COs in ${fmt(D.games)} archived 1v1 games, ${range(D.dates)}; the diagonal is mirror matches, color on a log scale. COs grouped by AWBW's current Standard tier list (T0 strongest; ${S.cos.tier_list.source.replace(/^https?:\/\//, '')}, read ${S.cos.tier_list.read}), by pick share within a tier.` +
+      (CARD ? '' : ` Hover for the row CO's win rate where the mirrored replays hold ${D.min_games}+ decided games.`),
     draw(box, W, H, fs) {
+      // Phones: draw all 28 COs at a readable size and let the grid scroll sideways.
+      if (!CARD && W < 760) {
+        h('p', 'scrollhint', box, 'Scroll sideways for the whole grid →');
+        box.style.overflowX = 'auto';
+        W = 760; fs = 12; H = W - fs * 15.2 + 4;   // the grid is as tall as it is wide
+      }
       const ramp = ['--q1', '--q2', '--q3', '--q4', '--q5', '--q6', '--q7'].map(css);
       const vals = [];
       for (const a of idx) for (const b of idx) if (G[a][b]) vals.push(G[a][b]);
@@ -489,7 +492,7 @@ C.tiers = S => {
           hover(seg, ev => showTip(ev, `${r.year} · ${t}`, [[ramp[ti], fmt(r[t]), `games (${pct(r[t] / totals[i], 1)})`]]));
         });
         text(g, cx, y(acc) - 6, compact(acc), { 'text-anchor': 'middle', 'font-size': fs * .9, fill: css('--ink'), class: 'num' });
-        text(g, cx, H - fs * .8, r.year, { 'text-anchor': 'middle', 'font-size': fs, fill: css('--ink-2') });
+        text(g, cx, H - fs * .8, band < fs * 3.6 ? `’${String(r.year).slice(2)}` : r.year, { 'text-anchor': 'middle', 'font-size': fs, fill: css('--ink-2') });
       });
     },
     table: [['Year', ...D.tiers], rows.map(r => [r.year, ...D.tiers.map(t => fmt(r[t]))])],
@@ -501,7 +504,7 @@ C.validity = S => {
   if (!D || !D.rows.length) return null;
   const rows = D.rows, ok = rows.filter(r => r.checked >= D.min_games);
   const tot = rows.reduce((a, r) => ({ n: a.n + r.checked, ok: a.ok + r.ok }), { n: 0, ok: 0 });
-  const cats = [['ok', '--s1', 'Replays cleanly'], ['defect', '--s2', 'Mismatch: likely old-replay defect (ammo, Pipe Seams)'], ['mismatch', '--s3', 'Mismatch: other'], ['error', '--s4', 'Error']];
+  const cats = [['ok', '--s1', 'Replays cleanly'], ['defect', '--s2', 'Mismatch: likely old-replay defect (ammo, Pipe Seams)'], ['mismatch', '--s3', 'Mismatch: other'], ['error', '--s4', 'Couldn’t check (unreadable or no comparable turn)']];
   return {
     title: `${D.games < 5000 ? 'Preliminary: ' : ''}libaw replays ${pct(tot.ok / tot.n)} of ${fmt(tot.n)} ${D.games < 5000 ? 'sampled' : 'checked'} games cleanly`,
     sub: `libaw replay check by the month the game ended${D.games < 5000 ? `, preliminary: ${fmt(D.games)} mirrored games sampled (about ${Math.round(D.games / D.rows.length)} a month)` : `: ${fmt(D.games)} checked mirrored games`}, ${range(D.dates)}. A jump flags an AWBW rule or engine change, or a rule libaw misses from some date. Unchecked games are left out. Faded months: under ${D.min_games} checked.`,
@@ -546,7 +549,7 @@ async function main() {
     document.querySelector('header')?.remove();
     document.querySelector('.intro')?.remove();
     // 1600x900: title and subtitle, then the chart; the legend takes a line when present.
-    const small = { cos: [640, 14], co_tiers: [640, 14], matchups: [650, 14] }[CARD] ?? [610, 20];
+    const small = { cos: [640, 14], co_tiers: [640, 14], matchups: [640, 12] }[CARD] ?? [610, 20];
     const card = mount(root, S, CARD, 1500, small[0], small[1]);
     document.body.dataset.ready = card ? '1' : 'none';
     return;
