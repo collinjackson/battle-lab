@@ -539,17 +539,18 @@ function render(p) {
     const caps = r.captured ?? r.contested;
     if (caps?.length) parts.push(heatCard(p, caps));
   }
-  const games = el('table', { className: 't' }, el('tr', {}, el('th', { textContent: 'Game' }), el('th', { textContent: 'Status' }), el('th', { textContent: 'Day' }), el('th', { 'aria-label': 'Replay' })));
+  const games = el('table', { className: 't' }, el('tr', {}, el('th', { textContent: 'Game' }), el('th', { textContent: 'Status' }), el('th', { textContent: 'Day' }), el('th', { className: 'go', 'aria-label': 'Replay' })));
+  games.classList.add('games');
   for (const s of p.slots) {
     // Two different bots: who played the winning seat (bot A is player 1 unless the game is swapped).
     const by = (k) => (p.lineup?.length === 2 && p.lineup[0].label !== p.lineup[1].label ? ` (${p.lineup[(k === '1') !== !!s.swap ? 0 : 1].label})` : '');
     const res = s.state === 'done' ? (s.winner ? `${names[Number(s.winner) - 1]}${by(String(s.winner))} wins${s.reason ? ` (${s.reason})` : ''}` : `Draw${s.reason ? ` (${s.reason})` : ''}`)
-      : s.state === 'claimed' ? (s.by === 'stream' ? 'Playing live in the Arena' : `Playing${s.live_day ? `, day ${s.live_day}` : ''}${oddsText(s.live_odds, names)}`) : s.state === 'failed' ? 'Couldn’t be played' : s.state === 'cancelled' ? 'Cancelled' : 'Waiting';
+      : s.state === 'claimed' ? (s.by === 'stream' ? 'Playing live in the Arena' : `Playing${oddsText(s.live_odds, names)}`) : s.state === 'failed' ? 'Couldn’t be played' : s.state === 'cancelled' ? 'Cancelled' : 'Waiting';
     const replay = `/replay?game=${encodeURIComponent(`/playtest/api/p/${p.id}/game/${s.n}.json`)}&kind=arena`;
     const link = s.state === 'done' ? el('a', { href: replay, textContent: 'Replay' })
       : s.state === 'claimed' && s.by === 'stream' ? el('a', { href: '/arena', textContent: 'Watch live' })
       : s.state === 'claimed' && s.live_day ? el('a', { href: replay, textContent: 'Watch live' }) : '';
-    games.append(el('tr', {}, el('td', { textContent: `${s.n + 1}` }), el('td', { textContent: res }), el('td', { textContent: s.day ?? '' }), el('td', {}, link)));
+    games.append(el('tr', {}, el('td', { textContent: `${s.n + 1}` }), el('td', { textContent: res }), el('td', { textContent: s.day ?? (s.state === 'claimed' ? s.live_day ?? '' : '') }), el('td', { className: 'go' }, link)));
   }
   parts.splice(gamesAt, 0, el('div', { className: 'card', style: 'margin-top:12px' }, el('h3', { textContent: 'Games', style: 'margin:0 0 6px;font-size:1rem' }), games));
   parts.push(el('p', { className: 'muted pt-foot' }, el('a', { href: '/maps/playtest', textContent: 'Playtest another map' })));
