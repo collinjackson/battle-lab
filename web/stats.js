@@ -263,7 +263,7 @@ C.co_tiers = S => {
   const ng = T.reduce((a, t) => a + D.tier_games[t], 0);
   return {
     title: `Tiers decide who gets picked: ${l0.co} leads ${T[0]} (${pct(share(l0, T[0]))}), ${l4.co} leads ${T[T.length - 1]} (${pct(share(l4, T[T.length - 1]))})`,
-    sub: `Share of CO picks within each league tier, from ${fmt(ng)} archived 2-player games with a tier in the title, ${range(D.pick_dates)}. Each tier sorted by pick share, same scale throughout; COs under 0.5% of a tier's picks left out of that panel. Higher tiers ban the strongest COs.`,
+    sub: `Share of CO picks within each league tier, from ${fmt(ng)} archived 2-player games with a tier in the title, ${range(D.pick_dates)}. Each tier sorted by pick share, same scale throughout; COs under 0.5% of a tier's picks left out of that panel. Higher tiers ban the strongest COs. Games count for a tier only if both COs are allowed in it under AWBW's current Standard tier list (titles are typed freely, and the list in force when older games were played isn't recorded).`,
     draw(box, W, H, fs) {
       const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: 'img' }, box);
       // Each tier its own panel, sorted by pick share; COs under MIN_SHARE in a tier are left out of that panel.
@@ -301,68 +301,114 @@ C.matchups = S => {
   const pool = D.cos.map((_, i) => i);
   const idx = groups.flatMap(t => pool.filter(i => tierOf.get(D.cos[i]) === t));
   const N = idx.length, cos = idx.map(i => D.cos[i]), grp = cos.map(c => tierOf.get(c));
-  let best = [0, 1];
-  for (let a = 0; a < D.cos.length; a++) for (let b = a + 1; b < D.cos.length; b++) if (G[a][b] > G[best[0]][best[1]]) best = [a, b];
+  // The most one-sided matchup with enough decided games, for the title.
+  let best = null;
+  for (let a = 0; a < D.cos.length; a++) for (let b = 0; b < D.cos.length; b++)
+    if (D.wr[a][b] != null && (!best || D.wr[a][b] > D.wr[best[0]][best[1]])) best = [a, b];
+  const tierNote = `COs grouped by AWBW's current Standard tier list (T0 strongest; ${S.cos.tier_list.source.replace(/^https?:\/\//, '')}, read ${S.cos.tier_list.read}), by pick share within a tier.`;
+  const subs = {
+    wr: `Row CO's win rate against the column CO in ${fmt(D.wr_n.reduce((t, row, a) => t + row.reduce((u, n, b) => u + (b > a ? n : 0), 0), 0))} decided mirrored 1v1 games (no mirror matches), ${range(D.dates)}; gray is even, blank cells have under ${D.min_games} decided games. Mostly high-funds league games. ${tierNote}` +
+      (CARD ? '' : ' Hover for the 95% interval, the edge against player ratings and the games played.'),
+    games: `Games for each pair of COs in ${fmt(D.games)} archived 1v1 games, ${range(D.dates)}; the diagonal is mirror matches, color on a log scale. ${tierNote}`,
+  };
+  // Diverging bins around 50%: orange below, gray at even, blue above.
+  const WR_BINS = [.38, .44, .48, .52, .56, .62], WR_LABELS = ['under 38%', '38–44%', '44–48%', '48–52%', '52–56%', '56–62%', '62% and up'];
+  const wrBin = v => WR_BINS.filter(t => v >= t).length;
+  const sgn = v => `${v >= 0 ? '+' : '−'}${Math.abs(v * 100).toFixed(1)}`;
   return {
-    title: `${D.cos[best[0]]} vs ${D.cos[best[1]]} is the most played 1v1 matchup, with ${fmt(G[best[0]][best[1]])} games`,
-    sub: `Games for each pair of COs in ${fmt(D.games)} archived 1v1 games, ${range(D.dates)}; the diagonal is mirror matches, color on a log scale. COs grouped by AWBW's current Standard tier list (T0 strongest; ${S.cos.tier_list.source.replace(/^https?:\/\//, '')}, read ${S.cos.tier_list.read}), by pick share within a tier.` +
-      (CARD ? '' : ` Hover for the row CO's win rate where the mirrored replays hold ${D.min_games}+ decided games.`),
+    title: best ? `The most one-sided common matchup: ${D.cos[best[0]]} beats ${D.cos[best[1]]} ${pct(D.wr[best[0]][best[1]])} of the time` : 'CO matchups in 1v1',
+    sub: subs.wr,
     draw(box, W, H, fs) {
+      const sub = () => box.parentElement?.querySelector('.sub');
+      if (!CARD) {
+        const tg = h('div', 'toggle', box);
+        for (const [m, label] of [['wr', 'Win rate'], ['games', 'Games played']]) {
+          const bt = h('button', null, tg, label); bt.type = 'button'; bt.dataset.mode = m;
+          bt.setAttribute('aria-pressed', m === 'wr');
+          bt.onclick = () => { tg.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === bt)); if (sub()) sub().textContent = subs[m]; paint(m); };
+        }
+      }
       // Phones: draw all 28 COs at a readable size and let the grid scroll sideways.
+      let wrap = box;
       if (!CARD && W < 760) {
         h('p', 'scrollhint', box, 'Scroll sideways for the whole grid →');
-        box.style.overflowX = 'auto';
+        wrap = h('div', null, box); wrap.style.overflowX = 'auto';
         W = 760; fs = 12; H = W - fs * 15.2 + 4;   // the grid is as tall as it is wide
       }
-      const ramp = ['--q1', '--q2', '--q3', '--q4', '--q5', '--q6', '--q7'].map(css);
-      const vals = [];
-      for (const a of idx) for (const b of idx) if (G[a][b]) vals.push(G[a][b]);
-      const lo = Math.log10(Math.max(1, Math.min(...vals))), hi = Math.log10(Math.max(...vals));
-      const cls = v => Math.min(ramp.length - 1, Math.floor((Math.log10(v) - lo) / (hi - lo + 1e-9) * ramp.length));
-      const tl = fs * 4.2, lab = tl + fs * 5.6 + (FACE && FACE + 4), top = fs * 6.6 + (FACE && FACE + 4), side = Math.min(W - lab - fs * 12, H - top - 2), cell = side / N;
-      const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: 'img' }, box);
-      const g = s('g', {}, svg);
-      // scale legend, right of the grid: the seven log classes with their lower bounds
-      const lx = lab + side + fs * 2, sw = Math.min(28, cell);
-      text(g, lx, top - fs * .6, 'Games', { 'font-size': fs * .9, 'font-weight': 600, fill: css('--ink') });
-      ramp.forEach((c, i) => {
-        const y = top + i * (sw + 4);
-        s('rect', { x: lx, y, width: sw, height: sw, rx: 3, fill: c }, g);
-        text(g, lx + sw + 8, y + sw / 2 + fs * .33, `${fmt(Math.round(10 ** (lo + (hi - lo) * i / ramp.length)))}+`, { 'font-size': fs * .9, fill: css('--ink-2'), class: 'num' });
-      });
-      cos.forEach((c, i) => {
-        text(g, lab - fs * .4 - (FACE && FACE + 4), top + cell * i + cell / 2 + fs * .33, c, { 'text-anchor': 'end', 'font-size': fs * .9, fill: css('--ink') });
-        face(g, lab - fs * .4 - FACE, top + cell * i + cell / 2, c, Math.min(FACE, cell - 1));
-        if (FACE) face(g, lab + cell * i + cell / 2 - FACE / 2, top - FACE / 2 - 3, c, Math.min(FACE, cell - 1));
-        const x = lab + cell * i + cell / 2, y = top - fs * .4 - (FACE && FACE + 4);
-        text(g, x, y, c, { 'text-anchor': 'start', 'font-size': fs * .9, fill: css('--ink'), transform: `rotate(-50 ${x} ${y})` });
-      });
-      for (let a = 0; a < N; a++) for (let b = 0; b < N; b++) {
-        const ia = idx[a], ib = idx[b], v = G[ia][ib], x = lab + cell * b, y = top + cell * a;
-        const r = s('rect', { x: x + 1, y: y + 1, width: Math.max(0, cell - 2), height: Math.max(0, cell - 2), rx: Math.min(3, cell / 6), fill: v ? ramp[cls(v)] : css('--grid') }, g);
-        hover(r, ev => {
-          const rows = [[v ? ramp[cls(v)] : null, fmt(v), a === b ? 'mirror matches' : 'games']];
-          const wr = D.wr[ia][ib], n = D.wr_n[ia][ib];
-          if (a !== b) rows.push([null, wr != null ? pct(wr, 1) : '—', wr != null ? `${cos[a]} wins (${fmt(n)} decided replays)` : `win rate: n<${D.min_games} (${fmt(n)})`]);
-          showTip(ev, a === b ? `${cos[a]} mirror (${grp[a]})` : `${cos[a]} (${grp[a]}) vs ${cos[b]} (${grp[b]})`, rows);
-        });
-      }
-      // tier groups: separators between groups, labels left of the rows and above the columns
-      let start = 0;
-      for (let i = 1; i <= N; i++) {
-        if (i < N && grp[i] === grp[start]) continue;
-        const p0 = cell * start, p1 = cell * i, name = grp[start] === 'untiered' ? 'Untiered' : grp[start];
-        if (i < N) {
-          s('line', { x1: tl, x2: lab + side, y1: top + p1, y2: top + p1, stroke: css('--ink-2'), 'stroke-width': 1.5 }, g);
-          s('line', { x1: lab + p1, x2: lab + p1, y1: top, y2: top + side, stroke: css('--ink-2'), 'stroke-width': 1.5 }, g);
-          s('line', { x1: lab + p1, x2: lab + p1, y1: fs * .2, y2: fs * 1.6, stroke: css('--ink-2'), 'stroke-width': 1.5 }, g);
+      const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: 'img' }, wrap);
+      const paint = mode => {
+        svg.replaceChildren();
+        const g = s('g', {}, svg);
+        const tl = fs * 4.2, lab = tl + fs * 5.6 + (FACE && FACE + 4), top = fs * 6.6 + (FACE && FACE + 4), side = Math.min(W - lab - fs * 12, H - top - 2), cell = side / N;
+        let color, legendItems, legendTitle;
+        if (mode === 'games') {
+          const ramp = ['--q1', '--q2', '--q3', '--q4', '--q5', '--q6', '--q7'].map(css);
+          const vals = [];
+          for (const a of idx) for (const b of idx) if (G[a][b]) vals.push(G[a][b]);
+          const lo = Math.log10(Math.max(1, Math.min(...vals))), hi = Math.log10(Math.max(...vals));
+          const cls = v => Math.min(ramp.length - 1, Math.floor((Math.log10(v) - lo) / (hi - lo + 1e-9) * ramp.length));
+          color = (ia, ib) => G[ia][ib] ? ramp[cls(G[ia][ib])] : css('--grid');
+          legendTitle = 'Games';
+          legendItems = ramp.map((c, i) => [c, `${fmt(Math.round(10 ** (lo + (hi - lo) * i / ramp.length)))}+`]);
+        } else {
+          const ramp = ['--d1', '--d2', '--d3', '--d4', '--d5', '--d6', '--d7'].map(css);
+          color = (ia, ib) => ia === ib || D.wr[ia][ib] == null ? null : ramp[wrBin(D.wr[ia][ib])];
+          legendTitle = 'Row CO wins';
+          legendItems = ramp.map((c, i) => [c, WR_LABELS[i]]).reverse();
         }
-        text(g, tl - fs * .5, top + (p0 + p1) / 2 + fs * .33, name, { 'text-anchor': 'end', 'font-size': fs * .9, 'font-weight': 600, fill: css('--ink') });
-        text(g, lab + (p0 + p1) / 2, fs * 1.1, name, { 'text-anchor': 'middle', 'font-size': fs * .9, 'font-weight': 600, fill: css('--ink') });
-        start = i;
-      }
+        // legend, right of the grid
+        const lx = lab + side + fs * 2, sw = Math.min(28, cell);
+        text(g, lx, top - fs * .6, legendTitle, { 'font-size': fs * .9, 'font-weight': 600, fill: css('--ink') });
+        legendItems.forEach(([c, l], i) => {
+          const y = top + i * (sw + 4);
+          s('rect', { x: lx, y, width: sw, height: sw, rx: 3, fill: c }, g);
+          text(g, lx + sw + 8, y + sw / 2 + fs * .33, l, { 'font-size': fs * .9, fill: css('--ink-2'), class: 'num' });
+        });
+        if (mode === 'wr') {
+          const y = top + legendItems.length * (sw + 4);
+          s('rect', { x: lx + .5, y: y + .5, width: sw - 1, height: sw - 1, rx: 3, fill: 'none', stroke: css('--axis') }, g);
+          text(g, lx + sw + 8, y + sw / 2 + fs * .33, `under ${D.min_games} games`, { 'font-size': fs * .9, fill: css('--ink-2') });
+        }
+        cos.forEach((c, i) => {
+          text(g, lab - fs * .4 - (FACE && FACE + 4), top + cell * i + cell / 2 + fs * .33, c, { 'text-anchor': 'end', 'font-size': fs * .9, fill: css('--ink') });
+          face(g, lab - fs * .4 - FACE, top + cell * i + cell / 2, c, Math.min(FACE, cell - 1));
+          if (FACE) face(g, lab + cell * i + cell / 2 - FACE / 2, top - FACE / 2 - 3, c, Math.min(FACE, cell - 1));
+          const x = lab + cell * i + cell / 2, y = top - fs * .4 - (FACE && FACE + 4);
+          text(g, x, y, c, { 'text-anchor': 'start', 'font-size': fs * .9, fill: css('--ink'), transform: `rotate(-50 ${x} ${y})` });
+        });
+        for (let a = 0; a < N; a++) for (let b = 0; b < N; b++) {
+          const ia = idx[a], ib = idx[b], x = lab + cell * b, y = top + cell * a, fill = color(ia, ib);
+          const r = s('rect', fill ? { x: x + 1, y: y + 1, width: Math.max(0, cell - 2), height: Math.max(0, cell - 2), rx: Math.min(3, cell / 6), fill }
+            : { x: x + 1.5, y: y + 1.5, width: Math.max(0, cell - 3), height: Math.max(0, cell - 3), rx: Math.min(3, cell / 6), fill: 'transparent', stroke: css('--grid') }, g);
+          hover(r, ev => {
+            const wr = D.wr[ia][ib], n = D.wr_n[ia][ib], ci = D.wr_ci?.[ia]?.[ib], e = D.edge?.[ia]?.[ib], en = D.edge_n?.[ia]?.[ib];
+            const rows = [];
+            if (a !== b) {
+              rows.push([fill && mode === 'wr' ? fill : null, wr != null ? pct(wr, 1) : '—', wr != null ? `${cos[a]} wins${ci ? ` (95%: ${pct(ci[0], 1)}–${pct(ci[1], 1)})` : ''}, ${fmt(n)} decided replays` : `win rate: under ${D.min_games} decided replays (${fmt(n)})`]);
+              if (e != null) rows.push([null, `${sgn(e)} points`, `vs player ratings (${fmt(en)} rated games)`]);
+            }
+            rows.push([mode === 'games' ? fill : null, fmt(G[ia][ib]), a === b ? 'mirror matches played' : 'games played']);
+            showTip(ev, a === b ? `${cos[a]} mirror (${grp[a]})` : `${cos[a]} (${grp[a]}) vs ${cos[b]} (${grp[b]})`, rows);
+          });
+        }
+        // tier groups: separators between groups, labels left of the rows and above the columns
+        let start = 0;
+        for (let i = 1; i <= N; i++) {
+          if (i < N && grp[i] === grp[start]) continue;
+          const p0 = cell * start, p1 = cell * i, name = grp[start] === 'untiered' ? 'Untiered' : grp[start];
+          if (i < N) {
+            s('line', { x1: tl, x2: lab + side, y1: top + p1, y2: top + p1, stroke: css('--ink-2'), 'stroke-width': 1.5 }, g);
+            s('line', { x1: lab + p1, x2: lab + p1, y1: top, y2: top + side, stroke: css('--ink-2'), 'stroke-width': 1.5 }, g);
+            s('line', { x1: lab + p1, x2: lab + p1, y1: fs * .2, y2: fs * 1.6, stroke: css('--ink-2'), 'stroke-width': 1.5 }, g);
+          }
+          text(g, tl - fs * .5, top + (p0 + p1) / 2 + fs * .33, name, { 'text-anchor': 'end', 'font-size': fs * .9, 'font-weight': 600, fill: css('--ink') });
+          text(g, lab + (p0 + p1) / 2, fs * 1.1, name, { 'text-anchor': 'middle', 'font-size': fs * .9, 'font-weight': 600, fill: css('--ink') });
+          start = i;
+        }
+      };
+      paint('wr');
     },
-    table: [['CO', 'Tier', ...cos], cos.map((c, a) => [c, grp[a], ...idx.map(ib => fmt(G[idx[a]][ib]))])],
+    table: [['CO', 'Tier', ...cos], cos.map((c, a) => [c, grp[a], ...idx.map(ib => a === idx.indexOf(ib) ? '—' : D.wr[idx[a]][ib] != null ? `${pct(D.wr[idx[a]][ib], 1)} (${fmt(D.wr_n[idx[a]][ib])})` : `n=${fmt(D.wr_n[idx[a]][ib])}`)])],
   };
 };
 
@@ -371,10 +417,12 @@ C.strength = S => {
   if (!D || !D.rows.length) return null;
   const T = D.tiers.filter(t => D.rows.some(r => r.tier === t));
   const pp = v => `${v >= 0 ? '+' : '−'}${Math.abs(v * 100).toFixed(1)}`;
-  const top = D.rows.reduce((a, r) => r.edge > a.edge ? r : a), low = D.rows.reduce((a, r) => r.edge < a.edge ? r : a);
+  // Headline from well-measured COs only (500+ games in the tier), so a thin panel can't set it.
+  const big = D.rows.filter(r => r.games >= 500).length ? D.rows.filter(r => r.games >= 500) : D.rows;
+  const top = big.reduce((a, r) => r.edge > a.edge ? r : a), low = big.reduce((a, r) => r.edge < a.edge ? r : a);
   return {
     title: `Against player ratings, ${top.co} in ${top.tier} wins ${Math.abs(top.edge * 100).toFixed(0)} points more often than expected, and ${low.co} in ${low.tier} ${Math.abs(low.edge * 100).toFixed(0)} points less`,
-    sub: `Each CO's win rate minus the win rate its players' ratings predict (Elo formula, both players' ratings), within each league tier: above zero means players win more with this CO than their ratings suggest. ${fmt(D.games)} decided mirrored 1v1 games with a tier in the title and both players rated, ${range(D.dates)}; no mirror matches. Lines: 95% intervals. COs under ${D.min_games} games in a tier left out of that panel.`,
+    sub: `Each CO's win rate minus the win rate its players' ratings predict (Elo formula, both players' ratings), within each league tier: above zero means players win more with this CO than their ratings suggest. ${fmt(D.games)} decided mirrored 1v1 games with a tier in the title and both players rated, ${range(D.dates)}; no mirror matches. Lines: 95% intervals. COs under ${D.min_games} games in a tier left out of that panel. Games count for a tier only if both COs are allowed in it under AWBW's current Standard tier list (titles are typed freely, and the list in force when older games were played isn't recorded).`,
     draw(box, W, H, fs) {
       const narrow = !CARD && W < 700, cols = narrow ? 1 : T.length;
       const panels = T.map(t => D.rows.filter(r => r.tier === t).sort((a, b) => b.edge - a.edge));
@@ -539,7 +587,7 @@ C.tiers = S => {
   const top = D.tiers.reduce((a, t) => tot[t] > tot[a] ? t : a);
   return {
     title: `Tiered 1v1 games spread evenly over T1 to T4; T0 is ${pct(tot.T0 / D.games, 1)}`,
-    sub: `2-player archived games with a tier in the title ("[T2]", "(T3, fog)"): ${fmt(D.games)} games, ${range(D.dates)}. T0 allows every CO; higher tiers ban the strongest. 2022 (from late August) and 2026 are partial.`,
+    sub: `2-player archived games with a tier in the title ("[T2]", "(T3, fog)"): ${fmt(D.games)} games, ${range(D.dates)}. T0 allows every CO; higher tiers ban the strongest, and a game counts only if both COs are allowed in its tier under AWBW's current Standard list. 2022 (from late August) and 2026 are partial.`,
     draw(box, W, H, fs) {
       const ramp = ['--o1', '--o2', '--o3', '--o4', '--o5'].map(css);
       legend(box, D.tiers.map((t, i) => [ramp[i], t]));
