@@ -131,7 +131,7 @@ function prefill(p, seeds) {
   if (p.map?.id) { mapIn.value = String(p.map.id); mapIn.dispatchEvent(new Event('input')); }
   set('co1', p.cos?.[0]); set('co2', p.cos?.[1]);
   const ids = (p.lineup ?? []).map((b) => (b.kind === 'outside' ? b.name : b.id));
-  if (ids.length === 2) { set('bot', ids[0]); set('bot2', ids[1] === ids[0] ? SAME : ids[1]); }
+  if (ids.length === 2) set('bot', ids[0]);   // one bot plays both seats for now (bot2 stays Same bot)
   const games = document.querySelector('select[name=games]');
   if ([...games.options].some((o) => o.value === String(p.games) && !o.disabled)) set('games', p.games);
   set('funds', p.rules?.funds);
