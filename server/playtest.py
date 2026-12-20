@@ -635,6 +635,19 @@ class Playtests:
             self.recs[rec["id"]] = rec
             await asyncio.get_running_loop().run_in_executor(None, self._save, rec)
 
+    def luck_secret(self, luck_seed):
+        """awbw-replay's MATCH_SECRET for a game: HMAC of its luck seed under the relay's private luck key
+        (store playtest/luck_key, made once), so the same luck seed rolls the same luck on every run, while
+        a bot that sees the public seed still can't compute a roll."""
+        if not getattr(self, "_luck_key", None):
+            k = (self.store.read("playtest/luck_key") or "").strip()
+            if not k:
+                k = secrets.token_hex(32)
+                self.store.write("playtest/luck_key", k)
+            self._luck_key = k
+        d = hmac.new(bytes.fromhex(self._luck_key), f"battle-lab playtest luck v1\x00{int(luck_seed)}".encode(), hashlib.sha256).digest()
+        return int.from_bytes(d[:8], "big")
+
     def self_run(self, rec):
         """Whether a seat's bot runs on its author's machine (a connect-mode bot Battle Lab doesn't operate
         itself, or one no longer registered): that author could read the page mid-game, so those games'

@@ -576,3 +576,13 @@ def test_seeds_luck_and_bot_split_shown_when_done_and_rerun(tmp_path):
         arena = {**p.get(rec["id"]), "arena": {"source": None}}
         assert all("seeds" not in s for s in p.public(arena)["slots"])
     asyncio.run(go())
+
+
+def test_luck_secret_depends_on_the_luck_seed_and_the_private_key_only(tmp_path):
+    p, _ = make(tmp_path)
+    a = p.luck_secret(555001)
+    assert a == p.luck_secret(555001) != p.luck_secret(555002) and 0 <= a < 2**64
+    again, _ = make(tmp_path)                       # a restarted relay: the same key from the store
+    assert again.luck_secret(555001) == a
+    other, _ = make(tmp_path / "x") if (tmp_path / "x").mkdir() is None else (None, None)
+    assert other.luck_secret(555001) != a           # another key: another secret

@@ -802,7 +802,10 @@ class HostedRunner:
             seats = [f"{url}#{b}", f"{url}#{a}"] if job.get("swap") else [f"{url}#{a}", f"{url}#{b}"]
             env = {**os.environ, "MATCH_POWERS": "1", "MATCH_DIVES": "1", "MATCH_BANS": ",".join(job.get("banned") or []),
                    "MATCH_LAB_UNITS": ",".join(job.get("lab_units") or []), "MATCH_STORYBOARD": sb, "MATCH_STRIKES": strikes,
-                   "MATCH_HTTP_TIMEOUT": str(int(entry["think_ms"] / 1000 + GRACE_S + 10))}
+                   "MATCH_HTTP_TIMEOUT": str(int(entry["think_ms"] / 1000 + GRACE_S + 10)),
+                   # The referee's luck from the luck seed alone (keyed: playtest.luck_secret), so the same
+                   # seeds replay; without it awbw-replay mixes in a fresh random secret each run.
+                   "MATCH_SECRET": str(self.pt.luck_secret(job["seed"]))}
             env.pop("MATCH_FOG", None)
             if job.get("fog"):
                 env["MATCH_FOG"] = "1"
