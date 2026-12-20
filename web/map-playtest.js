@@ -544,7 +544,9 @@ function render(p) {
   for (const s of p.slots) {
     // Two different bots: who played the winning seat (bot A is player 1 unless the game is swapped).
     const by = (k) => (p.lineup?.length === 2 && p.lineup[0].label !== p.lineup[1].label ? ` (${p.lineup[(k === '1') !== !!s.swap ? 0 : 1].label})` : '');
-    const res = s.state === 'done' ? (s.winner ? `${names[Number(s.winner) - 1]}${by(String(s.winner))} wins${s.reason ? ` (${s.reason})` : ''}` : `Draw${s.reason ? ` (${s.reason})` : ''}`)
+    // The reason only when it adds something (a day limit, say), not "X wins" or a bot's seat name.
+    const why = s.reason && !/\bwins$|\((A|B)\)|resigns$/i.test(s.reason) ? ` (${s.reason})` : '';
+    const res = s.state === 'done' ? (s.winner ? `${names[Number(s.winner) - 1]}${by(String(s.winner))} wins${why}` : `Draw${why}`)
       : s.state === 'claimed' ? (s.by === 'stream' ? 'Playing live in the Arena' : `Playing${oddsText(s.live_odds, names)}`) : s.state === 'failed' ? 'Couldn’t be played' : s.state === 'cancelled' ? 'Cancelled' : 'Waiting';
     const replay = `/replay?game=${encodeURIComponent(`/playtest/api/p/${p.id}/game/${s.n}.json`)}&kind=arena`;
     const link = s.state === 'done' ? el('a', { href: replay, textContent: 'Replay' })
