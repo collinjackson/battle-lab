@@ -455,7 +455,7 @@ C.strength = S => {
   return {
     // Plain title: no CO has 1,000+ rated games in a tier yet, so no insight headline.
     title: 'CO win rates against player ratings, by tier',
-    sub: `Win rate minus what both players' ratings predict (Elo), COs by their own tier: ${fmt(D.games)} rated 1v1 games. Hollow: under ${D.solid_games} games.`,
+    sub: `Win rate minus what both players' ratings predict (Elo), COs by their own tier: ${fmt(D.games)} rated 1v1 games, any tier tag. Hollow: under ${D.solid_games} games.`,
     draw(box, W, H, fs) {
       const narrow = !CARD && W / T.length < 210, cols = narrow ? 1 : T.length;   // panels under ~210px stack
       // Measured COs by edge, then the rest (under the minimum) by games, greyed with no mark.
@@ -472,7 +472,7 @@ C.strength = S => {
         const p = panels[ti], x0 = narrow ? 0 : ti * (pwid + gap), y0 = narrow ? yOff : 0, xb = x0 + lab;
         const xs = v => xb + (v + lim) / (2 * lim) * plotW, top = y0 + fs * (T.includes('T0') ? 3.2 : 2.2), bot = top + rowH * p.length;
         const n = p.reduce((a, r) => a + r.games, 0);   // CO-games: each game counts once per side
-        if (t === 'T0') text(g, x0, y0 + fs * 2.2, 'unrated; ratings from other games', { 'font-size': fs * .8, fill: css('--ink-2') });
+        if (t === 'T0') text(g, x0, y0 + fs * 2.2, 'T0-tagged games: ratings from other games', { 'font-size': fs * .8, fill: css('--ink-2') });
         text(g, x0, y0 + fs * 1.1, `${t} · ${compact(n)} games`, { 'font-size': fs, 'font-weight': 600, fill: css('--ink') });
         for (const v of [-lim, -lim / 2, 0, lim / 2, lim]) {
           s('line', { x1: xs(v), x2: xs(v), y1: top, y2: bot, stroke: v === 0 ? css('--ink-2') : css('--grid'), 'stroke-width': v === 0 ? 1.2 : 1 }, g);
