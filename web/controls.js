@@ -44,7 +44,6 @@ export const CONTROLS = `      <span id="vote" class="vote" hidden><button id="v
           <label class="row">Effects volume <input type="range" id="s-sfx" min="0" max="1" step="0.05"></label>
           <label class="row">Music <select id="s-game"><option value="cc0-endless">CC0: Endless</option><option value="cc0-march">CC0: March</option><option value="cc0-retro">CC0: Retro</option><option value="DS">Dual Strike</option><option value="AW2">Advance Wars 2</option></select></label>
           <label class="row">Effects <select id="s-effects"><option value="game">AWBW Music Player</option><option value="cc0">CC0</option></select></label>
-          <div id="s-votes" class="votes"></div>
           <p class="hint">Dual Strike, Advance Wars 2 and the Music Player's effects are as in <a href="https://greasyfork.org/en/scripts/518170-improved-awbw-music-player">Improved AWBW Music Player</a> by DeveloperJose and _twiggy; that audio loads from its author's site. The CC0 music (Zane Little, Juhani Junkala, Wolfgang, via OpenGameArt) and effects (<a href="https://kenney.nl">Kenney</a>) are this page's own. Volume at 0 turns either off.</p>
           </div>
         </div></span>
@@ -331,15 +330,4 @@ function trackVotes(sound) {
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !menu.hidden) { setOpen(false); nameBtn.focus(); } });
   $('vote-up').onclick = () => { cast(1); setOpen(false); };
   $('vote-down').onclick = () => { if (mine[track] !== -1) cast(-1); setOpen(false); sound.skip?.(); };
-  // Settings → Sound: the tracks by their votes, fetched when the menu opens.
-  $('gear')?.addEventListener('click', () => {
-    setOpen(false);
-    fetch(`${RELAY_URL}/music/votes.json?voter=${encodeURIComponent(voter)}`).then((r) => r.json()).then((d) => {
-      const rows = d.tracks || [];
-      $('s-votes').innerHTML = rows.length
-        ? `<p class="hint">Endless tracks, hot or not (tap the song name while one plays):</p><ol>${rows.map((r) =>
-          `<li${r.mine ? ' class="mine"' : ''}>${trackName(r.track).replace(/[&<>]/g, '')} <span class="n">❤️ ${r.up} · ⏭️ ${r.down}</span></li>`).join('')}</ol>`
-        : '<p class="hint">Endless tracks, tap the song name while one plays to love or skip it.</p>';
-    }).catch(() => {});
-  });
 }
