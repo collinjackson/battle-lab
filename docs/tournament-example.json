@@ -41,18 +41,22 @@
         "name": "Mists of Avelorn",
         "labs": "1 each, 2 neutral"
       }
-    },
+    }
+  ],
+  "fixed": [
     {
-      "tier": "T4",
-      "map": {
-        "id": 132144,
-        "name": "Dragon Blood Reboiled",
-        "labs": "2 each"
-      },
-      "fill": true
+      "players": [
+        "player-one",
+        "player-three"
+      ],
+      "tier": "T2"
     }
   ],
   "alternates": [
+    {
+      "id": 132144,
+      "name": "Dragon Blood Reboiled"
+    },
     {
       "id": 82657,
       "name": "Viridia Aqua"
@@ -78,9 +82,17 @@
       "increment_minutes": 2,
       "max_days_per_turn": 7
     },
-    "banned_by_map": {
+    "unit_bans_by_map": {
       "74931": [
         "Mega Tank"
+      ]
+    },
+    "co_bans_by_map": {
+      "128505": [
+        "Javier"
+      ],
+      "116014": [
+        "Javier"
       ]
     }
   }

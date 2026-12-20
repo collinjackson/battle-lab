@@ -117,10 +117,12 @@ def pairings(names, max_games):
     return rs, [p for r in rs for p in r]
 
 
-def assign_tiers(names, rs, tiers):
+def assign_tiers(names, rs, tiers, fixed=None):
     """{pair: tier} so every player has each non-fill tier at least once. Rounds map straight to tiers
     when that works (an even number of players: one game a round, so one of each tier); else a search
-    that maximizes distinct tiers per player, then uses fill tiers least. None if it can't be done."""
+    that maximizes distinct tiers per player, then uses fill tiers least. fixed {frozenset(pair): tier}
+    pins a pairing's tier (a game that already exists). None if it can't be done."""
+    fixed = fixed or {}
     ids = [t["tier"] for t in tiers]
     need = [t["tier"] for t in tiers if not t["fill"]]
     fill = {t["tier"] for t in tiers if t["fill"]}
@@ -133,7 +135,7 @@ def assign_tiers(names, rs, tiers):
     if len(rs) <= len(ids):
         by_round = {p: ids[i] for i, r in enumerate(rs) for p in r}
         counts = {n: sum(n in p for p in pairs) for n in names}
-        if ok(by_round) and all(counts[n] == len(rs) for n in names):
+        if ok(by_round) and all(counts[n] == len(rs) for n in names) and all(by_round[p] == fixed.get(frozenset(p), by_round[p]) for p in pairs):
             return by_round
     if not ids:
         return None
@@ -143,7 +145,8 @@ def assign_tiers(names, rs, tiers):
     cur = {}
     budget = [200_000]
     def score():
-        return (sum(len(h) for h in have.values()), -sum(t in fill for t in cur.values()))
+        # most distinct tiers per player, then fewest fill games, then games toward the later tiers
+        return (sum(len(h) for h in have.values()), -sum(t in fill for t in cur.values()), sum(ids.index(t) for t in cur.values()))
     def dfs(i):
         budget[0] -= 1
         if budget[0] < 0:
@@ -158,7 +161,7 @@ def assign_tiers(names, rs, tiers):
             if sum(len(h) for h in have.values()) + 2 * (len(pairs) - i) < best[0][0]:
                 return
         left[a] -= 1; left[b] -= 1
-        for t in ids:
+        for t in ([fixed[frozenset((a, b))]] if frozenset((a, b)) in fixed else ids):
             cur[(a, b)] = t
             for n in (a, b):
                 have[n][t] = have[n].get(t, 0) + 1
@@ -211,7 +214,13 @@ def make_schedule(defn):
     names = [p["name"] for p in ps]
     max_games = int(defn.get("max_games") or len(tiers) or 4)
     rs, pairs = pairings(names, max_games)
-    tier_of = assign_tiers(names, rs, tiers)
+    known = {norm(n): n for n in names}
+    fixed = {}
+    for f in defn.get("fixed") or []:   # [{"players": [a, b], "tier": "T2"}]: a pairing whose tier can't move
+        ps = [known.get(norm(p)) for p in f.get("players") or []]
+        if len(ps) == 2 and all(ps) and f.get("tier") in {t["tier"] for t in tiers}:
+            fixed[frozenset(ps)] = f["tier"]
+    tier_of = assign_tiers(names, rs, tiers, fixed)
     if tier_of is None:
         return []
     first = orient(names, pairs)
@@ -231,7 +240,7 @@ _memo = {}
 
 
 def schedule(defn):
-    k = json.dumps([[x["name"] for x in players_of(defn)], defn.get("tiers"), defn.get("max_games")], sort_keys=True)
+    k = json.dumps([[x["name"] for x in players_of(defn)], defn.get("tiers"), defn.get("max_games"), defn.get("fixed")], sort_keys=True)
     if k not in _memo:
         _memo[k] = make_schedule(defn)
     return [dict(g) for g in _memo[k]]

@@ -258,3 +258,21 @@ def test_tier_list_from_definition(tmp_path):
     store.write("tournaments/hf2.json", json.dumps({**hf, "co_tiers": {"T1": ["Hawke"], "T2": ["Max"]}}))
     assert tour.doc("hf2")["co_tiers"] == {"T1": ["Hawke"], "T2": ["Max"]}
     assert tour.doc("ex")["tier_list"] == "standard" and tour.doc("ex")["co_tiers"]["T1"][0] == "Hawke"
+
+
+def test_five_players_three_tiers_one_repeat_each_and_fixed():
+    names = ["player-a", "player-b", "player-c", "player-d", "player-e"]
+    three = [{"tier": "T1"}, {"tier": "T2"}, {"tier": "T3"}]
+    for fixed in ([], [{"players": ["player-a", "player-d"], "tier": "T2"}], [{"players": ["player-e", "player-b"], "tier": "T3"}]):
+        games = tm.make_schedule({"players": names, "tiers": three, "max_games": 4, "fixed": fixed})
+        assert len(games) == 10
+        for p in names:
+            mine = sorted(g["tier"] for g in games if p in g["players"])
+            assert len(mine) == 4 and set(mine) == {"T1", "T2", "T3"}   # all three, so exactly one repeat
+        for t in ("T1", "T2", "T3"):
+            assert {p for g in games if g["tier"] == t for p in g["players"]} == set(names)   # each tier covers everyone
+        for f in fixed:
+            assert next(g for g in games if set(g["players"]) == set(f["players"]))["tier"] == f["tier"]
+    # 4 players, 3 tiers: one of each.
+    games = tm.make_schedule({"players": names[:4], "tiers": three})
+    assert all(sorted(g["tier"] for g in games if p in g["players"]) == ["T1", "T2", "T3"] for p in names[:4])

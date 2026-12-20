@@ -1,41 +1,49 @@
-// A tournament's page (/t/SLUG, unlisted): its rules, tiers and maps, standings, the schedule grid and
-// every game (played on AWBW), from the relay's GET /tournament/SLUG.json (server/tournament.py). The operator (with the
-// key, from #key=... once) sees each game's password and sets its AWBW id, creator and, for a forfeit, winner.
+// A tournament's page (/t/SLUG, unlisted): its rules, one table of standings and who plays whom, the
+// tier list with each tier's map, and every game (played on AWBW), from the relay's GET
+// /tournament/SLUG.json (server/tournament.py). A game opens in a dialog (?game=KEY links straight to
+// it). The operator (with the key, from #key=... once) sees each game's password in its dialog and sets
+// its AWBW id, creator, a forfeit's winner, or cancels it.
 import { lookup } from './map-credit.js';
 
 const RELAY = (window.BATTLE_LAB_RELAY || '').replace(/\/$/, '');
 const KEY_STORE = 'battle-lab-tournament-key';
+const NAME_MAX = 40;   // AWBW's longest game name
 const slug = (location.pathname.match(/^\/t\/([a-z0-9-]+)/) || [])[1] || new URLSearchParams(location.search).get('id') || '';
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const num = (n) => Number(n).toLocaleString('en-US');
 const ext = (href, text) => `<a href="${esc(href)}" target="_blank" rel="noopener">${text}</a>`;
+const alpha = (a, b) => a.toLowerCase().localeCompare(b.toLowerCase());
 
 const m = location.hash.match(/key=([^&]+)/);
 if (m) { localStorage.setItem(KEY_STORE, decodeURIComponent(m[1])); history.replaceState(null, '', location.pathname + location.search); }
 let operator = false;
 let doc = null;
 let passwords = {};   // the operator's view only (GET /tournament/SLUG/secrets.json)
+let openKey = null;   // the game in the dialog
+let opener = null;    // what opened it (focus goes back there)
 
-// A map's own unit rules: Lab-only units (rules.lab_units_by_map) and bans (rules.banned_by_map), each {map id: [units]}.
-const labOnly = (d, mid) => [...((d.rules.lab_units_by_map || {})[String(mid)] || [])];   // rules.lab_units (every game) is in the rules line
-const bannedOn = (d, mid) => [...((d.rules.banned_by_map || {})[String(mid)] || [])];    // rules.banned_by_map {map id: [units]}
-const tierRule = (d, g) => [(d.tier_rules || {})[g.tier], ...bannedOn(d, g.map && g.map.id).map((u) => `${u} banned`),
-  ...labOnly(d, g.map && g.map.id).map((u) => `${u}: Lab only`)].filter(Boolean);
+// A map's own unit rules, each {map id: [units]}: bans (rules.unit_bans_by_map, or banned_by_map) and Lab-only units.
+const byMap = (o, mid) => [...((o || {})[String(mid)] || [])];
+const mapRules = (d, g) => {
+  const mid = g.map && g.map.id, r = d.rules;
+  return [(d.tier_rules || {})[g.tier], ...byMap(r.unit_bans_by_map || r.banned_by_map, mid).map((u) => `${u} banned`),
+    ...byMap(r.lab_units_by_map, mid).map((u) => `${u}: Lab only`), ...byMap(r.co_bans_by_map, mid).map((c) => `${c} banned`)].filter(Boolean);
+};
 const tierNo = (t) => Number(String(t).replace(/\D/g, '')) || 0;
+const tierListName = (d) => (d.tier_list === 'hf' ? 'AWBW High Funds tiers' : 'AWBW Standard tiers');
+const clockText = (c) => `${c.initial_minutes} min to start, +${c.increment_minutes} min a turn, at most ${c.max_days_per_turn} days a turn`;
 
 function rulesChips(r) {
   const out = [];
   if (r.funds) out.push(`High Funds: ${num(r.funds)} per property`);
   if (r.fog === false) out.push('Fog off'); else if (r.fog) out.push('Fog on');
-  if (r.powers === false) out.push('CO powers off'); else out.push('CO powers on');
+  out.push(r.powers === false ? 'CO powers off' : 'CO powers on');
   if (r.weather) out.push(`Weather: ${r.weather}`);
-  const banned = r.banned || [];
-  if (banned.length) out.push(`Banned: ${banned.join(', ')}`);
+  if ((r.banned || []).length) out.push(`Banned: ${r.banned.join(', ')}`);
   const lab = Array.isArray(r.lab_units) ? r.lab_units.join(', ') : r.lab_units;
   if (lab) out.push(`Lab only: ${lab}`);
-  const c = r.clock;
-  if (c) out.push(`Clock: ${c.initial_minutes} min + ${c.increment_minutes} min a turn, at most ${c.max_days_per_turn} days a turn`);
+  if (r.clock) out.push(`Clock: ${r.clock.initial_minutes} min + ${r.clock.increment_minutes} min a turn, at most ${r.clock.max_days_per_turn} days a turn`);
   return out;
 }
 
@@ -53,90 +61,102 @@ function status(g) {
   }
 }
 
-function allowed(cot, tier) {
-  // A Tn game: COs of tier n and weaker (higher numbers); T0 never.
-  const n = tierNo(tier);
-  return Object.keys(cot).filter((t) => tierNo(t) >= Math.max(1, n)).flatMap((t) => cot[t]);
+// The COs a game allows: its tier and weaker (higher numbers), T0 never, less the map's CO bans
+// (rules.co_bans_by_map {map id: [COs]}). Null without a CO list in the definition.
+function allowed(d, g) {
+  if (!d.co_tiers) return null;
+  const n = tierNo(g.tier), out = byMap(d.rules.co_bans_by_map, g.map && g.map.id);
+  return Object.keys(d.co_tiers).filter((t) => tierNo(t) >= Math.max(1, n)).flatMap((t) => d.co_tiers[t]).filter((c) => !out.includes(c));
 }
+const TIERS_PAGE = 'https://awbw.amarriner.com/co_tiers.php';
+const coRule = (d) => `Tn: COs of tier n or lower on ${ext(TIERS_PAGE, d.tier_list === 'hf' ? 'AWBW\u2019s High Funds tier list' : 'AWBW\u2019s Standard tier list')} (T0 banned)`;
+
+const pair = (g) => [...g.players].sort(alpha);
+const gameName = (d, g) => { const [a, b] = pair(g); return `${d.awbw_prefix} ${g.tier}: ${a} vs ${b}`.slice(0, NAME_MAX); };
 
 function header(d) {
   const chips = rulesChips(d.rules).map((c) => `<span class="chip">${esc(c)}</span>`).join('');
-  const people = d.players.map((p) => `<span class="who-row">${esc(p.name)}${p.tbd ? `<span class="tag">${esc(p.label || 'name to come')}</span>` : ''}${p.maybe ? '<span class="tag">maybe</span>' : ''}${p.dropped ? '<span class="tag">dropped out</span>' : ''}</span>`).join(', ');
   const full = d.players.length <= d.max_games + 1;
   const need = d.tiers.filter((t) => !t.fill).map((t) => t.tier), fill = d.tiers.filter((t) => t.fill).map((t) => t.tier);
   const fmt = `${d.players.length} players, ${d.games.length} games: ${full ? 'everyone plays everyone once' : `one game per pairing, ${d.max_games} each`}. `
     + `Each player gets at least one ${need.join(', ')} game${fill.length ? `; ${fill.join(', ')} fills the rest` : ''}. Pick either seat.`;
+  const tags = (p) => (p.tbd ? `<span class="tag">${esc(p.label || 'name to come')}</span>` : '') + (p.maybe ? '<span class="tag">maybe</span>' : '') + (p.dropped ? '<span class="tag">dropped out</span>' : '');
+  const marked = d.players.filter((p) => p.tbd || p.maybe || p.dropped);
   return `<h2>${esc(d.name)}</h2>
-    <div class="rules">${chips}</div>
+    <div class="rules">${chips}<span class="chip wrap">${coRule(d)}</span></div>
     <p class="muted">${esc(fmt)}</p>
-    <p class="muted">Players: ${people}${d.out.length ? ` · Sitting out: ${d.out.map((p) => esc(p.name)).join(', ')}` : ''}</p>`;
+    ${marked.length || d.out.length ? `<p class="muted">${marked.map((p) => `${esc(p.name)}${tags(p)}`).join(', ')}${d.out.length ? `${marked.length ? ' · ' : ''}Sitting out: ${d.out.map((p) => esc(p.name)).join(', ')}` : ''}</p>` : ''}`;
+}
+
+// One table: players by standing, the game against each opponent, then W-L and games left.
+function tableCard(d) {
+  const rows = d.standings, names = rows.map((r) => r.name);
+  const at = {};
+  for (const g of d.games) { at[g.players[0] + '\u0000' + g.players[1]] = g; at[g.players[1] + '\u0000' + g.players[0]] = g; }
+  const draws = rows.some((r) => r.draws);
+  const head = `<tr><th class="who" scope="col">Player</th>${names.map((n) => `<th class="col" scope="col"><span>${esc(n)}</span></th>`).join('')}<th class="n" scope="col">W–L${draws ? '–D' : ''}</th><th class="n" scope="col">Left</th></tr>`;
+  const body = rows.map((r) => `<tr><th class="who" scope="row"><span class="rank">${r.rank}</span>${esc(r.name)}</th>${names.map((c) => {
+    if (r.name === c) return '<td class="self" aria-hidden="true"></td>';
+    const g = at[r.name + '\u0000' + c];
+    if (!g) return '<td class="none" title="They don’t meet"></td>';
+    let cls = '', res = '';
+    if (g.status === 'cancelled') { cls = 'cancelled'; res = 'off'; }
+    else if (g.winner) { cls = g.winner === r.name ? 'won' : 'lost'; res = g.winner === r.name ? 'W' : 'L'; }
+    else if (g.status === 'in_progress') { cls = 'live'; res = `day ${g.day || 1}`; }
+    else if (g.status === 'draw') res = 'D';
+    return `<td class="${cls}"><button type="button" class="cell" data-game="${esc(g.key)}" aria-label="${esc(`${g.tier}: ${r.name} vs ${c}${res ? `, ${res}` : ''}`)}"><span class="tier${g.fill ? ' fill' : ''}">${esc(g.tier)}</span><span class="res">${esc(res)}</span></button></td>`;
+  }).join('')}<td class="n">${r.wins}–${r.losses}${draws ? `–${r.draws}` : ''}</td><td class="n">${r.left}</td></tr>`).join('');
+  return `<section class="card"><h3>Standings</h3>
+    <div class="scroll"><table class="grid">${head}${body}</table></div>
+    <p class="muted">Read across: the row player’s game against each column. ${esc(d.tiebreak)}</p></section>`;
 }
 
 function tiersCard(d) {
-  const byTier = Object.fromEntries(d.tiers.map((t) => [t.tier, t]));
-  const cot = d.co_tiers || Object.fromEntries(d.tiers.map((t) => [t.tier, null]));
-  const rows = Object.keys(cot).map((t) => {
-    const g = byTier[t];
+  const rows = d.tiers.map((g) => {
+    const t = g.tier;
     const mp = g && g.map && g.map.id ? `${ext(g.map.url, esc(g.map.name || `Map ${g.map.id}`))}<span class="author" data-mid="${g.map.id}"></span>${g.map.labs ? `<div class="muted">Labs: ${esc(g.map.labs)}</div>` : ''}` : '';
-    const tr = g ? tierRule(d, g).join(' · ') : '';
-    return `<tr><td><span class="tier${g && g.fill ? ' fill' : ''}">${esc(t)}</span></td><td class="cos">${tr ? `<div class="trule">${esc(tr)}</div>` : ''}${!cot[t] ? '<span class="muted">List to come</span>' : t === 'T0' ? `<span class="off">${esc(cot[t].join(', '))}</span> (never)` : esc(cot[t].join(', '))}</td><td>${mp}</td></tr>`;
+    const tr = g ? mapRules(d, g).join(' · ') : '';
+    return `<tr><td><span class="tier${g.fill ? ' fill' : ''}">${esc(t)}</span></td><td>${mp}</td><td class="trule-cell">${tr ? `<span class="trule">${esc(tr)}</span>` : ''}</td></tr>`;
   }).join('');
   const alts = d.alternates.length ? `<p class="muted">Alternate maps: ${d.alternates.map((a) => ext(a.url, esc(a.name || a.id)) + `<span class="author" data-mid="${a.id}"></span>`).join(', ')}</p>` : '';
-  return `<section class="card"><h3>Tiers and maps</h3>
-    <p class="muted">${d.tier_list === 'hf' ? 'AWBW High Funds tiers' : 'AWBW Standard tiers'}. A Tn game allows COs of tier n or weaker (T1 game: T1 through T4).${d.co_tiers ? '' : ' The CO list for each tier is to come.'}${d.tiers.some((t) => t.fill) ? ' Dashed: fills a player’s schedule.' : ''}</p>
-    <div class="scroll"><table class="t tiers"><tr><th>Tier</th><th>COs</th><th>Map</th></tr>${rows}</table></div>${alts}</section>`;
+  return `<section class="card"><h3>Maps</h3>
+    ${d.tiers.some((t) => t.fill) ? '<p class="muted">Dashed: fills a player\u2019s schedule.</p>' : ''}
+    <div class="scroll"><table class="t tiers"><tr><th>Tier</th><th>Map</th><th>Map rules</th></tr>${rows}</table></div>${alts}</section>`;
 }
 
-function standingsCard(d) {
-  const rows = d.standings.map((r) => `<tr><td class="n">${r.rank}</td><td>${esc(r.name)}</td><td class="n">${r.wins}</td><td class="n">${r.losses}</td>${d.standings.some((x) => x.draws) ? `<td class="n">${r.draws}</td>` : ''}<td class="n">${r.left}</td></tr>`).join('');
-  return `<section class="card"><h3>Standings</h3>
-    <div class="scroll"><table class="t"><tr><th class="n">#</th><th>Player</th><th class="n">W</th><th class="n">L</th>${d.standings.some((x) => x.draws) ? '<th class="n">D</th>' : ''}<th class="n">Left</th></tr>${rows}</table></div>
-    <p class="muted">${esc(d.tiebreak)}</p></section>`;
+function gamesCard(d) {
+  const list = d.games.map((g) => {
+    const st = status(g), [a, b] = pair(g);
+    return `<li><button type="button" class="game${g.status === 'cancelled' ? ' cancelled' : ''}" data-game="${esc(g.key)}">
+      <span class="tier${g.fill ? ' fill' : ''}">${esc(g.tier)}</span><span class="who">${esc(a)} vs ${esc(b)}</span>
+      <span class="map muted">${esc(g.map.name || '')}</span>${mapRules(d, g).length ? `<span class="trule">${esc(mapRules(d, g).join(' · '))}</span>` : ''}<span class="st ${st.cls}">${esc(st.text)}</span></button></li>`;
+  }).join('');
+  return `<section class="card"><h3>Games</h3><ul class="games">${list}</ul></section>`;
 }
 
-function gridCard(d) {
-  const names = d.players.map((p) => p.name);
-  const at = {};
-  for (const g of d.games) { at[g.players[0] + '\u0000' + g.players[1]] = g; at[g.players[1] + '\u0000' + g.players[0]] = g; }
-  const head = `<tr><th></th>${names.map((n) => `<th class="col" scope="col">${esc(n)}</th>`).join('')}</tr>`;
-  const body = names.map((r) => `<tr><th class="row" scope="row">${esc(r)}</th>${names.map((c) => {
-    if (r === c) return '<td class="self" aria-hidden="true"></td>';
-    const g = at[r + '\u0000' + c];
-    if (!g) return '<td class="none" title="They don’t meet"></td>';
-    let cls = '', res = '';
-    if (g.winner) { cls = g.winner === r ? 'won' : 'lost'; res = g.winner === r ? 'won' : 'lost'; }
-    else if (g.status === 'in_progress') { cls = 'live'; res = `day ${g.day || 1}`; }
-    else if (g.status === 'draw') res = 'draw';
-    else if (g.status === 'cancelled') { cls = 'cancelled'; res = 'cancelled'; }
-    return `<td class="${cls}"><a href="#g-${esc(g.key)}" title="${esc(`${g.tier}: ${r} vs ${c}`)}"><span class="tier${g.fill ? ' fill' : ''}">${esc(g.tier)}</span><span class="res">${res}</span></a></td>`;
-  }).join('')}</tr>`).join('');
-  return `<section class="card"><h3>Schedule</h3>
-    <div class="scroll"><table class="grid">${head}${body}</table></div>
-    <div class="legend"><span>Read across: the row player’s game.</span><span><i style="background:color-mix(in srgb, var(--up) 22%, transparent)"></i>won</span><span><i style="background:color-mix(in srgb, var(--down) 18%, transparent)"></i>lost</span><span><i style="border-style:dotted"></i>don’t meet</span></div></section>`;
-}
-
-function createHelp(d, g) {
-  const [a, b] = g.players, r = d.rules;
-  const cos = d.co_tiers ? allowed(d.co_tiers, g.tier) : null;
+// The game dialog ---------------------------------------------------------------------------------
+function createList(d, g) {
+  const r = d.rules, cos = allowed(d, g);
   const items = [
-    g.map.id ? `Map: ${ext(g.map.url, esc(g.map.name || g.map.id))} (create the game from its page)${g.map.labs ? `; Labs: ${esc(g.map.labs)}` : ''}` : '',
-    `Game name: <code>${esc(`${d.awbw_prefix} ${g.tier}: ${a} vs ${b}`)}</code>`,
-    tierRule(d, g).length ? `This map: ${esc(tierRule(d, g).join(' · '))}` : '',
+    g.map.id ? `Map: ${ext(g.map.url, esc(g.map.name || g.map.id))} (create the game from its page)` : '',
+    `Game name: <code>${esc(gameName(d, g))}</code>`,
+    operator && passwords[g.key] ? `Password: <code>${esc(passwords[g.key])}</code>` : 'Password: sent to both players by DM',
     r.funds ? `Funds: ${num(r.funds)}` : '',
     `Fog of war: ${r.fog ? 'on' : 'off'}`,
     r.weather ? `Weather: ${esc(r.weather)}` : '',
-    r.clock ? `Clock: ${r.clock.initial_minutes} min to start, +${r.clock.increment_minutes} min a turn, at most ${r.clock.max_days_per_turn} days a turn` : '',
     `CO powers: ${r.powers === false ? 'off' : 'on'}`,
-    (r.banned || []).length ? `Banned units: ${esc(r.banned.join(', '))}` : '',
+    r.clock ? `Clock: ${esc(clockText(r.clock))}` : '',
+    (() => { const u = [...(r.banned || []), ...byMap(r.unit_bans_by_map || r.banned_by_map, g.map.id)]; return u.length ? `Banned units: ${esc(u.join(', '))}` : ''; })(),
+    byMap(r.co_bans_by_map, g.map.id).length ? `Banned COs (besides T0): ${esc(byMap(r.co_bans_by_map, g.map.id).join(', '))}` : '',
+    byMap(r.lab_units_by_map, g.map.id).length ? `Lab only: ${esc(byMap(r.lab_units_by_map, g.map.id).join(', '))}` : '',
     'Everything else: AWBW’s default',
-    cos ? `COs (${esc(g.tier)} or weaker): ${esc(cos.join(', '))}` : `COs: ${esc(g.tier)} or weaker on ${d.tier_list === 'hf' ? 'AWBW’s High Funds tiers' : 'AWBW’s Standard tiers'}`,
     `${esc(g.creator)} creates the game; either seat. Send its link to the organizer so it shows here.`,
   ].filter(Boolean);
-  return `<details class="create"><summary>Create on AWBW</summary><ul>${items.map((i) => `<li>${i}</li>`).join('')}</ul></details>`;
+  return `<ul>${items.map((i) => `<li>${i}</li>`).join('')}</ul>`;
 }
 
 function opForm(g) {
-  const [a, b] = g.players;
+  const [a, b] = pair(g);
   const sel = (v) => (g.winner === v && g.status === 'finished' ? ' selected' : '');
   const csel = (v) => (g.creator === v ? ' selected' : '');
   return `<form class="op" data-a="${esc(a)}" data-b="${esc(b)}">
@@ -147,25 +167,49 @@ function opForm(g) {
     <button class="btn">Save</button><span class="err" role="status"></span></form>`;
 }
 
-function gamesCard(d) {
-  const list = d.games.map((g) => {
-    const st = status(g), [a, b] = [...g.players].sort((x, y) => x.toLowerCase().localeCompare(y.toLowerCase()));
-    const who = esc;
-    const links = g.awbw ? `<a class="btn" href="${esc(g.replay_url)}">Watch on Battle Lab</a>${ext(g.awbw_url, 'AWBW game')}` : '';
-    return `<article class="game${g.status === 'cancelled' ? ' cancelled' : ''}" id="g-${esc(g.key)}">
-      <div class="top"><span class="tier${g.fill ? ' fill' : ''}">${esc(g.tier)}</span><span class="who">${who(a)} vs ${who(b)}</span><span class="st ${st.cls}">${esc(st.text)}</span></div>
-      <div class="line muted">${g.map.id ? `${ext(g.map.url, esc(g.map.name || g.map.id))}<span class="author" data-mid="${g.map.id}"></span> · ` : ''}${esc(g.creator)} creates it on AWBW</div>
-      ${tierRule(d, g).length && g.status !== 'cancelled' ? `<div class="line trule">${esc(tierRule(d, g).join(' · '))}</div>` : ''}
-      ${links ? `<div class="acts">${links}</div>` : ''}
-      ${g.awbw || g.status === 'cancelled' ? '' : createHelp(d, g)}
-      ${operator ? opForm(g) : ''}
-    </article>`;
-  }).join('');
-  return `<section class="card"><h3>Games</h3><div class="games">${list}</div></section>`;
+function dialogHtml(d, g) {
+  const st = status(g), [a, b] = pair(g), cos = allowed(d, g), rules = mapRules(d, g);
+  const links = g.awbw ? `<div class="acts">${ext(g.awbw_url, 'Open on AWBW')}<a class="btn" href="${esc(g.replay_url)}">Watch on Battle Lab</a></div>` : '';
+  return `<div class="dhead"><span class="tier${g.fill ? ' fill' : ''}">${esc(g.tier)}</span><h3 id="gd-title">${esc(a)} vs ${esc(b)}</h3>
+      <button type="button" class="x" data-close aria-label="Close">×</button></div>
+    <p class="st ${st.cls}">${esc(st.text)}</p>
+    ${links}
+    <dl>
+      <dt>Map</dt><dd>${g.map.id ? `${ext(g.map.url, esc(g.map.name || g.map.id))}<span class="author" data-mid="${g.map.id}"></span>${g.map.labs ? ` · Labs: ${esc(g.map.labs)}` : ''}` : '–'}</dd>
+      ${rules.length ? `<dt>This map</dt><dd class="trule">${esc(rules.join(' · '))}</dd>` : ''}
+      <dt>COs</dt><dd>${cos ? esc(cos.join(', ')) : `${esc(g.tier)} or lower on ${ext(TIERS_PAGE, esc(tierListName(d)))}`}</dd>
+      <dt>Rules</dt><dd>${esc(rulesChips(d.rules).join(' · '))}</dd>
+      <dt>Creates it</dt><dd>${esc(g.creator)}</dd>
+    </dl>
+    ${g.awbw || g.status === 'cancelled' ? '' : `<details class="create" open><summary>Create on AWBW</summary>${createList(d, g)}</details>`}
+    ${operator ? opForm(g) : ''}`;
 }
 
-async function authors() {
-  for (const el of document.querySelectorAll('.author[data-mid]')) {
+function setGameParam(key) {
+  const u = new URL(location.href);
+  if (key) u.searchParams.set('game', key); else u.searchParams.delete('game');
+  history.replaceState(null, '', u.pathname + u.search);
+}
+
+function openGame(key, from) {
+  const g = doc && doc.games.find((x) => x.key === key);
+  const dlg = $('game-dialog');
+  if (!g || !dlg) return;
+  openKey = key;
+  if (from) opener = from;
+  dlg.innerHTML = dialogHtml(doc, g);
+  if (!dlg.open) dlg.showModal();
+  setGameParam(key);
+  authors(dlg);
+}
+
+function closeGame() {
+  const dlg = $('game-dialog');
+  if (dlg.open) dlg.close();
+}
+
+async function authors(root = document) {
+  for (const el of root.querySelectorAll('.author[data-mid]')) {
     const c = await lookup(RELAY, { id: el.dataset.mid });
     if (c && c.author) el.textContent = ` by ${c.author}`;
   }
@@ -174,9 +218,9 @@ async function authors() {
 function render() {
   const d = doc;
   document.title = `Battle Lab · ${d.name}`;
-  $('out').innerHTML = header(d) + standingsCard(d) + gridCard(d) + tiersCard(d) + gamesCard(d);
+  $('out').innerHTML = header(d) + tableCard(d) + gamesCard(d) + tiersCard(d);
   authors();
-  if (location.hash.startsWith('#g-')) document.getElementById(location.hash.slice(1))?.scrollIntoView();
+  if (openKey && $('game-dialog').open && !document.activeElement?.closest?.('form.op')) openGame(openKey);
 }
 
 async function load() {
@@ -204,6 +248,22 @@ async function checkKey() {
   } catch {}
 }
 
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-game]');
+  if (b) { openGame(b.dataset.game, b); return; }
+  if (e.target.closest('[data-close]')) closeGame();
+});
+const dlg = $('game-dialog');
+dlg.addEventListener('click', (e) => { if (e.target === dlg) closeGame(); });   // the backdrop
+dlg.addEventListener('close', () => {
+  openKey = null;
+  setGameParam(null);
+  // Focus back on what opened it (the cell or row re-rendered meanwhile: find it by its game).
+  const key = opener && opener.dataset && opener.dataset.game;
+  const back = opener && opener.isConnected ? opener : key ? document.querySelector(`${opener.tagName.toLowerCase()}[data-game="${CSS.escape(key)}"]`) : null;
+  back && back.focus();
+});
+
 document.addEventListener('submit', async (e) => {
   const f = e.target.closest('form.op');
   if (!f) return;
@@ -223,4 +283,6 @@ document.addEventListener('submit', async (e) => {
 
 await checkKey();
 await load();
+const want = new URLSearchParams(location.search).get('game');
+if (want && doc) openGame(want);
 setInterval(() => { if (document.visibilityState === 'visible') load(); }, 60_000);
