@@ -272,13 +272,7 @@ export function initLook(onChange = () => {}) {
 /** The gear and its menu: opens and closes, its tabs remembered. Returns closeMenu (a click on
  *  the board, which is an iframe, should close it too). */
 export function initMenu() {
-  $('gear').onclick = (e) => {
-    e.stopPropagation(); const m = $('menu');
-    // The Sound pane may be in the track menu (trackVotes): back into Settings, on the tab last used.
-    const pane = document.querySelector('.pane[data-pane="sound"]');
-    if (pane && pane.parentElement !== m) { m.append(pane); $('vote-menu') && ($('vote-menu').hidden = true); $('vote-name')?.setAttribute('aria-expanded', 'false'); const tab = document.querySelector('.mtabs [aria-selected="true"]'); if (tab) menuPane(tab.dataset.pane); else pane.hidden = false; }
-    m.hidden = !m.hidden; $('gear').setAttribute('aria-expanded', String(!m.hidden));
-  };
+  $('gear').onclick = (e) => { e.stopPropagation(); const m = $('menu'); m.hidden = !m.hidden; $('gear').setAttribute('aria-expanded', String(!m.hidden)); };
   $('menu').onclick = (e) => e.stopPropagation();
   // The settings menu's tabs (Board, Input, Sound; Input's pane is still "moves" for saved choices), remembered per browser.
   function menuPane(name) {
@@ -336,13 +330,7 @@ function trackVotes(sound) {
       .then((r) => (r.ok ? r.json() : null)).then((d) => { if (d && t === track) $('vote-name').title = `Now playing: ${trackName(t)} · ❤️ ${d.up} · ⏭️ ${d.down}`; }).catch(() => {});
   };
   const menu = $('vote-menu'), nameBtn = $('vote-name');
-  // The track name opens Love and Skip with every sound setting under them: Settings' Sound pane
-  // moves in here while this is open, and back into Settings when the gear opens (one set of controls).
-  const setOpen = (o) => {
-    const pane = document.querySelector('.pane[data-pane="sound"]');
-    if (o && pane) { menu.append(pane); pane.hidden = false; $('menu').hidden = true; $('gear')?.setAttribute('aria-expanded', 'false'); }
-    menu.hidden = !o; nameBtn.setAttribute('aria-expanded', String(o));
-  };
+  const setOpen = (o) => { menu.hidden = !o; nameBtn.setAttribute('aria-expanded', String(o)); };
   nameBtn.onclick = (e) => { e.stopPropagation(); setOpen(menu.hidden); };
   document.addEventListener('click', (e) => { if (!$('vote').contains(e.target)) setOpen(false); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !menu.hidden) { setOpen(false); nameBtn.focus(); } });
