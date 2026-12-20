@@ -22,6 +22,9 @@ token; they hold no other key):
         banned: unit names nobody builds; lab_units: names buildable only while owning a Lab (default none)
   POST /playtest/work/result?id=ID&n=N   the game's libaw game storyboard (gzipped JSON body)
   POST /playtest/work/fail?id=ID&n=N     {"error": "..."}
+  POST /playtest/work/progress?id=ID&n=N  the game so far (gzipped storyboard, meta.live): served as its
+                                          replay (never cached) until the result replaces it
+  POST /playtest/work/cancel?id=ID        the operator cancels a playtest (status "cancelled")
 
 Game 0 of each playtest is offered to the stream (the Arena runner asks between Arena games) for
 FEATURE_WAIT s after the playtest starts; until then the offline worker plays the others, and after
@@ -354,6 +357,7 @@ class Playtests:
         out["by"] = (rec.get("by") or {}).get("login")
         out["caveat"] = CAVEAT
         out["slots"] = [{"n": s["n"], "state": s["state"], "by": s.get("by"), "swap": s["n"] % 2 == 1,
+                         **({"live_day": s.get("live_day")} if s["state"] == "claimed" and s.get("live_day") else {}),
                          **({k: s["stats"].get(k) for k in ("winner", "day", "reason")} if s.get("stats") else {})}
                         for s in rec["slots"]]
         if rec["status"] == "queued":
@@ -565,6 +569,48 @@ class Playtests:
         self.log(f"playtest {pid}: game {n} done (day {stats['day']}, winner {stats['winner']})" + (" - set finished" if fin else ""))
         return True, None
 
+    async def progress(self, pid, n, data):
+        """A game still being played (gzipped storyboard, meta.live): kept at the game's replay path so
+        the page can follow it, until the result replaces it. (ok, message)."""
+        try:
+            doc = json.loads(gzip.decompress(data))
+        except (OSError, ValueError, EOFError):
+            return False, "a gzipped game storyboard is needed"
+        turns = doc.get("turns") if isinstance(doc, dict) else None
+        if not turns:
+            return False, "the storyboard has no turns"
+        day = (doc.get("meta") or {}).get("day") or (turns[-1].get("start") or {}).get("day")
+        async with self.lock:
+            rec = self.recs.get(pid)
+            s = rec["slots"][n] if rec and 0 <= n < len(rec["slots"]) else None
+            if not s or s["state"] != "claimed":
+                return False, "no such game being played"
+            loop = asyncio.get_running_loop()
+            await loop.run_in_executor(None, self.store.write_bytes, f"playtest/g/{pid}-{n}.json.gz", data)
+            if s.get("live_day") != day:
+                s["live_day"] = day
+                await loop.run_in_executor(None, self._save, rec)
+        return True, None
+
+    async def cancel(self, pid):
+        """The operator stops a playtest: games not played are marked cancelled, and nothing more is
+        handed out or taken for it."""
+        async with self.lock:
+            rec = self.recs.get(pid)
+            if not rec:
+                return False
+            for s in rec["slots"]:
+                if s["state"] in ("pending", "claimed"):
+                    s.update(state="cancelled", by=None, at=None)
+            rec.update(status="cancelled", finished=int(self.clock()))
+            if rec["feature"]["state"] in ("waiting", "live"):
+                rec["feature"]["state"] = "offline"
+            await asyncio.get_running_loop().run_in_executor(None, self._save, rec)
+            self.recs.pop(pid, None)
+            self.done_cache[pid] = rec
+        self.log(f"playtest {pid}: cancelled")
+        return True
+
     async def fail(self, pid, n, error):
         async with self.lock:
             rec = self.recs.get(pid)
@@ -661,11 +707,14 @@ def routes(app, pt, session, worker_token=None, signin_ready=lambda: False):
         if not rec or not may_see(rec, session(r), worker_ok(r)):
             raise web.HTTPNotFound()
         private = visibility_of(rec) == "private"
+        sl = rec["slots"][int(n)] if int(n) < len(rec.get("slots") or []) else None
+        live = not sl or sl.get("state") != "done"   # a game in progress (or cut short): never cached
         data = await asyncio.get_running_loop().run_in_executor(None, pt.store.read_bytes, f"playtest/g/{pid}-{int(n)}.json.gz")
         if not data:
             raise web.HTTPNotFound()
         return web.Response(body=data, content_type="application/json",
                             headers={"Content-Encoding": "gzip", **({"Cache-Control": "private, no-store"} if private else
+                                     {"Cache-Control": "no-store"} if live else
                                      {"Cache-Control": "public, max-age=86400", "Access-Control-Allow-Origin": "*"})})
 
     async def claim(r):
@@ -694,6 +743,22 @@ def routes(app, pt, session, worker_token=None, signin_ready=lambda: False):
         ok, msg = await pt.result(pid, n, await r.read())
         return _json({"ok": ok, **({"error": msg} if msg else {})}, 200 if ok else 409)
 
+    async def progress(r):
+        if not worker_ok(r):
+            return _json({"error": "unauthorized"}, 401)
+        pid, n = slot(r)
+        if pid is None:
+            return _json({"error": "id and n"}, 400)
+        ok, msg = await pt.progress(pid, n, await r.read())
+        return _json({"ok": ok, **({"error": msg} if msg else {})}, 200 if ok else 409)
+
+    async def cancel(r):
+        if not worker_ok(r):
+            return _json({"error": "unauthorized"}, 401)
+        pid = r.query.get("id", "")
+        ok = bool(ID.match(pid)) and await pt.cancel(pid)
+        return _json({"ok": ok}, 200 if ok else 409)
+
     async def fail(r):
         if not worker_ok(r):
             return _json({"error": "unauthorized"}, 401)
@@ -715,3 +780,5 @@ def routes(app, pt, session, worker_token=None, signin_ready=lambda: False):
     app.router.add_post("/playtest/work/claim", claim)
     app.router.add_post("/playtest/work/result", result)
     app.router.add_post("/playtest/work/fail", fail)
+    app.router.add_post("/playtest/work/progress", progress)
+    app.router.add_post("/playtest/work/cancel", cancel)

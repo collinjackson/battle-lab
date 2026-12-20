@@ -104,7 +104,7 @@ const unitsText = (r) => [
   r?.lab_units?.length ? `Lab units: ${r.lab_units.join(', ')}` : null].filter(Boolean).join(' · ');
 
 // ---------- the lists ----------
-const STATUS = { queued: 'Queued', running: 'Running', done: 'Finished', failed: 'Failed' };
+const STATUS = { queued: 'Queued', running: 'Running', done: 'Finished', failed: 'Failed', cancelled: 'Cancelled' };
 const visPill = (v) => el('span', { className: 'pill', textContent: (v || 'public')[0].toUpperCase() + (v || 'public').slice(1) });
 function listCard(id, title, rows, head) {
   if (!rows.length) return;
@@ -203,6 +203,7 @@ function render(p) {
   if (p.status === 'queued') st.append(el('span', { className: 'pill', textContent: 'Queued' }), p.queue_place ? `Number ${p.queue_place} in line.` : '');
   else if (p.status === 'running') st.append(el('span', { className: 'pill', textContent: 'Running' }), `${done} of ${p.games} games done.`);
   else if (p.status === 'done') st.append(el('span', { className: 'pill', textContent: 'Finished' }), `${done} of ${p.games} games${p.finished ? `, ${when(p.finished)}` : ''}.`);
+  else if (p.status === 'cancelled') st.append(el('span', { className: 'pill', textContent: 'Cancelled' }), `${done} of ${p.games} games played.`);
   else st.append(el('span', { className: 'pill', textContent: 'Failed' }), p.error || 'The games couldn’t be played.');
   const vis = p.visibility || 'public';
   st.append(el('span', { className: 'pill', textContent: vis[0].toUpperCase() + vis.slice(1),
@@ -233,10 +234,12 @@ function render(p) {
   const games = el('table', { className: 't' }, el('tr', {}, el('th', { textContent: 'Game' }), el('th', { textContent: 'Result' }), el('th', { textContent: 'Day' }), el('th', { textContent: 'Replay' })));
   for (const s of p.slots) {
     const res = s.state === 'done' ? (s.winner ? `${names[Number(s.winner) - 1]} wins${s.reason ? ` (${s.reason})` : ''}` : `Draw${s.reason ? ` (${s.reason})` : ''}`)
-      : s.state === 'claimed' ? (s.by === 'stream' ? 'Playing live in the Arena' : 'Playing') : s.state === 'failed' ? 'Couldn’t be played' : 'Waiting';
-    const link = s.state === 'done' ? el('a', { href: `/replay?game=${encodeURIComponent(`/playtest/api/p/${p.id}/game/${s.n}.json`)}&kind=arena`, textContent: 'Replay' })
-      : s.state === 'claimed' && s.by === 'stream' ? el('a', { href: '/arena', textContent: 'Watch live' }) : '';
-    games.append(el('tr', {}, el('td', { textContent: `${s.n + 1}` }), el('td', { textContent: res }), el('td', { textContent: s.day ?? '' }), el('td', {}, link)));
+      : s.state === 'claimed' ? (s.by === 'stream' ? 'Playing live in the Arena' : 'Playing') : s.state === 'failed' ? 'Couldn’t be played' : s.state === 'cancelled' ? 'Cancelled' : 'Waiting';
+    const replay = `/replay?game=${encodeURIComponent(`/playtest/api/p/${p.id}/game/${s.n}.json`)}&kind=arena`;
+    const link = s.state === 'done' ? el('a', { href: replay, textContent: 'Replay' })
+      : s.state === 'claimed' && s.by === 'stream' ? el('a', { href: '/arena', textContent: 'Watch live' })
+      : s.state === 'claimed' && s.live_day ? el('a', { href: replay, textContent: 'Watch live' }) : '';
+    games.append(el('tr', {}, el('td', { textContent: `${s.n + 1}` }), el('td', { textContent: res }), el('td', { textContent: s.day ?? s.live_day ?? '' }), el('td', {}, link)));
   }
   parts.push(el('div', { className: 'card' }, el('h3', { textContent: 'Games', style: 'margin:0 0 6px;font-size:1rem' }), games));
   parts.push(el('p', { className: 'muted pt-foot' }, el('a', { href: '/maps/playtest', textContent: 'Playtest another map' })));
@@ -251,9 +254,9 @@ async function playtestPage(id) {
     else {
       const key = JSON.stringify(d);
       if (key !== last) { last = key; render(d); }
-      if (d.status === 'done' || d.status === 'failed') return;
+      if (d.status === 'done' || d.status === 'failed' || d.status === 'cancelled') return;
     }
-    await new Promise((ok2) => setTimeout(ok2, 15000));
+    await new Promise((ok2) => setTimeout(ok2, d?.slots?.some((s) => s.state === 'claimed') ? 10000 : 15000));
   }
 }
 

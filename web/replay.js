@@ -270,6 +270,25 @@ function arenaFollow(game) {
   connect();
 }
 
+// A live game storyboard (&game=URL with meta.live): asked for again every POLL_MS while the page is
+// open and visible, until it says it's over.
+const POLL_MS = 10000;
+function pollGame(url) {
+  const tick = async () => {
+    if (LIVE.ended) return;
+    if (!document.hidden) {
+      try {
+        const d = await fetch(url, { cache: 'no-store' }).then((x) => x.json());
+        if ((d.turns?.length ?? 0) >= (LIVE.doc?.turns?.length ?? 0)) { LIVE.doc = d; LIVE.dirty = true; liveApply(); }
+        if (d.meta?.day && SRC) { SRC.r.days = d.meta.day; }
+        if (!d.meta?.live) { LIVE.ended = true; liveState('over', 'The game is over: every turn is here.'); return; }
+      } catch {}
+    }
+    setTimeout(tick, POLL_MS);
+  };
+  setTimeout(tick, POLL_MS);
+}
+
 async function recap() {
   const id = q.get('id');
   if (!id) {
@@ -277,8 +296,16 @@ async function recap() {
     const r = { id: null, kind: q.get('kind') || 'arena', replay: q.get('game'), players: [] };
     // A season game's storyboard names its seats and map in its meta (libaw-arena docs/seasons.md).
     try {
-      const m = (await fetch(new URL(r.replay, location.href).href).then((x) => x.json())).meta;
+      const url = new URL(r.replay, location.href).href;
+      const doc = await fetch(url, { cache: 'no-store' }).then((x) => x.json());
+      const m = doc.meta;
       if (m) Object.assign(r, { players: (m.players ?? []).map((p) => ({ name: p.name, co: p.co, team: p.team ?? String(p.id ?? '') })), map: m.map, days: m.day });
+      // A game still being played (a map playtest's, "live": true): the board follows it as it grows.
+      if (m?.live) {
+        LIVE.doc = doc; r.live = true;
+        r.replay = URL.createObjectURL(new Blob([JSON.stringify(doc)], { type: 'application/json' }));
+        pollGame(url);
+      }
     } catch {}
     return r;
   }
