@@ -112,7 +112,7 @@ The optional path arrows and cursor follow
   unrated); the rest are played offline at full speed.
 - Each playtest has a permanent page (`/maps/playtest?id=…`), public with no sign-in: queued or
   running, then the report: wins by seat and how often the first player wins, the average ending day,
-  income and properties per seat over the days, the most captured properties, and a replay of every
+  income and properties per seat over the days, a heatmap over the map of every property that changed owner (with a table), and a replay of every
   game. Bots don't play like humans: it's a first look at balance, not a verdict.
 - Internals: server/playtest.py (queue, limits, report, the workers' API) and
   server/twitch_session.py (the sign-in cookie). The games are played by workers that ask the relay

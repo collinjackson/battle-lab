@@ -252,11 +252,14 @@ def report(rec, terrain_names=None):
     for pid in ("1", "2"):
         series["properties"][pid] = [round(sums[d][pid][0] / sums[d][pid][2], 1) if pid in sums[d] else None for d in dlist]
         series["income"][pid] = [round(sums[d][pid][1] / sums[d][pid][2]) if pid in sums[d] else None for d in dlist]
-    top = sorted(caps.items(), key=lambda kv: (-kv[1][0], kv[0]))[:8]
+    ranked = sorted(caps.items(), key=lambda kv: (-kv[1][0], kv[0]))
+    name = lambda tid: terrain_names.get(tid) if terrain_names else tid
     n = len(done)
     return {"games": n, "wins": wins, "first_player_wins": wins["1"], "first_player_rate": round(wins["1"] / n, 3),
             "avg_day": round(sum(days) / n, 1), "days": days, "series": series,
-            "contested": [{"x": x, "y": y, "captures": c, "terrain": terrain_names.get(tid) if terrain_names else tid} for (x, y), (c, tid) in top]}
+            # contested: the top 8 (older pages read it); captured: every property that changed owner.
+            "contested": [{"x": x, "y": y, "captures": c, "terrain": name(tid)} for (x, y), (c, tid) in ranked[:8]],
+            "captured": [{"x": x, "y": y, "captures": c, "terrain": name(tid)} for (x, y), (c, tid) in ranked]}
 
 
 # ---------- the queue ----------
@@ -352,6 +355,8 @@ class Playtests:
 
     def public(self, rec):
         out = {k: rec.get(k) for k in ("id", "created", "map", "cos", "games", "status", "started", "finished", "error", "feature", "report")}
+        if out["report"] and "captured" not in out["report"]:   # a report kept from before "captured": made again from the games' stats
+            out["report"] = report(rec, self.tnames)
         out["rules"] = rules_of(rec)
         out["visibility"] = visibility_of(rec)
         out["by"] = (rec.get("by") or {}).get("login")

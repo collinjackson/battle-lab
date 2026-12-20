@@ -196,6 +196,83 @@ function lineChart(title, days, series, fmt, names) {
   return box;
 }
 
+// ---------- the contested properties as a heatmap over the map ----------
+// The map is the first game's start, drawn by libaw's board (served at /libaw/), without units;
+// each property that changed owner gets a square, light to dark by its count over all games.
+const HEAT = ['#f1ddf4', '#ddb3e8', '#c588d9', '#a95fc6', '#8840ad', '#62268a'];
+const heatColor = (t) => HEAT[Math.min(HEAT.length - 1, Math.floor(t * HEAT.length))];
+const MAPS = new Map();   // playtest id -> Promise of {start, tmap, Board, TILE} (once a page)
+function mapOf(p) {
+  if (!MAPS.has(p.id)) {
+    const n = p.slots.find((s) => s.state === 'done')?.n ?? 0;
+    MAPS.set(p.id, (async () => {
+      const [game, tmap, sprites, mod] = await Promise.all([
+        fetch(`${API}/p/${encodeURIComponent(p.id)}/game/${n}.json`, { credentials: 'same-origin' }).then((x) => (x.ok ? x.json() : Promise.reject(new Error('no game')))),
+        fetch('/libaw/web/assets/terrain-map.json').then((x) => x.json()),
+        fetch('/libaw/web/assets/sprites.svg').then((x) => x.text()),
+        import('/libaw/web/js/board.js')]);
+      if (!document.getElementById('libaw-sprites')) document.body.append(Object.assign(el('div', { id: 'libaw-sprites', hidden: true }), { innerHTML: sprites }));
+      const start = game.turns?.find((t) => t?.start)?.start;
+      if (!start) throw new Error('no start');
+      return { start, tmap, Board: mod.Board, TILE: mod.TILE };
+    })());
+    MAPS.get(p.id).catch(() => MAPS.delete(p.id));
+  }
+  return MAPS.get(p.id);
+}
+
+function heatCard(p, caps) {
+  const max = Math.max(...caps.map((c) => c.captures));
+  const label = (c) => `${c.terrain} (${c.x}, ${c.y}): ${c.captures} owner change${c.captures === 1 ? '' : 's'}`;
+  const wrap = el('div', { className: 'heat' });
+  const tip = el('div', { className: 'tip', hidden: true });
+  // Legend: the ramp from 1 to the most.
+  const steps = Math.min(HEAT.length, max);
+  const legend = el('div', { className: 'heat-legend' }, el('span', { textContent: 'Owner changes, all games' }),
+    el('span', { className: 'ramp' }, el('span', { textContent: '1' }),
+      ...Array.from({ length: steps }, (_, i) => Object.assign(el('i'), { style: `background:${HEAT[steps === 1 ? HEAT.length - 1 : Math.round((i / (steps - 1)) * (HEAT.length - 1))]}` })),
+      el('span', { textContent: String(max) })));
+  const tb = el('table', { className: 't' }, el('tr', {}, el('th', { textContent: 'Property' }), el('th', { textContent: 'Tile (x, y)' }), el('th', { textContent: 'Owner changes' })));
+  for (const c of caps) tb.append(el('tr', {}, el('td', { textContent: c.terrain }), el('td', { textContent: `${c.x}, ${c.y}` }), el('td', { textContent: c.captures })));
+  const card = el('div', { className: 'card heat-card' }, el('h3', { textContent: 'Most contested properties', style: 'margin:0 0 6px;font-size:1rem' }),
+    legend, wrap, tip, el('details', {}, el('summary', { textContent: 'Table' }), tb));
+  mapOf(p).then(({ start, tmap, Board, TILE }) => {
+    const s = svg('svg', { class: 'heat-map', role: 'img', 'aria-label': `Map with ${caps.length} properties shaded by owner changes over all games` });
+    wrap.append(s);
+    const b = new Board(s, tmap, { weatherBadge: false, weatherMotion: false });
+    const order = (start.players || []).slice().sort((a, c) => (a.order ?? 0) - (c.order ?? 0)).map((x) => x.id);
+    b.draw({ ...start, units: {}, weather: 'C' }, { order });
+    b.destroy();   // a picture: no cursor or clicks of its own
+    const g = svg('g', { class: 'heat-layer' });
+    g.append(svg('rect', { x: 0, y: 0, width: start.width * TILE, height: start.height * TILE, class: 'heat-veil' }));
+    let picked = null;
+    const show = (c, sq, e) => {
+      if (picked) picked.classList.remove('on');
+      picked = sq; sq?.classList.add('on');
+      if (!c) { tip.hidden = true; return; }
+      tip.textContent = label(c); tip.hidden = false;
+      const bx = card.getBoundingClientRect(), r = sq.getBoundingClientRect();
+      const x = e?.clientX ?? r.left + r.width / 2, y = e?.clientY ?? r.top;
+      tip.style.left = `${Math.max(4, Math.min(x - bx.left + 12, bx.width - tip.offsetWidth - 4))}px`;
+      tip.style.top = `${y - bx.top + 14}px`;
+    };
+    for (const c of caps.slice().reverse()) {   // the darkest last, on top
+      const fill = heatColor(max <= 1 ? 1 : (c.captures - 1) / (max - 1) * 0.9999);
+      const sq = svg('rect', { x: c.x * TILE + 3, y: c.y * TILE + 3, width: TILE - 6, height: TILE - 6, rx: 6, fill, stroke: HEAT[HEAT.length - 1], class: 'heat-sq', tabindex: 0 });
+      const t = svg('title'); t.textContent = label(c); sq.append(t);
+      sq.addEventListener('pointerenter', (e) => show(c, sq, e));
+      sq.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse') show(c, sq, e); });
+      sq.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') show(null, null); });
+      sq.addEventListener('click', (e) => show(c, sq, e));
+      sq.addEventListener('focus', () => show(c, sq));
+      sq.addEventListener('blur', () => show(null, null));
+      g.append(sq);
+    }
+    s.append(g);
+  }).catch(() => { wrap.remove(); card.querySelector('details').open = true; });
+  return card;
+}
+
 function stat(k, v, s) { return el('div', { className: 'stat' }, el('div', { className: 'k', textContent: k }), el('div', { className: 'v', textContent: v }), s ? el('div', { className: 's', textContent: s }) : null); }
 
 function render(p) {
@@ -239,12 +316,8 @@ function render(p) {
     parts.push(el('div', { className: 'charts', style: 'margin-top:12px' },
       lineChart('Income (average)', ds, [r.series.income['1'], r.series.income['2']], num, names),
       lineChart('Properties (average)', ds, [r.series.properties['1'], r.series.properties['2']], (v) => (Math.round(v * 10) / 10).toString(), names)));
-    if (r.contested?.length) {
-      const tb = el('table', { className: 't' }, el('tr', {}, el('th', { textContent: 'Property' }), el('th', { textContent: 'Tile (x, y)' }), el('th', { textContent: 'Captures' })));
-      for (const c of r.contested) tb.append(el('tr', {}, el('td', { textContent: c.terrain }), el('td', { textContent: `${c.x}, ${c.y}` }), el('td', { textContent: c.captures })));
-      parts.push(el('div', { className: 'card' }, el('h3', { textContent: 'Most contested properties', style: 'margin:0 0 6px;font-size:1rem' }),
-        el('p', { className: 'muted', style: 'margin:0 0 6px', textContent: 'Changes of owner over all games.' }), tb));
-    }
+    const caps = r.captured ?? r.contested;
+    if (caps?.length) parts.push(heatCard(p, caps));
   }
   const games = el('table', { className: 't' }, el('tr', {}, el('th', { textContent: 'Game' }), el('th', { textContent: 'Status' }), el('th', { textContent: 'Day' }), el('th', { 'aria-label': 'Replay' })));
   for (const s of p.slots) {

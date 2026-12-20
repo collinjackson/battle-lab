@@ -67,6 +67,7 @@ def test_stats_and_report():
     r = pt.report(rec, {4: "Neutral City"})
     assert r["wins"] == {"1": 1, "2": 0, "draw": 1} and r["first_player_rate"] == 0.5 and r["avg_day"] == 4.0
     assert r["contested"][0] == {"x": 1, "y": 0, "captures": 6, "terrain": "Neutral City"}
+    assert r["captured"] == r["contested"]
     assert r["series"]["days"] == [1, 2, 3] and r["series"]["income"]["1"] == [1000, 2000, 2000]
 
 
