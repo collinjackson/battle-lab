@@ -57,6 +57,7 @@ CO_TIERS = {
     "T4": ["Adder", _F, "Grimm", "Jake", "Jess", "Jugger", "Koal", "Sonja"],
 }
 MAP_PAGE = "https://awbw.amarriner.com/prevmaps.php?maps_id={mid}"
+INVITE_PAGE = "https://awbw.amarriner.com/gameswait.php?games_id={gid}&password={pw}"
 GAME_PAGE = "https://awbw.amarriner.com/game.php?games_id={gid}"
 
 
@@ -370,6 +371,9 @@ class Tournaments:
         players = [p for p in everyone if p["name"] in in_play] + [
             {"name": n, "maybe": False, "tbd": False, "playing": True} for n in sorted(in_play - known)]
         games = []
+        # Collin, 2026-12-20: the page's invite link carries the game's password (AWBW's own invite link
+        # does), so anyone with the unlisted page can join. Only for games that exist on AWBW.
+        pw = (self.passwords(slug) or {}) if any((st.get(g["key"]) or {}).get("awbw") for g in sched) else {}
         for g in sched:
             s = st.get(g["key"]) or {}
             g = {**g, "status": "unset", "creator": s.get("creator") or g["first"]}
@@ -381,6 +385,8 @@ class Tournaments:
                 g.update({"awbw": gid, "awbw_url": GAME_PAGE.format(gid=gid), "replay_url": f"/spectate?awbw={gid}",
                           "status": s.get("status") or "pending", "day": s.get("day"), "days": s.get("days"),
                           "checked": s.get("checked"), "awbw_players": s.get("awbw_players")})
+                if pw.get(g["key"]):
+                    g["invite_url"] = INVITE_PAGE.format(gid=gid, pw=pw[g["key"]])
             seated = [p["name"] for p in s.get("awbw_players") or [] if p.get("name")]
             if seated:   # AWBW seats players as they join: the first seat is who really moves first
                 hit = [p for p in g["players"] if norm(p) == norm(seated[0])]

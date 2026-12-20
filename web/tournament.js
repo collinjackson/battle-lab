@@ -215,7 +215,7 @@ function dressDialog(root) {
 
 function dialogHtml(d, g) {
   const st = status(g), [a, b] = pair(g), cos = allowed(d, g), rules = mapRules(d, g);
-  const join = g.awbw && g.status === 'not_started' ? ext(`https://awbw.amarriner.com/gameswait.php?games_id=${g.awbw}`, 'Game invite') : '';
+  const join = g.awbw && g.status === 'not_started' ? ext(g.invite_url || `https://awbw.amarriner.com/gameswait.php?games_id=${g.awbw}`, 'Game invite') : '';
   const links = g.awbw ? `<div class="acts">${join || ext(g.awbw_url, 'Open on AWBW')}${g.status === 'not_started' ? '' : `<a class="btn" href="${esc(g.replay_url)}">Watch on Battle Lab</a>`}</div>` : '';
   return `<div class="dhead"><span class="tier${g.fill ? ' fill' : ''}">${esc(g.tier)}</span><h3 id="gd-title">${esc(a)} vs ${esc(b)}</h3>
       <button type="button" class="x" data-close aria-label="Close">×</button></div>

@@ -222,7 +222,10 @@ def test_with_the_real_tournaments():
     status, _ = t.set_game("rr", {"players": g["players"], "winner": g["players"][1]})
     asyncio.run(f.once())
     assert [x["type"] for x in sent[-2:]] == ["game_finished", "standings"] and sent[-2]["winner"] == g["players"][1]
-    assert all(e["password"] not in json.dumps(d) for d in [t.doc("rr")])
+    # The public doc carries the password only inside the game's invite link (Collin, 2026-12-20).
+    doc = t.doc("rr")
+    assert any(x.get("invite_url", "").endswith("&password=" + e["password"]) for x in doc["games"])
+    assert json.dumps(doc).count(e["password"]) == 1
 
 
 def test_no_ready_while_awbw_has_no_such_game():
