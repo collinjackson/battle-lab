@@ -185,10 +185,11 @@ async function bots(me) {
     // Two different outside bots can't meet yet: with one picked on the other seat, the rest are off.
     const outside = list.map((b) => {
       const w = why(b) || (other && list.some((x) => x.name === other) && other !== b.name ? 'one outside bot a set' : '');
-      return el('option', { value: b.name, disabled: !!w, textContent: `${b.awbw || b.name} by ${b.author}${w ? ` (${w})` : ''}` });
+      return el('option', { value: b.name, disabled: !!w, textContent: `${b.awbw || b.name}${w ? ` (${w})` : ''}` });
     });
     const soon = SOON.filter((n) => !list.some((b) => b.awbw === n)).map((n) => el('option', { value: `soon:${n}`, disabled: true, textContent: `${n} (coming soon)` }));
-    return [...house, el('optgroup', { label: 'Outside bots' }, ...outside, ...soon)];
+    // One list, no house/outside split (every bot is hosted here); JuggerMaster_BOT first for now.
+    return [...outside, ...house, ...soon];
   };
   let shown = false;   // the first draw takes the default, not the page's placeholder option
   const usable = (v) => HOUSE.some((b) => b.id === v && !whyHouse(b)) || list.some((b) => b.name === v && !why(b));
@@ -202,7 +203,7 @@ async function bots(me) {
     const note = (v) => {
       const h = HOUSE.find((x) => x.id === v), b = list.find((x) => x.name === v);
       return h ? []
-        : b ? [`${b.awbw || b.name} by ${b.author} · ${num(b.games)} playtest game${b.games === 1 ? '' : 's'}`,
+        : b ? [`${b.awbw || b.name} · ${num(b.games)} playtest game${b.games === 1 ? '' : 's'}`,
           b.link ? ' · ' : '', b.link ? el('a', { href: b.link, target: '_blank', rel: 'noopener', textContent: 'about ↗' }) : ''] : [];
     };
     const [a, b] = pickedBots();
