@@ -3,7 +3,7 @@
 Someone signed in with Twitch pastes an AWBW map link. The relay takes the map from its store
 (awbw/maps/ID.json, AWBW's map_info, kept once fetched: the same copy the replay page keeps), or
 fetches it from AWBW once, politely (the replay fetcher's pacer), then checks it with libaw
-(`awbw-replay --map-check`): two armies, each with an HQ or units, at most MAX_SIDE tiles a side and
+(`awbw-replay --map-check`): two armies, each with an HQ, a Lab or units, at most MAX_SIDE tiles a side and
 MAX_AREA in all, and only terrain and units the engine knows. Then the playtest waits in a queue.
 
 A playtest is GAMES games (2, 4, 6 or 8; 4 unless picked) of the same bot on both sides, the same CO for each seat (Andy
@@ -137,8 +137,8 @@ def policy(check):
     if len(armies) != 2:
         return f"This map has {len(armies)} armies: playtests are 1 vs 1 for now."
     for a in armies:
-        if not a.get("hq") and not a.get("units"):
-            return f"{a.get('country') or a.get('code')} has no HQ and no units."
+        if not a.get("hq") and not a.get("labs") and not a.get("units"):
+            return f"{a.get('country') or a.get('code')} has no HQ, no Lab and no units."
     return None
 
 

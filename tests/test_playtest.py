@@ -55,6 +55,9 @@ def test_policy():
     assert "up to" in pt.policy({**CHECK, "width": 50})
     no_hq = {**CHECK, "armies": [CHECK["armies"][0], {**CHECK["armies"][1], "hq": 0, "units": 0}]}
     assert "no HQ" in pt.policy(no_hq)
+    # Lab maps: no HQ and no predeployed units, but Labs (AWBW maps 161635, 58631)
+    lab_only = {**CHECK, "armies": [CHECK["armies"][0], {**CHECK["armies"][1], "hq": 0, "units": 0, "labs": 2}]}
+    assert pt.policy(lab_only) is None
 
 
 def test_stats_and_report():
