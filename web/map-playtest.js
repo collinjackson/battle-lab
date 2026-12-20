@@ -561,7 +561,7 @@ function render(p) {
       el('td', { textContent: s.seeds ? String(s.seeds.luck) : '' }), el('td', { textContent: s.seeds ? String(s.seeds.bot) : '' }), el('td', { className: 'go' }, link)));
   }
   // The games' heading; a run with seeds gets "Rerun with these seeds" at its right, next to the seed columns.
-  const head = el('div', { style: 'display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 6px' }, el('h3', { textContent: 'Games', style: 'margin:0;font-size:1rem' }));
+  const gamesHead = el('div', { style: 'display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 6px' }, el('h3', { textContent: 'Games', style: 'margin:0;font-size:1rem' }));
   if ((p.status === 'done' || p.status === 'failed') && !p.arena && p.slots.some((s) => s.seeds)) {
     // The same map, rules, bots and every game's seeds: the games replay move for move.
     const btn = el('button', { className: 'btn', type: 'button', textContent: 'Rerun with these seeds', style: 'font-size:.8rem;padding:4px 10px' });
@@ -572,9 +572,9 @@ function render(p) {
       if (ok && d.id) { location.href = `/maps/playtest?id=${d.id}&new=1`; return; }
       err.textContent = `${d?.error || 'Something went wrong. Try again.'} `; btn.disabled = false;
     };
-    head.append(el('span', {}, err, btn));
+    gamesHead.append(el('span', {}, err, btn));
   }
-  parts.splice(gamesAt, 0, el('div', { className: 'card', style: 'margin-top:12px' }, head, games));
+  parts.splice(gamesAt, 0, el('div', { className: 'card', style: 'margin-top:12px' }, gamesHead, games));
   parts.push(el('p', { className: 'muted pt-foot' }, el('a', { href: '/maps/playtest', textContent: 'Playtest another map' })));
   out.replaceChildren(...parts);
 }
