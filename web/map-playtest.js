@@ -203,7 +203,9 @@ async function bots(me) {
 const DEFAULT_BANS = ['Stealth', 'Black Bomb'];
 function units(me) {
   const all = me.units ?? [], bans = me.default_bans ?? DEFAULT_BANS, lab = me.default_lab ?? [];
-  const box = (name, u, on) => el('label', { className: 'opt' }, el('input', { type: 'checkbox', name, value: u, checked: on }), el('span', { textContent: u }));
+  // Each unit's AWBW sprite beside its name (AWBW's art, loaded at view time; hidden if it doesn't load).
+  const icon = (u) => { const i = el('img', { className: 'u-icon', alt: '', width: 16, height: 16, src: `https://awbw.amarriner.com/terrain/aw2/os${u.toLowerCase().replace(/\s+/g, '')}.gif` }); i.onerror = () => i.remove(); return i; };
+  const box = (name, u, on) => el('label', { className: 'opt' }, el('input', { type: 'checkbox', name, value: u, checked: on }), icon(u), el('span', { textContent: u }));
   $('bans').replaceChildren(...all.map((u) => box('ban', u, bans.includes(u))));
   $('labs').replaceChildren(...all.map((u) => box('lab', u, lab.includes(u))));
   const sum = () => {
