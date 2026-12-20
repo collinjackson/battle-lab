@@ -8,9 +8,11 @@ is sent and nothing is recorded.
 
 Events (each has v, id, type, slug, tournament, page, at):
 
-  schedule        games: [{key, players, tier, map, first}]   when announcing starts, and again if
+  schedule        games: [{key, players, tier, map}]   when announcing starts, and again if
                   the schedule changes before it's locked (updated: true)
-  game_ready      a game got its AWBW id: key, players, first, tier, cos ({tier: [CO]}), map, rules, awbw_id,
+  game_ready      a game got its AWBW id: key, players, first (who took AWBW's first seat, when
+                  known; null while either seat is open), tier, cos ({tier: [CO]}; empty lists when the
+                  definition names no COs), tier_list, map, rules, awbw_id,
                   join_url, watch_url, and password (secret: for the two players' DMs only)
   game_finished   key, players, winner (or null and draw: true), days, replay_url, awbw_url
   standings       rows: [{rank, name, wins, losses, draws, left}], after each result
@@ -133,8 +135,8 @@ class Feed:
             out.append(e)
 
         games = doc.get("games") or []
-        sched = [{"key": g["key"], "players": list(g["players"]), "tier": g.get("tier"), "map": _map(g.get("map")),
-                  "first": g.get("first")} for g in games if g.get("status") != "cancelled"]
+        sched = [{"key": g["key"], "players": list(g["players"]), "tier": g.get("tier"), "map": _map(g.get("map"))}
+                 for g in games if g.get("status") != "cancelled"]
         sh = _h(sched)
         if st.get("schedule") != sh:
             ev("schedule", sh, games=sched, updated=bool(st.get("schedule")))
@@ -152,8 +154,9 @@ class Feed:
                 if pw is None:
                     pw = self.t.passwords(slug) if hasattr(self.t, "passwords") else {}
                 gid = int(g["awbw"])
-                ev("game_ready", f"{g['key']}:{gid}", key=g["key"], players=list(g["players"]), first=g.get("first"),
-                   tier=g.get("tier"), cos=allowed_cos(g.get("tier"), doc.get("co_tiers")), map=_map(g.get("map")),
+                ev("game_ready", f"{g['key']}:{gid}", key=g["key"], players=list(g["players"]), first=g.get("actual_first"),
+                   tier=g.get("tier"), cos=allowed_cos(g.get("tier"), doc.get("co_tiers")),
+                   tier_list=doc.get("tier_list") or "standard", map=_map(g.get("map")),
                    rules=doc.get("rules") or {}, awbw_id=gid, join_url=g.get("awbw_url"),
                    watch_url=_abs(g.get("replay_url")), password=pw.get(g["key"]))
                 seen["ready"] = g["awbw"]

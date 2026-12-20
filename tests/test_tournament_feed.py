@@ -99,8 +99,7 @@ def test_full_lifecycle():
     run(f)
     assert [e["type"] for e in sent] == ["schedule"]
     assert sent[0]["games"][0] == {"key": "ann|bo", "players": ["ann", "bo"], "tier": "T2",
-                                   "map": {"name": "Some Map", "url": "https://awbw.amarriner.com/prevmaps.php?maps_id=5"},
-                                   "first": "ann"}
+                                   "map": {"name": "Some Map", "url": "https://awbw.amarriner.com/prevmaps.php?maps_id=5"}}
     assert t.viewed == {}                 # the feed's look isn't a page view
     run(f)
     assert len(sent) == 1                 # nothing new, nothing sent
@@ -110,7 +109,7 @@ def test_full_lifecycle():
     e = sent[-1]
     assert e["type"] == "game_ready" and e["awbw_id"] == 1234567 and e["password"] == "pw-secret-1"
     assert e["join_url"].endswith("games_id=1234567") and e["watch_url"] == "https://battlelab.tv/spectate?awbw=1234567"
-    assert e["cos"] == {"T2": ["B2", "C2"], "T3": ["D3"], "T4": ["E4"]} and e["first"] == "ann" and e["rules"]["funds"] == 2000
+    assert e["cos"] == {"T2": ["B2", "C2"], "T3": ["D3"], "T4": ["E4"]} and e["first"] is None and e["tier_list"] == "standard" and e["rules"]["funds"] == 2000
     assert e["id"] == "winter:game_ready:ann|bo:1234567"
 
     t.finish("ann|bo", "ann", 11)
