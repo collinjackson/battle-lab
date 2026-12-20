@@ -319,31 +319,37 @@ function render(p) {
       ` · ${p.map?.width}x${p.map?.height} · ${p.games} games · ${p.cos?.[0]} (${names[0]}) vs ${p.cos?.[1]} (${names[1]}) · ${rulesText(p.rules)} · requested by ${p.by ?? 'someone'} · ${when(p.created)}`),
     caveatBox(el('div', { className: 'caveat' }, p.caveat)));
   const done = p.slots.filter((s) => s.state === 'done').length;
-  const st = el('div', { className: 'card status' });
-  if (p.status === 'queued') st.append(el('span', { className: 'pill', textContent: 'Queued' }), p.queue_place ? `Number ${p.queue_place} in line.` : '');
-  else if (p.status === 'running') { st.classList.add('provisional'); st.append(el('span', { className: 'pill running', textContent: 'Playing' }), `${done} of ${p.games} games done${done ? '; the numbers below will change as the rest finish' : ''}.`); }
-  else if (p.status === 'done') st.append(el('span', { className: 'pill', textContent: 'Finished' }), `${done} of ${p.games} games${p.finished ? `, ${when(p.finished)}` : ''}.`);
-  else if (p.status === 'cancelled') st.append(el('span', { className: 'pill', textContent: 'Cancelled' }), `${done} of ${p.games} games played.`);
-  else st.append(el('span', { className: 'pill', textContent: 'Failed' }), p.error || 'The games couldn’t be played.');
+  // Status: the first card in the row of headline numbers.
   const vis = p.visibility || 'public';
-  st.append(el('span', { className: 'pill', textContent: vis[0].toUpperCase() + vis.slice(1),
-    title: { public: 'Listed; may be shown on stream', unlisted: 'Anyone with the link', private: 'Only the requester' }[vis] }));
-  if (p.feature?.state === 'live') st.append(el('span', { className: 'pill live', textContent: 'Live' }), el('a', { className: 'btn', href: '/arena', textContent: 'Watch in the Arena' }));
-  if (p.error && p.status === 'done') st.append(el('span', { className: 'err', textContent: p.error }));
-  const parts = [head, st];
-  if (q.get('new')) parts.splice(1, 0, el('p', { className: 'note' }, 'Find it later under ', el('a', { href: '/maps/playtest', textContent: 'Your playtests' }), '.'));
+  const visText = { public: 'Public', unlisted: 'Unlisted', private: 'Private' }[vis] || vis;
+  const [sv, ss] = p.status === 'queued' ? ['Queued', p.queue_place ? `number ${p.queue_place} in line` : '']
+    : p.status === 'running' ? ['Playing', `${done} of ${p.games} games done`]
+    : p.status === 'done' ? ['Finished', `${done} of ${p.games} games${p.finished ? ` · ${when(p.finished)}` : ''}`]
+    : p.status === 'cancelled' ? ['Cancelled', `${done} of ${p.games} games played`]
+    : ['Failed', p.error || 'The games couldn’t be played'];
+  const statusStat = el('div', { className: `stat status-stat${p.status === 'running' ? ' running' : ''}` },
+    el('div', { className: 'k', textContent: 'Status' }),
+    el('div', { className: 'v' }, p.status === 'running' ? el('span', { className: 'dot-live' }) : null, sv),
+    el('div', { className: 's', textContent: [ss, visText].filter(Boolean).join(' · '), title: { public: 'Listed; may be shown on stream', unlisted: 'Anyone with the link', private: 'Only the requester' }[vis] || '' }));
+  const extra = [];
+  if (p.feature?.state === 'live') extra.push(el('p', { className: 'note' }, el('span', { className: 'pill live', textContent: 'Live' }), ' ', el('a', { className: 'btn', href: '/arena', textContent: 'Watch in the Arena' })));
+  if (p.error && p.status === 'done') extra.push(el('p', { className: 'err', textContent: p.error }));
+  const parts = [head];
+  if (q.get('new')) parts.push(el('p', { className: 'note' }, 'Find it later under ', el('a', { href: '/maps/playtest', textContent: 'Your playtests' }), '.'));
   const r = p.report;
-  let gamesAt = parts.length;   // the Games card goes right under the headline numbers
+  const partial = p.status === 'running' || p.status === 'queued';
+  const row = el('div', { className: partial && r ? 'stats provisional-box' : 'stats' }, statusStat);
   if (r) {
     const w1 = r.wins['1'], w2 = r.wins['2'], dr = r.wins.draw;
-    const partial = p.status === 'running' || p.status === 'queued';
-    parts.push(el('div', { className: partial ? 'stats provisional-box' : 'stats' },
-      el('div', { className: 'stat' }, el('div', { className: 'k', textContent: 'Wins' }),
+    row.append(
+      el('div', { className: 'stat' }, el('div', { className: 'k', textContent: partial ? 'Wins so far' : 'Wins' }),
         el('div', { className: 'v wins' }, el('span', {}, seatBadge(p, 0), `${w1}`), el('span', { className: 'sep', textContent: '–' }), el('span', {}, seatBadge(p, 1), `${w2}`)),
         dr ? el('div', { className: 's', textContent: `${dr} drawn` }) : null),
-      stat('First player wins', pct(r.first_player_rate), `${r.first_player_wins} of ${r.games} games`),
-      stat('Average ending day', String(r.avg_day), `days: ${r.days.join(', ')}`),
-      stat('Rules', (p.rules?.funds ?? 1000) === 1000 ? 'Standard' : 'High Funds', `${num(p.rules?.funds ?? 1000)} per property · ${p.rules?.fog ? 'fog' : 'no fog'}${unitsText(p.rules) ? ` · ${unitsText(p.rules)}` : ''}`)));
+      stat('Average ending day', String(r.avg_day), `days: ${r.days.join(', ')}`));
+  }
+  parts.push(row, ...extra);
+  let gamesAt = parts.length;   // the Games card goes right under the headline numbers
+  if (r) {
     gamesAt = parts.length;
     const ds = r.series.days;
     parts.push(el('div', { className: 'charts', style: 'margin-top:12px' },

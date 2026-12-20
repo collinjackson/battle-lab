@@ -71,8 +71,10 @@
   :root { --seat1: #d0612a; --seat2: #2e6bd1; }
   :root[data-theme=dark] { --seat1: #e07a3a; --seat2: #5b8ff0; }
   .status.provisional { background: color-mix(in srgb, #f2c94c 18%, var(--panel, transparent)); }
-  .provisional-box { opacity: .75; }
-  .provisional-box > * { border-style: dashed !important; }
+  .provisional-box > :not(.status-stat) { opacity: .75; }
+  .status-stat.running { background: color-mix(in srgb, #f2c94c 18%, transparent); }
+  .status-stat .v { display: flex; align-items: center; gap: 8px; }
+  .provisional-box > :not(.status-stat) { border-style: dashed !important; }
   .dot-live { width: 10px; height: 10px; border-radius: 50%; background: #e0705f; flex: none; animation: pt-pulse 1.4s ease-in-out infinite; }
   .pill.running::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: #e0705f; animation: pt-pulse 1.4s ease-in-out infinite; }
   .heat-card { position: relative; overflow: visible; }
