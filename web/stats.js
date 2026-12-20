@@ -719,7 +719,7 @@ C.validity = S => {
   };
 };
 
-const ORDER = ['first', 'monthly', 'co_tiers', 'strength', 'matchups', 'days', 'maps', 'formats', 'tiers', 'validity'];
+const ORDER = ['first', 'monthly', 'co_tiers', 'strength', 'matchups', 'days', 'maps', 'formats', 'tiers'];   // validity: held back for now (code and CSV kept)
 
 function mount(parent, S, id, W, H, fs) {
   const c = C[id](S);
