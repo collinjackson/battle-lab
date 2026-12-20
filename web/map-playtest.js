@@ -60,7 +60,8 @@ async function requestPage() {
     // The account sits in the header, beside sound and settings: the name, and a small Sign out.
     const out = el('button', { className: 'acct-out', type: 'button', textContent: 'Sign out' });
     out.onclick = async () => { await fetch('/auth/logout', { method: 'POST', credentials: 'same-origin' }); location.reload(); };
-    document.querySelector('header .controls')?.prepend(el('span', { className: 'acct', title: `Signed in with Twitch as ${me.user.login}` }, el('span', { className: 'acct-name', textContent: me.user.login }), out));
+    document.querySelector('header .controls')?.prepend(el('span', { className: 'acct', title: `Signed in with Twitch as ${me.user.login}` }, el('span', { className: 'acct-name', textContent: me.user.login }),
+      ...(me.credits ? [el('span', { className: 'acct-credits', title: 'Playtest credits: 1 per game above 8 in a run', textContent: `${num(me.credits)} credits` })] : []), out));
     who.replaceChildren();
     who.hidden = true;
     $('left').textContent = `${me.left_today} of ${me.daily} left today · queue ${me.waiting}/${me.cap}${me.credits ? ` · ${me.credits} credits` : ''}`;
