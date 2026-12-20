@@ -9,8 +9,6 @@ make_app(token, log) is what tests/test_playtest_bots.py runs. log, a list, gets
 """
 import sys
 
-from aiohttp import web
-
 
 def _items(v):
     return list(v.values()) if isinstance(v, dict) else list(v) if isinstance(v, list) else []
@@ -51,6 +49,7 @@ BASES = _bases()
 
 
 def make_app(token, log=None):
+    from aiohttp import web   # here, so --stdio needs only the standard library
     async def health(r):
         return web.json_response({"ok": True, "name": "act-stub"})
 
@@ -80,4 +79,5 @@ if __name__ == "__main__":
     if sys.argv[1:] == ["--stdio"]:
         stdio()
     else:
+        from aiohttp import web
         web.run_app(make_app(sys.argv[2]), host="127.0.0.1", port=int(sys.argv[1]))

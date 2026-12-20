@@ -625,6 +625,7 @@ class HostedRunner:
         """The next request for this bot's worker, or None after `wait` seconds."""
         c = self.conn(entry["name"])
         c.polled = time.time()
+        self.reg.health[entry["name"]] = (c.polled, True)   # the public list's "up"
         end = time.monotonic() + wait
         while True:
             left = end - time.monotonic()
