@@ -20,6 +20,12 @@
   form.req .row { display: flex; flex-wrap: wrap; gap: 12px; }
   form.req input, form.req select { font: inherit; padding: 7px 9px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg, transparent); color: inherit; min-height: 38px; }
   form.req input[name=map] { width: 100%; box-sizing: border-box; }
+  form.req fieldset.vis { border: 0; padding: 0; margin: 0; min-width: 0; display: grid; gap: 4px; }
+  form.req fieldset.vis legend { padding: 0; margin-bottom: 4px; font-size: .85rem; font-weight: 600; }
+  form.req label.opt { display: flex; align-items: center; gap: 8px; font-weight: normal; font-size: .9rem; cursor: pointer; padding: 3px 0; }
+  form.req label.opt input { flex: none; margin: 0; padding: 0; min-height: 0; width: 16px; height: 16px; }
+  form.req label.opt span { min-width: 0; }
+  form.req label.opt b { margin-right: 4px; }
   .btn { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 6px 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: inherit; font: inherit; font-weight: 600; text-decoration: none; cursor: pointer; }
   .btn.go { background: var(--accent, #3b6fd4); color: #fff; border-color: transparent; }
   .btn[disabled], fieldset[disabled] .btn { opacity: .5; cursor: not-allowed; }
@@ -73,15 +79,13 @@
           </div>
           <div class="row" style="margin-top:10px;align-items:flex-end">
             <label>Funds per property<select name="funds"><option value="1000" selected>1,000 (standard)</option><option value="2000">2,000 (High Funds)</option><option value="3000">3,000 (High Funds)</option><option value="5000">5,000 (High Funds)</option><option value="9000">9,000 (High Funds)</option></select></label>
-            <label class="check" style="display:flex;gap:8px;align-items:center;font-weight:normal;padding-bottom:6px">
-              <input type="checkbox" name="fog"><span>Fog of war (each bot sees only what its units see; replays show everything)</span>
-            </label>
+            <label class="opt" style="padding-bottom:10px"><input type="checkbox" name="fog"><span><b>Fog of war</b><span class="muted">each bot sees only what its units see; replays show everything</span></span></label>
           </div>
-          <fieldset class="vis" style="border:0;padding:0;margin:12px 0 0">
-            <legend style="padding:0;margin-bottom:4px">Visibility</legend>
-            <label class="check" style="display:flex;gap:8px;align-items:flex-start;font-weight:normal"><input type="radio" name="visibility" value="public" checked style="margin-top:3px"><span><b>Public</b>: may be featured on stream; listed.</span></label>
-            <label class="check" style="display:flex;gap:8px;align-items:flex-start;font-weight:normal"><input type="radio" name="visibility" value="unlisted" style="margin-top:3px"><span><b>Unlisted</b>: not featured or listed; anyone with the link can view.</span></label>
-            <label class="check" style="display:flex;gap:8px;align-items:flex-start;font-weight:normal"><input type="radio" name="visibility" value="private" style="margin-top:3px"><span><b>Private</b>: only you, signed in, can view.</span></label>
+          <fieldset class="vis">
+            <legend>Visibility</legend>
+            <label class="opt"><input type="radio" name="visibility" value="public" checked><span><b>Public</b><span class="muted">may be featured on stream; listed</span></span></label>
+            <label class="opt"><input type="radio" name="visibility" value="unlisted"><span><b>Unlisted</b><span class="muted">not featured or listed; anyone with the link can view</span></span></label>
+            <label class="opt"><input type="radio" name="visibility" value="private"><span><b>Private</b><span class="muted">only you, signed in, can view</span></span></label>
           </fieldset>
           <div class="row" style="margin-top:12px;align-items:center">
             <button class="btn go" type="submit" id="go">Start playtest</button>
