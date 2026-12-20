@@ -49,7 +49,11 @@
   .stat { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
   .stat .k { font-size: .75rem; color: var(--muted); text-transform: uppercase; letter-spacing: .4px; }
   .stat .v { font-size: 1.6rem; font-weight: 700; font-variant-numeric: tabular-nums; }
-  .stat .v.wins { font-size: 1.15rem; line-height: 1.35; }
+  .stat .v.wins { display: flex; align-items: center; gap: 10px; }
+  .stat .v.wins > span { display: inline-flex; align-items: center; gap: 6px; }
+  .stat .v.wins .sep { color: var(--muted); font-weight: 500; }
+  .seat-inf { image-rendering: pixelated; width: 28px; height: 28px; }
+  .seat-dot { display: inline-block; width: 14px; height: 14px; border-radius: 50%; }
   .stat .s { font-size: .8rem; color: var(--muted); }
   .charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr)); gap: 12px; }
   .chart { position: relative; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }

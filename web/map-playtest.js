@@ -133,13 +133,24 @@ const rulesText = (r) => {
   return `${funds === 1000 ? 'Standard funds' : `High Funds ${num(funds)}`} · ${fog ? 'fog' : 'no fog'}${u ? ` · ${u}` : ''}`;
 };
 const seatName = (p, i) => p.map?.armies?.[i]?.country || `Seat ${i + 1}`;
+// AWBW's army colors (as lab.js's ARMY): each seat's lines and marks wear its country's color.
+const ARMY = { os: '#e8582c', bm: '#3a73e0', ge: '#38a84a', yc: '#d9b21c', bh: '#7a5aa6', rf: '#c02f32', gs: '#7f8996', bd: '#a5794a',
+  ab: '#f09a3a', js: '#5fbf7a', ci: '#3f93c6', pc: '#e06fb2', tg: '#33b9ad', pl: '#8d52d6', ar: '#9cc93a', wn: '#e4e6ee', aa: '#4b9be6' };
+function seatColors(p) {
+  for (const i of [0, 1]) { const c = ARMY[p.map?.armies?.[i]?.code]; if (c) document.documentElement.style.setProperty(`--seat${i + 1}`, c); }
+}
+/** A seat's badge: its country's Infantry (AWBW's image, loaded from AWBW when shown), else a color dot. */
+function seatBadge(p, i) {
+  const code = p.map?.armies?.[i]?.code, name = seatName(p, i);
+  if (!code) return el('i', { className: 'seat-dot', title: name, style: `background:var(--seat${i + 1})` });
+  const img = el('img', { className: 'seat-inf', src: `https://awbw.amarriner.com/terrain/aw2/${code}infantry.gif`, alt: name, title: name, width: 24, height: 24 });
+  img.onerror = () => img.replaceWith(el('i', { className: 'seat-dot', title: name, style: `background:var(--seat${i + 1})` }));
+  return img;
+}
 
 function lineChart(title, days, series, fmt, names) {
   const W = 400, H = 190, L = 44, R = 14, T = 10, B = 26;
   const box = el('div', { className: 'chart' }, el('h4', { textContent: title }));
-  const legend = el('div', { className: 'legend' });
-  names.forEach((n, i) => legend.append(el('span', {}, Object.assign(el('i'), { style: `background:var(--seat${i + 1})` }), n)));
-  box.append(legend);
   const all = series.flat().filter((v) => v != null);
   // A round top and step for the axis: 1, 2 or 5 times a power of ten, four or five steps.
   const raw = Math.max(1, ...all) / 4, mag = 10 ** Math.floor(Math.log10(raw));
@@ -191,6 +202,7 @@ function render(p) {
   const out = $('result');
   out.hidden = false;
   const names = [seatName(p, 0), seatName(p, 1)];
+  seatColors(p);
   document.title = `${p.map?.name ?? 'Map'} playtest · Battle Lab`;
   const head = el('div', {},
     el('h2', { textContent: `${p.map?.name ?? 'Map'} playtest` }),
@@ -218,7 +230,7 @@ function render(p) {
     const partial = p.status === 'running' || p.status === 'queued';
     parts.push(el('div', { className: partial ? 'stats provisional-box' : 'stats' },
       el('div', { className: 'stat' }, el('div', { className: 'k', textContent: 'Wins' }),
-        el('div', { className: 'v wins' }, el('div', { textContent: `${names[0]}: ${w1}` }), el('div', { textContent: `${names[1]}: ${w2}` })),
+        el('div', { className: 'v wins' }, el('span', {}, seatBadge(p, 0), `${w1}`), el('span', { className: 'sep', textContent: '–' }), el('span', {}, seatBadge(p, 1), `${w2}`)),
         dr ? el('div', { className: 's', textContent: `${dr} drawn` }) : null),
       stat('First player wins', pct(r.first_player_rate), `${r.first_player_wins} of ${r.games} games`),
       stat('Average ending day', String(r.avg_day), `days: ${r.days.join(', ')}`),
