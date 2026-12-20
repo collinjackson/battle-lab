@@ -71,6 +71,10 @@
             <label>Second player's CO<select name="co2"></select></label>
             <label>Games<select name="games"><option value="4">4</option><option value="2">2</option></select></label>
           </div>
+          <label class="check" style="display:flex;gap:8px;align-items:flex-start;margin-top:12px;font-weight:normal">
+            <input type="checkbox" name="feature" checked style="margin-top:3px">
+            <span>Game 1 may be shown live in the Arena and on the Battle Lab Twitch stream. Untick to keep it off the stream. Results and replays are public either way.</span>
+          </label>
           <div class="row" style="margin-top:12px;align-items:center">
             <button class="btn go" type="submit" id="go">Start playtest</button>
             <span id="left" class="muted"></span>

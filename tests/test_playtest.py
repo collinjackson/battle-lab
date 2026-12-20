@@ -166,3 +166,16 @@ def test_twitch_start_redirects_with_fixed_callback(tmp_path, monkeypatch):
             bad = await c.get("/auth/twitch/callback?code=x&state=nope", allow_redirects=False)
             assert bad.status == 302 and bad.headers["Location"] == "/maps/playtest?signin=failed"
     asyncio.run(go())
+
+
+def test_opt_out_keeps_game_one_off_the_stream(tmp_path):
+    async def go():
+        p, t = make(tmp_path)
+        rec, err = await p.create({"id": "7", "login": "mapper"}, "ip7", {"map": "7", "games": 2, "feature": False})
+        assert err is None and p.get(rec["id"])["feature"]["state"] == "off"
+        assert await p.claim("stream", game=5) is None            # the stream never gets it
+        a = await p.claim("offline")
+        b = await p.claim("offline")
+        assert sorted([a["n"], b["n"]]) == [0, 1] and not a["featured"] and not b["featured"]
+        assert p.public(p.get(rec["id"]))["feature"]["state"] == "off"
+    asyncio.run(go())

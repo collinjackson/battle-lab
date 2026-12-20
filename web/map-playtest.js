@@ -48,7 +48,7 @@ async function requestPage() {
     const f = new FormData(e.target);
     $('formerr').textContent = ''; $('go').disabled = true; $('go').textContent = 'Checking the map…';
     const { ok, d } = await getJSON(`${API}/new`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ map: f.get('map'), cos: [f.get('co1'), f.get('co2')], games: Number(f.get('games')) }) });
+      body: JSON.stringify({ map: f.get('map'), cos: [f.get('co1'), f.get('co2')], games: Number(f.get('games')), feature: f.get('feature') === 'on' }) });
     if (ok && d.id) { location.href = `/maps/playtest?id=${d.id}`; return; }
     $('formerr').textContent = d.error || 'Something went wrong. Try again.';
     $('go').disabled = false; $('go').textContent = 'Start playtest';
@@ -129,6 +129,7 @@ function render(p) {
   else if (p.status === 'done') st.append(el('span', { className: 'pill', textContent: 'Finished' }), `${done} of ${p.games} games played${p.finished ? `, finished ${when(p.finished)}` : ''}.`);
   else st.append(el('span', { className: 'pill', textContent: 'Failed' }), p.error || 'The games couldn’t be played.');
   if (p.feature?.state === 'live') st.append(el('span', { className: 'pill live', textContent: 'Live' }), el('a', { className: 'btn', href: '/arena', textContent: 'Watch game 1 live in the Arena' }));
+  else if (p.feature?.state === 'off' && p.status !== 'done') st.append(el('span', { className: 'muted', textContent: 'Kept off the stream at the requester’s choice.' }));
   else if (p.feature?.state === 'waiting' && p.status !== 'done') st.append(el('span', { className: 'muted', textContent: 'Game 1 may be shown live in the Arena if the stream has room.' }));
   if (p.error && p.status === 'done') st.append(el('span', { className: 'err', textContent: p.error }));
   const parts = [head, st];

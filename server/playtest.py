@@ -26,7 +26,8 @@ Public, no sign-in:
   GET /playtest/api/p/ID/game/N.json  game N's replay (a libaw game storyboard, gzipped)
 Signed in (the session cookie, server/twitch_session.py):
   GET  /playtest/api/me             {"signin_ready", "user", "left_today", "waiting", "cap"}
-  POST /playtest/api/new            {"map": link or id, "cos": [co, co], "games": 2|4} -> {"id"}
+  POST /playtest/api/new            {"map": link or id, "cos": [co, co], "games": 2|4, "feature": bool} -> {"id"}
+                                    "feature": false opts out of the stream (feature state "off")
 
 Limits: DAILY per Twitch account a UTC day, IP_DAILY per address (a backstop), and at most
 QUEUE_CAP playtests waiting to start. Records: playtest/p/ID.json, replays playtest/g/ID-N.json.gz,
@@ -294,6 +295,7 @@ class Playtests:
             cos = [cos, cos]
         if not (isinstance(cos, list) and len(cos) == 2 and all(c in self.cos for c in cos)):
             return None, (400, "Pick a CO for each side from the list.")
+        feature_ok = body.get("feature", True) is not False
         async with self.lock:
             lim = self._limits()
             if lim["user"].get(str(user["id"]), 0) >= DAILY:
@@ -324,7 +326,7 @@ class Playtests:
                            "armies": [{"code": a["code"], "country": a["country"]} for a in check["armies"]]},
                    "by": {"twitch_id": str(user["id"]), "login": str(user["login"])[:40]},
                    "slots": [{"n": n, "state": "pending", "by": None, "at": None, "tries": 0, "seed": secrets.randbelow(2**31)} for n in range(games)],
-                   "feature": {"state": "waiting", "game": None}, "started": None, "finished": None, "error": None, "report": None}
+                   "feature": {"state": "waiting" if feature_ok else "off", "game": None}, "started": None, "finished": None, "error": None, "report": None}
             self.recs[rec["id"]] = rec
             loop = asyncio.get_running_loop()
             await loop.run_in_executor(None, self._save, rec)
