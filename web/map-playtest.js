@@ -101,9 +101,16 @@ function eta(me) {
 }
 
 // Big runs (10 to 100 games) for an account with credits: 1 credit a game above me.free_games.
+const ASK_URL = 'https://discord.com/users/225477151032475649';   // where to ask for big-run access (the maintainer's Discord profile)
 function bigGames(me) {
-  if (!me.credits || !me.big_games) return;
   const sel = document.querySelector('select[name=games]'), free = me.free_games ?? 8;
+  if (!me.credits) {
+    // Without credits: show that bigger runs exist, and where to ask.
+    sel.append(el('option', { value: '', disabled: true, textContent: 'Up to 100 (needs approval)' }));
+    sel.closest('label').after(el('a', { className: 'ask-big muted', href: ASK_URL, target: '_blank', rel: 'noopener', textContent: 'Ask for up to 100 games ↗' }));
+    return;
+  }
+  if (!me.big_games) return;
   for (const n of [10, 20, 30, 50, 100]) {
     if (!me.big_games.includes(n)) continue;
     sel.append(el('option', { value: n, textContent: `${n} (${n - free} credits)`, disabled: n - free > me.credits }));
