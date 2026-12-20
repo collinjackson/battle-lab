@@ -7,6 +7,7 @@
 import { esc, gold, RELAY, COS, meter, portrait, armyOf } from './lab.js';
 import { params, segmentEnd, arenaUrl, segmentStopped, fogSafe, bgFog } from './stream-rotation.js';
 import { layoutOf } from './stream-layout.js';
+import { seatCard, statsLine, portraitCache } from './seat-card.js';
 
 const STREAM = document.documentElement.classList.contains('stream');
 // The phone view (layout=vertical) follows the 1280x720 page: it never tells the relay the stream's mode.
@@ -15,13 +16,7 @@ const $ = (id) => document.getElementById(id);
 const P = params(location.search);
 const T = { start: P.start ?? Date.now(), lastTurnAt: Date.now(), turnKey: '', game: null, market: null, over: false, overAt: null,
   featured: null, lostAt: null, state: null, board: null, left: false };
-const PICS = new Map();
-const pic = (co) => {
-  if (!co) return '';
-  if (!PICS.has(co)) { PICS.set(co, ''); portrait(co).then((src) => { if (src) { PICS.set(co, src); draw(); } }); }
-  return PICS.get(co);
-};
-const kGold = (n) => (Math.abs(n) >= 100000 ? `${Math.round(n / 1000)}k` : Math.abs(n) >= 10000 ? `${(n / 1000).toFixed(1).replace(/\.0$/, '')}k` : gold(n));
+const pic = portraitCache(portrait, () => draw());
 const clock = (sec) => { sec = Math.max(0, Math.floor(sec)); const h = Math.floor(sec / 3600), m = Math.floor(sec / 60) % 60, s = sec % 60;
   return h ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}` : `${m}:${String(s).padStart(2, '0')}`; };
 const pct = (p) => `${Math.round(100 * p)}%`;
@@ -55,18 +50,12 @@ function seats(st) {
   if (!players.length) return '';
   const price = (name) => m?.outcomes?.find((o) => o.name === name)?.price;
   return players.map((p) => {
-    const on = String(p.pid) === String(s.currentTurnPid), src = pic(COS[p.coId]), q = price(p.username), army = armyOf(p);
+    const on = String(p.pid) === String(s.currentTurnPid), q = price(p.username), army = armyOf(p);
     // A fog game's figures are cut to what a spectator sees (fogSafe): only those it has.
-    const stats = [p.income != null ? `+${kGold(p.income)}/day` : null, p.unitCount != null ? `${p.unitCount} unit${p.unitCount === 1 ? '' : 's'}` : null,
-      p.armyValue != null ? `army ${kGold(p.armyValue)}` : null, p.properties != null ? `${p.properties} props` : null].filter(Boolean).join(' · ');
-    return `<div class="sx-seat${on ? ' on' : ''}" style="--army:${army}">` +
-      `<span class="sx-pic">${src ? `<img src="${esc(src)}" alt="">` : ''}</span>` +
-      `<span class="sx-pn">${on ? '<i class="sx-to" aria-label="To move">▶</i>' : ''}<b>${esc(p.username)}</b><small>${esc(COS[p.coId] ?? '')}</small>` +
-      (p.turnClock != null ? `<small class="sx-clock" data-pid="${esc(p.pid)}" data-left="${+p.turnClock}">${clock(p.turnClock)}</small>` : '') + '</span>' +
-      (p.funds != null ? `<span class="sx-funds">${gold(p.funds)}<small> G</small></span>` : '<span class="sx-funds sx-muted">?</span>') +
-      `<span class="sx-meter">${meter(p) || '<span class="sx-muted">No CO powers</span>'}</span>` +
-      (q != null ? `<b class="sx-pct" style="color:${army}" title="Battleground's market">${pct(q)}</b>` : '') +
-      `<span class="sx-st">${stats}</span></div>`;
+    return seatCard({ army, on, toMove: on, pic: pic(COS[p.coId]), name: p.username, co: COS[p.coId] ?? '', funds: p.funds, fundsUnknown: true,
+      after: p.turnClock != null ? `<small class="sx-clock" data-pid="${esc(p.pid)}" data-left="${+p.turnClock}">${clock(p.turnClock)}</small>` : '',
+      meter: meter(p), noPowers: 'No CO powers', stats: statsLine(p),
+      pct: q != null ? `<b class="sx-pct" style="color:${army}" title="Battleground's market">${pct(q)}</b>` : '' });
   }).join('');
 }
 

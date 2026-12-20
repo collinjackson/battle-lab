@@ -61,11 +61,13 @@ The optional path arrows and cursor follow
   a game ends (`server/recaps.py`, with `SHORTS_URL`); plays are counted without cookies.
 - **Replay** (`/replay?id=...`, from a recap): the whole finished game on the board, every turn.
   Drag the timeline to any action of any turn, step with ← and → (Shift for a turn), play it at up
-  to 8×, and view it as any player. The board fits the screen whatever the map's size; zoom with
+  to 8×, and view it as any player. Beside the board: the game's card (source, map, size, the day
+  shown), then a card per player as the stream shows them (`web/seat-card.js`): CO portrait and power
+  meter, funds, income, units, army value and properties at the moment shown, the player to move marked. The board fits the screen whatever the map's size; zoom with
   −, + and Fit, the wheel or a pinch, and drag to look around. A Battleground game's replay is made
   from the relay's own copies of its turns (`server/replays.py`: it keeps each turn as it's played,
   and asks AWBW for nothing more); turns it never saw are skipped, with a note where they were.
-- **Any AWBW game** (`/replay?awbw=GAME_ID`, or the **Load AWBW game** box on the Replay
+- **Any AWBW game** (`/replay?awbw=GAME_ID`, or the **Load AWBW game** box on the Spectate
   page, which takes a game number or an AWBW link): the relay fetches the game once and keeps its
   replay, so it's instant after that (`server/awbw_games.py`, `GET /awbw-replay/GAME_ID.json`).
   - The replay comes only from [awbw.mooo.com](https://awbw.mooo.com/), a public mirror of AWBW's

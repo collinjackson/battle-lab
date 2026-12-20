@@ -59,30 +59,33 @@
   .ctl .grow { flex: 1; }
   .ctl label { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); white-space: nowrap; }
   .ctl label[hidden] { display: none; }
+  /* The game's card (source, map, size, day; the moment shown, small), then a card per player as the
+     stream draws them (lab.css .sx-seat, web/seat-card.js). */
+  #rcard .khead { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
   #rcard .k { display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
-  #rcard h2 { margin: 2px 0 4px; font-size: 17px; line-height: 1.3; overflow-wrap: anywhere; }
-  #rcard .res { margin: 0 0 4px; font-weight: 600; }
+  #rcard .live-badge { margin-left: 0; }
+  #rcard .gline { margin: 3px 0 0; font-size: 15px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+  #rcard .gline a { color: inherit; text-decoration: underline dotted; text-underline-offset: 2px; }
+  #rcard .gline a:hover { text-decoration: underline; }
+  #rcard .gline .when { color: var(--muted); font-weight: 500; }
+  #rcard .map-credit { margin: 2px 0 0; }
+  #rcard .res { margin: 6px 0 0; font-weight: 700; }
+  #rcard .res[hidden] { display: none; }
+  #rcard .where { margin: 4px 0 0; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  #rcard .where:empty { display: none; }
+  #rcard .gapnote { color: var(--down); font-size: 12px; font-weight: 600; margin: 4px 0 0; }
+  #rcard .gapnote[hidden] { display: none; }
   #rcard .links { font-size: 13px; margin: 6px 0 0; }
-  #rcard video { display: none; }
-  .roster { display: grid; gap: 4px; margin: 8px 0 0; padding: 0; list-style: none; font-size: 13px; }
-  .roster li { display: flex; gap: 6px; align-items: baseline; min-width: 0; }
-  .roster .co { margin: 0; }
-  .roster .t { font-size: 11px; font-weight: 700; color: var(--muted); flex: none; width: 4.2em; }
-  #rnow > .now { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-weight: 600; margin: 0 0 2px; }
-  #rnow .gapnote { color: var(--down); font-size: 12px; font-weight: 600; margin: 4px 0 0; }
-  #rnow .gapnote[hidden] { display: none; }
-  .dot { display: inline-block; width: .75em; height: .75em; border-radius: 50%; flex: none; box-shadow: 0 0 0 1px rgba(0, 0, 0, .25); }
-  .chips { display: grid; gap: 4px; margin-top: 8px; font-size: 13px; }
-  /* Fixed-width, right-aligned funds and income, so they line up across players. */
-  .chips .chip { max-width: none; overflow: visible; font-size: inherit; font-weight: inherit; vertical-align: baseline; display: grid; grid-template-columns: auto minmax(0, 1fr) 6.5em 3.4em; gap: 8px; align-items: center; padding: 4px 8px; border-radius: 8px; background: var(--chip); border: 1px solid transparent; }
-  .chip.now { border-color: var(--ink); }
-  .chip.out { opacity: .5; }
-  .chip.out .nm { text-decoration: line-through; }
-  .chip .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-  .chip .nm small { color: var(--muted); font-weight: 500; margin-left: 4px; }
-  .chip .f { font-variant-numeric: tabular-nums; text-align: right; }
-  .chip .i { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; text-align: right; }
-  .keys { color: var(--muted); font-size: 12px; margin: 8px 0 0; }
+  #rcard .links:empty { display: none; }
+  #r-seats { padding: 6px 8px; }
+  #r-seats[hidden] { display: none; }
+  #r-seats .sx-seat { padding-top: 4px; padding-bottom: 4px; }
+  #r-seats .sx-seat.out { opacity: .5; }
+  #r-seats .sx-seat.out .sx-pn b { text-decoration: line-through; }
+  #r-seats .sx-pn small a { color: inherit; }
+  #r-seats .sx-funds { font-size: 17px; }
+  .keys { color: var(--muted); font-size: 12px; margin: 0 4px; }
+  .keys[hidden] { display: none; }
   #side { overflow-y: auto; }
   #rload form { display: flex; gap: 6px; margin: 6px 0 0; }
   #rload input { flex: 1; min-width: 0; font: inherit; font-size: 14px; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; height: 32px; padding: 0 9px; }
@@ -103,7 +106,7 @@
   .live-badge[data-state="over"] { background: var(--muted); }
   .live-badge[data-state="lost"] { background: var(--chip); color: var(--ink); border: 1px solid var(--line); }
   @keyframes pulse { 50% { opacity: .3; } }
-  #rcard .livenote { font-size: 13px; margin: 8px 0 0; color: var(--muted); }
+  #rcard .livenote { font-size: 13px; margin: 6px 0 0; color: var(--muted); }
   #rcard .livenote[hidden] { display: none; }
   #side > .credit { color: var(--muted); font-size: 12px; }
   /* No game (the Spectate page on its own): no board, a big paste box and every recap, full width. */
@@ -240,7 +243,7 @@
     </div>
   </section>
   <div id="side">
-    <section class="card" id="rload" aria-label="Load an AWBW game">
+    <section class="card" id="rload" aria-label="Load an AWBW game" hidden>
       <label for="r-awbw">Load AWBW game</label>
       <form id="r-load-form">
         <input id="r-awbw" name="awbw" inputmode="url" autocomplete="off" spellcheck="false" placeholder="Game id or AWBW link" aria-describedby="r-load-hint">
@@ -250,22 +253,16 @@
       <p class="hint" id="r-load-hint">Any game: its number (games_id) or its address on AWBW. Games still being played are followed live (not fog games).</p>
     </section>
     <section class="card" id="rcard" aria-label="The game">
-      <span class="k" id="r-kind"></span> <span class="live-badge" id="r-live" data-state="live" hidden>Live</span>
-      <h2 id="r-title">Replay</h2>
-      <p class="res" id="r-result"></p>
-      <p class="meta" id="r-meta"></p>
-      <p class="map-credit" id="r-credit" hidden></p>
-      <ul class="roster" id="r-roster"></ul>
+      <div class="khead"><span class="k" id="r-kind"></span><span class="live-badge" id="r-live" data-state="live" hidden>Live</span></div>
+      <p class="gline" id="r-meta"></p>
+      <p class="res" id="r-result" hidden></p>
+      <p class="where" id="r-where"></p>
+      <p class="gapnote" id="r-gap" hidden></p>
       <p class="links" id="r-links"></p>
       <p class="livenote" id="r-livenote" role="status" hidden></p>
     </section>
-    <section class="card" id="rnow" aria-label="The moment shown" hidden>
-      <p class="now" id="r-now"></p>
-      <p class="meta" id="r-where" style="margin:0"></p>
-      <p class="gapnote" id="r-gap" hidden></p>
-      <div class="chips" id="r-chips"></div>
-      <p class="keys">← → an action, Shift+← → a turn, Space plays. Wheel or pinch zooms; drag to look around.</p>
-    </section>
+    <section class="card sx-seats" id="r-seats" aria-label="Players" hidden></section>
+    <p class="keys" id="r-keys" hidden>← → step · Shift+← → a turn · Space plays</p>
     <p class="credit" style="margin:0 4px">Feedback? <a href="mailto:battle-lab@googlegroups.com">battle-lab@googlegroups.com</a></p>
   </div>
 </main>

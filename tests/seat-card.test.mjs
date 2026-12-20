@@ -1,0 +1,33 @@
+// node tests/seat-card.test.mjs: a player's card as the stream and the replay page draw it (web/seat-card.js).
+import assert from 'assert/strict';
+import { seatCard, statsLine, meterHtml, kGold } from '../web/seat-card.js';
+
+assert.equal(kGold(9500), '9,500');
+assert.equal(kGold(12500), '12.5k');
+assert.equal(kGold(119400), '119k');
+
+// The stats line: each part only if known.
+assert.equal(statsLine({ income: 20000, unitCount: 24, armyValue: 119000, properties: 21 }), '+20k/day · 24 units · army 119k · 21 props');
+assert.equal(statsLine({ income: 3000, unitCount: 1, properties: 1 }), '+3,000/day · 1 unit · 1 prop');
+assert.equal(statsLine({ income: null, unitCount: null, armyValue: null, properties: 13 }), '13 props');
+
+// The meter: stars up to the Super, and a label only while a power is on.
+assert.equal(meterHtml({ coMaxPower: 0 }, [3, 6]), '');
+assert.equal(meterHtml({ coMaxPower: 90000, coPower: 0 }, [0, 0]), '');
+const m = meterHtml({ coMaxPower: 90000, coMaxSpower: 180000, coPower: 45000, coPowerOn: 'N' }, [3, 6]);
+assert.equal((m.match(/<svg/g) ?? []).length, 6);
+assert.ok(!/active/.test(m));
+assert.ok(/SCOP active/.test(meterHtml({ coMaxPower: 90000, coMaxSpower: 180000, coPower: 0, coPowerOn: 'S' }, [3, 6])));
+assert.ok(/>COP active/.test(meterHtml({ coMaxPower: 90000, coMaxSpower: 180000, coPower: 0, coPowerOn: 'Y' }, [3, 6])));
+
+// The card: to move, funds, no '?' unless asked for, names escaped.
+const c = seatCard({ army: '#e8582c', on: true, toMove: true, name: 'A<b>', co: 'Andy', funds: 11600, stats: '+13k/day' });
+assert.ok(c.startsWith('<div class="sx-seat on"'));
+assert.ok(c.includes('sx-to') && c.includes('11,600') && c.includes('A&lt;b&gt;'));
+const hidden = seatCard({ name: 'B', funds: null, stats: '' });
+assert.ok(!hidden.includes('sx-funds') && !hidden.includes('sx-st') && !hidden.includes('?'));
+assert.ok(seatCard({ name: 'B', funds: null, fundsUnknown: true }).includes('>?<'));
+assert.ok(seatCard({ name: 'B', meter: '', noPowers: 'No CO powers' }).includes('No CO powers'));
+assert.ok(seatCard({ name: 'B', won: true, out: false }).includes('sx-won'));
+assert.ok(seatCard({ name: 'B', out: true }).includes('sx-seat out'));
+console.log('seat-card: ok');

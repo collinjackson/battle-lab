@@ -10,16 +10,21 @@
 // board takes them in place (libaw's __game.update). Never a fog game while it's played. A game
 // that just ended and isn't on the mirror yet comes from the relay's own copy (the turns it kept
 // following it, or loaded once from AWBW: the socket says "finished" and the page asks again).
-import { matchup, roster, outcome, teamsOf, teamName, brainTeamNames, brainTag, isTeamGame, replayHref } from './recap-text.js';
+import { matchup, roster, outcome, teamName, brainTeamNames, brainTag, replayHref } from './recap-text.js';
 import { mountControls, initTheme, setTheme, initSound, initLook, initMenu, followArmy } from './controls.js';
 import { themeURL, stepSounds } from './sound.js';
-import { showCredit, hydrateMaps } from './map-credit.js';
+import { hydrateMaps } from './map-credit.js';
 import { fetchArenaGame, withTurn, viewerParams } from './arena-game.js';
+import { seatCard, meterHtml, statsLine, kGold, esc, portraitCache } from './seat-card.js';
+import { portrait } from './co-portrait.js';
 
 const RELAY = (window.BATTLE_LAB_RELAY || '').replace(/\/$/, '');
 const q = new URLSearchParams(location.search);
 if (!q.get('id') && !q.get('game') && !q.get('arena')) document.getElementById('nav-spectate')?.setAttribute('aria-current', 'page');   // the Spectate page (?awbw= or nothing)
 const $ = (id) => document.getElementById(id);
+// The Load AWBW game box is the Spectate page's (/spectate, and /custom that redirects there); a
+// /replay link already names its game.
+if (/^\/(spectate|custom)(\.html)?$/.test(location.pathname)) document.getElementById('rload').hidden = false;
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter((k) => k != null && k !== '')); return e; };
 // A word Battle Lab never shows. One CO has it for a name: exactly that name is the CO and is shown.
 const BARRED = new RegExp('\\bfl' + 'ak', 'i');
@@ -29,8 +34,13 @@ const fmtDay = (iso) => { try {
   if (/^\d{4}-\d\d-\d\d$/.test(iso ?? '')) return new Date(`${iso}T12:00:00Z`).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
   return iso ? new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : ''; } catch { return ''; } };
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
-const dot = (c) => { const e = el('span', { className: 'dot' }); e.style.background = c; return e; };
-const gold = (n) => Math.round(n).toLocaleString();
+// libaw's tables: each CO's power stars (the meter) and each unit's cost (army value).
+const STARS = {}, COST = {};
+const TABLES = Promise.all([fetch('/libaw/data/cos.json').then((x) => x.json()), fetch('/libaw/data/units.json').then((x) => x.json())])
+  .then(([cos, units]) => {
+    for (const [n, c] of Object.entries(cos)) STARS[n] = [c.cop?.PowerStars ?? 0, c.scop?.PowerStars ?? 0];
+    for (const [n, u] of Object.entries(units)) COST[n] = u.cost;
+  }).catch(() => {});
 
 const EARLY = { want: null };   // the slider before the board is ready (earlySlider)
 const boardBg = () => getComputedStyle(document.documentElement).getPropertyValue('--board').trim() || '#0b0d11';
@@ -116,7 +126,6 @@ function why(status, body) {
 async function awbw(id, again = false) {
   $('r-awbw').value = id;
   $('r-kind').textContent = 'AWBW';
-  $('r-title').textContent = `AWBW game ${id}`;
   document.title = `AWBW game ${id} · Battle Lab`;
   $('r-links').replaceChildren(el('a', { href: `https://awbw.amarriner.com/game.php?games_id=${id}`, target: '_blank', rel: 'noopener', textContent: 'Game on AWBW ↗' }));
   loading(`Loading AWBW game ${id}…`);
@@ -228,7 +237,6 @@ function liveState(state, why, ready) {
 // then followed on the relay's socket as the Arena page follows it: each board takes its turn's place.
 async function arena() {
   $('r-kind').textContent = '🤖 Arena';
-  $('r-title').textContent = 'Arena game';
   loading('Loading the Arena game…');
   let doc;
   try { doc = await fetchArenaGame(RELAY); }
@@ -299,7 +307,7 @@ async function recap() {
       const url = new URL(r.replay, location.href).href;
       const doc = await fetch(url, { cache: 'no-store' }).then((x) => x.json());
       const m = doc.meta;
-      if (m) Object.assign(r, { players: (m.players ?? []).map((p) => ({ name: p.name, co: p.co, team: p.team ?? String(p.id ?? '') })), map: m.map, days: m.day });
+      if (m) Object.assign(r, { players: (m.players ?? []).map((p) => ({ name: p.name, co: p.co, team: p.team ?? String(p.id ?? '') })), map: m.map, days: m.day, playtest: m.playtest ?? null });
       // A game still being played (a map playtest's, "live": true): the board follows it as it grows.
       if (m?.live) {
         LIVE.doc = doc; r.live = true;
@@ -313,48 +321,51 @@ async function recap() {
   return (doc.recaps ?? []).find((r) => r.id === id) ?? null;
 }
 
-// The game's card: what, who, how it ended, when; links to its Short and its AWBW page.
+// The game's card: where it's from, the map, its size and day, and links to its Short and its AWBW
+// page. The players are their own cards (seats), drawn at each moment shown.
 let RESULT = null;
+const BRAIN = new Map();   // player name -> brain (Arena bots), shown on their card
 function card(r) {
   const arena = r.kind === 'arena', aw = r.kind === 'awbw';
   $(aw ? 'nav-spectate' : arena ? 'nav-arena' : 'nav-bg').setAttribute('aria-current', 'page');
-  $('r-kind').textContent = aw ? `AWBW${r.fog ? ' · fog of war' : ''}` : arena ? '🤖 Arena' : 'Battleground';
+  $('r-kind').textContent = aw ? `AWBW${r.fog ? ' · fog of war' : ''}` : r.playtest ? 'Playtest' : arena ? '🤖 Arena' : 'Battleground';
   const title = r.players?.length ? matchup(r) : arena ? 'Arena game' : `AWBW game ${r.game}`;
-  $('r-title').textContent = title;
   document.title = `${title} · Battle Lab`;
   // The result is shown only once the board reaches the game's end (no spoiler for a caster).
   RESULT = r.result ? { text: outcome(r), title: r.result + (r.reason ? ` (${r.reason})` : ''),
     // The winners by name ("Fixbot wins.", "A and B win."): at the end the panel names them, not the seat that moved last.
     names: /draw/i.test(r.result) ? [] : r.result.replace(/\s*\(.*$/s, '').replace(/\s+(wins?|won)\.?$/i, '').split(/,\s*|\s+and\s+|\s*&\s*/).map((x) => x.trim()).filter(Boolean) } : null;
   $('r-result').textContent = ''; $('r-result').hidden = true;
+  for (const p of r.players ?? []) if (p.brain) BRAIN.set(p.name, p.brain);
   meta(r);
-  const ps = r.players ?? [], teams = teamsOf(ps), teamGame = isTeamGame(r);
-  const named = brainTeamNames(ps, teams);
-  $('r-roster').replaceChildren(...ps.map((p) => {
-    const t = teams.indexOf(p.team ?? '');
-    const li = el('li', {},
-      teamGame ? el('span', { className: 't', textContent: named ? named[t] : teamName(p.team, t) }) : null,
-      el('span', { className: 'dot' }),
-      el('span', { textContent: p.name }),
-      coName(p.co) ? el('span', { className: 'meta co', textContent: [coName(p.co), coName(p.tag)].filter(Boolean).join(' / ') }) : null,
-      p.brain ? (() => { const s = el('span', { className: 'meta co' }); s.innerHTML = `· ${brainTag(p.brain, 'brain')}`; return s; })() : null);
-    li.dataset.name = p.name;
-    return li;
-  }));
   const links = [];
   if (r.url) links.push(el('a', { href: r.url, target: '_blank', rel: 'noopener', textContent: 'Recap Short ↗' }));
-  if (!arena && r.game) links.push(el('a', { href: r.link ?? `https://awbw.amarriner.com/game.php?games_id=${r.game}`, target: '_blank', rel: 'noopener', textContent: 'Game on AWBW ↗' }));
+  if (!arena && r.game) links.push(el('a', { href: r.link ?? `https://awbw.amarriner.com/game.php?games_id=${r.game}`, target: '_blank', rel: 'noopener', textContent: 'Game on AWBW ↗', title: aw && r.title ? r.title : '' }));
   $('r-links').replaceChildren(...links.flatMap((a, i) => (i ? [' · ', a] : [a])));
 }
-const mapSpan = (name, credit) => {
+const mapSpan = (name, credit, id) => {
   const s = document.createElement('span'); s.dataset.map = name; s.textContent = name;
+  if (id) s.dataset.mapId = id;
   if (credit?.text && credit.url) s.dataset.credit = JSON.stringify(credit);   // a generated map (map-credit.js)
   return s;
 };
-let size = '';
+// The game's line: map (linked to AWBW when it's an AWBW map) · size · Day N of M · when it ended.
+// DAY: {now, last} once the board is ready; before that, the game's length.
+let size = '', DAY = null, metaKey = '';
 function meta(r) {
-  $('r-meta').textContent = [r.kind === 'awbw' ? r.title : '', r.map, size, r.days ? (r.live ? `Day ${r.days}` : `${r.days} days`) : '', fmtDay(r.finished)].filter(Boolean).join(' · ');
-  showCredit(RELAY, $('r-credit'), { id: r.maps_id, name: r.map, credit: r.map_credit });
+  const day = DAY ? (DAY.last > DAY.now ? `Day ${DAY.now} of ${DAY.last}` : `Day ${DAY.now}`) : r.days ? (r.live ? `Day ${r.days}` : `${r.days} day${r.days === 1 ? '' : 's'}`) : '';
+  const rest = [size, day].filter(Boolean).join(' · '), when = fmtDay(r.finished);
+  const key = `${r.map}|${rest}|${when}`;
+  if (key === metaKey) return;
+  metaKey = key;
+  const line = $('r-meta');
+  // The map's name stays one node (its AWBW link comes once: hydrateMaps), the rest is text after it.
+  let ms = line.querySelector('[data-map]');
+  if (!r.map) ms = null;
+  else if (!ms || ms.dataset.map !== r.map) ms = mapSpan(r.map, r.map_credit, r.maps_id);
+  const tail = el('span', { className: 'rest', textContent: (ms && rest ? ' · ' : '') + rest });
+  line.replaceChildren(...[ms, tail, when ? el('span', { className: 'when', textContent: `${ms || rest ? ' · ' : ''}${when}` }) : null].filter(Boolean));
+  hydrateMaps(RELAY, line);
 }
 
 if (q.has('awbw')) {
@@ -648,7 +659,7 @@ function hook(f, w, r) {
   $('rmsg').hidden = true;
   if (r.live) { LIVE.G = G; if (LIVE.dirty) liveApply(); }
   bar(true);
-  $('rnow').hidden = $('zoom').hidden = false;
+  $('r-seats').hidden = $('r-keys').hidden = $('zoom').hidden = false;
   // On a phone the board's frame takes the board's own shape (libaw sets it on its SVG).
   const svg = f.contentDocument.getElementById('board');
   const shape = () => { const ar = svg?.style.aspectRatio; if (ar) $('stage').style.setProperty('--board-ar', ar); };
@@ -707,8 +718,11 @@ function hook(f, w, r) {
   w.addEventListener('libaw-zoom', zoomUi);
   zoomUi();
 
-  // The moment shown: who is to move, the turn and action, each player's funds.
-  let raf = 0, urlT = 0;
+  // The moment shown: the day, the turn and action, and a card per player (to move, funds, meter,
+  // income, units, army value, properties) as the board is then.
+  let raf = 0, urlT = 0, seatsKey = '';
+  const pic = portraitCache(portrait, () => { if (!raf) raf = requestAnimationFrame(ui); });
+  TABLES.then(() => { if (!raf) raf = requestAnimationFrame(ui); });
   function ui() {
     raf = 0;
     timeline();
@@ -716,30 +730,20 @@ function hook(f, w, r) {
     [...$('r-turns').children].forEach((d, k) => d.classList.toggle('on', k === i.turn));
     if (want == null) $('r-scrub').value = String(i.index);
     $('r-play').textContent = i.playing ? 'Pause' : 'Play';
-    const teamGame = i.players.some((p) => p.team && i.players.filter((x) => x.team === p.team).length > 1);
     const end = !!RESULT && i.turn === i.turns - 1 && i.k >= i.actions;
-    // At the game's end, the winners (lit in the chips) rather than whoever made the last move.
+    // At the game's end, the winners are lit rather than whoever made the last move.
     const won = end ? i.players.filter((p) => RESULT.names.includes(p.name)) : [];
-    if (won.length) $('r-now').replaceChildren(el('span', { textContent: `Day ${i.day}` }), dot(won[0].colour),
-      el('span', { textContent: `${won.map((p) => p.name).join(' & ')} win${won.length > 1 ? '' : 's'}` }));
-    else $('r-now').replaceChildren(el('span', { textContent: `Day ${i.day}` }), dot(i.colour),
-      el('span', { textContent: `${i.name}${teamGame && i.team ? ` (Team ${i.team})` : ''}` }));
+    DAY = { now: i.day, last: G.game.turns.at(-1)?.day ?? i.day };
+    meta(r);
     $('r-where').textContent = [`Turn ${i.turn + 1} of ${i.turns}`, `action ${i.k} of ${i.actions}`, i.weather].filter(Boolean).join(' · ');
     $('r-result').hidden = !end;
     $('r-result').textContent = end ? RESULT.text : '';
     $('r-result').title = end ? RESULT.title : '';
     $('r-gap').hidden = !i.gap;
     $('r-gap').textContent = i.gap ? `${i.gap} turn${i.gap === 1 ? '' : 's'} before this one ${i.gap === 1 ? 'is' : 'are'} missing from the relay’s record (it was restarting): the board picks up here.` : '';
-    $('r-chips').replaceChildren(...i.players.map((p) => el('div', { className: `chip${(won.length ? won.includes(p) : p.now) ? ' now' : ''}${p.out ? ' out' : ''}` },
-      dot(p.colour),
-      el('span', { className: 'nm', textContent: p.name }, coName(p.co) ? el('small', { textContent: coName(p.co) }) : null),
-      el('span', { className: 'f', textContent: p.funds == null ? '? G' : `${gold(p.funds)} G` }),
-      el('span', { className: 'i', textContent: p.income == null ? '' : `+${(p.income / 1000).toLocaleString()}k` }))));
-    for (const li of $('r-roster').children) {
-      const p = i.players.find((x) => x.name === li.dataset.name);
-      if (p) li.querySelector('.dot').style.background = p.colour;
-    }
-    if (r.live) { r.days = i.day; meta(r); }
+    // Drawn again only when something on the cards changed (the stars' clip ids are new each time).
+    const seats = seatsHtml(i, won, G.game.stateAt({ turn: i.turn, k: i.k }), pic), key = seats.replace(/\bst\d+/g, '');
+    if (key !== seatsKey) { seatsKey = key; $('r-seats').innerHTML = seats; }
     clearTimeout(urlT);
     if (!r.live) urlT = setTimeout(() => {
       const u = new URL(location.href);
@@ -751,6 +755,46 @@ function hook(f, w, r) {
   w.addEventListener('libaw-game', () => { if (!raf) raf = requestAnimationFrame(ui); heardMove(G); });
   ui();
   FX.index = null; heardMove(G);
+}
+
+// The players' cards at a moment (i: the viewer's G.info(); state: the board then), as the stream
+// draws its seats (seat-card.js): funds and income from the viewer (null where fog hides them), the
+// CO meter, units, army value and properties from the board. Fog hides units and army value too.
+// Team games: each team's line first (its army value, units and properties), then its players.
+export function seatStats(state, pid, cost = COST) {
+  const units = Array.isArray(state?.units) ? state.units.map((x) => (Array.isArray(x) ? x[1] : x)) : Object.values(state?.units ?? {});
+  const mine = units.filter((u) => u && u.owner === pid);
+  const blds = (state?.buildings ?? []).map((b) => (Array.isArray(b) ? b[2] : b));
+  const sp = (state?.players ?? []).find((x) => x.id === pid);
+  return {
+    unitCount: state?.units ? mine.length : null,
+    armyValue: state?.units && Object.keys(cost).length ? mine.reduce((v, u) => v + ((cost[u.kind] ?? 0) * Math.ceil((u.hp?.hi ?? 100) / 10)) / 10, 0) : null,
+    properties: state?.buildings ? blds.filter((b) => b && b.owner === pid).length : null,
+    coPower: sp?.meter, coMaxPower: sp?.cop_cost, coMaxSpower: sp?.scop_cost, coPowerOn: sp?.power,
+  };
+}
+function seatsHtml(i, won, state, pic) {
+  const row = (p) => {
+    const st = seatStats(state, p.id), hidden = p.funds == null;
+    const x = { ...st, income: p.income, unitCount: hidden ? null : st.unitCount, armyValue: hidden ? null : st.armyValue };
+    const on = won.length ? won.includes(p) : p.now, co = coName(p.co), brain = BRAIN.get(p.name);
+    return seatCard({ army: p.colour, on, toMove: on && !won.length, won: won.includes(p), out: p.out, pic: co ? pic(co) : '', name: p.name, co: co ?? '',
+      after: brain ? `<small>${brainTag(brain, '')}</small>` : '', funds: p.funds, meter: co && !p.out ? meterHtml(x, STARS[co]) : '', stats: statsLine(x) });
+  };
+  const teams = [...new Set(i.players.map((p) => p.team ?? ''))];
+  const teamGame = i.players.some((p) => p.team && i.players.filter((o) => o.team === p.team).length > 1);
+  if (!teamGame) return i.players.map(row).join('');
+  const named = brainTeamNames(i.players.map((p) => ({ ...p, brain: BRAIN.get(p.name) })), teams);
+  return teams.map((t, ti) => {
+    const ps = i.players.filter((p) => (p.team ?? '') === t);
+    const all = ps.map((p) => ({ ...seatStats(state, p.id), hidden: p.funds == null }));
+    const sum = (k) => all.reduce((n, s) => n + (s[k] ?? 0), 0);
+    const seen = all.every((s) => !s.hidden && s.unitCount != null);
+    const line = [seen && all.every((s) => s.armyValue != null) ? `army ${kGold(sum('armyValue'))}` : null, seen ? `${sum('unitCount')} units` : null,
+      all.every((s) => s.properties != null) ? `${sum('properties')} props` : null].filter(Boolean).join(' · ');
+    return `<div class="sx-team"><span>${ps.map((p) => `<i style="background:${esc(p.colour)}"></i>`).join('')}<b>${esc(named ? named[ti] : teamName(t, ti))}</b>` +
+      `<small>${esc(line)}</small></span></div>` + ps.map(row).join('');
+  }).join('');
 }
 
 // The next turn: the rest of this one played quickly (libaw's G.nextTurn), or a cut on an older viewer.

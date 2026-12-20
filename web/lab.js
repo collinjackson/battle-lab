@@ -6,6 +6,7 @@ import { mountControls, initTheme, initSound, initLook, initMenu, isDark, follow
 import { initBoardBar } from './boardbar.js';
 import { showCredit } from './map-credit.js';
 import { params as streamParams, fogSafe } from './stream-rotation.js';
+import { meterHtml } from './seat-card.js';
 export const RELAY = (window.BATTLE_LAB_RELAY || '').replace(/\/$/, '');   // the relay (Cloud Run); '' = this server
 const $ = (id) => document.getElementById(id);
 // What a page adds: hooks.players(players, stats) draws the seat panel itself.
@@ -172,30 +173,8 @@ function chip(hex) {
   return { bg: '#' + n.toString(16).padStart(6, '0'), ink: '#fff' };
 }
 const inkOn = (hex) => chip(hex).ink;
-// Gold out of a pocket in parentheses, as accountants write it.
-// One star, filled to frac (0..1) from the left.
-let starN = 0;
-function star(size, frac, colour) {
-  const id = `st${starN++}`, pts = '12,1.5 15,9 23,9 17,14 19.5,22 12,17.2 4.5,22 7,14 1,9 9,9';
-  return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true"><defs><clipPath id="${id}"><polygon points="${pts}"/></clipPath></defs>` +
-    `<polygon points="${pts}" fill="var(--bar)"/><rect clip-path="url(#${id})" x="0" y="0" width="${(24 * frac).toFixed(1)}" height="24" fill="${colour}"/>` +
-    `<polygon points="${pts}" fill="none" stroke="rgba(0,0,0,.35)" stroke-width="1"/></svg>`;
-}
-// The CO meter as AWBW draws it: small stars up to the CO Power, big stars on to the Super.
-export function meter(p) {
-  const [cop, scop] = STARS[p.coId] ?? [0, 0];
-  if (!cop || !p.coMaxPower) return '';
-  const per = p.coMaxPower / cop, have = p.coPower ?? 0;
-  let html = '';
-  for (let i = 0; i < Math.max(scop, cop); i++) {
-    const frac = Math.min(1, Math.max(0, (have - i * per) / per));
-    html += star(i < cop ? 15 : 20, frac, i < cop ? '#f2b53a' : '#ff8a1f');
-  }
-  const on = p.coPowerOn === 'Y' ? 'COP active' : p.coPowerOn === 'S' ? 'SCOP active' : null;
-  // Only a power in use gets a label: a full meter already shows in the stars.
-  const label = on ? `<span class="plabel on">${on}</span>` : '';
-  return `<div class="stars" title="${gold(have)} / ${gold(p.coMaxPower)} (COP) / ${gold(p.coMaxSpower)} (SCOP)">${html}</div>${label}`;
-}
+// The CO meter as AWBW draws it (seat-card.js), with this CO's stars from libaw's table.
+export const meter = (p) => meterHtml(p, STARS[p.coId]);
 
 // Your own copy (the relay run with GAME=<id>): one AWBW game, no Battleground. The page drops the
 // market, leaderboard and chat, and makes the player cards from the board itself.
@@ -362,7 +341,6 @@ function render() {
   const bd = BOARD.doc && !BOARD.doc.none ? BOARD.doc : null;
   showCredit(RELAY, $('map-credit'), { id: bd?.exhibition?.maps_id ?? bd?.maps_id ?? m?.metadata?.maps_id, name: bd?.exhibition?.map ?? m?.metadata?.map_name,
     credit: bd?.exhibition?.map_credit });
-  starN = 0;
   if (hooks.players) { hooks.players(players, s); return; }   // the exhibition page draws its own seats
   $('players').innerHTML = players.map((p) => {
     const clock = p.turnClock != null ? `<span class="clock" data-pid="${esc(p.pid)}" data-left="${+p.turnClock}" title="Turn clock: time left on AWBW">${fmtClock(p.turnClock)}</span>` : '';

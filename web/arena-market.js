@@ -9,6 +9,7 @@
 // the code is kept across the Twitch sign-in, and Bet asks them to check it and approve. API lists
 // the agents approved, to revoke. Trades show "via <agent>" and the bettor's note, as text.
 import { esc, gold, RELAY, COS, meter, portrait } from './lab.js';
+import { seatCard, statsLine, kGold, portraitCache } from './seat-card.js';
 import { params as rotation, bgLive, bgUrl, switchedOff, RESULT_MS } from './stream-rotation.js';
 
 // The stream's kiosk view (?stream=1). Declared first: the polling below reads it at load.
@@ -561,13 +562,7 @@ function oddsBar(label, outs, get) {
 // The seats, as the board shows them (exhibition.js's window.arenaSeats, each step as it plays): one
 // row per bot with its army colour, CO portrait and meter, funds, income, units and army value, under
 // its team's line (team games) with the team's odds, the seat to move lit up.
-const PICS = new Map();   // CO -> portrait URL ('' while loading or none)
-function pic(co) {
-  if (!co) return '';
-  if (!PICS.has(co)) { PICS.set(co, ''); portrait(co).then((src) => { if (src) { PICS.set(co, src); streamSeats(); } }); }
-  return PICS.get(co);
-}
-const kGold = (n) => (Math.abs(n) >= 100000 ? `${Math.round(n / 1000)}k` : Math.abs(n) >= 10000 ? `${(n / 1000).toFixed(1).replace(/\.0$/, '')}k` : gold(n));
+const pic = portraitCache(portrait, () => streamSeats());   // CO -> portrait URL ('' while loading or none)
 function teamOdds(ps) {
   const st = M.state, m = st?.market;
   if (!m?.outcomes?.length || m.status !== 'open') return null;
@@ -589,16 +584,10 @@ function streamSeats() {
   const over = window.arenaShownOver && window.arenaShownOver.game === window.arenaBoardGame ? window.arenaShownOver : null;
   const row = (p, odds) => {
     const won = over?.winners?.map(String).includes(String(p.pid));
-    const on = over ? won : String(p.pid) === String(A.current), src = pic(COS[p.coId]);
-    const stats = [`+${kGold(p.income)}/day`, `${p.unitCount} unit${p.unitCount === 1 ? '' : 's'}`, `army ${kGold(p.armyValue ?? 0)}`,
-      p.properties != null ? `${p.properties} prop${p.properties === 1 ? '' : 's'}` : null].filter(Boolean).join(' · ');
-    return `<div class="sx-seat${on ? ' on' : ''}" style="--army:${p.army ?? 'var(--muted)'}">` +
-      `<span class="sx-pic">${src ? `<img src="${esc(src)}" alt="">` : ''}</span>` +
-      `<span class="sx-pn">${on && !over ? '<i class="sx-to" aria-label="To move">▶</i>' : ''}<b>${esc(p.username)}</b><small>${esc(COS[p.coId] ?? '')}</small>${won ? '<em class="sx-won">Wins</em>' : ''}</span>` +
-      `<span class="sx-funds">${gold(p.funds)}<small> G</small></span>` +
-      `<span class="sx-meter">${meter(p) || '<span class="sx-muted">No CO powers</span>'}</span>` +
-      (odds ? `<b class="sx-pct" style="color:${odds.color}" title="Win model">${odds.text}${odds.market ? `<small class="sx-mkt"> · ${odds.market}</small>` : ''}</b>` : '') +
-      `<span class="sx-st"><span class="sx-long">${stats}</span><span class="sx-short">+${kGold(p.income)}/day · ${p.unitCount} units</span></span></div>`;
+    const on = over ? won : String(p.pid) === String(A.current);
+    return seatCard({ army: p.army, on, toMove: on && !over, won, pic: pic(COS[p.coId]), name: p.username, co: COS[p.coId] ?? '', funds: p.funds ?? 0,
+      meter: meter(p), noPowers: 'No CO powers', stats: statsLine({ ...p, armyValue: p.armyValue ?? 0 }), short: `+${kGold(p.income)}/day · ${p.unitCount} units`,
+      pct: odds ? `<b class="sx-pct" style="color:${odds.color}" title="Win model">${odds.text}${odds.market ? `<small class="sx-mkt"> · ${odds.market}</small>` : ''}</b>` : '' });
   };
   box.innerHTML = teams.map((t, ti) => {
     const odds = teamOdds(t.players);
