@@ -31,9 +31,10 @@
   form.req .player .p-label { font-weight: 600; min-width: 64px; padding-bottom: 10px; }
   form.req .co-face { width: 48px; height: 48px; image-rendering: pixelated; border-radius: 6px; background: var(--card2, rgba(127,127,127,.12)); }
   form.req .co-face:not([src]) { visibility: hidden; }
-  .players-head { display: grid; gap: 6px; margin: 8px 0 4px; font-size: .9rem; }
-  .players-head .player { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
-  .players-head .p-label { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; min-width: 112px; }
+  /* One grid for both rows, so the portrait, CO and bot line up whatever the country's length. */
+  .players-head { display: grid; grid-template-columns: max-content max-content max-content minmax(0, 1fr); align-items: center; gap: 6px 12px; margin: 8px 0 4px; font-size: .9rem; }
+  .players-head .player { display: contents; }
+  .players-head .p-label { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; }
   .players-head .seat-inf { width: 20px; height: 20px; }
   .players-head .seat-dot { width: 10px; height: 10px; }
   .players-head .co-face { width: 40px; height: 40px; image-rendering: pixelated; border-radius: 6px; background: var(--card2, rgba(127,127,127,.12)); }
