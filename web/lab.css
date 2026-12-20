@@ -698,6 +698,11 @@ html.stream.vertical .sx-line p { margin: 2px 0 0; font-size: 15px; line-height:
 #vote-name:hover, #vote-name[aria-expanded="true"] { color: var(--ink); }
 .vote-menu { position: absolute; top: 100%; right: 0; z-index: 50; display: flex; gap: 4px; padding: 4px; margin-top: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 4px 14px rgba(0,0,0,.15); }
 .vote-menu[hidden] { display: none; }
+.vote-menu { flex-direction: column; min-width: 7.5em; }
+.vote .vote-menu .icon { display: flex; align-items: center; gap: 6px; width: 100%; padding: 6px 8px; font-size: 13px; color: var(--ink); filter: none; opacity: 1; border-radius: 6px; text-align: left; }
+.vote .vote-menu .icon span { font-size: 13px; }
+.vote .vote-menu .icon:hover { background: var(--chip); }
+.vote .vote-menu .icon[aria-pressed="true"] { background: var(--chip); }
 .vote .icon { font-size: 14px; line-height: 1; filter: grayscale(1); opacity: .6; }
 .vote .icon:hover, .vote .icon[aria-pressed="true"] { filter: none; opacity: 1; }
 .vote .icon[aria-pressed="true"] { border-color: var(--accent); }
