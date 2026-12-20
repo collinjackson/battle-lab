@@ -191,17 +191,17 @@ def test_high_funds_and_fog_options(tmp_path):
     async def go():
         p, t = make(tmp_path)
         u = {"id": "9", "login": "hf"}
-        for bad in ({"funds": 1500}, {"funds": "lots"}, {"funds": True}, {"fog": "yes"}):
+        for bad in ({"funds": 5000}, {"funds": "lots"}, {"funds": True}, {"fog": "yes"}):
             assert (await p.create(u, "ip9", {"map": "7", **bad}))[1][0] == 400
-        rec, err = await p.create(u, "ip9", {"map": "7", "games": 2, "funds": "5000", "fog": True})
-        assert err is None and (rec["rules"]["funds"], rec["rules"]["fog"]) == (5000, True)
-        assert (p.public(p.get(rec["id"]))["rules"]["funds"], p.public(p.get(rec["id"]))["rules"]["fog"]) == (5000, True)
+        rec, err = await p.create(u, "ip9", {"map": "7", "games": 2, "funds": "1500", "fog": True})
+        assert err is None and (rec["rules"]["funds"], rec["rules"]["fog"]) == (1500, True)
+        assert (p.public(p.get(rec["id"]))["rules"]["funds"], p.public(p.get(rec["id"]))["rules"]["fog"]) == (1500, True)
         # Both games, seats swapped, carry the same rules (the mirrored set); the stream's too.
         assert await p.claim("offline") is None and await p.claim("stream", game=1, rules=["funds"]) is None   # old workers
         a = await p.claim("offline", rules=["funds", "fog"])
         b = await p.claim("stream", game=1, rules=["funds", "fog"])
         assert (a["n"], a["swap"], b["n"], b["swap"]) == (1, True, 0, False)
-        assert all((j["funds"], j["fog"]) == (5000, True) for j in (a, b))
+        assert all((j["funds"], j["fog"]) == (1500, True) for j in (a, b))
         # Default: standard funds, no fog; a record from before the options reads the same.
         rec2, _ = await p.create(u, "ip9", {"map": "7", "games": 2})
         std = {"funds": 1000, "fog": False, "banned": ["Stealth", "Black Bomb"], "lab_units": []}

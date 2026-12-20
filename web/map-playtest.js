@@ -268,8 +268,8 @@ async function lists(signedIn) {
       ['Map', 'Bots', 'Status', 'Rules', '', 'Requested']);
   }
   const { ok, d } = await getJSON(`${API}/recent`);
-  if (ok) listCard('recent', 'Recent playtests', (d.playtests || []).map((x) => [mapLink(x), x.map?.author || '', botOf(x), STATUS[x.status] || x.status, when(x.created)]),
-    ['Map', 'Author', 'Bots', 'Status', 'Requested']);
+  if (ok) listCard('recent', 'Recent playtests', (d.playtests || []).map((x) => [mapLink(x), x.map?.author || '', x.by || '', botOf(x), STATUS[x.status] || x.status, when(x.created)]),
+    ['Map', 'Author', 'Requested by', 'Bots', 'Status', 'When']);
 }
 
 // ---------- a playtest ----------
@@ -277,7 +277,7 @@ async function lists(signedIn) {
 const rulesText = (r) => {
   const funds = r?.funds ?? 1000, fog = !!r?.fog;
   const u = unitsText(r);
-  return `${funds === 1000 ? 'Standard funds' : `High Funds ${num(funds)}`} · ${fog ? 'fog' : 'no fog'}${u ? ` · ${u}` : ''}`;
+  return `${funds === 1000 ? 'Standard funds' : funds === 1500 ? 'Medium funds' : `High Funds ${num(funds)}`} · ${fog ? 'fog' : 'no fog'}${u ? ` · ${u}` : ''}`;
 };
 const seatName = (p, i) => p.map?.armies?.[i]?.country || `Seat ${i + 1}`;
 // AWBW's army colors (as lab.js's ARMY): each seat's lines and marks wear its country's color.

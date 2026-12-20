@@ -103,7 +103,7 @@ GAMES = (2, 4, 6, 8)
 # PLAYTEST_LANES / PLAYTEST_GAME_MINUTES override them (a backend that plays every game at once: lanes 8).
 LANES = int(os.environ.get("PLAYTEST_LANES", "2"))
 GAME_MINUTES = int(os.environ.get("PLAYTEST_GAME_MINUTES", "15"))
-FUNDS = (1000, 2000, 3000, 5000, 9000)
+FUNDS = (1000, 1500, 2000)   # standard, medium, high funds per property (old records may hold others)
 # AWBW's units in its order (libaw data/units.json names). Bans and Lab units are game settings, as in
 # AWBW's game creation. Default bans: Stealth and Black Bomb (libaw State::banned's default). Lab units
 # (buildable only while owning a Lab): none unless picked, as AWBW's games and leagues default (libaw
