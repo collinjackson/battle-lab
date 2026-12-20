@@ -6,7 +6,7 @@
 import { Sound, rotationURL, themeFiles } from './sound.js';
 const $ = (id) => document.getElementById(id);
 
-export const CONTROLS = `      <span id="vote" class="vote" hidden><button id="vote-name" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="vote-menu"></button><span id="vote-menu" class="vote-menu" role="menu" hidden><button id="vote-up" class="icon" role="menuitemcheckbox" aria-pressed="false" title="Love this track">❤️ <span>Love</span></button><button id="vote-down" class="icon" role="menuitemcheckbox" aria-pressed="false" title="Skip (and play it less)">⏭️ <span>Skip</span></button></span></span>
+export const CONTROLS = `      <span id="vote" class="vote" hidden><button id="vote-name" type="button" aria-haspopup="true" aria-controls="menu" title="Sound settings"></button></span>
       <button id="speaker" class="icon speaker" aria-pressed="false" aria-label="Sound" title="Sound off"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5z" fill="currentColor"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg></button>
       <span class="gear"><button id="gear" class="icon" aria-haspopup="true" aria-expanded="false" aria-label="Settings" title="Settings"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
         <div class="menu" id="menu" hidden>
@@ -39,6 +39,7 @@ export const CONTROLS = `      <span id="vote" class="vote" hidden><button id="v
           <p class="hint">Hovering or tapping a tile shows the unit on it and its terrain, with defence stars.</p>
           </div>
           <div class="pane" data-pane="sound" hidden>
+          <div class="row track-now" id="track-now" hidden><span id="track-title"></span><span class="track-votes"><button id="vote-up" type="button" class="chipbtn" aria-pressed="false" title="Love this track">❤️ Love</button><button id="vote-down" type="button" class="chipbtn" aria-pressed="false" title="Skip (and play it less)">⏭️ Skip</button></span></div>
           <label class="row">Sound <input type="checkbox" id="s-sound"></label>
           <label class="row">Music volume <input type="range" id="s-music" min="0" max="1" step="0.05"></label>
           <label class="row">Effects volume <input type="range" id="s-sfx" min="0" max="1" step="0.05"></label>
@@ -283,6 +284,10 @@ export function initMenu() {
   for (const b of document.querySelectorAll('.mtabs button')) b.onclick = () => menuPane(b.dataset.pane);
   try { const m = localStorage.getItem('battle-lab-menu'); if (m && document.querySelector(`.mtabs [data-pane="${m}"]`)) menuPane(m); } catch {}
   const closeMenu = () => { $('menu').hidden = true; $('gear').setAttribute('aria-expanded', 'false'); };
+  document.addEventListener('battle-lab-open-sound', () => {
+    if (document.querySelector('.mtabs [data-pane="sound"]')) menuPane('sound');
+    $('menu').hidden = false; $('gear').setAttribute('aria-expanded', 'true');
+  });
   // While Settings is open, the side panel under it dims and blurs (lab.css, html.menu-open).
   new MutationObserver(() => document.documentElement.classList.toggle('menu-open', !$('menu').hidden))
     .observe($('menu'), { attributes: true, attributeFilter: ['hidden'] });
@@ -312,8 +317,9 @@ function trackVotes(sound) {
   const mine = load('battle-lab-votes', {});
   let track = null;
   const show = () => {
-    $('vote').hidden = !track;
+    $('vote').hidden = !track; $('track-now').hidden = !track;
     if (!track) return;
+    $('track-title').textContent = '♪ ' + trackName(track);
     $('vote-name').textContent = '♪ ' + trackName(track) + (mine[track] === 1 ? ' ❤️' : '');
     $('vote-name').title = `Now playing: ${trackName(track)} (CC0: Endless)`;
     $('vote-up').setAttribute('aria-pressed', String(mine[track] === 1));
@@ -329,11 +335,8 @@ function trackVotes(sound) {
     fetch(`${RELAY_URL}/music/vote`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ track: t, voter, v: next }) })
       .then((r) => (r.ok ? r.json() : null)).then((d) => { if (d && t === track) $('vote-name').title = `Now playing: ${trackName(t)} · ❤️ ${d.up} · ⏭️ ${d.down}`; }).catch(() => {});
   };
-  const menu = $('vote-menu'), nameBtn = $('vote-name');
-  const setOpen = (o) => { menu.hidden = !o; nameBtn.setAttribute('aria-expanded', String(o)); };
-  nameBtn.onclick = (e) => { e.stopPropagation(); setOpen(menu.hidden); };
-  document.addEventListener('click', (e) => { if (!$('vote').contains(e.target)) setOpen(false); });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !menu.hidden) { setOpen(false); nameBtn.focus(); } });
-  $('vote-up').onclick = () => { cast(1); setOpen(false); };
-  $('vote-down').onclick = () => { if (mine[track] !== -1) cast(-1); setOpen(false); sound.skip?.(); };
+  // The track name opens Settings on its Sound tab: Love and Skip are at its top, with every sound setting.
+  $('vote-name').onclick = (e) => { e.stopPropagation(); document.dispatchEvent(new CustomEvent('battle-lab-open-sound')); };
+  $('vote-up').onclick = () => cast(1);
+  $('vote-down').onclick = () => { if (mine[track] !== -1) cast(-1); sound.skip?.(); };
 }
