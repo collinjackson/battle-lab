@@ -5,17 +5,19 @@ import { portrait } from './co-portrait.js';
 const NS = 'http://www.w3.org/2000/svg';
 const q = new URLSearchParams(location.search);
 const CARD = q.get('card');
-// Filters on the CO win-rate charts, one toggle row per dimension: game group (GL | LL | Other) and
-// funds (Standard | High funds | Other funds). stats.json's slices hold raw counts per (game group,
-// funds group) cell; the page sums the selected cells and applies the same cutoffs as stats.py.
-// ?games=gl,ll&funds=std keeps the selection in links (absent: all); cards honor it too. Funds is known
-// only for mirrored games: the "unk" cells (games counts only) count when every funds group is on.
+// Filters on the CO win-rate charts, one toggle row per dimension: game group (GL | LL | Other), funds
+// (Standard | High funds) and fog (No fog | Fog). stats.json's slices hold raw counts per (game group,
+// funds group, fog group) cell; the page sums the selected cells and applies the same cutoffs as
+// stats.py. ?games=gl,ll&funds=std&fog=on keeps the selection in links (absent: all); cards honor it
+// too. A cell whose value has no pill (other funds; "unk", not mirrored yet, so funds and fog unknown)
+// counts only when every pill of that row is on, so all on is the All view exactly.
 const DIMS = {
   games: [['gl', 'GL', 'Global League'], ['ll', 'LL', 'Live League'], ['other', 'Other', 'non-league']],
-  funds: [['std', 'Standard', 'standard'], ['hf', 'High funds', 'high'], ['other', 'Other funds', 'other']],
+  funds: [['std', 'Standard', 'standard'], ['hf', 'High funds', 'high']],
+  fog: [['off', 'No fog', 'no fog'], ['on', 'Fog', 'fog']],
 };
-const DIM_LABEL = { games: 'Game type', funds: 'Funds' };
-const DIM_TITLE = { std: 'Standard: 1,000 funds', hf: 'High funds: 2,000 or more', other: 'Any other funds' };
+const DIM_LABEL = { games: 'Game type', funds: 'Funds', fog: 'Fog of war' };
+const DIM_TITLE = { funds: { std: 'Standard: 1,000 funds', hf: 'High funds: 2,000 or more' }, fog: { off: 'Fog of war off', on: 'Fog of war on' } };
 const SPLIT_IDS = ['cos', 'strength', 'matchups'];
 const PICK = Object.fromEntries(Object.entries(DIMS).map(([d, vs]) => {
   const g = (q.get(d) || '').split(',');
@@ -31,15 +33,16 @@ function wilson(k, n, z = 1.96) {
 const andList = n => n.length > 1 ? n.slice(0, -1).join(', ') + ' and ' + n[n.length - 1] : n[0];
 function selName() {
   const names = d => DIMS[d].filter(([k]) => PICK[d].includes(k)).map(v => v[2]);
-  return [allOn('games') ? null : `${andList(names('games'))} games only`, allOn('funds') ? null : `${andList(names('funds'))} funds`].filter(Boolean).join(', ');
+  return [allOn('games') ? null : `${andList(names('games'))} games only`, allOn('funds') ? null : `${andList(names('funds'))} funds`,
+    allOn('fog') ? null : allOn('games') ? `${names('fog')[0].replace(' ', '-')} games only` : names('fog')[0]].filter(Boolean).join(', ');
 }
 function view(S, id) {
   if (Object.keys(DIMS).every(allOn) || !SPLIT_IDS.includes(id) || !S.slices) return S;
-  const inc = r => PICK.games.includes(r.games) && (r.funds === 'unk' ? allOn('funds') : PICK.funds.includes(r.funds));
+  const inc = r => Object.keys(DIMS).every(d => r[d] == null || (DIMS[d].some(([k]) => k === r[d]) ? PICK[d].includes(r[d]) : allOn(d)));
   const L = S.slices, R = L.rows.filter(inc), N = L.cos.length, P = L.min_pair_games;
   const tot = (b, k) => R.reduce((t, r) => t + r[b][k], 0);
-  const m2 = (b, k) => L.cos.map((_, i) => L.cos.map((_, j) => R.reduce((t, r) => t + r[b][k][i][j], 0)));
-  const v1 = (k) => L.strength_rows.map((_, i) => R.reduce((t, r) => t + r.strength[k][i], 0));
+  const m2 = (b, k) => L.cos.map((_, i) => L.cos.map((_, j) => R.reduce((t, r) => t + (r[b][k] ? r[b][k][i][j] : 0), 0)));   // all-zero matrices are left out of stats.json
+  const v1 = (k) => L.strength_rows.map((_, i) => R.reduce((t, r) => t + (r.strength[k] ? r.strength[k][i] : 0), 0));
   const n = m2('matchups', 'wr_n'), w = m2('matchups', 'wr_wins'), en = m2('matchups', 'edge_n'), ew = m2('matchups', 'edge_wins'), ex = m2('matchups', 'edge_exp');
   const cell = f => Array.from({ length: N }, (_, i) => Array.from({ length: N }, (_, j) => f(i, j)));
   const matchups = { ...S.matchups, games: tot('matchups', 'games'), games_matrix: m2('matchups', 'games_matrix'), wr_n: n, edge_n: en,
@@ -54,13 +57,13 @@ function view(S, id) {
   });
   // The T0 note (ratings borrowed from other games) only where the selection holds enough such games (stats.py's T0_PROXY_MIN).
   const strength = { ...S.strength, games: tot('strength', 'games'), rows, t0_proxy: { ...S.strength.t0_proxy, used: tot('strength', 't0_covered') >= (L.t0_proxy_min ?? 1) } };
-  const cp = L.cos.map((_, i) => R.reduce((t, r) => t + r.cos.played[i], 0)), cw = L.cos.map((_, i) => R.reduce((t, r) => t + r.cos.wins[i], 0));
+  const cp = L.cos.map((_, i) => R.reduce((t, r) => t + (r.cos.played ? r.cos.played[i] : 0), 0)), cw = L.cos.map((_, i) => R.reduce((t, r) => t + (r.cos.wins ? r.cos.wins[i] : 0), 0));
   const ci = new Map(L.cos.map((c, i) => [c, i]));
   const cos = { ...S.cos, wr_games: tot('cos', 'wr_games'), rows: S.cos.rows.map(r => {
     const i = ci.get(r.co), n = cp[i], k = cw[i], ok = n >= L.min_co_games, [lo, hi] = n ? wilson(k, n) : [null, null];
     return { ...r, wr_games: n, wins: k, wr: n ? r4(k / n) : null, lo, hi, wr_shown: ok };
   }) };
-  return { ...S, cos, matchups, strength, SEL: selName(), FUNDS: !allOn('funds') };
+  return { ...S, cos, matchups, strength, SEL: selName(), MIRRORED: !allOn('funds') || !allOn('fog') };
 }
 const nf = new Intl.NumberFormat('en-US');
 const fmt = n => nf.format(n);
@@ -378,7 +381,7 @@ C.matchups = S => {
   const N = idx.length, cos = idx.map(i => D.cos[i]), grp = cos.map(c => tierOf.get(c));
   const subs = {
     wr: `Row CO's win rate against the column CO, ${fmt(D.wr_n.reduce((t, row, a) => t + row.reduce((u, n, b) => u + (b > a ? n : 0), 0), 0))} decided mirrored 1v1 games (${S.SEL || 'any tier or none'}).`,
-    games: `Games for each pair of COs, ${fmt(D.games)} ${S.FUNDS ? 'mirrored' : 'archived'} 1v1 games${S.SEL ? ` (${S.SEL})` : ''}; log color scale.`,
+    games: `Games for each pair of COs, ${fmt(D.games)} ${S.MIRRORED ? 'mirrored' : 'archived'} 1v1 games${S.SEL ? ` (${S.SEL})` : ''}; log color scale.`,
   };
   // Diverging by sign around 50%: orange when the row CO wins less, blue when it wins more; deeper further from even.
   // Four steps a side, darker/more saturated further from 50% (in dark mode, further from the dark surface);
@@ -792,7 +795,7 @@ function mount(parent, S0, id, W, H, fs) {
       tg.setAttribute('role', 'group'); tg.setAttribute('aria-label', DIM_LABEL[d]);
       for (const [k, label, name] of vals) {
         const bt = h('button', null, tg, label); bt.type = 'button'; bt.dataset.dim = d; bt.dataset.val = k;
-        bt.title = d === 'funds' ? DIM_TITLE[k] : `${name} games`;
+        bt.title = DIM_TITLE[d]?.[k] ?? `${name} games`;
         bt.setAttribute('aria-pressed', PICK[d].includes(k));
         bt.onclick = () => {
           const next = vals.map(v => v[0]).filter(g => g === k ? !PICK[d].includes(g) : PICK[d].includes(g));
