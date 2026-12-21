@@ -92,6 +92,10 @@ function play(from) {
   B.raf = requestAnimationFrame(step);
 }
 
+// Text on a colored bar: dark on light army colors (White Nile, Yellow Comet...), white on dark ones.
+const ink = (hex) => { const n = parseInt(String(hex).replace('#', ''), 16); if (Number.isNaN(n)) return '#fff';
+  const [r, g, b] = [n >> 16 & 255, n >> 8 & 255, n & 255].map((c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.3 ? '#111' : '#fff'; };
 // ---------- the overlay ----------
 function draw() {
   const d = T.doc, g = (d?.games || []).find((x) => String(x.awbw) === String(T.cur?.game));
@@ -111,7 +115,8 @@ function draw() {
   }).join('') : '';
   $('odds').innerHTML = g && Object.keys(odds).length ? `<p class="h">Chance to win · Battle Lab's board model</p><div class="bar">` + g.players.map((p) => {
     const v = odds[p.name.toLowerCase()] ?? 0;
-    return `<i style="width:${(100 * v).toFixed(1)}%;background:${color(p.name) || '#555'}">${v >= 0.12 ? Math.round(100 * v) + '%' : ''}</i>`;
+    const bg = color(p.name) || '#555';
+    return `<i style="width:${(100 * v).toFixed(1)}%;background:${bg};color:${ink(bg)}">${v >= 0.12 ? Math.round(100 * v) + '%' : ''}</i>`;
   }).join('') + '</div>' : '';
   const picks = T.picks.filter((x) => x.game === String(g?.awbw)).flatMap((x) => x.picks);
   $('picks').innerHTML = picks.length ? `<p class="h">The AI desk's picks</p>` + picks.map((x) =>
