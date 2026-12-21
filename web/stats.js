@@ -5,28 +5,38 @@ import { portrait } from './co-portrait.js';
 const NS = 'http://www.w3.org/2000/svg';
 const q = new URLSearchParams(location.search);
 const CARD = q.get('card');
-// Game groups (GL | LL | Other toggles on the CO win-rate charts): stats.json's slices hold raw counts
-// per group; the page sums the selected ones and applies the same cutoffs as stats.py. ?games=gl,ll
-// keeps the selection in links (absent: all groups); cards honor it too.
-const GROUPS = [['gl', 'GL', 'Global League'], ['ll', 'LL', 'Live League'], ['other', 'Other', 'non-league']];
+// Filters on the CO win-rate charts, one toggle row per dimension: game group (GL | LL | Other) and
+// funds (Standard | High funds | Other funds). stats.json's slices hold raw counts per (game group,
+// funds group) cell; the page sums the selected cells and applies the same cutoffs as stats.py.
+// ?games=gl,ll&funds=std keeps the selection in links (absent: all); cards honor it too. Funds is known
+// only for mirrored games: the "unk" cells (games counts only) count when every funds group is on.
+const DIMS = {
+  games: [['gl', 'GL', 'Global League'], ['ll', 'LL', 'Live League'], ['other', 'Other', 'non-league']],
+  funds: [['std', 'Standard', 'standard'], ['hf', 'High funds', 'high'], ['other', 'Other funds', 'other']],
+};
+const DIM_LABEL = { games: 'Game type', funds: 'Funds' };
+const DIM_TITLE = { std: 'Standard: 1,000 funds', hf: 'High funds: 2,000 or more', other: 'Any other funds' };
 const SPLIT_IDS = ['cos', 'strength', 'matchups'];
-let SEL = (() => {
-  const g = (q.get('games') || '').split(',');
-  const sel = GROUPS.map(([k]) => k).filter(k => g.includes(k));
-  return sel.length ? sel : GROUPS.map(([k]) => k);
-})();
+const PICK = Object.fromEntries(Object.entries(DIMS).map(([d, vs]) => {
+  const g = (q.get(d) || '').split(',');
+  const sel = vs.map(([k]) => k).filter(k => g.includes(k));
+  return [d, sel.length ? sel : vs.map(([k]) => k)];
+}));
+const allOn = d => PICK[d].length === DIMS[d].length;
 const r4 = x => Math.round(x * 1e4) / 1e4;
 function wilson(k, n, z = 1.96) {
   const p = k / n, d = 1 + z * z / n, c = (p + z * z / (2 * n)) / d, hw = z * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d;
   return [r4(c - hw), r4(c + hw)];
 }
+const andList = n => n.length > 1 ? n.slice(0, -1).join(', ') + ' and ' + n[n.length - 1] : n[0];
 function selName() {
-  const n = GROUPS.filter(([k]) => SEL.includes(k)).map(g => g[2]);
-  return `${n.length > 1 ? n.slice(0, -1).join(', ') + ' and ' + n[n.length - 1] : n[0]} games`;
+  const names = d => DIMS[d].filter(([k]) => PICK[d].includes(k)).map(v => v[2]);
+  return [allOn('games') ? null : `${andList(names('games'))} games only`, allOn('funds') ? null : `${andList(names('funds'))} funds`].filter(Boolean).join(', ');
 }
 function view(S, id) {
-  if (SEL.length === GROUPS.length || !SPLIT_IDS.includes(id) || !S.slices) return S;
-  const L = S.slices, R = L.rows.filter(r => SEL.includes(r.games)), N = L.cos.length, P = L.min_pair_games;
+  if (Object.keys(DIMS).every(allOn) || !SPLIT_IDS.includes(id) || !S.slices) return S;
+  const inc = r => PICK.games.includes(r.games) && (r.funds === 'unk' ? allOn('funds') : PICK.funds.includes(r.funds));
+  const L = S.slices, R = L.rows.filter(inc), N = L.cos.length, P = L.min_pair_games;
   const tot = (b, k) => R.reduce((t, r) => t + r[b][k], 0);
   const m2 = (b, k) => L.cos.map((_, i) => L.cos.map((_, j) => R.reduce((t, r) => t + r[b][k][i][j], 0)));
   const v1 = (k) => L.strength_rows.map((_, i) => R.reduce((t, r) => t + r.strength[k][i], 0));
@@ -50,7 +60,7 @@ function view(S, id) {
     const i = ci.get(r.co), n = cp[i], k = cw[i], ok = n >= L.min_co_games, [lo, hi] = n ? wilson(k, n) : [null, null];
     return { ...r, wr_games: n, wins: k, wr: n ? r4(k / n) : null, lo, hi, wr_shown: ok };
   }) };
-  return { ...S, cos, matchups, strength, SEL: selName() };
+  return { ...S, cos, matchups, strength, SEL: selName(), FUNDS: !allOn('funds') };
 }
 const nf = new Intl.NumberFormat('en-US');
 const fmt = n => nf.format(n);
@@ -231,7 +241,7 @@ C.cos = S => {
   const shown = rows.filter(r => r.wr_shown), best = shown[0], worst = shown[shown.length - 1];
   return {
     title: best ? `${best.co} wins most often in 1v1 (${pct(best.wr, 1)}); ${worst.co} least (${pct(worst.wr, 1)})` : 'CO win rates in 1v1',
-    sub: `Win rate with 95% intervals in ${fmt(D.wr_games)} decided mirrored 1v1 games${S.SEL ? ` (${S.SEL} only)` : ''}, mirror matches left out.${S.SEL ? '' : ` Mostly high-funds league games (${pct(D.wr_high_funds)}).`} Tiers pair COs of similar strength, so read these as within-tier records. No dot under ${fmt(D.min_games)} games.`,
+    sub: `Win rate with 95% intervals in ${fmt(D.wr_games)} decided mirrored 1v1 games${S.SEL ? ` (${S.SEL})` : ''}, mirror matches left out.${S.SEL ? '' : ` Mostly high-funds league games (${pct(D.wr_high_funds)}).`} Tiers pair COs of similar strength, so read these as within-tier records. No dot under ${fmt(D.min_games)} games.`,
     draw(box, W, H, fs) {
       const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: 'img' }, box);
       const lab = fs * 6.5 + (FACE && FACE + 4), m = { t: fs * .6, b: fs * 2.2 }, vals = CARD || W >= 700;
@@ -367,8 +377,8 @@ C.matchups = S => {
   const idx = groups.flatMap(t => pool.filter(i => tierOf.get(D.cos[i]) === t));
   const N = idx.length, cos = idx.map(i => D.cos[i]), grp = cos.map(c => tierOf.get(c));
   const subs = {
-    wr: `Row CO's win rate against the column CO, ${fmt(D.wr_n.reduce((t, row, a) => t + row.reduce((u, n, b) => u + (b > a ? n : 0), 0), 0))} decided mirrored 1v1 games (${S.SEL ? `${S.SEL} only` : 'any tier or none'}).`,
-    games: `Games for each pair of COs, ${fmt(D.games)} archived 1v1 games${S.SEL ? ` (${S.SEL} only)` : ''}; log color scale.`,
+    wr: `Row CO's win rate against the column CO, ${fmt(D.wr_n.reduce((t, row, a) => t + row.reduce((u, n, b) => u + (b > a ? n : 0), 0), 0))} decided mirrored 1v1 games (${S.SEL || 'any tier or none'}).`,
+    games: `Games for each pair of COs, ${fmt(D.games)} ${S.FUNDS ? 'mirrored' : 'archived'} 1v1 games${S.SEL ? ` (${S.SEL})` : ''}; log color scale.`,
   };
   // Diverging by sign around 50%: orange when the row CO wins less, blue when it wins more; deeper further from even.
   // Four steps a side, darker/more saturated further from 50% (in dark mode, further from the dark surface);
@@ -491,7 +501,7 @@ C.strength = S => {
   return {
     // Plain title: no CO has 1,000+ rated games in a tier yet, so no insight headline.
     title: 'CO win rates against player ratings, by tier',
-    sub: `Win rate minus what both players' ratings predict (Elo), COs by their own tier: ${fmt(D.games)} rated 1v1 games, ${S.SEL ? `${S.SEL} only` : 'any tier tag'}. Hollow: under ${D.solid_games} games.`,
+    sub: `Win rate minus what both players' ratings predict (Elo), COs by their own tier: ${fmt(D.games)} rated 1v1 games, ${S.SEL || 'any tier tag'}. Hollow: under ${D.solid_games} games.`,
     draw(box, W, H, fs) {
       const narrow = !CARD && W / T.length < 210, cols = narrow ? 1 : T.length;   // panels under ~210px stack
       // Measured COs by edge, then the rest (under the minimum) by games, greyed with no mark.
@@ -775,28 +785,33 @@ function mount(parent, S0, id, W, H, fs) {
   h('h2', null, card, c.title);
   const sub = h('p', 'sub', card, c.sub);
   if (!CARD && SPLIT_IDS.includes(id) && S0.slices) {
-    const tg = h('div', 'toggle', card);
-    tg.setAttribute('role', 'group'); tg.setAttribute('aria-label', 'Games included');
-    for (const [k, label, full] of GROUPS) {
-      const bt = h('button', null, tg, label); bt.type = 'button'; bt.dataset.games = k; bt.title = `${full} games`;
-      bt.setAttribute('aria-pressed', SEL.includes(k));
-      bt.onclick = () => {
-        const next = GROUPS.map(g => g[0]).filter(g => g === k ? !SEL.includes(g) : SEL.includes(g));
-        if (!next.length) return;   // at least one group stays on
-        SEL = next;
-        const u = new URL(location.href);
-        if (SEL.length === GROUPS.length) u.searchParams.delete('games'); else u.searchParams.set('games', SEL.join(','));
-        history.replaceState(null, '', u);
-        // Redraw only the charts the toggles change, in place, and keep focus on the toggle.
-        for (const c of SPLIT_IDS) {
-          const old = document.getElementById(c);
-          if (!old) continue;
-          const f = document.createDocumentFragment();
-          mount(f, S0, c, ...MOUNTED[c]);
-          old.replaceWith(f);
-        }
-        document.querySelector(`#${id} .toggle button[data-games="${k}"]`)?.focus();
-      };
+    const fl = h('div', 'filters', card);
+    for (const [d, vals] of Object.entries(DIMS)) {
+      if (!(S0.slices.dims || {})[d]) continue;
+      const tg = h('div', 'toggle', fl);
+      tg.setAttribute('role', 'group'); tg.setAttribute('aria-label', DIM_LABEL[d]);
+      for (const [k, label, name] of vals) {
+        const bt = h('button', null, tg, label); bt.type = 'button'; bt.dataset.dim = d; bt.dataset.val = k;
+        bt.title = d === 'funds' ? DIM_TITLE[k] : `${name} games`;
+        bt.setAttribute('aria-pressed', PICK[d].includes(k));
+        bt.onclick = () => {
+          const next = vals.map(v => v[0]).filter(g => g === k ? !PICK[d].includes(g) : PICK[d].includes(g));
+          if (!next.length) return;   // at least one group stays on in each row
+          PICK[d] = next;
+          const u = new URL(location.href);
+          for (const e of Object.keys(DIMS)) if (allOn(e)) u.searchParams.delete(e); else u.searchParams.set(e, PICK[e].join(','));
+          history.replaceState(null, '', u);
+          // Redraw only the charts the toggles change, in place, and keep focus on the toggle.
+          for (const c of SPLIT_IDS) {
+            const old = document.getElementById(c);
+            if (!old) continue;
+            const f = document.createDocumentFragment();
+            mount(f, S0, c, ...MOUNTED[c]);
+            old.replaceWith(f);
+          }
+          document.querySelector(`#${id} .toggle button[data-dim="${d}"][data-val="${k}"]`)?.focus();
+        };
+      }
     }
   }
   MOUNTED[id] = [W, H, fs];
