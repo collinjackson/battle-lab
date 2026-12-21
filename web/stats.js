@@ -5,6 +5,15 @@ import { portrait } from './co-portrait.js';
 const NS = 'http://www.w3.org/2000/svg';
 const q = new URLSearchParams(location.search);
 const CARD = q.get('card');
+// ?games=league: the CO win-rate charts from Global League and Live League games only (stats.json's
+// *_league blocks); the page's toggle sets it, and cards honor it too.
+let GAMES = q.get('games') === 'league' ? 'league' : 'all';
+const LEAGUE_IDS = ['strength', 'matchups'];
+const LEAGUE_ONLY = 'Global League and Live League';
+function view(S, id) {
+  if (GAMES !== 'league' || !LEAGUE_IDS.includes(id) || !S.matchups_league) return S;
+  return { ...S, cos: S.cos_league, matchups: S.matchups_league, strength: S.strength_league, LEAGUE: true };
+}
 const nf = new Intl.NumberFormat('en-US');
 const fmt = n => nf.format(n);
 const pct = (x, d = 0) => (x * 100).toFixed(d) + '%';
@@ -331,8 +340,8 @@ C.matchups = S => {
   const idx = groups.flatMap(t => pool.filter(i => tierOf.get(D.cos[i]) === t));
   const N = idx.length, cos = idx.map(i => D.cos[i]), grp = cos.map(c => tierOf.get(c));
   const subs = {
-    wr: `Row CO's win rate against the column CO, ${fmt(D.wr_n.reduce((t, row, a) => t + row.reduce((u, n, b) => u + (b > a ? n : 0), 0), 0))} decided mirrored 1v1 games (any tier or none).`,
-    games: `Games for each pair of COs, ${fmt(D.games)} archived 1v1 games; log color scale.`,
+    wr: `Row CO's win rate against the column CO, ${fmt(D.wr_n.reduce((t, row, a) => t + row.reduce((u, n, b) => u + (b > a ? n : 0), 0), 0))} decided mirrored 1v1 games (${S.LEAGUE ? `${LEAGUE_ONLY} only` : 'any tier or none'}).`,
+    games: `Games for each pair of COs, ${fmt(D.games)} archived ${S.LEAGUE ? `${LEAGUE_ONLY} games` : '1v1 games'}; log color scale.`,
   };
   // Diverging by sign around 50%: orange when the row CO wins less, blue when it wins more; deeper further from even.
   // Four steps a side, darker/more saturated further from 50% (in dark mode, further from the dark surface);
@@ -455,7 +464,7 @@ C.strength = S => {
   return {
     // Plain title: no CO has 1,000+ rated games in a tier yet, so no insight headline.
     title: 'CO win rates against player ratings, by tier',
-    sub: `Win rate minus what both players' ratings predict (Elo), COs by their own tier: ${fmt(D.games)} rated 1v1 games, any tier tag. Hollow: under ${D.solid_games} games.`,
+    sub: `Win rate minus what both players' ratings predict (Elo), COs by their own tier: ${fmt(D.games)} rated ${S.LEAGUE ? `${LEAGUE_ONLY} games` : '1v1 games, any tier tag'}. Hollow: under ${D.solid_games} games.`,
     draw(box, W, H, fs) {
       const narrow = !CARD && W / T.length < 210, cols = narrow ? 1 : T.length;   // panels under ~210px stack
       // Measured COs by edge, then the rest (under the minimum) by games, greyed with no mark.
@@ -472,7 +481,7 @@ C.strength = S => {
         const p = panels[ti], x0 = narrow ? 0 : ti * (pwid + gap), y0 = narrow ? yOff : 0, xb = x0 + lab;
         const xs = v => xb + (v + lim) / (2 * lim) * plotW, top = y0 + fs * (T.includes('T0') ? 3.2 : 2.2), bot = top + rowH * p.length;
         const n = p.reduce((a, r) => a + r.games, 0);   // CO-games: each game counts once per side
-        if (t === 'T0') text(g, x0, y0 + fs * 2.2, 'T0-tagged games: ratings from other games', { 'font-size': fs * .8, fill: css('--ink-2') });
+        if (t === 'T0' && D.t0_proxy?.used !== false) text(g, x0, y0 + fs * 2.2, 'T0-tagged games: ratings from other games', { 'font-size': fs * .8, fill: css('--ink-2') });
         text(g, x0, y0 + fs * 1.1, `${t} · ${compact(n)} games`, { 'font-size': fs, 'font-weight': 600, fill: css('--ink') });
         for (const v of [-lim, -lim / 2, 0, lim / 2, lim]) {
           s('line', { x1: xs(v), x2: xs(v), y1: top, y2: bot, stroke: v === 0 ? css('--ink-2') : css('--grid'), 'stroke-width': v === 0 ? 1.2 : 1 }, g);
@@ -727,15 +736,42 @@ C.validity = S => {
   };
 };
 
+const MOUNTED = {};   // id -> the size arguments it was last mounted with
 const ORDER = ['first', 'monthly', 'co_tiers', 'strength', 'matchups', 'days', 'maps', 'formats', 'tiers'];   // validity: held back for now (code and CSV kept)
 
-function mount(parent, S, id, W, H, fs) {
+function mount(parent, S0, id, W, H, fs) {
+  const S = view(S0, id);
   const c = C[id](S);
   if (!c) return null;
   const card = h('section', 'chart', parent);
   card.id = id;
   h('h2', null, card, c.title);
   const sub = h('p', 'sub', card, c.sub);
+  if (!CARD && LEAGUE_IDS.includes(id) && S0.matchups_league) {
+    const tg = h('div', 'toggle', card);
+    tg.setAttribute('role', 'group'); tg.setAttribute('aria-label', 'Games');
+    for (const [m, label] of [['all', 'All games'], ['league', 'League only']]) {
+      const bt = h('button', null, tg, label); bt.type = 'button'; bt.dataset.games = m;
+      bt.setAttribute('aria-pressed', m === GAMES);
+      bt.onclick = () => {
+        if (m === GAMES) return;
+        GAMES = m;
+        const u = new URL(location.href);
+        if (m === 'league') u.searchParams.set('games', 'league'); else u.searchParams.delete('games');
+        history.replaceState(null, '', u);
+        // Redraw only the charts the toggle swaps, in place, and keep focus on the toggle.
+        for (const k of LEAGUE_IDS) {
+          const old = document.getElementById(k);
+          if (!old) continue;
+          const f = document.createDocumentFragment();
+          mount(f, S0, k, ...MOUNTED[k]);
+          old.replaceWith(f);
+        }
+        document.querySelector(`#${id} .toggle button[data-games="${m}"]`)?.focus();
+      };
+    }
+  }
+  MOUNTED[id] = [W, H, fs];
   // On the page, the first mention of each linked word in a caption becomes a link (cards stay plain text).
   if (!CARD) for (const [word, href, gloss] of c.links || []) {
     const t = sub.firstChild, i = t.data.indexOf(word);
@@ -746,7 +782,7 @@ function mount(parent, S, id, W, H, fs) {
     if (gloss) sub.insertBefore(document.createTextNode(` (${gloss})`), rest);
   }
   const box = h('div', id === 'first' ? 'box row' : 'box', card);
-  c.draw(box, W, H, fs);
+  c.draw(box, W, typeof H === 'function' ? H(S) : H, fs);
   for (const svg of box.querySelectorAll('svg')) svg.setAttribute('aria-label', `${c.title}. ${c.table && !CARD ? 'The numbers are in the table below the chart.' : ''}`.trim());
   if (c.table) table(card, ...c.table);
   if (!CARD) {
@@ -754,7 +790,7 @@ function mount(parent, S, id, W, H, fs) {
     dl.append('Source: ');
     const src = h('a', null, dl, 'mooo archive'); src.href = 'https://awbw.mooo.com'; src.rel = 'noopener';
     dl.append(' · ');
-    const a = h('a', null, dl, 'Download data (CSV)'); a.href = `/stats/data/${id}.csv`;
+    const a = h('a', null, dl, 'Download data (CSV)'); a.href = `/stats/data/${id}${S.LEAGUE ? '_league' : ''}.csv`;
     dl.appendChild(document.createTextNode(' · '));
     const b = h('a', null, dl, 'All data'); b.href = '/stats/data/';
   }
@@ -783,7 +819,7 @@ async function main() {
   const draw = () => {
     root.replaceChildren();
     const W = Math.min(root.clientWidth, 1100) - 34;
-    for (const id of ORDER) mount(root, S, id, W, id === 'co_tiers' ? 420 : id === 'strength' ? 440 : id === 'cos' ? 17 * S.cos.rows.length + 60 : id === 'matchups' ? Math.min(W, 22 * S.matchups.cos.length) + 90 : id === 'first' ? 300 : Math.max(240, W * .34), 13.75);   // smallest labels (0.8 of this) stay at 11px or more
+    for (const id of ORDER) mount(root, S, id, W, id === 'co_tiers' ? 420 : id === 'strength' ? 440 : id === 'cos' ? 17 * S.cos.rows.length + 60 : id === 'matchups' ? V => Math.min(W, 22 * V.matchups.cos.length) + 90 : id === 'first' ? 300 : Math.max(240, W * .34), 13.75);   // smallest labels (0.8 of this) stay at 11px or more
   };
   draw();
   // Redraw only when the width changes: phones fire resize as the toolbar hides on scroll, and a
