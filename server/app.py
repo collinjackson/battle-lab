@@ -2015,6 +2015,7 @@ def make_app(store=None, background=True):
     app.router.add_get("/map-credit.js", page_file("map-credit.js"))
     app.router.add_get("/controls.js", page_file("controls.js"))
     app.router.add_get("/nav.js", page_file("nav.js"))
+    app.router.add_get("/site-foot.js", page_file("site-foot.js"))
     app.router.add_get("/page-sound.js", page_file("page-sound.js"))
     app.router.add_get("/boardbar.js", page_file("boardbar.js"))
     app.router.add_get("/arena-game.js", page_file("arena-game.js"))

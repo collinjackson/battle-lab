@@ -32,9 +32,6 @@ header .live { margin-left: auto; font-size: 13px; color: var(--muted); align-se
 .dot.warn { background: #e9b20e; box-shadow: 0 0 0 3px color-mix(in srgb, #e9b20e 30%, transparent); }
 .dot.bad { background: #e5484d; box-shadow: 0 0 0 3px color-mix(in srgb, #e5484d 30%, transparent); }
 header .live.warn { color: #d9a40a; } header .live.bad { color: #e5484d; }
-header .gh { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--muted); text-decoration: none; border: 1px solid var(--line); border-radius: 999px; padding: 2px 9px 2px 7px; align-self: center; }
-header .gh:hover { color: var(--ink); border-color: var(--muted); }
-@media (max-width: 520px) { header .gh .ghtext { display: none; } header .gh { padding: 3px 5px; } }
 /* One screen: the board on the left at full height; on the right the market (always shown) over
    panes you flip between. Nothing scrolls the game away. */
 main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 380px; grid-template-rows: minmax(0, 1fr); gap: 12px; padding: 12px 16px 16px; }
@@ -725,3 +722,10 @@ html.stream.vertical .sx-line p { margin: 2px 0 0; font-size: 15px; line-height:
   header nav.pages:not(.site-nav)::-webkit-scrollbar { display: none; }
   header .controls { flex-shrink: 0; }
 }
+
+/* The shared footer (site-foot.js): one quiet row, never in the stream layout. */
+.site-foot { display: flex; flex-wrap: wrap; gap: 4px 16px; justify-content: center; padding: 28px 16px 40px; color: var(--muted); font-size: 12px; }
+.site-foot a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.site-foot a:hover { color: var(--ink); }
+html.stream .site-foot { display: none !important; }
+body:has(> .site-foot) { height: auto; min-height: 100%; }   /* so a page taller than the window pushes the footer down instead of sliding under it */
