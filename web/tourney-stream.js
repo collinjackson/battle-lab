@@ -114,7 +114,7 @@ function draw() {
     return `<i style="width:${(100 * v).toFixed(1)}%;background:${color(p.name) || '#555'}">${v >= 0.12 ? Math.round(100 * v) + '%' : ''}</i>`;
   }).join('') + '</div>' : '';
   const picks = T.picks.filter((x) => x.game === String(g?.awbw)).flatMap((x) => x.picks);
-  $('picks').innerHTML = picks.length ? `<p class="h">The AI desk's pick</p>` + picks.map((x) =>
+  $('picks').innerHTML = picks.length ? `<p class="h">The AI desk's picks</p>` + picks.map((x) =>
     `<div class="pick" style="border-left:4px solid ${color(x.side) || 'var(--line)'}"><b>${esc(x.label)}</b>: ${esc(x.side)}${x.reason ? `<div class="note">“${esc(x.reason)}”</div>` : ''}</div>`).join('') : '';
   const others = (d?.games || []).filter((x) => String(x.awbw) !== String(g?.awbw) && !x.over);
   $('others').innerHTML = others.length ? `<p class="h">Also live</p>` + others.map((x) => `<div>${esc(x.players.map((p) => p.name).join(' vs '))}${x.day ? ` · day ${x.day}` : ''}</div>`).join('') : '';
