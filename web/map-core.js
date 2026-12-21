@@ -36,7 +36,11 @@ export function makeCatalog(terrain, tmap, countries) {
     const id = Number(k);
     if (id >= 1000) continue;   // the Replay Player's joined seas and shoals: not AWBW map ids
     const m = tmap[k] ?? {};
-    const e = { id, name: t.name, kind: 'plain', building: null, country: null, arms: m.arms ?? null, move: t.move ?? {} };
+    // A pipe end is named for its capped side ("NPipe End", 107, has its cap to the north); the pipe
+    // runs off the opposite side. Checked against 1,120 AWBW maps: 107 joins a pipe to its south,
+    // 108 west, 109 north, 110 east. libaw's table gives the capped side, so it's turned around here.
+    const arms = m.kind === 'pipe' && m.arms?.length === 1 ? OPP[m.arms] : m.arms;
+    const e = { id, name: t.name, kind: 'plain', building: null, country: null, arms: arms ?? null, move: t.move ?? {} };
     if (t.building && !['Missile', 'PipeSeam'].includes(t.building)) {
       e.kind = 'building';
       e.building = t.building;
@@ -49,7 +53,7 @@ export function makeCatalog(terrain, tmap, countries) {
       (building[t.building] ??= {})[code] = id;
     } else if (m.kind) {
       e.kind = m.kind;   // road, river, pipe
-      lines[m.kind].set(armsKey(m.arms ?? ''), id);
+      lines[m.kind].set(armsKey(arms ?? ''), id);
     } else {
       e.kind = { plain: 'plain', mountain: 'mountain', wood: 'wood', sea: 'sea', reef: 'reef', shoal: 'shoal', 'bridge-h': 'bridge', 'bridge-v': 'bridge',
         seam: 'seam', rubble: 'rubble', silo: 'silo', 'silo-empty': 'silo-empty' }[m.base] ?? 'plain';
@@ -188,12 +192,28 @@ export function lineId(cat, kind, arms) {
   return t.get('ew');
 }
 
+/** Which joining families a tile kind belongs to (null: it joins to nothing). A bridge is in two: it
+ *  carries a road across water. */
+const FAMILY = { road: ['road'], bridge: ['road', 'water'], river: ['water'], sea: ['water'], reef: ['water'], shoal: ['water'],
+  pipe: ['pipe'], seam: ['pipe'], rubble: ['pipe'] };
+const familyOf = (kind) => FAMILY[kind] ?? null;
+
 /** Joins the tiles at cells ([[x, y]]) and their neighbors to what's around them, in place.
  *  Bridges, seams and rubble first (roads and pipes join to the way they lie), then the rest. */
 export function autotile(cat, m, cells = null) {
   const todo = new Set();
   const add = (x, y) => { if (inMap(m, x, y)) todo.add(y * m.width + x); };
-  if (cells) for (const [x, y] of cells) { add(x, y); for (const s of SIDES) add(x + STEP[s][0], y + STEP[s][1]); }
+  // A cell is [x, y] or [x, y, kindBefore]. Its neighbors are re-joined only when they're related to
+  // the tile placed (or the one it replaced): a road laid by hand stays as it is beside new plains.
+  if (cells) for (const [x, y, before] of cells) {
+    add(x, y);
+    const fams = [kindOf(cat, idAt(m, x, y)), before].map(familyOf).filter(Boolean);
+    if (!fams.length) continue;
+    for (const s of SIDES) {
+      const nx = x + STEP[s][0], ny = y + STEP[s][1], nf = familyOf(kindOf(cat, idAt(m, nx, ny)));
+      if (nf && fams.some((f) => f.some((g) => nf.includes(g)))) add(nx, ny);
+    }
+  }
   else for (let i = 0; i < m.terrain.length; i++) todo.add(i);
   const list = [...todo];
   for (const pass of [['bridge', 'seam', 'rubble'], ['road', 'river', 'pipe', 'shoal']])
@@ -305,8 +325,9 @@ export function paint(cat, m, cells, id, { mode = 'none', sides = [], join = tru
   const touched = [];
   for (const [x, y] of cells)
     for (const im of images(m, x, y, mode)) {
+      const before = kindOf(cat, idAt(m, im.x, im.y));
       setId(m, im.x, im.y, turnId(cat, id, im.t, im.k, sides));
-      touched.push([im.x, im.y]);
+      touched.push([im.x, im.y, before]);
     }
   if (join) autotile(cat, m, touched);
   return touched;
@@ -515,9 +536,14 @@ export function boardState(cat, m) {
 // ---------------------------------------------------------------------------------------------
 // An AWBW turn file of the map at day 1 (the format libaw's engine starts a game from: wasm
 // start / start_with, awbw::state_from), for "Play this map". One player per army, in AWBW's
-// country order, players_id 1, 2, ...; funds as given.
+// country order, players_id 1, 2, ...; funds as given. As in an AWBW game, each player's day 1 starts
+// with income from the properties they own (perProperty each, 1000 by default): the engine pays
+// every later turn's income itself when the turn begins, so the file credits the first player's.
 
-export function toTurnFile(cat, m, { units: unitTable = {}, funds = 0, cos = [] } = {}) {
+/** Building types that pay income (libaw rules.rs is_income_property): not Com Towers or Labs. */
+const INCOME = new Set(['City', 'Base', 'Airport', 'Port', 'HQ']);
+
+export function toTurnFile(cat, m, { units: unitTable = {}, funds = 0, cos = [], perProperty = 1000 } = {}) {
   const armies = countriesOf(cat, m);
   const pid = new Map(armies.map((c, i) => [c, i + 1]));
   const terrain = [], buildings = [];
@@ -536,11 +562,13 @@ export function toTurnFile(cat, m, { units: unitTable = {}, funds = 0, cos = [] 
     return { units_id: i + 1, units_players_id: pid.get(u.country), units_name: u.kind, units_x: u.x, units_y: u.y, units_hit_points: 10,
       units_fuel: t.fuel ?? 99, units_ammo: t.ammo ?? 0, units_moved: 0, units_cargo1_units_id: 0, units_cargo2_units_id: 0, units_sub_dive: 'N', countries_code: u.country };
   });
-  const players = armies.map((c, i) => ({ players_id: i + 1, players_team: String(i + 1), co_name: cos[i] ?? 'No CO', players_funds: funds, players_order: i + 1,
+  const props = (c) => m.terrain.filter((id) => { const e = cat.byId.get(id); return e?.country === c && INCOME.has(e.building); }).length;
+  const day1 = armies.map((c, i) => funds + (i === 0 ? props(c) * perProperty : 0));
+  const players = armies.map((c, i) => ({ players_id: i + 1, players_team: String(i + 1), co_name: cos[i] ?? 'No CO', players_funds: day1[i], players_order: i + 1,
     players_eliminated: 'N', players_co_power: 0, players_co_max_power: 0, players_co_max_spower: 0, players_co_power_on: 'N', players_income: 0, countries_code: c }));
   return {
     day: 1,
-    players: players.map((p) => ({ id: p.players_id, funds, order: p.players_order })),
+    players: players.map((p, i) => ({ id: p.players_id, funds: day1[i], order: p.players_order })),
     gameState: { terrain, buildings, units, players, currentTurnPId: players[0]?.players_id ?? 1, gameWeather: { code: 'C' }, name: m.name || 'Battle Lab map' },
   };
 }

@@ -56,15 +56,36 @@ assert.equal(cat.has(1000), false, 'the Replay Player’s joined seas are not pa
 {
   const m = M.newMap(4, 3);
   M.paint(cat, m, [[0, 1], [1, 1], [2, 1], [3, 1]], 101);
-  assert.deepEqual([0, 1, 2, 3].map((x) => M.idAt(m, x, 1)), [108, 102, 102, 110], 'pipe ends and runs');
+  assert.deepEqual([0, 1, 2, 3].map((x) => M.idAt(m, x, 1)), [110, 102, 102, 108], 'pipe ends and runs: WPipe End (110) at the west end, its pipe to the east');
   M.paint(cat, m, [[1, 1]], 113);
   assert.equal(M.idAt(m, 1, 1), 113, 'a seam along an east-west pipe');
-  assert.equal(M.idAt(m, 0, 1), 108, 'the pipe joins the seam');
+  assert.equal(M.idAt(m, 0, 1), 110, 'the pipe joins the seam');
+  // Pipe end ids and the side their pipe lies on, as AWBW's maps have them (107 N end joins a pipe to its south).
+  assert.deepEqual([107, 108, 109, 110].map((i) => cat.get(i).arms), ['s', 'w', 'n', 'e'], 'pipe end arms');
+  const v = M.newMap(1, 3);
+  M.paint(cat, v, [[0, 0], [0, 1], [0, 2]], 101);
+  assert.deepEqual([0, 1, 2].map((y) => M.idAt(v, 0, y)), [107, 101, 109], 'a vertical pipe: N end on top, S end below');
   // River into the sea.
   const r = M.newMap(3, 3, 1);
   M.setId(r, 1, 2, M.ID.sea);
   M.paint(cat, r, [[1, 0], [1, 1]], 4);
   assert.equal(M.idAt(r, 1, 1), 5, 'a river runs straight on into the sea (VRiver)');
+}
+
+// Joining touches only related neighbors: plains beside a hand-placed road leave it alone.
+{
+  const m = M.newMap(3, 1);
+  M.setId(m, 1, 0, 16);   // a road tile with no neighbors (id 16, not the one joining would pick)
+  const before = M.idAt(m, 1, 0);
+  M.paint(cat, m, [[0, 0]], M.ID.plain);
+  assert.equal(M.idAt(m, 1, 0), before, 'plains beside a road: the road is unchanged');
+  M.paint(cat, m, [[0, 0]], 15);
+  assert.notEqual(M.idAt(m, 1, 0), before, 'a road beside a road still joins');
+  const r = M.newMap(1, 3);
+  M.paint(cat, r, [[0, 0], [0, 1], [0, 2]], 15);
+  const top = M.idAt(r, 0, 0);
+  M.paint(cat, r, [[0, 1]], M.ID.plain);
+  assert.notEqual(M.idAt(r, 0, 0), top, 'replacing a road tile re-joins its road neighbors');
 }
 
 // ---- symmetry ----

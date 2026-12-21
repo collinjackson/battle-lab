@@ -25,7 +25,8 @@ M.paint(cat, m, [[1, 1]], M.buildingId(cat, 'Base', 'os'), { mode: 'rot180', sid
 M.paint(cat, m, [[0, 2], [1, 2], [2, 2]], 15, { mode: 'rot180', sides });
 M.paint(cat, m, [[3, 0]], 2, { mode: 'rot180', sides });
 M.placeUnits(m, [[2, 1]], 'Tank', 'os', { mode: 'rot180', sides });
-const tf = M.toTurnFile(cat, m, { units, funds: 9000 });
+const tf = M.toTurnFile(cat, m, { units, funds: 0 });
+assert.deepEqual(tf.gameState.players.map((p) => p.players_funds), [2000, 0], 'day 1: the first army has its HQ and Base income (1000 each); the second gets its own when its turn begins');
 const out = JSON.parse(W.start_with(JSON.stringify(tf), JSON.stringify({ cos: ['Andy', 'Max'], powers: false })));
 assert.ok(!out.error, out.error);
 const s = out.state ?? out;
@@ -34,5 +35,12 @@ assert.equal(Object.keys(s.units).length, 2, 'both tanks');
 const legal = JSON.parse(W.legal(JSON.stringify(s)));
 const acts = legal.actions.map((a) => a.action);
 assert.ok(acts.some((a) => a.type === 'move'), 'the first army’s tank can move');
-assert.ok(acts.some((a) => a.type === 'build'), 'and its base can build (9000 funds)');
+assert.ok(acts.some((a) => a.type === 'build'), 'and its base can build (day 1 income)');
+// The second army's day 1 income comes in when its turn begins.
+{
+  const r = JSON.parse(W.act(JSON.stringify(s), JSON.stringify({ type: 'end_turn' }), 1));
+  const s2 = r.state ?? r;
+  assert.ok(!r.error, r.error);
+  assert.deepEqual(Object.values(s2.players).map((p) => p.funds), [2000, 2000], 'the second army has its income on its day 1');
+}
 console.log('map-engine tests passed');
