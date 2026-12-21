@@ -1,5 +1,7 @@
 # Battle Lab
 
+Advance Wars bots, live.
+
 **[battlelab.tv](https://battlelab.tv/)**
 
 Battle Lab shows Advance Wars By Web (AWBW) games live in your browser. Every move plays on the
