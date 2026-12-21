@@ -5,14 +5,52 @@ import { portrait } from './co-portrait.js';
 const NS = 'http://www.w3.org/2000/svg';
 const q = new URLSearchParams(location.search);
 const CARD = q.get('card');
-// ?games=league: the CO win-rate charts from Global League and Live League games only (stats.json's
-// *_league blocks); the page's toggle sets it, and cards honor it too.
-let GAMES = q.get('games') === 'league' ? 'league' : 'all';
-const LEAGUE_IDS = ['strength', 'matchups'];
-const LEAGUE_ONLY = 'Global League and Live League';
+// Game groups (GL | LL | Other toggles on the CO win-rate charts): stats.json's slices hold raw counts
+// per group; the page sums the selected ones and applies the same cutoffs as stats.py. ?games=gl,ll
+// keeps the selection in links (absent: all groups); cards honor it too.
+const GROUPS = [['gl', 'GL', 'Global League'], ['ll', 'LL', 'Live League'], ['other', 'Other', 'non-league']];
+const SPLIT_IDS = ['cos', 'strength', 'matchups'];
+let SEL = (() => {
+  const g = (q.get('games') || '').split(',');
+  const sel = GROUPS.map(([k]) => k).filter(k => g.includes(k));
+  return sel.length ? sel : GROUPS.map(([k]) => k);
+})();
+const r4 = x => Math.round(x * 1e4) / 1e4;
+function wilson(k, n, z = 1.96) {
+  const p = k / n, d = 1 + z * z / n, c = (p + z * z / (2 * n)) / d, hw = z * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d;
+  return [r4(c - hw), r4(c + hw)];
+}
+function selName() {
+  const n = GROUPS.filter(([k]) => SEL.includes(k)).map(g => g[2]);
+  return `${n.length > 1 ? n.slice(0, -1).join(', ') + ' and ' + n[n.length - 1] : n[0]} games`;
+}
 function view(S, id) {
-  if (GAMES !== 'league' || !LEAGUE_IDS.includes(id) || !S.matchups_league) return S;
-  return { ...S, cos: S.cos_league, matchups: S.matchups_league, strength: S.strength_league, LEAGUE: true };
+  if (SEL.length === GROUPS.length || !SPLIT_IDS.includes(id) || !S.slices) return S;
+  const L = S.slices, R = L.rows.filter(r => SEL.includes(r.games)), N = L.cos.length, P = L.min_pair_games;
+  const tot = (b, k) => R.reduce((t, r) => t + r[b][k], 0);
+  const m2 = (b, k) => L.cos.map((_, i) => L.cos.map((_, j) => R.reduce((t, r) => t + r[b][k][i][j], 0)));
+  const v1 = (k) => L.strength_rows.map((_, i) => R.reduce((t, r) => t + r.strength[k][i], 0));
+  const n = m2('matchups', 'wr_n'), w = m2('matchups', 'wr_wins'), en = m2('matchups', 'edge_n'), ew = m2('matchups', 'edge_wins'), ex = m2('matchups', 'edge_exp');
+  const cell = f => Array.from({ length: N }, (_, i) => Array.from({ length: N }, (_, j) => f(i, j)));
+  const matchups = { ...S.matchups, games: tot('matchups', 'games'), games_matrix: m2('matchups', 'games_matrix'), wr_n: n, edge_n: en,
+    wr: cell((i, j) => i !== j && n[i][j] >= P ? r4(w[i][j] / n[i][j]) : null),
+    wr_ci: cell((i, j) => i !== j && n[i][j] >= P ? wilson(w[i][j], n[i][j]) : null),
+    edge: cell((i, j) => i !== j && en[i][j] >= P ? r4((ew[i][j] - ex[i][j]) / en[i][j]) : null) };
+  const sn = v1('n'), sw = v1('wins'), se = v1('exp');
+  const rows = L.strength_rows.map(([tier, co], k) => {
+    const g = sn[k], p = sw[k] / g;
+    return g >= L.min_tier_co_games ? { tier, co, games: g, wins: sw[k], wr: r4(p), expected: r4(se[k] / g), edge: r4((sw[k] - se[k]) / g), ci: r4(1.96 * Math.sqrt(p * (1 - p) / g)) }
+      : { tier, co, games: g, wins: sw[k], wr: null, expected: null, edge: null, ci: null };
+  });
+  // The T0 note (ratings borrowed from other games) only where the selection holds enough such games (stats.py's T0_PROXY_MIN).
+  const strength = { ...S.strength, games: tot('strength', 'games'), rows, t0_proxy: { ...S.strength.t0_proxy, used: tot('strength', 't0_covered') >= (L.t0_proxy_min ?? 1) } };
+  const cp = L.cos.map((_, i) => R.reduce((t, r) => t + r.cos.played[i], 0)), cw = L.cos.map((_, i) => R.reduce((t, r) => t + r.cos.wins[i], 0));
+  const ci = new Map(L.cos.map((c, i) => [c, i]));
+  const cos = { ...S.cos, wr_games: tot('cos', 'wr_games'), rows: S.cos.rows.map(r => {
+    const i = ci.get(r.co), n = cp[i], k = cw[i], ok = n >= L.min_co_games, [lo, hi] = n ? wilson(k, n) : [null, null];
+    return { ...r, wr_games: n, wins: k, wr: n ? r4(k / n) : null, lo, hi, wr_shown: ok };
+  }) };
+  return { ...S, cos, matchups, strength, SEL: selName() };
 }
 const nf = new Intl.NumberFormat('en-US');
 const fmt = n => nf.format(n);
@@ -188,52 +226,41 @@ function crosshair(svg, g, rows, x, m, ph, content) {
 }
 
 C.cos = S => {
-  const D = S.cos, rows = D.rows;
-  const shown = rows.filter(r => r.wr_shown);
-  const best = shown.reduce((a, r) => r.wr > a.wr ? r : a, shown[0]);
+  // Win rate per CO, best first; COs under the cutoff listed last, by games, without a dot.
+  const D = S.cos, rows = [...D.rows].sort((x, y) => y.wr_shown - x.wr_shown || (x.wr_shown ? y.wr - x.wr : y.wr_games - x.wr_games));
+  const shown = rows.filter(r => r.wr_shown), best = shown[0], worst = shown[shown.length - 1];
   return {
-    title: `${rows[0].co} is the most picked CO in 1v1; ${best.co} wins most often (${pct(best.wr, 1)})`,
-    sub: `Every CO. Left: share of CO picks in ${fmt(D.pick_games)} archived 2-player games, ${range(D.pick_dates)}. Right: win rate with 95% intervals in ${fmt(D.wr_games)} decided mirrored 1v1 games, mirror matches left out. Mostly high-funds league games (${pct(D.wr_high_funds)}), and tiers pair COs of similar strength, so read these as within-tier records. No dot under ${D.min_games} games.`,
+    title: best ? `${best.co} wins most often in 1v1 (${pct(best.wr, 1)}); ${worst.co} least (${pct(worst.wr, 1)})` : 'CO win rates in 1v1',
+    sub: `Win rate with 95% intervals in ${fmt(D.wr_games)} decided mirrored 1v1 games${S.SEL ? ` (${S.SEL} only)` : ''}, mirror matches left out.${S.SEL ? '' : ` Mostly high-funds league games (${pct(D.wr_high_funds)}).`} Tiers pair COs of similar strength, so read these as within-tier records. No dot under ${fmt(D.min_games)} games.`,
     draw(box, W, H, fs) {
       const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: 'img' }, box);
-      const lab = fs * 6.5 + (FACE && FACE + 4), gap = fs * 7, m = { t: fs * 1.8, b: fs * 2.2 };
-      const pw = (W - lab - gap - fs * 3) / 2, ph = H - m.t - m.b, band = ph / rows.length;
-      const bh = Math.min(24, band * .62);
+      const lab = fs * 6.5 + (FACE && FACE + 4), m = { t: fs * .6, b: fs * 2.2 }, vals = CARD || W >= 700;
+      const pw = W - lab - fs * (vals ? 5 : 1.5), ph = H - m.t - m.b, band = ph / rows.length;
       const g = s('g', {}, svg);
-      const x1 = lab, maxS = niceMax(Math.max(...rows.map(r => r.share)), 4, [1, 2, 5, 10]);
-      const xs = v => x1 + v / maxS.max * pw;
-      const wr = rows.filter(r => r.wr_shown), wlo = Math.floor(Math.min(...wr.map(r => r.lo)) * 20) / 20, whi = Math.ceil(Math.max(...wr.map(r => r.hi)) * 20) / 20;
-      const x2 = lab + pw + gap, xw = v => x2 + (Math.min(whi, Math.max(wlo, v)) - wlo) / (whi - wlo) * pw;
-      text(g, x1, fs * 1.0, 'Pick share', { 'font-size': fs, 'font-weight': 600, fill: css('--ink') });
-      text(g, x2, fs * 1.0, 'Win rate (95% interval)', { 'font-size': fs, 'font-weight': 600, fill: css('--ink') });
-      for (let v = 0; v <= maxS.max + 1e-9; v += maxS.step) {
-        s('line', { x1: xs(v), x2: xs(v), y1: m.t, y2: m.t + ph, stroke: v ? css('--grid') : css('--axis'), 'shape-rendering': 'crispEdges' }, g);
-        text(g, xs(v), H - fs * .6, pct(v), { 'text-anchor': 'middle', 'font-size': fs, fill: css('--ink-2'), class: 'num' });
-      }
+      const wlo = shown.length ? Math.floor(Math.min(...shown.map(r => r.lo)) * 20) / 20 : .4, whi = shown.length ? Math.ceil(Math.max(...shown.map(r => r.hi)) * 20) / 20 : .6;
+      const tight = pw / ((whi - wlo) / .05) < fs * 3.2;   // phones: label every 10 points
+      const xw = v => lab + (Math.min(whi, Math.max(wlo, v)) - wlo) / (whi - wlo) * pw;
       for (let v = wlo; v <= whi + 1e-9; v = Math.round((v + .05) * 100) / 100) {
         s('line', { x1: xw(v), x2: xw(v), y1: m.t, y2: m.t + ph, stroke: Math.abs(v - .5) < 1e-9 ? css('--axis') : css('--grid'), 'shape-rendering': 'crispEdges' }, g);
-        text(g, xw(v), H - fs * .6, pct(v), { 'text-anchor': 'middle', 'font-size': fs, fill: css('--ink-2'), class: 'num' });
+        if (!tight || Math.round(v * 100) % 10 === 0) text(g, xw(v), H - fs * .6, pct(v), { 'text-anchor': 'middle', 'font-size': fs, fill: css('--ink-2'), class: 'num' });
       }
       rows.forEach((r, i) => {
         const cy = m.t + band * i + band / 2;
-        text(g, lab - fs * .6 - (FACE && FACE + 4), cy + fs * .35, r.co, { 'text-anchor': 'end', 'font-size': fs, fill: css('--ink') });
+        text(g, lab - fs * .6 - (FACE && FACE + 4), cy + fs * .35, r.co, { 'text-anchor': 'end', 'font-size': fs, fill: css(r.wr_shown ? '--ink' : '--ink-2') });
         face(g, lab - fs * .6 - FACE, cy, r.co);
-        const b = bar(g, x1, cy - bh / 2, xs(r.share) - x1, bh, css('--s1'), 'right');
-        text(g, xs(r.share) + 6, cy + fs * .35, pct(r.share, 1), { 'font-size': fs * .9, fill: css('--ink-2'), class: 'num' });
-        const tipRows = [[css('--s1'), pct(r.share, 1), `of picks (${fmt(r.picks)})`]];
-        if (r.wr != null) tipRows.push([css('--s2'), pct(r.wr, 1), `win rate, ${fmt(r.wr_games)} games` + (r.wr_shown ? ` (${pct(r.lo, 1)} to ${pct(r.hi, 1)})` : ', too few to rate')]);
         if (r.wr_shown) {
-          s('line', { x1: xw(r.lo), x2: xw(r.hi), y1: cy, y2: cy, stroke: css('--s2'), 'stroke-width': 2, 'stroke-linecap': 'round' }, g);
-          s('circle', { cx: xw(r.wr), cy, r: 5, fill: css('--s2'), stroke: css('--surface'), 'stroke-width': 2 }, g);
+          s('line', { x1: xw(r.lo), x2: xw(r.hi), y1: cy, y2: cy, stroke: css('--s1'), 'stroke-width': 2, 'stroke-linecap': 'round' }, g);
+          s('circle', { cx: xw(r.wr), cy, r: 5, fill: css('--s1'), stroke: css('--surface'), 'stroke-width': 2 }, g);
+          if (vals) text(g, xw(r.hi) + 6, cy + fs * .33, pct(r.wr, 1), { 'font-size': fs * .85, fill: css('--ink-2'), class: 'num' });
         } else {
-          text(g, x2 + fs * .5, cy + fs * .35, `n<${D.min_games} (${fmt(r.wr_games)})`, { 'text-anchor': 'start', 'font-size': fs * .85, fill: css('--ink-2') });
+          text(g, lab + fs * .5, cy + fs * .35, `${fmt(r.wr_games)} games`, { 'text-anchor': 'start', 'font-size': fs * .85, fill: css('--ink-2') });
         }
         const hit = s('rect', { x: 0, y: cy - band / 2, width: W, height: band, fill: 'transparent' }, g);
-        hover(hit, ev => showTip(ev, r.co, tipRows));
+        hover(hit, ev => showTip(ev, r.co, [r.wr_shown ? [css('--s1'), pct(r.wr, 1), `win rate (${pct(r.lo, 1)} to ${pct(r.hi, 1)})`] : [null, '—', `under ${fmt(D.min_games)} games`], [null, fmt(r.wr_games), 'games']]));
       });
     },
-    table: [['CO', 'Picks', 'Pick share', 'Rated games', 'Win rate', '95% interval'],
-      rows.map(r => [r.co, fmt(r.picks), pct(r.share, 1), fmt(r.wr_games), r.wr_shown ? pct(r.wr, 1) : '—', r.wr_shown ? `${pct(r.lo, 1)}–${pct(r.hi, 1)}` : '—'])],
+    table: [['CO', 'Tier', 'Games', 'Win rate', '95% interval'],
+      rows.map(r => [r.co, r.tier || '—', fmt(r.wr_games), r.wr_shown ? pct(r.wr, 1) : '—', r.wr_shown ? `${pct(r.lo, 1)}–${pct(r.hi, 1)}` : '—'])],
   };
 };
 
@@ -340,8 +367,8 @@ C.matchups = S => {
   const idx = groups.flatMap(t => pool.filter(i => tierOf.get(D.cos[i]) === t));
   const N = idx.length, cos = idx.map(i => D.cos[i]), grp = cos.map(c => tierOf.get(c));
   const subs = {
-    wr: `Row CO's win rate against the column CO, ${fmt(D.wr_n.reduce((t, row, a) => t + row.reduce((u, n, b) => u + (b > a ? n : 0), 0), 0))} decided mirrored 1v1 games (${S.LEAGUE ? `${LEAGUE_ONLY} only` : 'any tier or none'}).`,
-    games: `Games for each pair of COs, ${fmt(D.games)} archived ${S.LEAGUE ? `${LEAGUE_ONLY} games` : '1v1 games'}; log color scale.`,
+    wr: `Row CO's win rate against the column CO, ${fmt(D.wr_n.reduce((t, row, a) => t + row.reduce((u, n, b) => u + (b > a ? n : 0), 0), 0))} decided mirrored 1v1 games (${S.SEL ? `${S.SEL} only` : 'any tier or none'}).`,
+    games: `Games for each pair of COs, ${fmt(D.games)} archived 1v1 games${S.SEL ? ` (${S.SEL} only)` : ''}; log color scale.`,
   };
   // Diverging by sign around 50%: orange when the row CO wins less, blue when it wins more; deeper further from even.
   // Four steps a side, darker/more saturated further from 50% (in dark mode, further from the dark surface);
@@ -464,7 +491,7 @@ C.strength = S => {
   return {
     // Plain title: no CO has 1,000+ rated games in a tier yet, so no insight headline.
     title: 'CO win rates against player ratings, by tier',
-    sub: `Win rate minus what both players' ratings predict (Elo), COs by their own tier: ${fmt(D.games)} rated ${S.LEAGUE ? `${LEAGUE_ONLY} games` : '1v1 games, any tier tag'}. Hollow: under ${D.solid_games} games.`,
+    sub: `Win rate minus what both players' ratings predict (Elo), COs by their own tier: ${fmt(D.games)} rated 1v1 games, ${S.SEL ? `${S.SEL} only` : 'any tier tag'}. Hollow: under ${D.solid_games} games.`,
     draw(box, W, H, fs) {
       const narrow = !CARD && W / T.length < 210, cols = narrow ? 1 : T.length;   // panels under ~210px stack
       // Measured COs by edge, then the rest (under the minimum) by games, greyed with no mark.
@@ -737,7 +764,7 @@ C.validity = S => {
 };
 
 const MOUNTED = {};   // id -> the size arguments it was last mounted with
-const ORDER = ['first', 'monthly', 'co_tiers', 'strength', 'matchups', 'days', 'maps', 'formats', 'tiers'];   // validity: held back for now (code and CSV kept)
+const ORDER = ['first', 'monthly', 'co_tiers', 'cos', 'strength', 'matchups', 'days', 'maps', 'formats', 'tiers'];   // validity: held back for now (code and CSV kept)
 
 function mount(parent, S0, id, W, H, fs) {
   const S = view(S0, id);
@@ -747,27 +774,28 @@ function mount(parent, S0, id, W, H, fs) {
   card.id = id;
   h('h2', null, card, c.title);
   const sub = h('p', 'sub', card, c.sub);
-  if (!CARD && LEAGUE_IDS.includes(id) && S0.matchups_league) {
+  if (!CARD && SPLIT_IDS.includes(id) && S0.slices) {
     const tg = h('div', 'toggle', card);
-    tg.setAttribute('role', 'group'); tg.setAttribute('aria-label', 'Games');
-    for (const [m, label] of [['all', 'All games'], ['league', 'League only']]) {
-      const bt = h('button', null, tg, label); bt.type = 'button'; bt.dataset.games = m;
-      bt.setAttribute('aria-pressed', m === GAMES);
+    tg.setAttribute('role', 'group'); tg.setAttribute('aria-label', 'Games included');
+    for (const [k, label, full] of GROUPS) {
+      const bt = h('button', null, tg, label); bt.type = 'button'; bt.dataset.games = k; bt.title = `${full} games`;
+      bt.setAttribute('aria-pressed', SEL.includes(k));
       bt.onclick = () => {
-        if (m === GAMES) return;
-        GAMES = m;
+        const next = GROUPS.map(g => g[0]).filter(g => g === k ? !SEL.includes(g) : SEL.includes(g));
+        if (!next.length) return;   // at least one group stays on
+        SEL = next;
         const u = new URL(location.href);
-        if (m === 'league') u.searchParams.set('games', 'league'); else u.searchParams.delete('games');
+        if (SEL.length === GROUPS.length) u.searchParams.delete('games'); else u.searchParams.set('games', SEL.join(','));
         history.replaceState(null, '', u);
-        // Redraw only the charts the toggle swaps, in place, and keep focus on the toggle.
-        for (const k of LEAGUE_IDS) {
-          const old = document.getElementById(k);
+        // Redraw only the charts the toggles change, in place, and keep focus on the toggle.
+        for (const c of SPLIT_IDS) {
+          const old = document.getElementById(c);
           if (!old) continue;
           const f = document.createDocumentFragment();
-          mount(f, S0, k, ...MOUNTED[k]);
+          mount(f, S0, c, ...MOUNTED[c]);
           old.replaceWith(f);
         }
-        document.querySelector(`#${id} .toggle button[data-games="${m}"]`)?.focus();
+        document.querySelector(`#${id} .toggle button[data-games="${k}"]`)?.focus();
       };
     }
   }
@@ -790,7 +818,7 @@ function mount(parent, S0, id, W, H, fs) {
     dl.append('Source: ');
     const src = h('a', null, dl, 'mooo archive'); src.href = 'https://awbw.mooo.com'; src.rel = 'noopener';
     dl.append(' · ');
-    const a = h('a', null, dl, 'Download data (CSV)'); a.href = `/stats/data/${id}${S.LEAGUE ? '_league' : ''}.csv`;
+    const a = h('a', null, dl, 'Download data (CSV)'); a.href = `/stats/data/${id}${S.SEL ? '_groups' : ''}.csv`;
     dl.appendChild(document.createTextNode(' · '));
     const b = h('a', null, dl, 'All data'); b.href = '/stats/data/';
   }
@@ -819,7 +847,7 @@ async function main() {
   const draw = () => {
     root.replaceChildren();
     const W = Math.min(root.clientWidth, 1100) - 34;
-    for (const id of ORDER) mount(root, S, id, W, id === 'co_tiers' ? 420 : id === 'strength' ? 440 : id === 'cos' ? 17 * S.cos.rows.length + 60 : id === 'matchups' ? V => Math.min(W, 22 * V.matchups.cos.length) + 90 : id === 'first' ? 300 : Math.max(240, W * .34), 13.75);   // smallest labels (0.8 of this) stay at 11px or more
+    for (const id of ORDER) mount(root, S, id, W, id === 'co_tiers' ? 420 : id === 'strength' ? 440 : id === 'cos' ? 20 * S.cos.rows.length + 40 : id === 'matchups' ? V => Math.min(W, 22 * V.matchups.cos.length) + 90 : id === 'first' ? 300 : Math.max(240, W * .34), 13.75);   // smallest labels (0.8 of this) stay at 11px or more
   };
   draw();
   // Redraw only when the width changes: phones fire resize as the toolbar hides on scroll, and a
