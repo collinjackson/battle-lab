@@ -729,6 +729,18 @@ function hook(f, w, r) {
   w.addEventListener('libaw-zoom', zoomUi);
   zoomUi();
 
+  // The game-over card (display only): shown for a finished game (RESULT comes from the record, never
+  // a live follow) at its last moment, and hidden as soon as playback steps back.
+  function gameOver(end, won, i) {
+    if (!end) { $('r-over').hidden = true; return; }
+    const draw = !won.length;
+    $('r-over-who').replaceChildren(...(draw ? [RESULT.text.replace(/\s*\(.*$/s, '').replace(/\.$/, '') || 'Draw'] : won.flatMap((p, k) => [k ? ' · ' : '',
+      el('span', {}, el('i', { style: `background:${p.colour}` }), p.name, coName(p.co) ? el('small', { textContent: ` ${coName(p.co)}` }) : null)])));
+    const why = overWhy(r.reason || (String(r.result).match(/\((.*)\)\s*$/s) ?? [])[1]);
+    $('r-over-how').textContent = [why, `day ${DAY?.last ?? i.day}`].filter(Boolean).join(' · ').replace(/^./, (c) => c.toUpperCase());
+    $('r-over').hidden = false;
+  }
+
   // The moment shown: the day, the turn and action, and a card per player (to move, funds, meter,
   // income, units, army value, properties) as the board is then.
   let raf = 0, urlT = 0, seatsKey = '';
@@ -750,6 +762,7 @@ function hook(f, w, r) {
     $('r-result').hidden = !end;
     $('r-result').textContent = end ? RESULT.text : '';
     $('r-result').title = end ? RESULT.title : '';
+    gameOver(end && !r.live, won, i);
     $('r-gap').hidden = !i.gap;
     $('r-gap').textContent = i.gap ? `${i.gap} turn${i.gap === 1 ? '' : 's'} before this one ${i.gap === 1 ? 'is' : 'are'} missing from the relay’s record (it was restarting): the board picks up here.` : '';
     // Drawn again only when something on the cards changed (the stars' clip ids are new each time).
@@ -810,6 +823,16 @@ function seatsHtml(i, won, state, pic) {
     return `<div class="sx-team"><span>${ps.map((p) => `<i style="background:${esc(p.colour)}"></i>`).join('')}<b>${esc(named ? named[ti] : teamName(t, ti))}</b>` +
       `<small>${esc(line)}</small></span></div>` + ps.map(row).join('');
   }).join('');
+}
+
+// How it ended, short: AWBW's "eliminated by capture" is an HQ capture; others pass through.
+function overWhy(t) {
+  const x = String(t ?? '').trim().toLowerCase().replace(/^day limit \(\d+\):?\s*/, 'day limit, ');
+  if (!x) return '';
+  if (/capture/.test(x)) return 'HQ capture';
+  if (/rout/.test(x)) return 'rout';
+  if (/resign/.test(x)) return 'resignation';
+  return x.replace(/^eliminated\b/, 'elimination');
 }
 
 // The next turn: the rest of this one played quickly (libaw's G.nextTurn), or a cut on an older viewer.
