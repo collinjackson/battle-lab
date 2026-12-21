@@ -212,7 +212,9 @@ const price = (me) => {
   return { free: o?.free_games ?? me.free_games ?? 8, rate: o?.credit_per_game ?? 1 };
 };
 const pickedBots = () => {
-  const a = document.querySelector('select[name=bot]')?.value || 'flakbot';
+  // A bot with styles (Commander Wars AI: Normal, Offensive, Very Easy): the Style select names the bot played.
+  const st = document.querySelector('select[name=botstyle]');
+  const a = (st && !$('style-wrap').hidden && st.value) || document.querySelector('select[name=bot]')?.value || 'flakbot';
   const b = document.querySelector('select[name=bot2]')?.value || SAME;
   return [a, b === SAME ? a : b];
 };
@@ -260,13 +262,15 @@ async function bots(me) {
   // The default for now: JuggerMaster_BOT when it can play the request, else FlakBot.
   const DEFAULT_OUTSIDE = 'JuggerMaster_BOT';
   const pick = () => { const j = list.find((b) => b.awbw === DEFAULT_OUTSIDE); return j && !why(j) ? j.name : houseDef; };
+  const isVariant = (b) => list.some((x) => x !== b && b.name.startsWith(x.name + '-'));
+  const styleName = (b, base) => (b === base ? 'Normal' : (/\(([^)]+)\)\s*$/.exec(b.label || '')?.[1] || b.name.slice(base.name.length + 1)));
   const options = (other) => {
     const house = HOUSE.map((b) => {
       const w = whyHouse(b);
       return el('option', { value: b.id, disabled: !!w, textContent: `${b.label}${w ? ` (${w})` : ''}` });
     });
     // Two different outside bots can't meet yet: with one picked on the other seat, the rest are off.
-    const outside = list.map((b) => {
+    const outside = list.filter((b) => !isVariant(b)).map((b) => {
       const w = why(b) || (other && list.some((x) => x.name === other) && other !== b.name ? 'one outside bot a set' : '');
       return el('option', { value: b.name, disabled: !!w, textContent: `${b.awbw || b.label || b.name}${w ? ` (${w})` : ''}` });
     });
@@ -281,6 +285,13 @@ async function bots(me) {
     shown = true;
     sel.replaceChildren(...options(keep2));
     sel.value = usable(keep) ? keep : def;
+    // The Style select, only for a bot with styles on offer (its variants that can play this request).
+    const base = list.find((x) => x.name === sel.value), st = document.querySelector('select[name=botstyle]');
+    const styles = base ? [base, ...list.filter((x) => x.name.startsWith(base.name + '-') && !why(x))] : [];
+    const keepStyle = st.value;
+    st.replaceChildren(...styles.map((x) => el('option', { value: x.name, textContent: styleName(x, base) })));
+    st.value = styles.some((x) => x.name === keepStyle) ? keepStyle : (base?.name || '');
+    $('style-wrap').hidden = styles.length < 2;
     sel2.replaceChildren(el('option', { value: SAME, textContent: 'Same bot (mirror)' }), ...options(sel.value));
     sel2.value = keep2 && usable(keep2) && !(list.some((x) => x.name === keep2) && list.some((x) => x.name === sel.value) && keep2 !== sel.value) ? keep2 : SAME;
     // The picked outside bot's note and credit (its author, license and source).
