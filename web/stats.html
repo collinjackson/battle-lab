@@ -8,7 +8,7 @@
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/lab.css">
 <link rel="stylesheet" href="/theme-classic.css">
-<script>try { const t = localStorage.getItem('battle-lab-theme'), r = document.documentElement, P = { os: 'light', yc: 'light', bm: 'dark', ge: 'dark', bh: 'dark', nord: 'dark', tokyo: 'dark', classic: 'light' }; if (new URLSearchParams(location.search).has('card')) r.dataset.theme = 'light'; else if (t === 'light' || t === 'dark') r.dataset.theme = t; else if (P[t]) { r.dataset.theme = P[t]; r.dataset.palette = t; } } catch {}</script>
+<script>try { const t = localStorage.getItem('battle-lab-theme'), r = document.documentElement, P = { os: 'light', yc: 'light', bm: 'dark', ge: 'dark', bh: 'dark', nord: 'dark', tokyo: 'dark', classic: 'light' }; const q = new URLSearchParams(location.search); if (q.has('card')) r.dataset.theme = q.has('dark') ? 'dark' : 'light'; else if (t === 'light' || t === 'dark') r.dataset.theme = t; else if (P[t]) { r.dataset.theme = P[t]; r.dataset.palette = t; } } catch {}</script>
 <style>
   /* Chart roles (validated: categorical slots 1-4 and a 5-step ordinal blue, light on #ffffff, dark on #1d2129). */
   .viz { color-scheme: light; --surface: #ffffff; --ink: #191919; --ink-2: #666666; --grid: #e7e7e7; --axis: #c2c2c2;
