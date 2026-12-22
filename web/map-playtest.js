@@ -33,6 +33,7 @@ async function getJSON(url, opts) {
 }
 
 // ---------- the request form ----------
+const byName = (a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' });
 async function requestPage() {
   $('request').hidden = false;
   const { d: me } = await getJSON(`${API}/me`);
@@ -40,7 +41,7 @@ async function requestPage() {
   caveatBox(document.querySelector('.caveat'));
   for (const name of ['co1', 'co2']) {
     const s = document.querySelector(`select[name=${name}]`);
-    for (const c of me.cos ?? ['Andy']) s.append(el('option', { value: c, textContent: c, selected: c === 'Andy' }));
+    for (const c of [...(me.cos ?? ['Andy'])].sort(byName)) s.append(el('option', { value: c, textContent: c, selected: c === 'Andy' }));
     // The CO's portrait beside its dropdown (AWBW's art, loaded at view time).
     const img = document.querySelector(`img.co-face[data-for=${name}]`);
     const face = () => { const c = s.value; img.alt = c; img.title = c; portrait(c).then((src) => { if (s.value !== c) return; if (src) img.src = src; else img.removeAttribute('src'); }); };
@@ -275,8 +276,8 @@ async function bots(me) {
       return el('option', { value: b.name, disabled: !!w, textContent: `${b.awbw || b.label || b.name}${w ? ` (${w})` : ''}` });
     });
     const soon = SOON.filter((n) => !list.some((b) => b.awbw === n)).map((n) => el('option', { value: `soon:${n}`, disabled: true, textContent: `${n} (coming soon)` }));
-    // One list, no house/outside split (every bot is hosted here); JuggerMaster_BOT first for now.
-    return [...outside, ...house, ...soon];
+    // One list, no house/outside split (every bot is hosted here), A-Z; the coming-soon ones last.
+    return [...[...outside, ...house].sort((x, y) => byName(x.textContent, y.textContent)), ...soon];
   };
   let shown = false;   // the first draw takes the default, not the page's placeholder option
   const usable = (v) => HOUSE.some((b) => b.id === v && !whyHouse(b)) || list.some((b) => b.name === v && !why(b));
