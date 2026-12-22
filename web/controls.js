@@ -28,8 +28,8 @@ export const CONTROLS = `      <span id="vote" class="vote" hidden><button id="v
           <label class="row">HP bars <input type="checkbox" id="s-hp"></label>
           <label class="row">Follow the action <input type="checkbox" id="s-camera"></label>
           <label class="row" title="Arena fog games: clouds over what the bot to move can't see">Fog cloud <input type="checkbox" id="s-cloud"></label>
-          <label class="row">Power animations <select id="s-powanim"><option value="off">Off</option><option value="simple">Simple</option><option value="aw2">AW2 art</option></select></label>
-          <p class="hint" id="s-powanim-credit" hidden>Animations by agm's <a href="https://github.com/agmccar/AWBW-Power-Animation">AWBW Power Animation</a> (MIT); the AW2 art and sounds load from its sprite repository.</p>
+          <label class="row">Power animations <select id="s-powanim"><option value="off">Off</option><option value="simple">Simple</option><option value="aw2">AWBW Power Animation</option></select></label>
+          <p class="hint" id="s-powanim-credit" hidden>Animations and sounds by agm's <a href="https://github.com/agmccar/AWBW-Power-Animation">AWBW Power Animation</a> (MIT); its art and sounds load from its sprite repository.</p>
           <label class="row" title="Canvas draws the map as one picture instead of thousands of pieces: lighter on huge maps. Switches in place.">Renderer <select id="s-render"><option value="svg">SVG</option><option value="canvas">Canvas</option></select></label>
           <p class="hint">Drawn by <a href="https://github.com/collinjackson/libaw">libaw</a>'s replay viewer; these are its settings.</p>
           </div>
@@ -283,10 +283,11 @@ export function initLook(onChange = () => {}) {
   return look;
 }
 
-/** The power animation mode the menu shows: the reader's choice, else libaw's default (simple, or
- *  off with reduced motion). Only a choice is passed to the viewer (powAnimParam). */
+/** The power animation mode the menu shows: the reader's choice, else libaw's default (AWBW Power
+ *  Animation on AWBW's art, simple on libaw's, off with reduced motion or Animate off). Only a
+ *  choice is passed to the viewer (powAnimParam). */
 function powAnimShown(look) {
-  return look.powanim ?? (matchMedia('(prefers-reduced-motion: reduce)').matches || !look.anim ? 'off' : 'simple');
+  return look.powanim ?? (matchMedia('(prefers-reduced-motion: reduce)').matches || !look.anim ? 'off' : look.art === 'awbw' ? 'aw2' : 'simple');
 }
 /** &powanim= for libaw's viewer: the reader's choice, or '' (the viewer's own default). */
 export function powAnimParam(look) {
