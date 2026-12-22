@@ -32,7 +32,9 @@ The optional path arrows and cursor follow
   Sign-in, other sites and a reload load the whole tab as before, and so does every link in a
   browser without the Navigation API.
 - **Settings** (the gear):
-  - Board: AWBW's art or libaw's, animated sprites, HP bars, the camera following the action.
+  - Board: AWBW's art or libaw's, animated sprites, HP bars, the camera following the action,
+    CO power animations (Off, Simple: libaw's own drawing, the default; AW2 art: agm's AWBW Power
+    Animation sprites and, with sound on, its sounds, loaded from its repository).
   - Moves: Ghost Input-style arrows and cursor.
   - Sound: volumes, and the soundtrack: the page's own CC0 soundtracks (Endless, the default,
     which gives each CO their own original theme; March; Retro), or Dual Strike or Advance Wars 2.

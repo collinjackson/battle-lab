@@ -28,6 +28,8 @@ export const CONTROLS = `      <span id="vote" class="vote" hidden><button id="v
           <label class="row">HP bars <input type="checkbox" id="s-hp"></label>
           <label class="row">Follow the action <input type="checkbox" id="s-camera"></label>
           <label class="row" title="Arena fog games: clouds over what the bot to move can't see">Fog cloud <input type="checkbox" id="s-cloud"></label>
+          <label class="row">Power animations <select id="s-powanim"><option value="off">Off</option><option value="simple">Simple</option><option value="aw2">AW2 art</option></select></label>
+          <p class="hint" id="s-powanim-credit" hidden>Animations by agm's <a href="https://github.com/agmccar/AWBW-Power-Animation">AWBW Power Animation</a> (MIT); the AW2 art and sounds load from its sprite repository.</p>
           <label class="row" title="Canvas draws the map as one picture instead of thousands of pieces: lighter on huge maps. Switches in place.">Renderer <select id="s-render"><option value="svg">SVG</option><option value="canvas">Canvas</option></select></label>
           <p class="hint">Drawn by <a href="https://github.com/collinjackson/libaw">libaw</a>'s replay viewer; these are its settings.</p>
           </div>
@@ -204,6 +206,14 @@ export function initSound({ boardTheme = null } = {}) {
   // The board is its own page (an iframe): listen in it too. A click there counts for this page as well.
   function hearBoard(f) {
     f.addEventListener('load', () => { try { for (const ev of ['pointerdown', 'keydown']) f.contentWindow.addEventListener(ev, wakeIfHeld, { capture: true }); } catch {} });
+    // A CO power's AW2 sounds (libaw's viewer, Power animations: AW2 art): with sound on and the
+    // game's effects (not the CC0 set). The viewer says when the animation is cut.
+    f.addEventListener('load', () => {
+      try {
+        f.contentWindow.addEventListener('libaw-power-sounds', (e) => { if (sound.effects !== 'cc0') sound.playCues(e.detail?.sounds ?? []); });
+        f.contentWindow.addEventListener('libaw-power-stop', () => sound.stopCues());
+      } catch {}
+    });
   }
   try { if (sessionStorage.getItem('battle-lab-sound-on')) queueMicrotask(() => setSound(true)); } catch {}
   // Where the theme was, so a reload carries on from there (per tab, like sound on/off).
@@ -249,25 +259,38 @@ export function initLook(onChange = () => {}) {
   // ?render=canvas (or svg) on the page: that renderer for this visit (the menu's choice is kept).
   const rq = new URLSearchParams(location.search).get('render');
   if (rq === 'canvas' || rq === 'svg') look.render = rq;
-  const ctl = { art: $('s-art'), anim: $('s-anim'), shoals: $('s-shoals'), hp: $('s-hp'), camera: $('s-camera'), cloud: $('s-cloud'), dim: $('s-dim'), fast: $('s-fast'), ghost: $('s-ghost'), tip: $('s-tip'), render: $('s-render') };
+  const ctl = { art: $('s-art'), anim: $('s-anim'), shoals: $('s-shoals'), hp: $('s-hp'), camera: $('s-camera'), cloud: $('s-cloud'), dim: $('s-dim'), fast: $('s-fast'), ghost: $('s-ghost'), tip: $('s-tip'), render: $('s-render'), powanim: $('s-powanim') };
   function syncMenu() {
-    for (const [k, c] of Object.entries(ctl)) c[c.type === 'checkbox' ? 'checked' : 'value'] = look[k];
+    for (const [k, c] of Object.entries(ctl)) if (c) c[c.type === 'checkbox' ? 'checked' : 'value'] = k === 'powanim' ? powAnimShown(look) : look[k];
     ctl.anim.disabled = ctl.shoals.disabled = look.art !== 'awbw';
+    if ($('s-powanim-credit')) $('s-powanim-credit').hidden = powAnimShown(look) !== 'aw2';
   }
   syncMenu();
   // Dim map: a filter on the board's frame (lab.css), no redraw.
   const dim = () => { if (look.dim) document.documentElement.dataset.dim = '1'; else delete document.documentElement.dataset.dim; };
   dim();
-  for (const [k, c] of Object.entries(ctl)) c.onchange = () => {
+  for (const [k, c] of Object.entries(ctl)) if (c) c.onchange = () => {
     look[k] = c.type === 'checkbox' ? c.checked : c.value;
     saveLook();
     syncMenu();
     if (k === 'dim') return dim();
     // The renderer switches in place in every libaw board on the page: same moment, no reload.
+    // Power animations switch in place too (libaw's viewer, js/powanim.js).
+    if (k === 'powanim') { for (const f of document.querySelectorAll('iframe[src^="/libaw/"]')) f.contentWindow?.postMessage({ type: 'libaw-powanim', mode: look.powanim }, location.origin); return; }
     if (k === 'render') { for (const f of document.querySelectorAll('iframe[src^="/libaw/"]')) f.contentWindow?.postMessage({ type: 'libaw-render', render: look.render }, location.origin); return; }
     onChange(k);   // the page redraws its board with them
   };
   return look;
+}
+
+/** The power animation mode the menu shows: the reader's choice, else libaw's default (simple, or
+ *  off with reduced motion). Only a choice is passed to the viewer (powAnimParam). */
+function powAnimShown(look) {
+  return look.powanim ?? (matchMedia('(prefers-reduced-motion: reduce)').matches || !look.anim ? 'off' : 'simple');
+}
+/** &powanim= for libaw's viewer: the reader's choice, or '' (the viewer's own default). */
+export function powAnimParam(look) {
+  return ['off', 'simple', 'aw2'].includes(look?.powanim) ? `&powanim=${look.powanim}` : '';
 }
 
 /** The gear and its menu: opens and closes, its tabs remembered. Returns closeMenu (a click on

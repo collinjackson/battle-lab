@@ -176,6 +176,7 @@ export class Sound {
   }
 
   stopAll() {
+    this.stopCues();
     for (const n of this.live) { try { n.stop(); } catch {} }
     this.live.clear();
     for (const a of this.pool) a.pause();
@@ -310,6 +311,37 @@ export class Sound {
       if (stop) n.stop(this.ctx.currentTime + stop);
       this.stats.played++;
     }, () => { this.stats.failed++; this.useElements = true; this.playElement(url, stop); });
+  }
+
+  /** Timed effects by URL: [{url, at (s from now), until (s, or null: to its end)}], e.g. a CO
+   *  power's AW2 sounds from libaw's viewer. stopCues() cuts them (the animation was cut). */
+  playCues(cues) {
+    if (!this.enabled || !this.vol.sfx || this.useElements || !this.ctx) return;
+    this.stopCues();
+    if (this.ctx.state === 'suspended') this.ctx.resume?.();
+    const id = this.cueId = (this.cueId ?? 0) + 1, t0 = this.ctx.currentTime;
+    this.cues = new Set();
+    for (const c of cues.slice(0, 80)) {
+      if (!String(c?.url).startsWith('https://raw.githubusercontent.com/agmccar/')) continue;   // agm's sprite repository only
+      this.buffer(c.url).then((buf) => {
+        if (id !== this.cueId || !this.enabled) return;
+        const at = t0 + Math.max(0, +c.at || 0);
+        if (at < this.ctx.currentTime - 0.05) return;
+        const n = this.ctx.createBufferSource(), g = this.ctx.createGain();
+        n.buffer = buf; n.connect(g).connect(this.gain);
+        n.start(Math.max(at, this.ctx.currentTime));
+        if (c.until != null) { const end = t0 + +c.until; g.gain.setValueAtTime(1, end); g.gain.linearRampToValueAtTime(0, end + 0.005); n.stop(end + 0.005); }
+        n.onended = () => { n.disconnect(); this.cues?.delete(n); };
+        this.cues.add(n);
+        this.stats.played++;
+      }, () => { this.stats.failed++; });
+    }
+  }
+
+  stopCues() {
+    this.cueId = (this.cueId ?? 0) + 1;
+    for (const n of this.cues ?? []) { try { n.stop(); } catch {} }
+    this.cues?.clear();
   }
 
   // Fallback: at most 8 <audio> elements, reused.

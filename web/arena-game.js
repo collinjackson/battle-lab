@@ -33,6 +33,8 @@ export function viewerParams(look, game, bg = null) {
   // Renderer (Settings, or ?render=canvas on the page): libaw's board draws its terrain and fog on
   // a canvas, far fewer elements on big maps. SVG by default.
   if (look.render === 'canvas') p.set('render', 'canvas');
+  // Power animations: the reader's choice (Settings), else the viewer's default.
+  if (['off', 'simple', 'aw2'].includes(look.powanim)) p.set('powanim', look.powanim);
   return p;
 }
 
