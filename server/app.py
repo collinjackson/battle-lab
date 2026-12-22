@@ -122,6 +122,7 @@ import tournament_stream  # noqa: E402
 import lease  # noqa: E402
 import playtest_bots  # noqa: E402
 import arena_schedule  # noqa: E402
+import idle_playtests  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / "web"
@@ -608,10 +609,18 @@ class Hub:
     # The exhibition feed (external games, e.g. bot vs bot off AWBW) ---------------------------
     # Each finished turn's last board is also kept in the store (arena-turns/GAME/NNN.json), so a
     # relay restart mid-game keeps the turns so far for the replay page and the game's recap.
+    # A game never to train on (exhibition.playtest.no_train: an idle playtest's, server/idle_playtests.py)
+    # is kept under playtest-turns/ instead, out of arena-turns/, which the House model's fit
+    # (tools/fit_house.py) and the win-chance scoring job (deploy/predict) read.
+    @staticmethod
+    def _ex_dir(b):
+        ex = (b or {}).get("exhibition") or {}
+        return "playtest-turns" if ex.get("no_train") or (ex.get("playtest") or {}).get("no_train") else "arena-turns"
+
     def _ex_turns_read(self, game):
         out = {}
         try:
-            for n in self.store.list(f"arena-turns/{game}/"):
+            for n in self.store.list(f"arena-turns/{game}/") + self.store.list(f"playtest-turns/{game}/"):
                 m = re.search(r"/(\d+)\.json$", n)
                 t = json.loads(self.store.read(n) or "null") if m else None
                 if isinstance(t, dict) and str(t.get("game")) == str(game):
@@ -622,12 +631,36 @@ class Hub:
 
     def _ex_turn_write(self, b):
         try:
-            self.store.write(f"arena-turns/{b['game']}/{int(b['turn']):04d}.json", json.dumps(b, separators=(",", ":")))
+            self.store.write(f"{self._ex_dir(b)}/{b['game']}/{int(b['turn']):04d}.json", json.dumps(b, separators=(",", ":")))
         except Exception as e:
             log(f"arena game {b.get('game')} turn {b.get('turn')}: not kept:", e)
 
+    playtest_of = None   # game id -> its playtest's stream tag (playtest.Playtests.stream_tag), set by make_app
+
+    def stamp_playtest(self, doc):
+        """A board of a map playtest's game on the stream (a user's featured game, an idle playtest's):
+        exhibition.playtest says so, whatever the runner sent, so the page labels it, the market refuses
+        API bets on it and nothing trains on it (no_train). An idle playtest's game gets no recap Short."""
+        if not self.playtest_of or not isinstance(doc, dict) or doc.get("none") or doc.get("game") is None:
+            return doc
+        try:
+            tag = self.playtest_of(doc["game"])
+        except Exception as e:
+            log("playtest tag:", type(e).__name__, e)
+            tag = None
+        if not tag:
+            return doc
+        ex = doc.get("exhibition") if isinstance(doc.get("exhibition"), dict) else {}
+        ex = {**ex, "playtest": tag}
+        if tag.get("map_credit") and not ex.get("map_credit"):
+            ex["map_credit"] = tag["map_credit"]
+        if tag.get("idle"):
+            ex["no_recap"] = True
+        return {**doc, "exhibition": ex}
+
     async def set_exhibition(self, doc):
         loop = asyncio.get_running_loop()
+        doc = self.stamp_playtest(doc)
         prev = self.exhibition
         if doc.get("game") != prev.get("game"):
             self.exhibition_chat = []
@@ -1950,6 +1983,17 @@ def make_app(store=None, background=True):
     async def start_arena_schedule(app):
         app["leader"].job("arena-schedule", app["arena_schedule"].loop)
     app.on_startup.append(start_arena_schedule)
+    # Idle playtests (server/idle_playtests.py): an outside bot that agreed to map playtests vs an in-house
+    # bot, shown by the stream when nothing else waits; never Arena games, never trained on; off until
+    # the operator turns it on.
+    app["idle_playtests"] = idle_playtests.Idle(app["playtest"], ptb, arena=app["arena_schedule"], log=log)
+    app["idle_playtests"].load()
+    idle_playtests.routes(app, app["idle_playtests"], worker_token=EXHIBITION_TOKEN)
+    app["hub"].playtest_of = app["playtest"].stream_tag
+
+    async def start_idle_playtests(app):
+        app["leader"].job("idle-playtests", app["idle_playtests"].loop)
+    app.on_startup.append(start_idle_playtests)
 
     async def start_hosted(app):
         async def run():

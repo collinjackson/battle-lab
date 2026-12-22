@@ -65,6 +65,8 @@ GAME_USD = {"cloudrun": float(os.environ.get("PLAYTEST_GAME_USD_CLOUDRUN", "0.05
             # The Arena's scheduled games (server/arena_schedule.py) run on the bot VM, already paid
             # for, but count against the cap at the VM's share of a game, so they can't run forever.
             "arena": float(os.environ.get("PLAYTEST_GAME_USD_ARENA", "0.002")),
+            # Idle playtests (server/idle_playtests.py): played by the stream like the Arena's sets.
+            "idle": float(os.environ.get("PLAYTEST_GAME_USD_IDLE", os.environ.get("PLAYTEST_GAME_USD_ARENA", "0.002"))),
             "offline": 0.0, "stream": 0.0}
 # Bots whose authors agreed to playtests only: never in an Arena game, whatever their entry says.
 NEVER_ARENA = re.compile(r"jugger", re.I)

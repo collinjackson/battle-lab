@@ -648,6 +648,12 @@ function streamDraw() {
   $('sx-credit').hidden = !mc;
   $('sx-credit').textContent = mc ? mc.text : '';   // the map's name is already in the header (sx-day)
   $('sx-credit').title = mc?.seed != null ? `Seed ${mc.seed}` : '';
+  // A map playtest's game (the relay's exhibition.playtest): labeled, with the bots credited.
+  const pt = window.arenaSeats?.playtest, ptEl = $('sx-pt');
+  if (ptEl) {
+    ptEl.hidden = !pt;
+    ptEl.innerHTML = pt ? `<b>${esc(pt.label || 'Map playtest')}</b>${pt.credits?.length ? ` · ${esc(pt.credits.join(' vs '))}` : ''}` : '';
+  }
   // Odds: each side's name, then the win model's odds and the market's price as two stacked bars.
   if (m?.outcomes?.length) {
     const model = new Map((st.model || []).map((x) => [x.outcome_id, x.p]));

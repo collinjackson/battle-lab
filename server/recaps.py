@@ -86,6 +86,16 @@ def map_credit(boards):
     return out
 
 
+def playtest_of(boards):
+    """{"label", "id"} when the boards are a map playtest's game (exhibition.playtest, stamped by the
+    relay: server/playtest.py stream_tag), else None: the recap is labeled a playtest wherever it's listed."""
+    for b in reversed(boards or []):
+        t = ((b or {}).get("exhibition") or {}).get("playtest") if isinstance(b, dict) else None
+        if isinstance(t, dict) and t.get("id"):
+            return {"label": str(t.get("label") or "Map playtest"), "id": str(t["id"])}
+    return None
+
+
 def with_brains(players, found):
     """players, each given its "brain" when found has the player's name."""
     return [{**p, "brain": found[p["name"]]} if p.get("name") in found and not p.get("brain") else p
@@ -237,6 +247,8 @@ class Recaps:
                 entry["players"] = with_brains(entry["players"], brains(extra))
             if job["kind"] == "arena" and isinstance(extra, list) and map_credit(extra):
                 entry["map_credit"] = map_credit(extra)
+            if job["kind"] == "arena" and isinstance(extra, list) and playtest_of(extra):
+                entry["playtest"] = playtest_of(extra)
             if job["kind"] == "battleground":
                 entry["replay"] = None
                 await self.replay_of(entry)

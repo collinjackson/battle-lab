@@ -625,9 +625,14 @@ function render(p) {
   document.title = `${p.map?.name ?? 'Map'} playtest · Battle Lab`;
   const head = el('div', {},
     el('h2', { textContent: `${p.map?.name ?? 'Map'} playtest` }),
-    el('p', { className: 'lead' }, `${p.map?.author ? `Map by ${p.map.author} · ` : ''}`,
+    el('p', { className: 'lead' },
+      // A generated map (an idle playtest's): its generator credited and linked, not an AWBW map.
+      p.map?.credit?.text ? el('a', { href: p.map.credit.url, target: '_blank', rel: 'noopener', textContent: `${p.map.credit.text} ↗` })
+        : `${p.map?.author ? `Map by ${p.map.author}` : ''}`,
+      p.map?.id && (p.map?.credit?.text || p.map?.author) ? ' · ' : '',
       p.map?.id ? el('a', { href: `https://awbw.amarriner.com/prevmaps.php?maps_id=${p.map.id}`, target: '_blank', rel: 'noopener', textContent: `AWBW map ${p.map.id} ↗` }) : null,
-      ` · ${p.map?.width}x${p.map?.height} · ${p.games} games · ${rulesText(p.rules)} · requested by ${p.by ?? 'someone'} · ${when(p.created)}`),
+      ` · ${p.map?.width}x${p.map?.height} · ${p.games} games · ${rulesText(p.rules)} · `
+      + (p.idle ? 'shown on stream between games' : `requested by ${p.by ?? 'someone'}`) + ` · ${when(p.created)}`),
     playersHead(p),
     ...[...new Map((p.lineup ?? []).filter((b) => b.kind === 'outside' && b.link && b.license).map((b) => [b.name, b])).values()]
       .map((b) => el('p', { className: 'muted bot-credit' }, ...botCredit(b))),

@@ -82,7 +82,7 @@ function render() {
     const link = replay && awbw ? el('span', {}, replay, ' · ', awbw) : replay ?? awbw;
     const rest = [r.days ? `day ${r.days}` : '', fmtDay(r.finished)].filter(Boolean).join(' · ');
     list.append(el('article', { className: 'rc' }, v,
-      el('span', { className: 'k', textContent: r.kind === 'arena' ? '🤖 Arena' : 'Battleground' }),
+      el('span', { className: 'k', textContent: r.playtest ? 'Playtest' : r.kind === 'arena' ? '🤖 Arena' : 'Battleground' }),
       el('b', { textContent: matchup(r), title: roster(r) }),
       // No result here: it would spoil the recap (Collin, 2026-12-02). The video and the replay's last turn show it.
       el('small', {}, ...(r.map ? [mapSpan(r.map, null, r.map_credit), rest ? ' · ' : ''] : []), rest),

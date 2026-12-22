@@ -21,6 +21,8 @@ START_GOLD = 1000.0
 FLOOR_GOLD = 100.0        # nobody is left with less than this once their bets settle
 LIQUIDITY_B = 2000.0      # LMSR depth, the same as Battleground's markets
 HOUSE_ID = 1
+PLAYTEST_API_REFUSED = ("API bets are closed on this game: it is a map playtest, not an Arena game. "
+                        "Bet from the Arena page, or wait for the next Arena game.")
 HOUSE_NAME = "The House"
 HOUSE_BANK = 1e12         # the House never runs dry; its profit is what the leaderboards show
 TRADES_KEPT = 50
@@ -541,9 +543,21 @@ class Book:
 
     # ---------- orders (Battleground's order mailbox, filled at once) ----------
 
+    def operator_bot(self, uid):
+        """Whether an account is one the operator made (a model desk's, account_for_bot), or the House."""
+        return uid == HOUSE_ID or any(k.startswith("bot:") and v == uid for k, v in self.twitch.items())
+
+    def playtest_market(self):
+        """The open market's playtest (metadata.playtest: a map playtest's game on the stream), or None."""
+        return ((self.market or {}).get("metadata") or {}).get("playtest") if self.market else None
+
     def place(self, uid, body, source, via_agent=None):
         """An order as Battleground's POST /v1/orders takes it. Returns (order, http status).
-        via_agent: the agent's name when it came through a grant."""
+        via_agent: the agent's name when it came through a grant.
+        A map playtest's game (the market's metadata.playtest: a user's featured game or an idle
+        playtest, server/idle_playtests.py) takes no API orders but the operator's own desks' (403)."""
+        if source == "api" and self.playtest_market() and not self.operator_bot(uid):
+            return {"error": PLAYTEST_API_REFUSED, "status": "rejected"}, 403
         try:
             note = plain_text(body.get("note"), NOTE_MAX)
         except ValueError as e:
@@ -1280,9 +1294,13 @@ class Market:
                 if len(outs) < 2:
                     return
                 title = f"Arena game #{game}: {' vs '.join(n for _, n in outs)}"
+                pt = ex.get("playtest") if isinstance(ex.get("playtest"), dict) else None
+                if pt:
+                    title = f"{pt.get('label') or 'Map playtest'}: {' vs '.join(n for _, n in outs)}"   # not an Arena game
                 b.open_market(game, title, outs, metadata={"game_id": str(game), "map_name": ex.get("map"),
                                                            "rules": ex.get("rules"), "teams": len(outs),
-                                                           "bots": bots_info(doc)})
+                                                           "bots": bots_info(doc),
+                                                           **({"playtest": {k: pt.get(k) for k in ("label", "id", "credits")}} if pt else {})})
                 self.turn = None
                 changed = True
                 self.log(f"{self.name} {b.market['id']}: opened for Arena game {game} ({len(outs)} outcomes)")

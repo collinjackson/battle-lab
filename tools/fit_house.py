@@ -6,7 +6,7 @@
 DATA_DIR holds the relay's Arena turns as DATA_DIR/GAME/NNNN.json (libaw storyboards, as kept
 under arena-turns/ in the relay's store); a sample is enough (e.g. every 3rd turn of each game
 plus its last turn). The data stays out of git. A game counts only if its last turn carries
-`over` (the result); a draw (no winners) is a 50/50 target. Each turn is a training row; its
+`over` (the result), and only if it isn't marked no_train (no_train()); a draw (no winners) is a 50/50 target. Each turn is a training row; its
 target is 1/len(winning teams) for each winning team, 0 for the others.
 
 Evaluation is by game: k-fold over games (never splitting a game's turns), reporting out-of-fold
@@ -41,6 +41,13 @@ def group(map_name):
     return "other"
 
 
+def no_train(board):
+    """Whether a kept board says its game must never be trained on (exhibition.playtest.no_train, or
+    exhibition.no_train): idle playtests' games (server/idle_playtests.py)."""
+    ex = (board or {}).get("exhibition") or {}
+    return bool(ex.get("no_train") or (ex.get("playtest") or {}).get("no_train"))
+
+
 def load(data_dir, units, terrain):
     """Rows: (game, group, {team: features}, {team: target})."""
     rows, games = [], 0
@@ -52,6 +59,8 @@ def load(data_dir, units, terrain):
         over = last.get("over")
         if not isinstance(over, dict):
             continue                                  # unfinished: no result to learn from
+        if no_train(last):
+            continue                                  # a game never to train on (an idle playtest: server/idle_playtests.py)
         g = group((last.get("exhibition") or {}).get("map"))
         games += 1
         for f in files:

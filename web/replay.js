@@ -252,7 +252,11 @@ async function arena() {
   LIVE.doc = doc;
   const m = doc.meta ?? {};
   if (!m.over) arenaFollow(m.game);
+  // A map playtest's game on the stream (the relay's exhibition.playtest on its boards): labeled so.
+  const tag = doc.turns.findLast((t) => t?.exhibition?.playtest)?.exhibition?.playtest ?? null;
+  if (tag) $('r-kind').textContent = 'Playtest';
   return { ...m, kind: 'arena', live: !m.over, days: m.day, players: (m.players ?? []).map((p) => ({ ...p, co: coName(p.co) })),
+           ...(tag ? { playtest: tag.id, ...(tag.map_credit ? { map_credit: tag.map_credit } : {}) } : {}),
            replay: URL.createObjectURL(new Blob([JSON.stringify(doc)], { type: 'application/json' })) };
 }
 function arenaFollow(game) {
@@ -317,7 +321,10 @@ async function recap() {
       if (m) Object.assign(r, { players: (m.players ?? []).map((p) => ({ name: p.name, co: p.co, team: p.team ?? String(p.id ?? '') })), map: m.map, days: m.day, playtest: m.playtest ?? null });
       // A playtest's seats are named by country (as on its report), the bot in small text.
       if (m?.playtest) await fetch(`${RELAY}/playtest/api/p/${encodeURIComponent(m.playtest)}.json`).then((x) => x.json())
-        .then((pt) => (pt.map?.armies ?? []).forEach((a, k) => { if (a?.country) COUNTRY.set(k + 1, a.country); })).catch(() => {});
+        .then((pt) => {
+          (pt.map?.armies ?? []).forEach((a, k) => { if (a?.country) COUNTRY.set(k + 1, a.country); });
+          if (pt.map?.credit?.text) r.map_credit = pt.map.credit;   // a generated map: who made it
+        }).catch(() => {});
       // A game still being played (a map playtest's, "live": true): the board follows it as it grows.
       if (m?.live) {
         LIVE.doc = doc; r.live = true;
@@ -439,7 +446,7 @@ function landing() {
     if (r.url) links.push(el('a', { href: r.url, target: '_blank', rel: 'noopener', textContent: 'Short ↗', title: 'The recap Short' }));
     return el('li', { className: 'pv' },
       mapPreview(r),
-      el('span', { className: 'k', textContent: arena ? '🤖 Arena' : 'Battleground' }),
+      el('span', { className: 'k', textContent: r.playtest ? 'Playtest' : arena ? '🤖 Arena' : 'Battleground' }),
       el('div', { className: 'who' },
         el('b', { title: roster(r) }, href ? el('a', { className: 'm', href, textContent: title }) : title),
         el('small', {}, ...(r.map ? [mapSpan(r.map, r.map_credit), ' · '] : []),

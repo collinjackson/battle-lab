@@ -271,3 +271,37 @@ curl -sS -X POST "$RELAY/playtest/admin/arena" -H "$OP" -H 'Content-Type: applic
 
 A set's record (`/playtest/api/p/ID.json`, unlisted) lists each game's Arena game id
 (`slots[].arena_game`).
+
+## Idle playtests on the stream
+
+The code is `server/idle_playtests.py`. When the stream has no user's featured game and no Arena set
+to play, it may show an idle playtest: a short playtest of an outside bot that agreed to map
+playtests (JuggerMaster_BOT) against an in-house bot. These are playtests, never Arena games: the
+records have no `"arena"`, the bot's entry keeps `"arena": false`, and the runner records nothing of
+them (no result, leaderboard or rating). Every board on the stream is labeled "Map playtest", with the
+map and both bots credited.
+
+- **Maps:** any map of a finished public playtest a user asked for, then generated maps
+  (`tools/idle_maps.py` sends `tools/mapgen_nightly.py`'s batches, credited "Generated with
+  awbw-map-generator by Eurgg"). A map shown in the last `window_sets` idle sets or `window_hours`
+  hours isn't picked again.
+- **Bots:** `"lineups"`, `[A, B]` pairs of one outside bot and one in-house bot (`flakbot`, `search`,
+  `learned`, `greedy`). `"later"` keeps pairs of two outside bots, which nothing schedules yet.
+- **The queue:** the stream claims these with `"idle": true`, and gets one only while no user's
+  playtest has a game waiting. Each outside bot keeps `reserve_at_once` games at once and
+  `reserve_per_day` games a day free for users. Each game adds `PLAYTEST_GAME_USD_IDLE` (default the
+  Arena's) to the month's compute estimate; none is claimed once the cap is reached.
+- **Markets:** the stream's market may open on these games, and the in-house model desks may bet. API
+  bets from anyone else are refused (403) on every map playtest's game, featured user games included.
+- **No training:** records, jobs, kept games (`meta.no_train`) and stream boards
+  (`exhibition.playtest.no_train`) say `no_train`. Their boards are kept under `playtest-turns/`, not
+  `arena-turns/`, and `tools/fit_house.py` skips any `no_train` board.
+- **Switches:** the relay's (below) and the runner's `EXHIBITION_IDLE_PLAYTESTS=1`. Both are off by default.
+
+```sh
+RELAY=... EXHIBITION_TOKEN=... python3 -I tools/idle_maps.py          # generated maps to the relay
+curl -sS "$RELAY/playtest/admin/idle" -H "$OP"                         # config, queued sets, candidate maps
+curl -sS -X POST "$RELAY/playtest/admin/idle" -H "$OP" -H 'Content-Type: application/json' -d '{
+  "on": true, "lineups": [["juggermaster", "flakbot"], ["juggermaster", "learned"]],
+  "window_sets": 8, "window_hours": 24, "reserve_at_once": 1, "reserve_per_day": 10}'
+```
