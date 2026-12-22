@@ -1,8 +1,10 @@
 """Map playtests (/maps/playtest): bots play a short mirrored set on an AWBW map, and the page shows a report.
 
 Someone signed in with Twitch pastes an AWBW map link. The relay takes the map from its store
-(awbw/maps/ID.json, AWBW's map_info, kept once fetched: the same copy the replay page keeps), or
-fetches it from AWBW once, politely (the replay fetcher's pacer), then checks it with libaw
+(playtest/maps/ID/V.json, AWBW's map_info by version V, a hash of it), fetching it again from AWBW
+(politely, through the replay fetcher's pacer) when the copy is more than MAP_FRESH old: map makers
+edit their maps between playtests. A playtest keeps the version it was asked on (its map's "v"). The
+replay page's copy (awbw/maps/ID.json) is never replaced: old games were played on it. Then it checks the map with libaw
 (`awbw-replay --map-check`): two armies, each with an HQ, a Lab or units, at most MAX_SIDE tiles a side and
 MAX_AREA in all, and only terrain and units the engine knows. Then the playtest waits in a queue.
 
@@ -163,6 +165,7 @@ FLAKBOT_LABEL = "FlakBot"
 FLAKBOT_AWBW = "FlakBot"   # its AWBW username: reports link its profile
 CLOUD_BOTS = tuple(b for b in os.environ.get("PLAYTEST_CLOUD_BOTS", "search").split(",") if b in HOUSE_BOTS)
 MAP_FAIL_FOR = 3600
+MAP_FRESH = 600     # seconds a fetched map_info is reused before a new playtest fetches it again
 CAVEAT = "Bots don't play like humans: treat this as a first look at balance, not a verdict."
 INCOME = {"HQ", "City", "Base", "Airport", "Port"}
 VISIBILITY = ("public", "unlisted", "private")
@@ -561,7 +564,8 @@ class Playtests:
         self.done_cache = {}    # finished ones read back, by id (small)
         self.index = {}         # every playtest's summary (summary_of), by id: Your playtests, Recent
         self.map_fail = {}      # map id -> (until, message)
-        self.checks = {}        # map id -> map_check's answer for the cached map (the form's lookup; this engine build)
+        self.checks = {}        # (map id, version) -> map_check's answer (the form's lookup; this engine build)
+        self.map_lock = asyncio.Lock()   # one AWBW fetch of a map at a time
         self.lock = asyncio.Lock()
         self.strike_lock = asyncio.Lock()
         self.limits = None      # (day, {"user": {id: n}, "ip": {hash: n}})
@@ -709,21 +713,65 @@ class Playtests:
         return out
 
     # maps ----------------------------------------------------------------
+    @staticmethod
+    def map_version(m):
+        """A short hash of a map_info: the version a playtest keeps."""
+        return hashlib.sha256(json.dumps(m, sort_keys=True, separators=(",", ":")).encode()).hexdigest()[:12]
+
+    def kept_map(self, mid):
+        """(map_info, version) of the newest copy kept for map mid, without asking AWBW: the playtests'
+        copy, else the replay page's (version None). (None, None) if neither."""
+        try:
+            ptr = json.loads(self.store.read(f"playtest/maps/{mid}.json") or "null")
+            raw = ptr and self.store.read(f"playtest/maps/{mid}/{ptr['v']}.json")
+            if raw:
+                return json.loads(raw), ptr["v"]
+            raw = self.store.read(f"awbw/maps/{mid}.json")
+            m = json.loads(raw) if raw else None
+        except (ValueError, KeyError, TypeError):
+            return None, None
+        return (m, None) if isinstance(m, dict) and m.get("Terrain Map") else (None, None)
+
+    def map_of(self, rec):
+        """The map_info a playtest plays: the version it was asked on, else (older records) the kept copy."""
+        mid, v = rec["map"]["id"], rec["map"].get("v")
+        raw = (v and self.store.read(f"playtest/maps/{mid}/{v}.json")) or self.store.read(f"awbw/maps/{mid}.json")
+        return json.loads(raw) if raw else None
+
     async def map_info(self, mid):
+        """(map_info, version) of AWBW map mid, current to within MAP_FRESH: a copy that old is
+        reused, an older one is fetched again (once; the copy stands in if AWBW doesn't answer)."""
         loop = asyncio.get_running_loop()
-        raw = await loop.run_in_executor(None, self.store.read, f"awbw/maps/{mid}.json")
-        if raw:
-            return json.loads(raw)
-        fail = self.map_fail.get(mid)
-        if fail and fail[0] > self.clock():
-            raise ValueError(fail[1])
-        m = await self.fetch_map(mid) if self.fetch_map else None
-        if not (m or {}).get("Terrain Map"):
-            msg = "Battle Lab couldn't get that map from AWBW. Check the link, or try again later."
-            self.map_fail[mid] = (self.clock() + MAP_FAIL_FOR, msg)
-            raise ValueError(msg)
-        await loop.run_in_executor(None, self.store.write, f"awbw/maps/{mid}.json", json.dumps(m))
-        return m
+        async with self.map_lock:
+            ptr = await loop.run_in_executor(None, self.store.read, f"playtest/maps/{mid}.json")
+            try:
+                at = float(json.loads(ptr)["at"]) if ptr else None
+            except (ValueError, KeyError, TypeError):
+                at = None
+            kept, v = await loop.run_in_executor(None, self.kept_map, mid)
+            if kept and at is not None and self.clock() - at < MAP_FRESH:
+                return kept, v
+            fail = self.map_fail.get(mid)
+            if fail and fail[0] > self.clock():
+                if kept:
+                    return kept, v or self.map_version(kept)
+                raise ValueError(fail[1])
+            m = await self.fetch_map(mid) if self.fetch_map else None
+            if not (m or {}).get("Terrain Map"):
+                msg = "Battle Lab couldn't get that map from AWBW. Check the link, or try again later."
+                self.map_fail[mid] = (self.clock() + MAP_FAIL_FOR, msg)
+                if kept:
+                    return kept, v or self.map_version(kept)
+                raise ValueError(msg)
+            v = self.map_version(m)
+            def keep():
+                if not self.store.read(f"playtest/maps/{mid}/{v}.json"):
+                    self.store.write(f"playtest/maps/{mid}/{v}.json", json.dumps(m))
+                if not self.store.read(f"awbw/maps/{mid}.json"):   # the replay page's copy: never replaced
+                    self.store.write(f"awbw/maps/{mid}.json", json.dumps(m))
+                self.store.write(f"playtest/maps/{mid}.json", json.dumps({"v": v, "at": self.clock()}))
+            await loop.run_in_executor(None, keep)
+            return m, v
 
     def map_check(self, m):
         with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
@@ -737,13 +785,14 @@ class Playtests:
         finally:
             os.unlink(path)
 
-    async def checked(self, mid, m):
-        """map_check's answer for map mid (its JSON m), kept for this process: the form asks on every edit."""
-        if mid not in self.checks:
+    async def checked(self, mid, m, v=None):
+        """map_check's answer for version v of map mid (its JSON m), kept for this process: the form asks on every edit."""
+        key = (mid, v or self.map_version(m))
+        if key not in self.checks:
             if len(self.checks) > 500:
                 self.checks.clear()
-            self.checks[mid] = await asyncio.get_running_loop().run_in_executor(None, self.map_check, m)
-        return self.checks[mid]
+            self.checks[key] = await asyncio.get_running_loop().run_in_executor(None, self.map_check, m)
+        return self.checks[key]
 
     # requests ------------------------------------------------------------
     async def create(self, user, ip, body):
@@ -848,10 +897,10 @@ class Playtests:
             if self.waiting() >= QUEUE_CAP:
                 return None, (503, f"The queue is full ({QUEUE_CAP}). Try again later.")
         try:
-            m = await self.map_info(mid)
+            m, mv = await self.map_info(mid)
         except ValueError as e:
             return None, (502, str(e))
-        check = await self.checked(mid, m)
+        check = await self.checked(mid, m, mv)
         why = policy(check)
         if why:
             return None, (422, why)
@@ -877,7 +926,7 @@ class Playtests:
             now = int(self.clock())
             rec = {"id": secrets.token_hex(5), "created": now, "status": "queued", "games": games, "cos": cos,
                    "rules": {"funds": funds, "fog": fog, "banned": banned, "lab_units": lab}, "visibility": vis,
-                   "map": {"id": mid, "name": str(m.get("Name") or f"Map {mid}")[:80], "author": str(m.get("Author") or "")[:40] or None,
+                   "map": {"id": mid, "v": mv, "name": str(m.get("Name") or f"Map {mid}")[:80], "author": str(m.get("Author") or "")[:40] or None,
                            "width": check["width"], "height": check["height"],
                            "armies": [{"code": a["code"], "country": a["country"]} for a in check["armies"]]},
                    "by": {"twitch_id": str(user["id"]), "login": str(user["login"])[:40]},
@@ -936,8 +985,7 @@ class Playtests:
                     self._finish_if_done(rec)
 
     def _job(self, rec, s, featured):
-        m = self.store.read(f"awbw/maps/{rec['map']['id']}.json")
-        return {"id": rec["id"], "n": s["n"], "map": json.loads(m) if m else None, "name": rec["map"]["name"],
+        return {"id": rec["id"], "n": s["n"], "map": self.map_of(rec), "name": rec["map"]["name"],
                 "maps_id": rec["map"]["id"], "cos": rec["cos"], "seed": s["seed"], "bot_seed": slot_seeds(s)[1], "max_days": rec.get("max_days") or MAX_DAYS,
                 "swap": s["n"] % 2 == 1, "featured": featured, **rules_of(rec),
                 **({"arena": True, "map_author": rec["map"].get("author")} if rec.get("arena") else {}),
@@ -1361,11 +1409,11 @@ def routes(app, pt, session, worker_token=None, signin_ready=lambda: False):
         if not mid:
             return _json({"error": "Not a map link or number."}, 400)
         try:
-            m = await pt.map_info(mid)
+            m, mv = await pt.map_info(mid)
         except ValueError as e:
             return _json({"error": str(e)}, 502)
         # armies: the seats in order (code, country); problem: why the request route would refuse it, or None.
-        check = await pt.checked(mid, m)
+        check = await pt.checked(mid, m, mv)
         return _json({"id": mid, "name": str(m.get("Name") or "")[:80], "author": str(m.get("Author") or "")[:40] or None,
                       "lab": has_lab(m, pt.kinds), "width": len(m.get("Terrain Map") or []),
                       "height": max((len(c) for c in m.get("Terrain Map") or []), default=0),

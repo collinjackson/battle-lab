@@ -74,6 +74,42 @@ def test_stats_and_report():
     assert r["series"]["days"] == [1, 2, 3] and r["series"]["income"]["1"] == [1000, 2000, 2000]
 
 
+def test_an_edited_map_is_fetched_again_and_old_copies_stay(tmp_path):
+    """A map maker edits the map between playtests: the next playtest after MAP_FRESH plays the new
+    version, a queued one keeps its own, and the replay page's copy (old games) is never replaced."""
+    async def go():
+        t = [1_000_000.0]
+        live, calls = [MAP], []
+        async def fetch(mid):
+            calls.append(mid)
+            return live[0]
+        p = pt.Playtests(appmod.LocalStore(tmp_path), "awbw-replay", fetch_map=fetch, terrain=TERRAIN, cos=["Andy"],
+                         clock=lambda: t[0], log=lambda *a: None)
+        seen = []
+        p.map_check = lambda m: seen.append(m["Name"]) or CHECK
+        u = {"id": "op", "login": "op"}
+        old, _ = await p.create(u, "1.2.3.4", {"map": "7", "games": 2})
+        assert calls == [7] and old["map"]["v"] == pt.Playtests.map_version(MAP)
+        edited = {**MAP, "Name": "Test Map v2"}
+        live[0] = edited
+        t[0] += pt.MAP_FRESH - 1                        # within the window: the copy is reused, AWBW isn't asked
+        assert (await p.map_info(7))[0]["Name"] == "Test Map" and calls == [7]
+        t[0] += 2                                       # past it: one fetch, the new version
+        new, _ = await p.create(u, "1.2.3.4", {"map": "7", "games": 2})
+        assert calls == [7, 7] and new["map"]["name"] == "Test Map v2" and new["map"]["v"] == pt.Playtests.map_version(edited)
+        assert seen == ["Test Map", "Test Map v2"]      # the map check ran again on the new version
+        assert (await p.map_info(7))[0]["Name"] == "Test Map v2" and calls == [7, 7]
+        jobs = {j["id"]: j for j in [await p.claim("offline") for _ in range(4)] if j}
+        assert jobs[old["id"]]["map"]["Name"] == "Test Map" and jobs[new["id"]]["map"]["Name"] == "Test Map v2"
+        assert json.loads(p.store.read("awbw/maps/7.json"))["Name"] == "Test Map"   # the replay page's copy
+        # AWBW down past the window: the kept copy stands in, and AWBW isn't asked again for an hour.
+        live[0] = None
+        t[0] += pt.MAP_FRESH + 1
+        assert (await p.map_info(7))[0]["Name"] == "Test Map v2" and calls == [7, 7, 7]
+        assert (await p.map_info(7))[0]["Name"] == "Test Map v2" and calls == [7, 7, 7]
+    asyncio.run(go())
+
+
 def test_queue_claims_results_and_limits(tmp_path):
     async def go():
         p, t = make(tmp_path)

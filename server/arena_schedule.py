@@ -139,12 +139,7 @@ class Arena:
 
     # maps ----------------------------------------------------------------
     def _map(self, mid):
-        raw = self.pt.store.read(f"awbw/maps/{mid}.json")
-        try:
-            m = json.loads(raw) if raw else None
-        except ValueError:
-            return None
-        return m if isinstance(m, dict) and m.get("Terrain Map") else None
+        return self.pt.kept_map(mid)[0]
 
     def candidates(self):
         """[{"id", "source", "cos", "rules", "map"}]: the featurable maps (the newest playtest of each)
@@ -167,11 +162,11 @@ class Arena:
         """The record's "map" (name, author, size, armies): the source playtest's, else from a map check."""
         if c["map"]:
             return c["map"]
-        m = self._map(c["id"])
+        m, v = self.pt.kept_map(c["id"])
         check = self.pt.map_check(m)
         if P.policy(check):
             return None
-        return {"id": c["id"], "name": str(m.get("Name") or f"Map {c['id']}")[:80], "author": str(m.get("Author") or "")[:40] or None,
+        return {"id": c["id"], **({"v": v} if v else {}), "name": str(m.get("Name") or f"Map {c['id']}")[:80], "author": str(m.get("Author") or "")[:40] or None,
                 "width": check["width"], "height": check["height"],
                 "armies": [{"code": a["code"], "country": a["country"]} for a in check["armies"]]}
 
