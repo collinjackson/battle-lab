@@ -690,6 +690,9 @@ class Playtests:
         self._stream_games = {} # Arena feed game id -> (playtest id, game n): the stream's playtest games (stream_tag)
         # Idle playtests (server/idle_playtests.py): an outside bot's games at once and a day kept free for users.
         self.idle_reserve = {"at_once": 1, "per_day": 10}
+        # The in-house bots the stream's last idle claim said it plays (None: not asked yet): an idle set
+        # of another (server/idle_playtests.py) would wait forever, holding up every idle set after it.
+        self.stream_bots = None
 
     # store ---------------------------------------------------------------
     def load(self):
@@ -1241,6 +1244,8 @@ class Playtests:
         house = caps & set(HOUSE_BOTS)
         can_outside = OUTSIDE in caps and worker in ("offline", "stream")
         avoid = {str(x) for x in avoid or ()}
+        if idle and worker == "stream":
+            self.stream_bots = set(house)
         async with self.lock:
             now = int(self.clock())
             self._expire(now)

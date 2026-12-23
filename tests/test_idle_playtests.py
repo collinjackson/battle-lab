@@ -175,6 +175,30 @@ def test_idle_only_when_nothing_else_waits(tmp_path):
     run(go())
 
 
+def test_only_bots_the_stream_plays(tmp_path):
+    """2026-12-23: idle set 6a58bdb54e paired JuggerMaster_BOT with the learned AI, which the stream (bots
+    search, greedy, outside) doesn't play: it was never claimed, and with "ahead": 1 nothing else was
+    queued. Once the stream has said what it plays, such a set is cancelled and the lineup skipped."""
+    async def go():
+        p, t, reg = setup(tmp_path)
+        reg.upsert(JM)
+        i = idle(p, reg)
+        i.doc["config"]["lineups"] = [["juggermaster", "learned"], ["juggermaster", "search"]]
+        gen(i, "g1")
+        gen(i, "g2")
+        stuck = await i.tick()
+        assert stuck["lineup"][1]["variant"] == "learned"   # the stream hasn't said yet
+        assert await p.claim("stream", game=1, idle=True, bots=["search", "greedy", "outside"], rules=RULES) is None
+        assert p.stream_bots == {"search", "greedy"}
+        t[0] += 1
+        r = await i.tick()
+        assert p.get(stuck["id"])["status"] == "cancelled"
+        assert r and r["lineup"][1]["variant"] == "search"
+        j = await p.claim("stream", game=2, idle=True, bots=["search", "greedy", "outside"], rules=RULES)
+        assert j and j["id"] == r["id"]
+    run(go())
+
+
 def test_reserve_keeps_room_for_users(tmp_path):
     async def go():
         p, t, reg = setup(tmp_path)

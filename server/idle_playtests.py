@@ -246,6 +246,14 @@ class Idle:
             keys |= {str(x) for x in self.arena.doc.get("recent", [])[-3:]}
         return keys
 
+    def unplayable(self):
+        """Queued idle sets with no game played yet whose in-house bot the stream doesn't play."""
+        sb = self.pt.stream_bots
+        if sb is None:
+            return []
+        return [r for r in self.queued() if all(s["state"] == "pending" for s in r["slots"])
+                and any(P.variant_of(x) not in sb for x in P.lineup_of(r) if "house" in x)]
+
     def recent_maps(self, sets):
         """The map keys of the last `sets` idle sets and of every idle set with games still to play (an
         AWBW map's key is its id as a string): what the Arena's scheduler keeps off its own sets."""
@@ -264,7 +272,10 @@ class Idle:
             return "one outside bot and one in-house bot"
         for b in pair:
             if b in HOUSE:
-                if not need <= set(P.HOUSE_BOTS[P.variant_of(house_spec(b))]["rules"]):
+                v = P.variant_of(house_spec(b))
+                if self.pt.stream_bots is not None and v not in self.pt.stream_bots:
+                    return f"the stream doesn't play {v}"
+                if not need <= set(P.HOUSE_BOTS[v]["rules"]):
                     return f"{b} doesn't play {sorted(need)}"
             else:
                 e = self.bots.get(b) if self.bots else None
@@ -323,6 +334,11 @@ class Idle:
             return None
         if self.pt.budget and not self.pt.budget.open():
             return None
+        for r in self.unplayable():
+            # 2026-12-23: set 6a58bdb54e (JuggerMaster_BOT vs the learned AI, which the stream doesn't
+            # play) sat queued for hours, and with "ahead": 1 no other idle set was made.
+            self.log(f"idle playtests: set {r['id']} cancelled: the stream doesn't play its bots")
+            await self.pt.cancel(r["id"])
         if len(self.queued()) >= cfg["ahead"]:
             return None
         async with self.lock:
