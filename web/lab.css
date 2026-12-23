@@ -35,6 +35,9 @@ header .live.warn { color: #d9a40a; } header .live.bad { color: #e5484d; }
 /* One screen: the board on the left at full height; on the right the market (always shown) over
    panes you flip between. Nothing scrolls the game away. */
 main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 380px; grid-template-rows: minmax(0, 1fr); gap: 12px; padding: 12px 16px 16px; }
+/* The footer lets the body grow with its content (.site-foot below). A basis of 0 keeps a tall pane
+   (Leaderboards, Recaps) from stretching the one screen and leaving blank bands around the board. */
+@media (min-width: 901px) { body[data-page="battleground"] > main, body[data-page="exhibition"] > main { flex-basis: 0; } }
 #stage, #side { min-height: 0; }
 #stage { position: relative; display: flex; flex-direction: column; background: var(--board); border: 1px solid var(--line); border-radius: 12px; }
 /* Sound and settings float over the board's top corner, in the room left for tall sprites. */
