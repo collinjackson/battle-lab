@@ -21,6 +21,7 @@ import { AWBW_COUNTRY_NAMES, HIGH_CONTRAST, parseArmies, armiesFor, armiesParam 
 
 const RELAY = (window.BATTLE_LAB_RELAY || '').replace(/\/$/, '');
 const q = new URLSearchParams(location.search);
+let ARMIES = q.get('armies') ?? '';   // Settings' Armies (armyMenu), as libaw's &armies=
 if (!q.get('id') && !q.get('game') && !q.get('arena')) document.getElementById('nav-spectate')?.setAttribute('aria-current', 'page');   // the Spectate page (?awbw= or nothing)
 const $ = (id) => document.getElementById(id);
 // The Load AWBW game box is the Spectate page's (/spectate, and /custom that redirects there); a
@@ -689,7 +690,6 @@ function earlySlider(gi) {
 // Armies (Settings > Board, on this page): a player drawn as another army, for contrast (libaw's
 // &armies=, both tilesets; the cards and timeline follow). Kept in this page's address, so a link
 // shares it; High contrast gives a 1v1 Orange Star against Blue Moon.
-let ARMIES = q.get('armies') ?? '';
 function armyMenu(G, w) {
   const players = G.game.turns[0]?.start?.players ?? [];
   let box = $('s-armies');
