@@ -14,7 +14,7 @@ import { matchup, roster, outcome, teamName, brainTeamNames, brainTag, replayHre
 import { mountControls, initTheme, setTheme, initSound, initLook, initMenu, followArmy } from './controls.js';
 import { themeURL, stepSounds } from './sound.js';
 import { hydrateMaps } from './map-credit.js';
-import { fetchArenaGame, withTurn, viewerParams } from './arena-game.js';
+import { fetchArenaGame, withTurn, viewerParams, viewChoices } from './arena-game.js';
 import { seatCard, meterHtml, statsLine, kGold, esc, portraitCache } from './seat-card.js';
 import { portrait } from './co-portrait.js';
 
@@ -694,10 +694,9 @@ function hook(f, w, r) {
   const s0 = G.game.turns[0]?.start;
   if (s0) { size = `${s0.width}×${s0.height}`; meta(r); }
 
-  // Whose view. A fog game on AWBW shows only what a player saw: no "All". The Arena's fog games
-  // are shown whole, as on the Arena page (its boards hold every unit), each seat's view a choice.
-  let views = G.viewers;
-  if (G.info().fog && r.kind !== 'arena') views = views.filter((v) => v.pid != null);
+  // Whose view (viewChoices): a fog game being played offers only each player's; a finished one
+  // also All units, the default with no &view=.
+  const views = viewChoices(G.viewers, { fog: !!G.info().fog, arena: r.kind === 'arena', live: !!r.live });
   $('r-view').replaceChildren(...views.map((v) => el('option', { value: v.id, textContent: v.label })));
   $('r-view').value = views.some((v) => v.id === G.viewer.id) ? G.viewer.id : views[0]?.id;
   if ($('r-view').value !== G.viewer.id) G.setView($('r-view').value);

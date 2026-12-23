@@ -38,3 +38,14 @@ export function viewerParams(look, game, bg = null) {
   return p;
 }
 
+
+/** The replay page's "View as" choices, from libaw's viewers ({id, label, pid}; All has pid null).
+ *  A fog game being played shows only each player's view: All would reveal hidden units. A
+ *  finished fog game hides nothing any more, so All stays (first, the default with no &view=),
+ *  labeled "All units" since it shows both sides' armies. The Arena's boards hold every unit,
+ *  live or not, so its fog games keep All too. */
+export function viewChoices(viewers, { fog = false, arena = false, live = false } = {}) {
+  if (!fog) return viewers;
+  if (live && !arena) return viewers.filter((v) => v.pid != null);
+  return viewers.map((v) => (v.pid == null ? { ...v, label: 'All units' } : v));
+}
