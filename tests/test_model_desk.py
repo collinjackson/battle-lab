@@ -142,3 +142,125 @@ def test_fog_game_picks_see_only_the_spectators_board(monkeypatch, tmp_path):
     assert "CO Max" in user and "power meter 3000" in user
     for hidden in ("61234", "9123", "54321", "99123", "12345", "funds 6", "units 17", "properties 13"):
         assert hidden not in user, hidden
+
+
+# ---------- the median open ----------
+
+def test_median_open_two_and_more_outcomes():
+    est = {"claude": {1: 0.62, 2: 0.38}, "gpt": {1: 0.55, 2: 0.45}, "gemini": {1: 0.40, 2: 0.60}}
+    assert md.median_open(est, [1, 2]) == {1: 0.55, 2: 0.45}
+    est3 = {"a": {1: 0.5, 2: 0.3, 3: 0.2}, "b": {1: 0.2, 2: 0.5, 3: 0.3}, "c": {1: 0.4, 2: 0.4, 3: 0.2}}
+    p = md.median_open(est3, [1, 2, 3])     # medians 0.4, 0.4, 0.2: already sum to 1
+    assert abs(sum(p.values()) - 1) < 1e-9 and abs(p[1] - 0.4) < 1e-9 and abs(p[3] - 0.2) < 1e-9
+    est4 = {"a": {1: 0.6, 2: 0.3, 3: 0.1}, "b": {1: 0.5, 2: 0.2, 3: 0.3}, "c": {1: 0.3, 2: 0.6, 3: 0.1}}
+    p = md.median_open(est4, [1, 2, 3])     # medians 0.5, 0.3, 0.1: renormalized
+    assert abs(sum(p.values()) - 1) < 1e-9 and abs(p[1] - 0.5 / 0.9) < 1e-9
+    assert md.parse_estimate({"estimates": [{"outcome_id": 1, "win_pct": 120}, {"outcome_id": 2, "win_pct": 30}]}, [1, 2]) == \
+        {1: 99 / 129, 2: 30 / 129}
+    try:
+        md.parse_estimate({"estimates": [{"outcome_id": 1, "win_pct": 60}]}, [1, 2])
+        assert False
+    except ValueError:
+        pass
+
+
+def test_seat_direction_against_the_median():
+    price = {1: 0.55, 2: 0.45}
+    assert md.seat_side({1: 0.62, 2: 0.38}, price) == 1     # above the price on side 1: buys it
+    assert md.seat_side({1: 0.40, 2: 0.60}, price) == 2     # below: buys the other side
+    assert md.seat_side({1: 0.55, 2: 0.45}, price) is None  # the median seat skips
+    assert md.seat_side({1: 0.555, 2: 0.445}, price) is None
+
+
+def desk_env(monkeypatch, tmp_path, estimates, open_status=200):
+    """A fake relay and models: each seat's estimate as given, then a bet."""
+    monkeypatch.setattr(md, "LOG", tmp_path / "desk.jsonl")
+    monkeypatch.setattr(md, "keychain", lambda s: {"arena-desk-claude": "a1", "arena-desk-gpt": "a2", "arena-desk-gemini": "a3"}.get(s, ""))
+    sent, asked = [], []
+
+    def http(method, url, body=None, headers=None, timeout=60):
+        if method == "POST" and url.endswith("/admin/open"):
+            sent.append(("open", body, headers["Authorization"]))
+            return open_status, {} if open_status == 200 else {"error": "the game has moved on"}
+        if method == "POST":
+            sent.append(("order", body, headers["Authorization"]))
+            return 200, {"status": "filled"}
+        return 200, {"entries": []}
+    monkeypatch.setattr(md, "http", http)
+    seat_of = {model: seat for seat, model, _ in md.SEATS}
+
+    def ask(api_key, model, system, user, schema=None):
+        seat = seat_of[model]
+        asked.append((seat, (schema or md.SCHEMA)["name"], user))
+        if schema is md.SCHEMA_EST:
+            e = estimates[seat]
+            if e is None:
+                raise RuntimeError("HTTP 500")
+            return {"estimates": [{"outcome_id": 1, "win_pct": e}, {"outcome_id": 2, "win_pct": 100 - e}]}, 0.001
+        if schema is md.SCHEMA_BET:
+            return {"gold": 60, "reason": "Grit's range on this map"}, 0.001
+        return {"outcome_id": 1, "gold": 50, "reason": "the win model undersells A"}, 0.001
+    monkeypatch.setattr(md, "ask", ask)
+    m = {"id": 5, "title": "Arena game #1: A vs B", "outcomes": [{"id": 1, "name": "A", "price": 0.5}, {"id": 2, "name": "B", "price": 0.5}],
+         "metadata": {"map_name": "M"}}
+    return {"market": m, "model": [{"outcome_id": 1, "p": 0.5}, {"outcome_id": 2, "p": 0.5}]}, sent, asked
+
+
+def test_round_opens_at_the_median_and_seats_bet_against_it(monkeypatch, tmp_path):
+    st, sent, asked = desk_env(monkeypatch, tmp_path, {"claude": 62, "gpt": 55, "gemini": 40})
+    picks = md.round_("k", st, [], md.Budget(), True, open_bearer="op")
+    assert sent[0] == ("open", {"market_id": 5, "probs": {"1": 0.55, "2": 0.45}, "by": "desks", "seats": 3}, "Bearer op")
+    by = {p["seat"]: p for p in picks}
+    assert by["claude"]["side"] == "A" and by["claude"]["gold"] == 60 and by["claude"]["price"] == 0.55
+    assert by["gemini"]["side"] == "B" and abs(by["gemini"]["price"] - 0.45) < 1e-9
+    assert by["gpt"]["skipped"] and by["gpt"]["gold"] == 0 and by["gpt"]["reason"] == md.SKIP_REASON
+    orders = [b for k, b, _ in sent if k == "order"]
+    assert [(o["outcome_id"], o["id"]) for o in orders] == [(1, "desk-claude-5"), (2, "desk-gemini-5")]
+    # 3 estimates + 2 bets (the median seat makes no second call); estimates see no market price.
+    assert [a[1] for a in asked].count("desk_estimate") == 3 and [a[1] for a in asked].count("desk_bet") == 2
+    assert all("price " not in u for _, n, u in asked if n == "desk_estimate")
+    said = []
+    monkeypatch.setattr(md, "chat_say", said.append)
+    monkeypatch.setattr(md, "seat_say", lambda seat, text: said.append(f"<{seat}> {text}"))
+    md.chat_picks(st["market"], picks)
+    assert said[1] == "Opened at the desks' median: A 55%."
+    assert "<gpt> No bet: the price matches my estimate (A 55%)." in said
+    assert "<gemini> 60 gold on B at 45c: Grit's range on this map" in said
+
+
+def test_round_falls_back_to_the_win_model_open(monkeypatch, tmp_path):
+    # A seat's estimate fails: no open, every seat bets against the price as before.
+    st, sent, asked = desk_env(monkeypatch, tmp_path, {"claude": 62, "gpt": None, "gemini": 40})
+    picks = md.round_("k", st, [], md.Budget(), True, open_bearer="op")
+    assert not [s for s in sent if s[0] == "open"] and len(picks) == 3 and all(not p.get("skipped") for p in picks)
+    assert all(p["price"] == 0.5 and "estimate" not in p for p in picks)
+    # The relay refuses the open: the same.
+    st, sent, asked = desk_env(monkeypatch, tmp_path, {"claude": 62, "gpt": 55, "gemini": 40}, open_status=409)
+    picks = md.round_("k", st, [], md.Budget(), True, open_bearer="op")
+    assert len(picks) == 3 and all(p["price"] == 0.5 for p in picks) and [a[1] for a in asked].count("desk_pick") == 3
+    # No operator bearer: no estimates at all.
+    st, sent, asked = desk_env(monkeypatch, tmp_path, {"claude": 62, "gpt": 55, "gemini": 40})
+    md.round_("k", st, [], md.Budget(), True)
+    assert [a[1] for a in asked] == ["desk_pick"] * 3
+
+
+def test_estimates_count_against_the_days_calls(monkeypatch, tmp_path):
+    st, sent, asked = desk_env(monkeypatch, tmp_path, {"claude": 62, "gpt": 55, "gemini": 40})
+    monkeypatch.setattr(md, "MAX_CALLS", 4)
+    md.round_("k", st, [], md.Budget(), True, open_bearer="op")
+    assert len(asked) == 4   # 3 estimates, then one bet (the median seat's skip needs no call)
+
+
+def test_seat_lines_from_their_own_account_or_prefixed(monkeypatch):
+    import twitch_chat as tc
+    sent = []
+    monkeypatch.setattr(tc, "_signed", {})
+    monkeypatch.setattr(tc, "_keychain_get", lambda item=None: {"user_id": "9", "refresh_token": "r"} if item in (None, tc.ITEM, "battlelab-twitch-chat-claude") else None)
+    monkeypatch.setattr(tc, "access_token", lambda item=None: tc._toks.setdefault(item or tc.ITEM, {}).update(user_id="100" if (item or tc.ITEM) == tc.ITEM else "7") or "t")
+    monkeypatch.setattr(tc, "_helix", lambda method, path, body=None, item=None: (sent.append((item, body)), (200, {"data": [{"is_sent": True}]}))[1])
+    tc.say("60 gold on A", seat="claude", label="Claude")
+    tc.say("40 gold on B", seat="gpt", label="GPT")
+    tc.say("New game on M")
+    assert sent == [("battlelab-twitch-chat-claude", {"broadcaster_id": "100", "sender_id": "7", "message": "60 gold on A"}),
+                    (tc.ITEM, {"broadcaster_id": "100", "sender_id": "100", "message": "[GPT] 40 gold on B"}),
+                    (tc.ITEM, {"broadcaster_id": "100", "sender_id": "100", "message": "New game on M"})]

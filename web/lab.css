@@ -560,6 +560,7 @@ html.stream #stage.sx-has-result .gameover { display: none; }
 .sx-pt[hidden] { display: none; }
 .sx-credit[hidden] { display: none; }
 .sx-muted { color: var(--muted); margin: 0; }
+.sx-opened { font-size: 13px; margin-top: 4px; }
 .sx-names { display: grid; gap: 3px; margin-bottom: 6px; }
 .sx-names > span { display: flex; align-items: center; gap: 7px; font-weight: 600; min-width: 0; }
 .sx-names > span > i { width: 10px; height: 10px; border-radius: 2px; background: var(--c); flex: none; }

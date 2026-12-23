@@ -193,6 +193,15 @@ const MODEL_SHOWN_AT = 0.05;
 function modelDiffers(outs, model) {
   return outs.some((o) => model.has(o.id) && Math.abs(model.get(o.id) - o.price) >= MODEL_SHOWN_AT);
 }
+// What set the game's opening price, when not the win model (the market's "opened", e.g. the
+// model desk's median estimate): "Opened at the desks' median: Fixbot 58%".
+function openedText(m) {
+  const op = m?.opened;
+  if (!op?.p || op.by !== 'desks') return '';
+  const outs = m.outcomes.filter((o) => op.p[o.id] != null);
+  const shown = outs.length === 2 ? [outs.reduce((a, b) => (op.p[b.id] > op.p[a.id] ? b : a))] : outs;
+  return "Opened at the desks' median: " + shown.map((o) => `${o.name} ${Math.round(100 * op.p[o.id])}%`).join(', ');
+}
 function oddsHtml(m, mine) {
   const open = m.status === 'open';
   const model0 = new Map((M.state?.model || []).map((x) => [x.outcome_id, x.p]));
@@ -208,7 +217,7 @@ function oddsHtml(m, mine) {
         (open && M.session ? ` <button class="mk-link" data-sell="${o.id}">Sell all</button>` : '') + `</div>` : ''}
       ${open && M.session && prematch() ? `<button class="mk-buy" data-buy="${o.id}" ${M.busy ? 'disabled' : ''}>Bet ${M.amount === 'all' ? 'all' : gold(M.amount)} on ${esc(o.name)}</button>` : ''}
     </div>`;
-  }).join('');
+  }).join('') + (openedText(m) ? `<p class="mk-model">${esc(openedText(m))}</p>` : '');
 }
 
 // An account's name: a labeled account (a desk bot: label "Sonnet 5.5", username "Claude") shows its
@@ -661,7 +670,8 @@ function streamDraw() {
     $('sx-odds').innerHTML = (seated ? '' : `<div class="sx-names">${outs.map((o, i) => `<span style="--c:${sideColor(o, i)}"><i></i>${esc(o.name)}` +
       `<b>${model.has(o.id) ? Math.round(100 * model.get(o.id)) + '%' : cents(o.price)}</b></span>`).join('')}</div>`) +
       (model.size && modelDiffers(outs, model) ? oddsBar('Win model', outs, (o) => model.get(o.id)) + oddsBar('Market', outs, (o) => o.price)
-        : oddsBar('Odds', outs, (o) => o.price));
+        : oddsBar('Odds', outs, (o) => o.price)) +
+      (openedText(m) ? `<p class="sx-muted sx-opened">${esc(openedText(m))}</p>` : '');
   } else $('sx-odds').innerHTML = '<p class="sx-muted">Odds open with the next game.</p>';
   // Desk cards: one per seat, its newest trade in this market.
   const seats = [...S.seats.entries()], desk = m || !st?.market ? seats : [];

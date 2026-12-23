@@ -1,6 +1,14 @@
 #!/usr/bin/env python3
 """The model desk: a few language models watch the Arena Market, each bets play gold on the game
-about to start and gives a one-line reason. Each model reads the earlier picks before making its own.
+about to start and gives a one-line reason.
+
+On a new Arena game each seat first states its win chance for every side (a short call, no bet), and
+the House opens the game's price at the median of those estimates (POST /market/admin/open, with the
+operator's bearer from MARKET_SECRET). Then each seat bets against that price: it buys the side it
+rates above the median, and the seat at the median skips ("price matches my estimate"). If a seat's
+estimate fails or the open is refused, the round falls back to bets against the win model's price.
+After the open the House reprices toward its win model each turn as usual. Arena only: Battleground
+venues are unchanged.
 
 Standard library only. Models are called through OpenRouter; bets go through the market's API.
 
@@ -9,7 +17,10 @@ Standard library only. Models are called through OpenRouter; bets go through the
   arena-desk-<seat>        Keychain item holding that seat's arena_ key; a seat without one only
                            prices its bet (dry run)
   DESK_MAX_BET             most gold a seat may stake on one game (default 200)
-  DESK_MAX_CALLS_PER_DAY   model calls per UTC day across all seats (default 900)
+  DESK_MAX_CALLS_PER_DAY   model calls per UTC day across all seats, estimates included (default 900)
+  MARKET_SECRET            the relay's market secret, for the opening price (default: the Keychain
+                           item "market-secret", else Secret Manager market-secret); without it, no
+                           median open
 
   python3 desk/model_desk.py --once        one round on the current game, then exit
   python3 desk/model_desk.py               watch: one round per new game
@@ -61,8 +72,20 @@ SEATS = [   # seat name (public label), OpenRouter model, betting style
     ("gemini", "google/gemini-4-hydrogen", STYLE),
 ]
 
-SYSTEM = """You sit on a betting desk for Battle Lab's Arena, where computer bots play Advance Wars-style \
-games against each other. You bet play gold (no real value) on who wins the game about to start or in \
+INTRO = """You sit on a betting desk for Battle Lab's Arena, where computer bots play Advance Wars-style \
+games against each other. """
+EDGES = """What is not an edge: early differences that come from turn order. The side that moves first collects \
+income first, so on day 1 or 2 one side often shows more funds or a unit more; the maps are built so that \
+evens out. Don't bet on that, and don't cite it as a reason. Likewise equal properties on a symmetric map \
+say nothing.
+
+What is an edge: the CO matchup on this map (powers, which units the terrain favours: sea, air, roads, \
+cities), each bot's brain and how it plays, its record, and later in the game real board changes \
+(properties taken, army value, units lost, a power coming up)."""
+REASON = """Write the reason in plain words, under 120 characters, with no emoji or hashtags. Speak for yourself. \
+Base it on what you're given (map, COs, the bots' brains and records, the board), \
+not on invented facts."""
+SYSTEM = INTRO + """You bet play gold (no real value) on who wins the game about to start or in \
 progress, and say why in one line that viewers will read.
 
 How the market works: one outcome per side. A share costs its price in cents and pays 100 cents if that \
@@ -70,18 +93,58 @@ side wins. The House moves the price partway toward a public win model each turn
 reflects that model; you profit only when you read the game better than it. The desk is a show, so take a \
 side every game: stake 10 to {max_bet} gold, more when you are surer.
 
-What is not an edge: early differences that come from turn order. The side that moves first collects \
-income first, so on day 1 or 2 one side often shows more funds or a unit more; the maps are built so that \
-evens out. Don't bet on that, and don't cite it as a reason. Likewise equal properties on a symmetric map \
-say nothing.
+""" + EDGES + "\n\n" + REASON
 
-What is an edge: the CO matchup on this map (powers, which units the terrain favours: sea, air, roads, \
-cities), each bot's brain and how it plays, its record, and later in the game real board changes \
-(properties taken, army value, units lost, a power coming up).
+# Before a game's bets: each seat's own win chance for every side. The House opens the price at the
+# median of the seats' estimates, so this is the desk's read, not a bet.
+SYSTEM_EST = INTRO + """Before anyone bets on the game about to start, give your own estimate of each \
+side's chance to win, in percent (the sides' chances add up to 100). No bet yet. The House opens the \
+market at the median of the desk's estimates, and then each seat bets against that price, so say what you \
+really think, not what the win model says.
 
-Write the reason in plain words, under 120 characters, with no emoji or hashtags. Speak for yourself. \
-Base it on what you're given (map, COs, the bots' brains and records, the board), \
-not on invented facts."""
+""" + EDGES
+SCHEMA_EST = {
+    "name": "desk_estimate",
+    "strict": True,
+    "schema": {
+        "type": "object",
+        "additionalProperties": False,
+        "properties": {
+            "estimates": {"type": "array", "items": {
+                "type": "object", "additionalProperties": False,
+                "properties": {"outcome_id": {"type": "integer"}, "win_pct": {"type": "number"}},
+                "required": ["outcome_id", "win_pct"]}},
+        },
+        "required": ["estimates"],
+    },
+}
+
+# After the open: each seat bets the side it rates above the desk's median (the code picks the side).
+SYSTEM_BET = INTRO + """You bet play gold (no real value) on who wins the game about to start, and say \
+why in one line that viewers will read.
+
+How the market works: one outcome per side. A share costs its price in cents and pays 100 cents if that \
+side wins. The House opened this game's price at the median of the desk's estimates, yours among them; \
+each turn after this it moves the price partway toward a public win model. You rate one side above that \
+price, so you are buying it: stake 10 to {max_bet} gold, more the further your estimate is from the price, \
+and say why you rate that side higher than the rest of the desk does.
+
+""" + EDGES + "\n\n" + REASON
+SCHEMA_BET = {
+    "name": "desk_bet",
+    "strict": True,
+    "schema": {
+        "type": "object",
+        "additionalProperties": False,
+        "properties": {
+            "gold": {"type": "integer", "minimum": 10, "maximum": MAX_BET},
+            "reason": {"type": "string", "maxLength": 140},
+        },
+        "required": ["gold", "reason"],
+    },
+}
+SKIP_AT = 0.01        # a seat within a point of the open on every side doesn't bet
+SKIP_REASON = "price matches my estimate"
 
 SCHEMA = {
     "name": "desk_pick",
@@ -176,7 +239,9 @@ def records(results):
     return {b: f"{w}-{n - w}" for b, (w, n) in sorted(rec.items())}
 
 
-def briefing(state, results):
+def briefing(state, results, prices=True):
+    """What a seat reads of an Arena game. prices=False (the estimates): the win model's odds but not
+    the market's price, which the estimates are about to set."""
     m = state["market"]
     model = {o["outcome_id"]: o["p"] for o in state.get("model") or []}
     meta = m.get("metadata") or {}
@@ -187,8 +252,8 @@ def briefing(state, results):
             ([f"About the bots and game: {json.dumps(extra)}"] if extra else []) + [
              f"Phase: {state.get('phase')} (prematch = not started yet)", "Sides:"]
     for o in m["outcomes"]:
-        lines.append(f"  outcome_id {o['id']}: {o['name']}: price {o['price'] * 100:.1f}c, "
-                     f"win model {model.get(o['id'], 0) * 100:.1f}c")
+        lines.append(f"  outcome_id {o['id']}: {o['name']}: " + (f"price {o['price'] * 100:.1f}c, " if prices else "")
+                     + f"win model {model.get(o['id'], 0) * 100:.1f}c")
     st = state.get("stats")
     if st:
         lines.append(f"Board: day {st.get('day')} of {st.get('maxDays')}")
@@ -267,11 +332,11 @@ def bg_briefing(state):
     return "\n".join(lines)
 
 
-def ask(api_key, model, system, user):
+def ask(api_key, model, system, user, schema=None):
     status, r = http("POST", OPENROUTER, {
         "model": model,
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
-        "response_format": {"type": "json_schema", "json_schema": SCHEMA},
+        "response_format": {"type": "json_schema", "json_schema": schema or SCHEMA},
         "max_tokens": 3000,
         "reasoning": {"effort": "low"},
         "provider": {"data_collection": "deny", "require_parameters": True},
@@ -302,10 +367,111 @@ class Budget:
         return True
 
 
-def round_(api_key, state, results, budget, live_orders, venue="arena"):
+# ---------- the median open ----------
+
+def median(xs):
+    xs = sorted(xs)
+    n = len(xs)
+    return xs[n // 2] if n % 2 else (xs[n // 2 - 1] + xs[n // 2]) / 2
+
+
+def parse_estimate(pick, outcome_ids):
+    """A seat's {"estimates": [{outcome_id, win_pct}]} as {outcome_id: probability}, every outcome
+    once, each kept within 1-99% and the whole summing to 1. ValueError if it doesn't cover them."""
+    got = {}
+    for e in (pick or {}).get("estimates") or []:
+        oid, pct = e.get("outcome_id"), e.get("win_pct")
+        if oid in outcome_ids and isinstance(pct, (int, float)):
+            got[oid] = min(99.0, max(1.0, float(pct)))
+    if set(got) != set(outcome_ids):
+        raise ValueError(f"estimates cover {sorted(got)}, not {sorted(outcome_ids)}")
+    z = sum(got.values())
+    return {oid: v / z for oid, v in got.items()}
+
+
+def median_open(estimates, outcome_ids):
+    """The opening price from the seats' estimates ({seat: {outcome_id: p}}): each outcome's median
+    across the seats, renormalized to sum to 1 (with two outcomes and an odd number of seats, exactly
+    the median seat's estimate)."""
+    med = {oid: median([e[oid] for e in estimates.values()]) for oid in outcome_ids}
+    z = sum(med.values())
+    return {oid: v / z for oid, v in med.items()}
+
+
+def seat_side(estimate, price):
+    """The outcome a seat buys against the open: the one it rates furthest above the price, or None
+    (skip) when it's within SKIP_AT of the price on every side."""
+    oid = max(price, key=lambda k: estimate[k] - price[k])
+    return oid if estimate[oid] - price[oid] >= SKIP_AT else None
+
+
+def market_secret():
+    """The relay's MARKET_SECRET (env, Keychain "market-secret", or Secret Manager market-secret), or "".
+    Read once at start; never printed."""
+    sec = os.environ.get("MARKET_SECRET") or keychain("market-secret")
+    if sec:
+        return sec
+    env = dict(os.environ, CLOUDSDK_ACTIVE_CONFIG_NAME=os.environ.get("CLOUDSDK_ACTIVE_CONFIG_NAME", "com-tower"))
+    try:
+        r = subprocess.run(["gcloud", "secrets", "versions", "access", "latest", "--secret", "market-secret", "--project", "comtower"],
+                           capture_output=True, text=True, timeout=60, env=env)
+        return r.stdout.strip() if r.returncode == 0 else ""
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def admin_bearer(secret):
+    """The market's operator bearer (server/market.py _sign(secret, "admin"), as tools/market_admin.py)."""
+    import hashlib, hmac
+    return hmac.new(secret.encode(), b"admin", hashlib.sha256).hexdigest()[:32] if secret else ""
+
+
+def estimate_round(api_key, state, results, budget, seats):
+    """Every seat's estimate ({seat: {outcome_id: p}}), asked at once, or None if any seat fails or the
+    day's calls can't cover them all (then the round bets against the win model's price, as before)."""
+    m = state["market"]
+    ids = [o["id"] for o in m["outcomes"]]
+    if not all(budget.take() for _ in seats):
+        print("desk: the day's model calls can't cover the estimates", file=sys.stderr)
+        return None
+    brief = briefing(state, results, prices=False)
+    user = brief + "\n\nYour estimate: each outcome_id with its win_pct (they add up to 100)."
+
+    def one(seat_model):
+        seat, model, _ = seat_model
+        pick, cost = ask(api_key, model, SYSTEM_EST, user, SCHEMA_EST)
+        return seat, parse_estimate(pick, ids), cost
+    import concurrent.futures as cf
+    out = {}
+    with cf.ThreadPoolExecutor(len(seats)) as ex:
+        for f in [ex.submit(one, x) for x in seats]:
+            try:
+                seat, est, cost = f.result()
+            except (RuntimeError, ValueError, KeyError, urllib.error.URLError) as e:
+                print(f"desk: estimate: {e}", file=sys.stderr)
+                return None
+            out[seat] = est
+            print(f"{seat:>7} estimate: " + ", ".join(f"{o['name']} {est[o['id']] * 100:.0f}%" for o in m["outcomes"])
+                  + (f" (${cost:.4f})" if isinstance(cost, (int, float)) else ""))
+    return out
+
+
+def open_at(bearer, market_id, probs, seats):
+    """Ask the relay to open market_id at probs ({outcome_id: p}). True if it did."""
+    status, r = http("POST", MARKET + "/admin/open", {"market_id": market_id, "probs": {str(k): v for k, v in probs.items()},
+                                                       "by": "desks", "seats": seats},
+                     {"Authorization": "Bearer " + bearer}, 20)
+    if status != 200:
+        print(f"desk: open refused: HTTP {status}: {(r or {}).get('error')}", file=sys.stderr)
+    return status == 200
+
+
+def round_(api_key, state, results, budget, live_orders, venue="arena", open_bearer=""):
     """One pick per seat on state's market. venue "arena": the Arena Market, every seat (keys
-    arena-desk-SEAT); "battleground": AWBW Battleground's market, only seats with a key (bg-desk-SEAT),
-    with the respect rules."""
+    arena-desk-SEAT); with open_bearer (the market's operator bearer) and live orders, the median open
+    first (estimate_round, then the House opens at the median and each seat bets against it).
+    "battleground": AWBW Battleground's market, only seats with a key (bg-desk-SEAT), with the
+    respect rules."""
     m = state["market"]
     show = venue == "show"   # a pick shown on the stream's Battleground segment: no market, no gold moves
     bg = venue == "battleground" or show
@@ -327,20 +493,55 @@ def round_(api_key, state, results, budget, live_orders, venue="arena"):
     else:
         _, lb = http("GET", MARKET + "/v1/leaderboard", timeout=20)
         gold_of = {e.get("username"): e.get("gold") for e in (lb or {}).get("entries", [])}
+    opened = None   # the median open: {seat: estimate}, price, once the House has opened there
+    if venue == "arena" and live_orders and open_bearer and len(seats) >= 2:
+        est = estimate_round(api_key, state, results, budget, seats)
+        if est:
+            ids = [o["id"] for o in m["outcomes"]]
+            price = median_open(est, ids)
+            if open_at(open_bearer, m["id"], price, len(est)):
+                opened = (est, price)
+                m = dict(m, outcomes=[dict(o, price=price[o["id"]]) for o in m["outcomes"]], opened={"by": "desks", "p": price})
+                state = dict(state, market=m)
+                brief = briefing(state, results)
+    names = {o["id"]: o["name"] for o in m["outcomes"]}
     for seat, model, style in seats:
+        if opened:
+            est, price = opened
+            side = seat_side(est[seat], price)
+            if side is None:   # the median seat: the price is its own estimate
+                fav = max(price, key=price.get)
+                rec = {"at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"), "venue": venue, "market_id": m["id"],
+                       "game": m["title"], "seat": seat, "model": model, "outcome_id": fav, "side": names[fav], "gold": 0,
+                       "skipped": True, "reason": SKIP_REASON, "price": price[fav],
+                       "estimate": {names[k]: round(v, 4) for k, v in est[seat].items()},
+                       "open": {names[k]: round(v, 4) for k, v in price.items()}}
+                picks.append(rec)
+                _log(rec)
+                print(f"{seat:>7} skips: {SKIP_REASON} ({names[fav]} {price[fav] * 100:.0f}%)")
+                continue
         if not budget.take():
             print("desk: the day's model calls are used up", file=sys.stderr)
             break
         # Blind: no seat sees the others' picks, so they don't simply follow the first one.
         have = gold_of.get(NAMES.get(seat, seat))
-        user = brief + (f"\n\nYour gold: {int(have)}." if have is not None else "") + \
-            "\n\nYour pick: outcome_id, gold (10 to %d) and a one-line reason." % MAX_BET
+        mine = ""
+        if opened:
+            mine = "\n\nYour estimate before the open: " + ", ".join(f"{names[k]} {v * 100:.0f}%" for k, v in est[seat].items()) + \
+                f". The open (the desk's median): " + ", ".join(f"{names[k]} {v * 100:.0f}%" for k, v in price.items()) + \
+                f". You rate {names[side]} above the price, so you are buying {names[side]}."
+        user = brief + mine + (f"\n\nYour gold: {int(have)}." if have is not None else "") + \
+            ("\n\nYour bet: gold (10 to %d) and a one-line reason." if opened else
+             "\n\nYour pick: outcome_id, gold (10 to %d) and a one-line reason.") % MAX_BET
         try:
-            pick, cost = ask(api_key, model, system.format(max_bet=MAX_BET), user)
+            if opened:
+                pick, cost = ask(api_key, model, SYSTEM_BET.format(max_bet=MAX_BET), user, SCHEMA_BET)
+                pick["outcome_id"] = side
+            else:
+                pick, cost = ask(api_key, model, system.format(max_bet=MAX_BET), user)
         except (RuntimeError, ValueError, urllib.error.URLError) as e:
             print(f"desk: {seat}: {e}", file=sys.stderr)
             continue
-        names = {o["id"]: o["name"] for o in m["outcomes"]}
         if pick["outcome_id"] not in names:
             print(f"desk: {seat} picked an unknown outcome {pick['outcome_id']}", file=sys.stderr)
             continue
@@ -357,6 +558,9 @@ def round_(api_key, state, results, budget, live_orders, venue="arena"):
                "side": names[pick["outcome_id"]], "gold": gold, "reason": pick["reason"].strip()[:140],
                "price": next(o["price"] for o in m["outcomes"] if o["id"] == pick["outcome_id"]),
                "cost_usd": cost}
+        if opened:
+            rec["estimate"] = {names[k]: round(v, 4) for k, v in est[seat].items()}
+            rec["open"] = {names[k]: round(v, 4) for k, v in price.items()}
         if show:   # shown on the stream with its reason, nothing traded
             status, _ = http("POST", RELAY + "/stream-picks", {"game": str((state.get("game") or {}).get("game_id")), "side": rec["side"],
                                                                 "price": rec["price"], "reason": rec["reason"]},
@@ -376,11 +580,15 @@ def round_(api_key, state, results, budget, live_orders, venue="arena"):
             else:
                 rec["order"] = {"skipped": "no key for this seat"}
         picks.append(rec)
-        LOG.parent.mkdir(parents=True, exist_ok=True)
-        with LOG.open("a") as f:
-            f.write(json.dumps(rec) + "\n")
+        _log(rec)
         print(f"{seat:>7} {gold:>4} on {rec['side']} @ {rec['price'] * 100:.0f}c: {rec['reason']}")
     return picks
+
+
+def _log(rec):
+    LOG.parent.mkdir(parents=True, exist_ok=True)
+    with LOG.open("a") as f:
+        f.write(json.dumps(rec) + "\n")
 
 
 def chat_say(text):
@@ -389,6 +597,16 @@ def chat_say(text):
         twitch_chat.say(text)
     except Exception as e:   # chat is a bonus: a failed line never stops the desk
         print(f"desk: chat: {e}", file=sys.stderr)
+
+
+def seat_say(seat, text):
+    """A seat's own line: from its own Twitch account when it's signed in (twitch_chat.py auth --seat
+    SEAT), else from the channel with "[Name] " in front."""
+    try:
+        import twitch_chat
+        twitch_chat.say(text, seat=seat, label=NAMES.get(seat, seat))
+    except Exception as e:
+        print(f"desk: chat: {seat}: {e}", file=sys.stderr)
 
 
 def chat_picks(m, picks):
@@ -401,8 +619,20 @@ def chat_picks(m, picks):
     if (meta.get("rules") or {}).get("generated"):
         credit = " Map generated by npiriou's awbw-map-generator: https://github.com/npiriou/awbw-map-generator "
     chat_say(f"New game on {where}: {sides}.{credit}")
+    op = next((p["open"] for p in picks if p.get("open")), None)
+    if op:
+        chat_say(opened_line(op))
     for p in picks:
-        chat_say(f"[{NAMES.get(p['seat'], p['seat'])}] {p['gold']} gold on {p['side']} at {p['price'] * 100:.0f}c: {p['reason']}")
+        if p.get("skipped"):
+            seat_say(p["seat"], f"No bet: the {SKIP_REASON} ({p['side']} {p['price'] * 100:.0f}%).")
+        else:
+            seat_say(p["seat"], f"{p['gold']} gold on {p['side']} at {p['price'] * 100:.0f}c: {p['reason']}")
+
+
+def opened_line(op):
+    """ "Opened at the desks' median: Fixbot 58%." (two sides: the favorite; more: every side)."""
+    shown = [max(op, key=op.get)] if len(op) == 2 else list(op)
+    return "Opened at the desks' median: " + ", ".join(f"{k} {op[k] * 100:.0f}%" for k in shown) + "."
 
 
 def chat_result(lr, picks):
@@ -414,6 +644,9 @@ def chat_result(lr, picks):
         return
     parts = []
     for p in picks:
+        if p.get("skipped"):
+            parts.append(f"{NAMES.get(p['seat'], p['seat'])} no bet")
+            continue
         pnl = p["gold"] / p["price"] - p["gold"] if p["outcome_id"] == win and p["price"] > 0 else -p["gold"]
         parts.append(f"{NAMES.get(p['seat'], p['seat'])} {'+' if pnl >= 0 else '-'}{abs(round(pnl))}")
     why = ""
@@ -518,7 +751,7 @@ def last_logged():
         return None, []
     if not recs:
         return None, []
-    mid = recs[-1]["market_id"]
+    mid = recs[-1]["market_id"]   # (a seat's skip is a record too, so the game isn't asked again)
     return mid, [r for r in recs if r["market_id"] == mid]
 
 
@@ -531,7 +764,11 @@ def main():
     ap.add_argument("--bg-bet", action="store_true", help="seats with a Battleground key bet on Battleground games too")
     ap.add_argument("--bg-report", metavar="NAME", help="post NAME's Battleground bets in chat while the stream shows Battleground")
     ap.add_argument("--bg-picks", action="store_true", help="the seats pick (no market) on the Battleground game the stream shows")
+    ap.add_argument("--no-open", action="store_true", help="no median open: bet against the win model's price")
     a = ap.parse_args()
+    open_bearer = admin_bearer(market_secret()) if a.live and not a.no_open else ""
+    if a.live and not a.no_open:
+        print("desk: median open " + ("on" if open_bearer else "off (no MARKET_SECRET)"), flush=True)
     api_key = os.environ.get("OPENROUTER_API_KEY") or keychain("openrouter-api-key")
     if not api_key:
         sys.exit("desk: no OpenRouter key (OPENROUTER_API_KEY or Keychain openrouter-api-key)")
@@ -620,7 +857,7 @@ def main():
         if m and m["status"] == "open" and m["id"] not in done:
             _, res = http("GET", MARKET + "/v1/results", timeout=20)
             print(f"\n{m['title']} ({state.get('phase')})")
-            picks = round_(api_key, state, (res or {}).get("games", []), budget, a.live)
+            picks = round_(api_key, state, (res or {}).get("games", []), budget, a.live, open_bearer=open_bearer)
             done.add(m["id"])
             if picks:
                 unsettled[m["id"]] = picks

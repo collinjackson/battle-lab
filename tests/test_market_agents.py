@@ -339,3 +339,60 @@ def test_admin_gold_route(monkeypatch):
             assert (await c.post("/market/admin/gold", json={"user_ids": [mk.HOUSE_ID], "gold": 5}, headers=good)).status == 404
             assert (await c.post("/market/admin/gold", json={"gold": 5}, headers=good)).status == 400
     asyncio.run(go())
+
+
+def test_desks_median_opens_the_price_then_the_house_pulls_to_its_model():
+    b = mk.Book(clock=lambda: 1000.0, book_on=True)
+    b.open_market(1, "g", [("A", "Red"), ("B", "Blue")])
+    oa, ob = [o["id"] for o in b.market["outcomes"]]
+    b.house_turn({"A": 0.5, "B": 0.5})                      # the market opens at the win model
+    op = b.house_open(b.market["id"], {str(oa): 0.58, str(ob): 0.42}, seats=3)
+    assert abs(b.prices()[0] - 0.58) < 1e-3 and op["by"] == "desks" and abs(op["p"][str(oa)] - 0.58) < 1e-9
+    assert b.public_market()["opened"] == op
+    quotes = [o for o in b.market["resting"] if o["user"] == mk.HOUSE_ID and o["status"] == "open"]
+    qa = sorted(o["price"] for o in quotes if o["outcome_id"] == oa)
+    assert qa[0] in (54, 55) and qa[-1] == 61                # requoted around the open (58 +- 3)
+    try:
+        b.house_open(b.market["id"], {str(oa): 0.7, str(ob): 0.3})
+        assert False, "set twice"
+    except mk.OrderError:
+        pass
+    b.house_turn({"A": 0.5, "B": 0.5})                      # the next turn: part way to the model
+    assert abs(b.prices()[0] - (0.58 + mk.HOUSE_PULL * (0.5 - 0.58))) < 0.02
+
+
+def test_the_open_is_refused_once_the_game_has_moved_or_for_another_market():
+    b = mk.Book(clock=lambda: 1000.0)
+    b.open_market(1, "g", [("A", "Red"), ("B", "Blue")])
+    oa, ob = [o["id"] for o in b.market["outcomes"]]
+    for args in [(b.market["id"] + 1, {str(oa): 0.6, str(ob): 0.4}), (b.market["id"], {str(oa): 0.6}),
+                 (b.market["id"], {str(oa): 1.0, str(ob): 0.0})]:
+        try:
+            b.house_open(*args)
+            assert False, args
+        except mk.OrderError:
+            pass
+    b.house_turn({"A": 0.5, "B": 0.5}); b.house_turn({"A": 0.5, "B": 0.5})
+    try:
+        b.house_open(b.market["id"], {str(oa): 0.6, str(ob): 0.4})
+        assert False, "after the second turn"
+    except mk.OrderError:
+        pass
+    assert "opened" not in b.market
+
+
+def test_open_route_needs_the_operator_bearer(monkeypatch):
+    app, m, _ = make_app(monkeypatch)
+    oa, ob = [o["id"] for o in m.book.market["outcomes"]]
+    body = {"market_id": m.book.market["id"], "probs": {str(oa): 0.3, str(ob): 0.7}, "by": "desks", "seats": 3}
+
+    async def go():
+        async with TestClient(TestServer(app)) as c:
+            assert (await c.post("/market/admin/open", json=body)).status == 403
+            key = m.book.new_token(m.book.account_for_twitch("11", "alice"), "key")
+            assert (await c.post("/market/admin/open", json=body, headers={"Authorization": f"Bearer {key}"})).status == 403
+            H = {"Authorization": "Bearer " + mk._sign("s3cret", "admin")}
+            r = await c.post("/market/admin/open", json=body, headers=H)
+            assert r.status == 200 and abs((await r.json())["prices"][1]["price"] - 0.7) < 1e-3
+            assert (await c.post("/market/admin/open", json=body, headers=H)).status == 409
+    asyncio.run(go())

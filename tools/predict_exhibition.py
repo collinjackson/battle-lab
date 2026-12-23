@@ -8,7 +8,8 @@ beside the sandboxed ones but never ranked (libaw-arena's `arena predict score -
                 made live before the result. A pick of side S at price p staking g gold (at most
                 200) is read as P(S) = p + (1 - p) x g / 400: the price it paid, moved toward
                 certain by how much it staked, at most halfway. A rough reading of a bet as a
-                probability, which is why it's an exhibition.
+                probability, which is why it's an exhibition. A pick with the seat's own estimate
+                (stated before the median open, model_desk.py) is read as that estimate.
 
     python3 tools/predict_exhibition.py --boards BOARDS.jsonl [--desk desk.jsonl] [--prior OLD.json] --out EXHIBITION.json
 
@@ -87,7 +88,11 @@ def main():
             hit = [s["key"] for s in sides if {names.get(str(pid)) for pid in s["players"]} == picked]
             if len(hit) != 1:
                 continue
-            q = desk_prob(float(rec.get("price") or 0.5), float(rec.get("gold") or 0))
+            est = rec.get("estimate") if isinstance(rec.get("estimate"), dict) else {}
+            if rec.get("side") in est:   # the seat's own win chance, stated before the median open
+                q = float(est[rec["side"]])
+            else:
+                q = desk_prob(float(rec.get("price") or 0.5), float(rec.get("gold") or 0))
             others = [s["key"] for s in sides if s["key"] != hit[0]]
             probs = {hit[0]: q, **{k: (1 - q) / len(others) for k in others}}
             name = f"desk: {rec.get('seat')}"

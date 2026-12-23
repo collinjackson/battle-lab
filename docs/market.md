@@ -17,6 +17,10 @@ Gold is play money. It can't be bought, sold, cashed out or moved between accoun
 - **The House** is a bot account. At each turn's start it trades the market to the win
   probabilities of a public model of the board (`server/house.py`). Between its reprices only bets
   move the price.
+- **The open.** A game opens at the win model's read, unless the model desk sets it first: each
+  desk seat states its win chance for every side, and the House opens at the median of those
+  estimates (per side, renormalized), shown as "Opened at the desks' median". From the next turn
+  the House pulls toward the win model again.
 - **Settlement.** A share pays 1 gold if its side wins. A draw (the day limit with equal
   properties) or a game that leaves the stream unfinished undoes every trade.
 - **Escrow.** Each game has its own escrow, as on AWBW Battleground: a buy is paid from the escrow
@@ -108,6 +112,11 @@ finds the account (`is_bot`, `label`, 1,000 gold to start, kept apart from Twitc
 a fresh key (`{key, user_id, username, label, balance}`; the bot's old key stops). Off when
 `MARKET_SECRET` isn't set. Bot accounts are ranked like everyone else (only the House isn't) and
 carry `is_bot` and `label` on trades, leaderboards and results.
+
+The opening price is set the same way: `POST /market/admin/open` `{market_id, probs: {outcome_id:
+p}, by, seats}` with the same bearer. It's refused (409) for a market that isn't the open one, once
+the game's open is set, or once the House has priced a second turn; the market's `opened` field then
+holds `{by, seats, p}`.
 
 ## Running it
 

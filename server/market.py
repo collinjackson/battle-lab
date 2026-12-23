@@ -1036,6 +1036,34 @@ class Book:
         self.house_reprice(part)
         self.house_quote(probs)
 
+    def house_open(self, market_id, probs, by="desks", seats=None):
+        """Open a game's price at `probs` (outcome id -> probability) instead of the win model's read,
+        e.g. the model desk's median estimate. Only before the House's second turn on this game (the
+        board hasn't moved yet) and once a game; later turns pull toward the win model as usual.
+        Returns m["opened"]; raises OrderError when it can't."""
+        m = self.market
+        if not m or m["status"] != "open" or m["id"] != market_id:
+            raise OrderError("that market isn't the open one")
+        if m.get("opened"):
+            raise OrderError("this game's open is already set")
+        if m.get("house_turns", 0) > 1:
+            raise OrderError("the game has moved on: the open stays at the win model")
+        try:
+            ps = {o["key"]: float(probs[str(o["id"])]) for o in m["outcomes"]}
+        except (KeyError, TypeError, ValueError):
+            raise OrderError("probs: a probability for every outcome id")
+        if any(not math.isfinite(p) or not (0.0 < p < 1.0) for p in ps.values()):
+            raise OrderError("probs: each strictly between 0 and 1")
+        s = sum(ps.values()); ps = {k: p / s for k, p in ps.items()}
+        if self.book_on:
+            for o in [o for o in m.get("resting") or [] if o["user"] == HOUSE_ID]:
+                self._cancel_resting(o, "requoted")
+        self.house_reprice(ps)
+        self.house_quote(ps)
+        m["opened"] = {"by": str(by)[:20], "seats": int(seats) if seats else None,
+                       "p": {str(o["id"]): ps[o["key"]] for o in m["outcomes"]}}
+        return m["opened"]
+
     def _mint_sets(self, uid, n):
         """n complete sets: a share of every side for 1 gold each set (exactly one side pays)."""
         m = self.market
@@ -1823,6 +1851,28 @@ def routes(app, market, log=print, prefix="/market", target=None):
             log(f"market: gold set to {gold:.0f} for accounts {uids}")
             return _json({"user_ids": uids, "gold": gold})
         app.router.add_post("/market/admin/gold", admin_gold)
+
+        # Set the open game's opening price (the model desk's median estimate): {market_id, probs:
+        # {outcome_id: p}, by, seats}. Refused once the board has moved; the House then reprices
+        # toward its win model each turn as usual.
+        async def admin_open(r):
+            if not hmac.compare_digest(_token(r) or "", _sign(secret, "admin")):
+                return _json({"error": "no"}, 403)
+            try:
+                body = await r.json()
+                mid, probs = int(body["market_id"]), dict(body["probs"])
+            except Exception:
+                return _json({"error": "{market_id, probs: {outcome_id: p}} is needed"}, 400)
+            async with market.lock:
+                try:
+                    opened = market.book.house_open(mid, {str(k): v for k, v in probs.items()},
+                                                    by=body.get("by") or "desks", seats=body.get("seats"))
+                except OrderError as e:
+                    return _json({"error": str(e)}, 409)
+            await market.changed()
+            log(f"market {mid}: opened at the {opened['by']}' estimate {opened['p']}")
+            return _json({"market_id": mid, "opened": opened, "prices": market.book.public_market()["outcomes"]})
+        app.router.add_post("/market/admin/open", admin_open)
 
     app.router.add_get("/market/auth/twitch", twitch_start)
     app.router.add_get("/market/auth/twitch/callback", twitch_callback)
