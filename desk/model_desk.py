@@ -3,9 +3,9 @@
 about to start and gives a one-line reason.
 
 On a new Arena game each seat first states its win chance for every side (a short call, no bet), and
-the House opens the game's price at the median of those estimates (POST /market/admin/open, with the
+the House opens the game's price at the average of those estimates (POST /market/admin/open, with the
 operator's bearer from MARKET_SECRET). Then each seat bets against that price: it buys the side it
-rates above the median, and the seat at the median skips ("price matches my estimate"). If a seat's
+rates above the average, and a seat at the average skips ("price matches my estimate"). If a seat's
 estimate fails or the open is refused, the round falls back to bets against the win model's price.
 After the open the House reprices toward its win model each turn as usual. Arena only: Battleground
 venues are unchanged.
@@ -96,10 +96,10 @@ side every game: stake 10 to {max_bet} gold, more when you are surer.
 """ + EDGES + "\n\n" + REASON
 
 # Before a game's bets: each seat's own win chance for every side. The House opens the price at the
-# median of the seats' estimates, so this is the desk's read, not a bet.
+# average of the seats' estimates, so this is the desk's read, not a bet.
 SYSTEM_EST = INTRO + """Before anyone bets on the game about to start, give your own estimate of each \
 side's chance to win, in percent (the sides' chances add up to 100). No bet yet. The House opens the \
-market at the median of the desk's estimates, and then each seat bets against that price, so say what you \
+market at the average of the desk's estimates, and then each seat bets against that price, so say what you \
 really think, not what the win model says.
 
 """ + EDGES
@@ -119,12 +119,12 @@ SCHEMA_EST = {
     },
 }
 
-# After the open: each seat bets the side it rates above the desk's median (the code picks the side).
+# After the open: each seat bets the side it rates above the desk's average (the code picks the side).
 SYSTEM_BET = INTRO + """You bet play gold (no real value) on who wins the game about to start, and say \
 why in one line that viewers will read.
 
 How the market works: one outcome per side. A share costs its price in cents and pays 100 cents if that \
-side wins. The House opened this game's price at the median of the desk's estimates, yours among them; \
+side wins. The House opened this game's price at the average of the desk's estimates, yours among them; \
 each turn after this it moves the price partway toward a public win model. You rate one side above that \
 price, so you are buying it: stake 10 to {max_bet} gold, more the further your estimate is from the price, \
 and say why you rate that side higher than the rest of the desk does.
@@ -143,7 +143,7 @@ SCHEMA_BET = {
         "required": ["gold", "reason"],
     },
 }
-SKIP_AT = 0.01        # a seat within a point of the open on every side doesn't bet
+SKIP_AT = 0.001       # a seat within a tenth of a point of the open on every side doesn't bet
 SKIP_REASON = "price matches my estimate"
 
 SCHEMA = {
@@ -390,10 +390,10 @@ def parse_estimate(pick, outcome_ids):
 
 
 def median_open(estimates, outcome_ids):
-    """The opening price from the seats' estimates ({seat: {outcome_id: p}}): each outcome's median
-    across the seats, renormalized to sum to 1 (with two outcomes and an odd number of seats, exactly
-    the median seat's estimate)."""
-    med = {oid: median([e[oid] for e in estimates.values()]) for oid in outcome_ids}
+    """The opening price from the seats' estimates ({seat: {outcome_id: p}}): each outcome's average
+    across the seats, renormalized to sum to 1. The average (not the median) rarely equals any one
+    seat's estimate, so every seat has a side to bet and they never all agree unless their estimates do."""
+    med = {oid: sum(e[oid] for e in estimates.values()) / len(estimates) for oid in outcome_ids}
     z = sum(med.values())
     return {oid: v / z for oid, v in med.items()}
 
@@ -528,7 +528,7 @@ def round_(api_key, state, results, budget, live_orders, venue="arena", open_bea
         mine = ""
         if opened:
             mine = "\n\nYour estimate before the open: " + ", ".join(f"{names[k]} {v * 100:.0f}%" for k, v in est[seat].items()) + \
-                f". The open (the desk's median): " + ", ".join(f"{names[k]} {v * 100:.0f}%" for k, v in price.items()) + \
+                f". The open (the desk's average): " + ", ".join(f"{names[k]} {v * 100:.0f}%" for k, v in price.items()) + \
                 f". You rate {names[side]} above the price, so you are buying {names[side]}."
         user = brief + mine + (f"\n\nYour gold: {int(have)}." if have is not None else "") + \
             ("\n\nYour bet: gold (10 to %d) and a one-line reason." if opened else
@@ -630,9 +630,9 @@ def chat_picks(m, picks):
 
 
 def opened_line(op):
-    """ "Opened at the desks' median: Fixbot 58%." (two sides: the favorite; more: every side)."""
+    """ "Opened at the desks' average: Fixbot 58%." (two sides: the favorite; more: every side)."""
     shown = [max(op, key=op.get)] if len(op) == 2 else list(op)
-    return "Opened at the desks' median: " + ", ".join(f"{k} {op[k] * 100:.0f}%" for k in shown) + "."
+    return "Opened at the desks' average: " + ", ".join(f"{k} {op[k] * 100:.0f}%" for k in shown) + "."
 
 
 def chat_result(lr, picks):

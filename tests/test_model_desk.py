@@ -144,17 +144,18 @@ def test_fog_game_picks_see_only_the_spectators_board(monkeypatch, tmp_path):
         assert hidden not in user, hidden
 
 
-# ---------- the median open ----------
+# ---------- the average open ----------
 
-def test_median_open_two_and_more_outcomes():
-    est = {"claude": {1: 0.62, 2: 0.38}, "gpt": {1: 0.55, 2: 0.45}, "gemini": {1: 0.40, 2: 0.60}}
-    assert md.median_open(est, [1, 2]) == {1: 0.55, 2: 0.45}
+def test_average_open_two_and_more_outcomes():
+    est = {"claude": {1: 0.62, 2: 0.38}, "gpt": {1: 0.56, 2: 0.44}, "gemini": {1: 0.40, 2: 0.60}}
+    p = md.median_open(est, [1, 2])
+    assert abs(p[1] - 1.58 / 3) < 1e-9 and abs(p[2] - 1.42 / 3) < 1e-9
     est3 = {"a": {1: 0.5, 2: 0.3, 3: 0.2}, "b": {1: 0.2, 2: 0.5, 3: 0.3}, "c": {1: 0.4, 2: 0.4, 3: 0.2}}
-    p = md.median_open(est3, [1, 2, 3])     # medians 0.4, 0.4, 0.2: already sum to 1
-    assert abs(sum(p.values()) - 1) < 1e-9 and abs(p[1] - 0.4) < 1e-9 and abs(p[3] - 0.2) < 1e-9
+    p = md.median_open(est3, [1, 2, 3])     # averages 1.1/3, 1.2/3, 0.7/3: already sum to 1
+    assert abs(sum(p.values()) - 1) < 1e-9 and abs(p[1] - 1.1 / 3) < 1e-9 and abs(p[3] - 0.7 / 3) < 1e-9
     est4 = {"a": {1: 0.6, 2: 0.3, 3: 0.1}, "b": {1: 0.5, 2: 0.2, 3: 0.3}, "c": {1: 0.3, 2: 0.6, 3: 0.1}}
-    p = md.median_open(est4, [1, 2, 3])     # medians 0.5, 0.3, 0.1: renormalized
-    assert abs(sum(p.values()) - 1) < 1e-9 and abs(p[1] - 0.5 / 0.9) < 1e-9
+    p = md.median_open(est4, [1, 2, 3])     # averages 1.4/3, 1.1/3, 0.5/3: already sum to 1
+    assert abs(sum(p.values()) - 1) < 1e-9 and abs(p[1] - 1.4 / 3) < 1e-9
     assert md.parse_estimate({"estimates": [{"outcome_id": 1, "win_pct": 120}, {"outcome_id": 2, "win_pct": 30}]}, [1, 2]) == \
         {1: 99 / 129, 2: 30 / 129}
     try:
@@ -164,12 +165,13 @@ def test_median_open_two_and_more_outcomes():
         pass
 
 
-def test_seat_direction_against_the_median():
+def test_seat_direction_against_the_open():
     price = {1: 0.55, 2: 0.45}
     assert md.seat_side({1: 0.62, 2: 0.38}, price) == 1     # above the price on side 1: buys it
     assert md.seat_side({1: 0.40, 2: 0.60}, price) == 2     # below: buys the other side
-    assert md.seat_side({1: 0.55, 2: 0.45}, price) is None  # the median seat skips
-    assert md.seat_side({1: 0.555, 2: 0.445}, price) is None
+    assert md.seat_side({1: 0.55, 2: 0.45}, price) is None  # a seat at the open skips
+    assert md.seat_side({1: 0.5505, 2: 0.4495}, price) is None
+    assert md.seat_side({1: 0.556, 2: 0.444}, price) == 1
 
 
 def desk_env(monkeypatch, tmp_path, estimates, open_status=200):
@@ -206,26 +208,36 @@ def desk_env(monkeypatch, tmp_path, estimates, open_status=200):
     return {"market": m, "model": [{"outcome_id": 1, "p": 0.5}, {"outcome_id": 2, "p": 0.5}]}, sent, asked
 
 
-def test_round_opens_at_the_median_and_seats_bet_against_it(monkeypatch, tmp_path):
+def test_round_opens_at_the_average_and_every_seat_bets(monkeypatch, tmp_path):
     st, sent, asked = desk_env(monkeypatch, tmp_path, {"claude": 62, "gpt": 55, "gemini": 40})
     picks = md.round_("k", st, [], md.Budget(), True, open_bearer="op")
-    assert sent[0] == ("open", {"market_id": 5, "probs": {"1": 0.55, "2": 0.45}, "by": "desks", "seats": 3}, "Bearer op")
+    kind, body, auth = sent[0]
+    assert kind == "open" and auth == "Bearer op" and body["by"] == "desks" and body["seats"] == 3
+    avg = (0.62 + 0.55 + 0.40) / 3
+    assert abs(body["probs"]["1"] - avg) < 1e-9 and abs(body["probs"]["2"] - (1 - avg)) < 1e-9
     by = {p["seat"]: p for p in picks}
-    assert by["claude"]["side"] == "A" and by["claude"]["gold"] == 60 and by["claude"]["price"] == 0.55
-    assert by["gemini"]["side"] == "B" and abs(by["gemini"]["price"] - 0.45) < 1e-9
-    assert by["gpt"]["skipped"] and by["gpt"]["gold"] == 0 and by["gpt"]["reason"] == md.SKIP_REASON
+    # The average is no seat's own number, so all three bet, and not all on one side.
+    assert by["claude"]["side"] == "A" and by["gpt"]["side"] == "A" and by["gemini"]["side"] == "B"
+    assert not any(p.get("skipped") for p in picks)
+    assert abs(by["claude"]["price"] - avg) < 1e-9 and abs(by["gemini"]["price"] - (1 - avg)) < 1e-9
     orders = [b for k, b, _ in sent if k == "order"]
-    assert [(o["outcome_id"], o["id"]) for o in orders] == [(1, "desk-claude-5"), (2, "desk-gemini-5")]
-    # 3 estimates + 2 bets (the median seat makes no second call); estimates see no market price.
-    assert [a[1] for a in asked].count("desk_estimate") == 3 and [a[1] for a in asked].count("desk_bet") == 2
+    assert [(o["outcome_id"], o["id"]) for o in orders] == [(1, "desk-claude-5"), (1, "desk-gpt-5"), (2, "desk-gemini-5")]
+    # 3 estimates + 3 bets; estimates see no market price.
+    assert [a[1] for a in asked].count("desk_estimate") == 3 and [a[1] for a in asked].count("desk_bet") == 3
     assert all("price " not in u for _, n, u in asked if n == "desk_estimate")
     said = []
     monkeypatch.setattr(md, "chat_say", said.append)
     monkeypatch.setattr(md, "seat_say", lambda seat, text: said.append(f"<{seat}> {text}"))
     md.chat_picks(st["market"], picks)
-    assert said[1] == "Opened at the desks' median: A 55%."
-    assert "<gpt> No bet: the price matches my estimate (A 55%)." in said
-    assert "<gemini> 60 gold on B at 45c: Grit's range on this map" in said
+    assert said[1] == "Opened at the desks' average: A 52%."
+
+
+def test_a_seat_exactly_at_the_open_skips(monkeypatch, tmp_path):
+    st, sent, asked = desk_env(monkeypatch, tmp_path, {"claude": 60, "gpt": 50, "gemini": 40})
+    picks = md.round_("k", st, [], md.Budget(), True, open_bearer="op")
+    by = {p["seat"]: p for p in picks}
+    assert by["gpt"]["skipped"] and by["gpt"]["gold"] == 0 and by["gpt"]["reason"] == md.SKIP_REASON
+    assert by["claude"]["side"] == "A" and by["gemini"]["side"] == "B"
 
 
 def test_round_falls_back_to_the_win_model_open(monkeypatch, tmp_path):
@@ -248,7 +260,7 @@ def test_estimates_count_against_the_days_calls(monkeypatch, tmp_path):
     st, sent, asked = desk_env(monkeypatch, tmp_path, {"claude": 62, "gpt": 55, "gemini": 40})
     monkeypatch.setattr(md, "MAX_CALLS", 4)
     md.round_("k", st, [], md.Budget(), True, open_bearer="op")
-    assert len(asked) == 4   # 3 estimates, then one bet (the median seat's skip needs no call)
+    assert len(asked) == 4   # 3 estimates, then one bet (budget: the 4th call is the first bet)
 
 
 def test_seat_lines_from_their_own_account_or_prefixed(monkeypatch):

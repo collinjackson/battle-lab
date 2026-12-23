@@ -18,8 +18,8 @@ Gold is play money. It can't be bought, sold, cashed out or moved between accoun
   probabilities of a public model of the board (`server/house.py`). Between its reprices only bets
   move the price.
 - **The open.** A game opens at the win model's read, unless the model desk sets it first: each
-  desk seat states its win chance for every side, and the House opens at the median of those
-  estimates (per side, renormalized), shown as "Opened at the desks' median". From the next turn
+  desk seat states its win chance for every side, and the House opens at the average of those
+  estimates (per side, renormalized), shown as "Opened at the desks' average". From the next turn
   the House pulls toward the win model again.
 - **Settlement.** A share pays 1 gold if its side wins. A draw (the day limit with equal
   properties) or a game that leaves the stream unfinished undoes every trade.
