@@ -1988,6 +1988,7 @@ def make_app(store=None, background=True):
     # the operator turns it on.
     app["idle_playtests"] = idle_playtests.Idle(app["playtest"], ptb, arena=app["arena_schedule"], log=log)
     app["idle_playtests"].load()
+    app["arena_schedule"].idle = app["idle_playtests"]   # the Arena's sets keep off the idle sets' maps
     idle_playtests.routes(app, app["idle_playtests"], worker_token=EXHIBITION_TOKEN)
     app["hub"].playtest_of = app["playtest"].stream_tag
 

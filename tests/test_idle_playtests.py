@@ -78,6 +78,29 @@ def test_maps_public_playtests_then_generated_with_spacing(tmp_path):
     run(go())
 
 
+def test_recent_maps_for_the_arena(tmp_path):
+    """The Arena's scheduler keeps off these (arena_schedule.Arena.idle): the last sets' map keys and any
+    queued idle set's; the job of a generated map's game names its key ("map_gen") for the runner's
+    no-repeat rule."""
+    async def go():
+        p, t, reg = setup(tmp_path)
+        reg.upsert(JM)
+        i = idle(p, reg, ahead=1, window_sets=0, window_hours=0)
+        gen(i, "2026-12-22-gen20-seed1")
+        r = await i.tick()
+        assert r["idle"]["key"] == "gen:2026-12-22-gen20-seed1"
+        assert i.recent_maps(0) == {"gen:2026-12-22-gen20-seed1"}   # queued
+        i.doc["recent"] = [{"key": "191084", "at": 0}, {"key": "5", "at": 0}]
+        assert i.recent_maps(1) == {"5", "gen:2026-12-22-gen20-seed1"}
+        j = await p.claim("stream", game=1, idle=True, bots=BOTS, rules=RULES)
+        assert j and j["map_gen"] == "2026-12-22-gen20-seed1" and j["maps_id"] is None
+        # The runner's avoid (its recent map keys, a generated map's as the job named it) skips the set.
+        r2 = p.get(r["id"])
+        assert await p.claim("stream", game=2, idle=True, bots=BOTS, rules=RULES, avoid=["2026-12-22-gen20-seed1"]) is None
+        assert r2["idle"]["gen"] == "2026-12-22-gen20-seed1"
+    run(go())
+
+
 def test_window_in_hours_and_nothing_when_all_recent(tmp_path):
     async def go():
         p, t, reg = setup(tmp_path)

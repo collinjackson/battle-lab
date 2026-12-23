@@ -116,6 +116,36 @@ def test_avoid_and_no_repeat(tmp_path):
     run(go())
 
 
+def test_arena_sets_keep_off_the_idle_sets_maps(tmp_path):
+    """2026-12-23: idle set 4f6f5b729c, then Arena set b431ba9464, both on Dawn of Thought (191084):
+    the Arena's scheduler didn't know the idle sets' maps. It now keeps off the last no_repeat idle
+    sets' maps and any idle set still queued, unless nothing else is left."""
+    class FakeIdle:
+        def __init__(self, keys):
+            self.keys, self.asked = keys, []
+
+        def recent_maps(self, sets):
+            self.asked.append(sets)
+            return set(self.keys)
+
+    async def go():
+        p, t, reg = setup(tmp_path)
+        for mid in (7, 8, 9):
+            p.store.write(f"awbw/maps/{mid}.json", json.dumps({**MAP, "Name": f"M{mid}"}))
+        a = arena(p, reg, pool=[7, 8, 9], ahead=6, no_repeat=1)
+        a.idle = FakeIdle({"7", "8"})
+        for _ in range(3):
+            t[0] += 1
+            r = await a.tick()
+            assert r["map"]["id"] == 9   # 7 and 8 are the idle sets' maps
+            a.doc["recent"] = []          # (only the idle sets' maps in the way)
+        assert a.idle.asked == [1, 1, 1]
+        a.idle = FakeIdle({"7", "8", "9"})
+        t[0] += 1
+        assert (await a.tick())["map"]["id"] in (7, 8, 9)   # every map shown: still a set
+    run(go())
+
+
 def test_outside_bots_need_the_arena_flag(tmp_path):
     async def go():
         p, t, reg = setup(tmp_path)

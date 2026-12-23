@@ -116,6 +116,7 @@ class Arena:
         self.rng = rng or random.Random()
         self.doc = {"config": dict(CONFIG), "recent": [], "n": 0}
         self.lock = asyncio.Lock()
+        self.idle = None   # server/idle_playtests.Idle, whose sets' maps the Arena's avoid too (app wiring)
 
     @property
     def config(self):
@@ -204,7 +205,11 @@ class Arena:
             return None, "no maps"
         keep = min(cfg["no_repeat"], len(cands) - 1)
         recent = set(self.doc["recent"][-keep:]) if keep > 0 else set()
-        fresh = [c for c in cands if c["id"] not in recent] or cands
+        # The idle playtests' last sets show their maps on the same stream (2026-12-23: idle set
+        # 4f6f5b729c then Arena set b431ba9464 both on Dawn of Thought, four games of it in 100 minutes).
+        shown = self.idle.recent_maps(cfg["no_repeat"]) if self.idle else set()
+        fresh = ([c for c in cands if c["id"] not in recent and str(c["id"]) not in shown]
+                 or [c for c in cands if c["id"] not in recent] or cands)
         self.rng.shuffle(fresh)
         lus = cfg["lineups"]
         for c in fresh:

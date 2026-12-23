@@ -246,6 +246,13 @@ class Idle:
             keys |= {str(x) for x in self.arena.doc.get("recent", [])[-3:]}
         return keys
 
+    def recent_maps(self, sets):
+        """The map keys of the last `sets` idle sets and of every idle set with games still to play (an
+        AWBW map's key is its id as a string): what the Arena's scheduler keeps off its own sets."""
+        keys = {x["key"] for x in (self.doc["recent"][-sets:] if sets > 0 else [])}
+        keys |= {str(r["idle"].get("key")) for r in self.queued() if isinstance(r.get("idle"), dict)}
+        return keys
+
     # the scheduler -------------------------------------------------------
     def _fits(self, pair, rules, size, cos):
         import playtest_bots

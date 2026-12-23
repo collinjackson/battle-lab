@@ -1182,6 +1182,7 @@ class Playtests:
                 "swap": s["n"] % 2 == 1, "featured": featured, **rules_of(rec),
                 **({"arena": True, "map_author": rec["map"].get("author")} if rec.get("arena") else {}),
                 **({"idle": True, "no_train": True, "map_author": rec["map"].get("author"), "map_credit": rec["map"].get("credit"),
+                    "map_gen": rec["map"].get("gen"),
                     "credits": stream_tag_of(rec, s["n"])["credits"]} if rec.get("idle") else {}),
                 "lineup": [spec_public(x, job=True) for x in lineup_of(rec)],
                 **({"bot": brain_of(rec)} if brain_of(rec) else {})}
