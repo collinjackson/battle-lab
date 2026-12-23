@@ -5,7 +5,7 @@ about to start and gives a one-line reason.
 On a new Arena game each seat first states its win chance for every side (a short call, no bet), and
 the House opens the game's price at the average of those estimates (POST /market/admin/open, with the
 operator's bearer from MARKET_SECRET). Then each seat bets against that price: it buys the side it
-rates above the average, and a seat at the average skips ("price matches my estimate"). If a seat's
+rates above the average, and a seat at the average backs its own favorite (a tiebreak). If a seat's
 estimate fails or the open is refused, the round falls back to bets against the win model's price.
 After the open the House reprices toward its win model each turn as usual. Arena only: Battleground
 venues are unchanged.
@@ -399,10 +399,11 @@ def median_open(estimates, outcome_ids):
 
 
 def seat_side(estimate, price):
-    """The outcome a seat buys against the open: the one it rates furthest above the price, or None
-    (skip) when it's within SKIP_AT of the price on every side."""
+    """The outcome a seat buys against the open: the one it rates furthest above the price. A seat
+    within SKIP_AT of the price on every side (its estimate is the average) breaks the tie by
+    backing its own favorite, so every seat makes a pick."""
     oid = max(price, key=lambda k: estimate[k] - price[k])
-    return oid if estimate[oid] - price[oid] >= SKIP_AT else None
+    return oid if estimate[oid] - price[oid] >= SKIP_AT else max(estimate, key=estimate.get)
 
 
 def market_secret():
@@ -529,7 +530,9 @@ def round_(api_key, state, results, budget, live_orders, venue="arena", open_bea
         if opened:
             mine = "\n\nYour estimate before the open: " + ", ".join(f"{names[k]} {v * 100:.0f}%" for k, v in est[seat].items()) + \
                 f". The open (the desk's average): " + ", ".join(f"{names[k]} {v * 100:.0f}%" for k, v in price.items()) + \
-                f". You rate {names[side]} above the price, so you are buying {names[side]}."
+                (f". You rate {names[side]} above the price, so you are buying {names[side]}."
+                 if est[seat][side] - price[side] >= SKIP_AT else
+                 f". Your estimate matches the open, so as a tiebreak you are buying your favorite, {names[side]}.")
         user = brief + mine + (f"\n\nYour gold: {int(have)}." if have is not None else "") + \
             ("\n\nYour bet: gold (10 to %d) and a one-line reason." if opened else
              "\n\nYour pick: outcome_id, gold (10 to %d) and a one-line reason.") % MAX_BET

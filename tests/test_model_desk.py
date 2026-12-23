@@ -169,8 +169,8 @@ def test_seat_direction_against_the_open():
     price = {1: 0.55, 2: 0.45}
     assert md.seat_side({1: 0.62, 2: 0.38}, price) == 1     # above the price on side 1: buys it
     assert md.seat_side({1: 0.40, 2: 0.60}, price) == 2     # below: buys the other side
-    assert md.seat_side({1: 0.55, 2: 0.45}, price) is None  # a seat at the open skips
-    assert md.seat_side({1: 0.5505, 2: 0.4495}, price) is None
+    assert md.seat_side({1: 0.55, 2: 0.45}, price) == 1     # a seat at the open backs its favorite
+    assert md.seat_side({1: 0.4495, 2: 0.5505}, {1: 0.45, 2: 0.55}) == 2
     assert md.seat_side({1: 0.556, 2: 0.444}, price) == 1
 
 
@@ -232,11 +232,12 @@ def test_round_opens_at_the_average_and_every_seat_bets(monkeypatch, tmp_path):
     assert said[1] == "Opened at the desks' average: A 52%."
 
 
-def test_a_seat_exactly_at_the_open_skips(monkeypatch, tmp_path):
-    st, sent, asked = desk_env(monkeypatch, tmp_path, {"claude": 60, "gpt": 50, "gemini": 40})
+def test_a_seat_exactly_at_the_open_backs_its_favorite(monkeypatch, tmp_path):
+    st, sent, asked = desk_env(monkeypatch, tmp_path, {"claude": 70, "gpt": 55, "gemini": 40})
     picks = md.round_("k", st, [], md.Budget(), True, open_bearer="op")
     by = {p["seat"]: p for p in picks}
-    assert by["gpt"]["skipped"] and by["gpt"]["gold"] == 0 and by["gpt"]["reason"] == md.SKIP_REASON
+    assert not by["gpt"].get("skipped") and by["gpt"]["gold"] > 0 and by["gpt"]["side"] == "A"
+    assert any("tiebreak" in u for _, n, u in asked if n == "desk_bet")
     assert by["claude"]["side"] == "A" and by["gemini"]["side"] == "B"
 
 
