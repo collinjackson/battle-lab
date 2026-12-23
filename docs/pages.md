@@ -36,6 +36,10 @@ The optional path arrows and cursor follow
     CO power animations (AWBW Power Animation, the default with AWBW's art: agm's sprites and, with
     sound on, its sounds, loaded from its repository; Simple: libaw's own drawing, the default with
     libaw's art; Off). The stream boards use the default.
+    On Spectate and Replay, also Armies: any player drawn as another army, for contrast (Game's own
+    by default; High contrast gives a 1v1 Orange Star against Blue Moon). It's kept in the address
+    (`&armies=os,bm`, seats in turn order, or `&armies=2:bm` for one seat), so a link shares it. On
+    Battleground and the Arena, a player's colour bar does the same.
   - Moves: Ghost Input-style arrows and cursor.
   - Sound: volumes, and the soundtrack: the page's own CC0 soundtracks (Endless, the default,
     which gives each CO their own original theme; March; Retro), or Dual Strike or Advance Wars 2.

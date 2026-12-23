@@ -17,6 +17,7 @@ import { hydrateMaps } from './map-credit.js';
 import { fetchArenaGame, withTurn, viewerParams, viewChoices } from './arena-game.js';
 import { seatCard, meterHtml, statsLine, kGold, esc, portraitCache } from './seat-card.js';
 import { portrait } from './co-portrait.js';
+import { AWBW_COUNTRY_NAMES, HIGH_CONTRAST, parseArmies, armiesFor, armiesParam } from '/libaw/web/js/art.js';
 
 const RELAY = (window.BATTLE_LAB_RELAY || '').replace(/\/$/, '');
 const q = new URLSearchParams(location.search);
@@ -517,6 +518,7 @@ function boardSrc(at) {
   // unit still drawn (libaw's &cloud=1; nothing in a game without fog or in a player's view). Not
   // while a game is played: its All view isn't offered then.
   if (!r.live) p.set('cloud', '1');
+  if (ARMIES) p.set('armies', ARMIES);   // Settings' Armies (armyMenu)
   if (at) {
     p.set('turn', String(at.turn + 1)); p.set('step', String(at.k));
     if (at.view) p.set('view', at.view);
@@ -684,8 +686,47 @@ function earlySlider(gi) {
   $('r-scrub').parentElement.classList.remove('pending');
 }
 
+// Armies (Settings > Board, on this page): a player drawn as another army, for contrast (libaw's
+// &armies=, both tilesets; the cards and timeline follow). Kept in this page's address, so a link
+// shares it; High contrast gives a 1v1 Orange Star against Blue Moon.
+let ARMIES = q.get('armies') ?? '';
+function armyMenu(G, w) {
+  const players = G.game.turns[0]?.start?.players ?? [];
+  let box = $('s-armies');
+  if (!box) {
+    box = el('div', { id: 's-armies', className: 'armies-set' });
+    $('s-render')?.closest('.row')?.after(box);
+  }
+  const names = Object.fromEntries((G.info().players ?? []).map((p) => [p.id, p.name]));
+  const over = armiesFor(players, parseArmies(ARMIES));
+  const set = (text) => {
+    ARMIES = text;
+    const u = new URL(location.href);
+    if (ARMIES) u.searchParams.set('armies', ARMIES); else u.searchParams.delete('armies');
+    history.replaceState(null, '', u);
+    const RP = gw()?.__replay;
+    if (RP?.setArmies) { RP.setArmies(ARMIES); onLookRedraw(); } else reloadBoard();
+    armyMenu(gw()?.__game ?? G, gw() ?? w);
+  };
+  const rows = players.map((p) => {
+    const sel = el('select', { title: `${names[p.id] ?? p.id}'s army` },
+      el('option', { value: '', textContent: "Game's own" }), ...Object.entries(AWBW_COUNTRY_NAMES).map(([k, n]) => el('option', { value: k, textContent: n })));
+    sel.value = over[p.id] ?? '';
+    sel.onchange = () => { const o = { ...over }; if (sel.value) o[p.id] = sel.value; else delete o[p.id]; set(armiesParam(players, o)); };
+    return el('label', { className: 'row' }, String(names[p.id] ?? p.id), sel);
+  });
+  const two = players.length === 2;
+  const contrast = two ? el('button', { type: 'button', className: 'chipbtn', id: 's-contrast', textContent: 'High contrast',
+    title: `${AWBW_COUNTRY_NAMES[HIGH_CONTRAST[0]]} against ${AWBW_COUNTRY_NAMES[HIGH_CONTRAST[1]]}` }) : null;
+  if (contrast) contrast.onclick = () => set(HIGH_CONTRAST.join(','));
+  const reset = Object.keys(over).length ? el('button', { type: 'button', className: 'chipbtn', textContent: "Game's own" }) : null;
+  if (reset) reset.onclick = () => set('');
+  box.replaceChildren(el('div', { className: 'row' }, el('span', { textContent: 'Armies' }), el('span', {}, contrast, reset ? ' ' : '', reset)), ...rows);
+}
+
 function hook(f, w, r) {
   const G = w.__game, RP = w.__replay;
+  armyMenu(G, w);
   $('rmsg').hidden = true;
   if (r.live) { LIVE.G = G; if (LIVE.dirty) liveApply(); }
   bar(true);
