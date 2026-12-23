@@ -734,7 +734,7 @@ html.stream.vertical .sx-line p { margin: 2px 0 0; font-size: 15px; line-height:
 }
 
 /* The shared footer (site-foot.js): one quiet row, never in the stream layout. */
-.site-foot { display: flex; flex-wrap: wrap; gap: 4px 16px; justify-content: center; padding: 28px 16px 40px; color: var(--muted); font-size: 12px; }
+.site-foot { display: flex; flex-wrap: wrap; gap: 2px 14px; justify-content: center; padding: 6px 12px 8px; color: var(--muted); font-size: 11px; line-height: 1.4; }
 .site-foot a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 .site-foot a:hover { color: var(--ink); }
 html.stream .site-foot { display: none !important; }
