@@ -513,6 +513,10 @@ function landing() {
 function boardSrc(at) {
   const { r, game } = SRC;
   const p = viewerParams(look, game, boardBg());
+  // A finished game's All view: a cloud over what the player to move can't see in a fog game, every
+  // unit still drawn (libaw's &cloud=1; nothing in a game without fog or in a player's view). Not
+  // while a game is played: its All view isn't offered then.
+  if (!r.live) p.set('cloud', '1');
   if (at) {
     p.set('turn', String(at.turn + 1)); p.set('step', String(at.k));
     if (at.view) p.set('view', at.view);
