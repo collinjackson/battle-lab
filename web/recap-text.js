@@ -93,3 +93,32 @@ export function outcome(r) {
 }
 // Battle Lab's replay page for a recap with a replay (web/replay.html).
 export const replayHref = (r) => `/replay?id=${encodeURIComponent(r.id)}`;
+
+// How a game ended, short, from a recap's reason or a playtest slot's ("last Lab captured"): AWBW's
+// "eliminated by capture" is an HQ capture; a message that only names the winner says nothing.
+export function overWhy(t) {
+  const x = String(t ?? '').trim().toLowerCase();
+  if (!x || /\bwins?$|\((a|b)\)/.test(x)) return '';
+  if (/^day limit/.test(x)) return 'day limit';
+  if (/hq capture|eliminated by capture/.test(x)) return 'HQ captured';
+  if (/capture/.test(x)) return x.replace(/\blab\b/, 'Lab').replace(/\bhq\b/, 'HQ');
+  if (/rout|all units/.test(x)) return 'all units destroyed';
+  if (/resign/.test(x)) return 'resigned';
+  return x.replace(/^eliminated\b/, 'elimination');
+}
+
+// A finished libaw storyboard's result (meta.over, not live): its last turn's "over", winners as
+// player ids. Null for a game still being played or one without a result.
+export function storyOver(doc) {
+  const m = doc?.meta;
+  if (!m?.over || m.live) return null;
+  const o = (doc.turns ?? []).findLast((t) => t?.over)?.over;
+  return o ? { winners: (o.winners ?? []).map(String), message: String(o.message ?? '') } : null;
+}
+
+// The replay's result from a storyboard's over: ids (the winners), its text ("Red Fire wins", "Draw").
+// nameOf(id): the seat's name (a playtest's army), else "Player N".
+export function overResult(over, nameOf = () => null) {
+  const ids = over.winners, who = ids.map((id) => nameOf(id) || `Player ${id}`);
+  return { ids, names: [], text: ids.length ? `${who.join(' and ')} win${ids.length === 1 ? 's' : ''}` : 'Draw', title: over.message };
+}

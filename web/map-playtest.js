@@ -422,17 +422,27 @@ function seatBadge(p, i) {
   return img;
 }
 
-function lineChart(title, days, series, fmt, names) {
+// A line chart over days. lines: [{vals (one per day, null where none), seat (1 or 2: the army's
+// color), dash (an SVG dasharray, '' for solid), label (the tooltip's and table's name)}]; legend:
+// [{seat?, dash?, text}], the keys shown under the title. One y axis; a crosshair and tooltip on hover.
+function lineChart(title, days, lines, fmt, legend, note) {
   const W = 400, H = 190, L = 44, R = 14, T = 10, B = 26;
-  const box = el('div', { className: 'chart' }, el('h4', { textContent: title }));
-  const all = series.flat().filter((v) => v != null);
+  const key = (seat, dash) => {
+    const k = svg('svg', { class: 'key', width: 22, height: 8, 'aria-hidden': 'true' });
+    k.append(svg('line', { x1: 1, x2: 21, y1: 4, y2: 4, stroke: seat ? `var(--seat${seat})` : 'var(--muted)', 'stroke-width': 2, 'stroke-dasharray': dash || '', 'stroke-linecap': 'round' }));
+    return k;
+  };
+  const box = el('div', { className: 'chart' }, el('h4', { textContent: title }),
+    el('div', { className: 'legend' }, ...legend.map((k) => el('span', {}, key(k.seat, k.dash), k.text))),
+    note ? el('div', { className: 'chart-note', textContent: note }) : null);
+  const all = lines.flatMap((l) => l.vals).filter((v) => v != null);
   // A round top and step for the axis: 1, 2 or 5 times a power of ten, four or five steps.
   const raw = Math.max(1, ...all) / 4, mag = 10 ** Math.floor(Math.log10(raw));
   const tick = [1, 2, 5, 10].map((m) => m * mag).find((t) => t >= raw);
   const max = Math.ceil(Math.max(1, ...all) / tick) * tick;
   const x = (i) => L + (days.length < 2 ? 0 : (i / (days.length - 1)) * (W - L - R));
   const y = (v) => T + (1 - v / max) * (H - T - B);
-  const s = svg('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `${title} by day for ${names.join(' and ')}` });
+  const s = svg('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `${title} by day: ${lines.map((l) => l.label).join(', ')}` });
   for (let v = 0; v <= max + 1e-9; v += tick) {
     const yy = y(v);
     s.append(svg('line', { x1: L, x2: W - R, y1: yy, y2: yy, class: 'grid' }));
@@ -441,12 +451,15 @@ function lineChart(title, days, series, fmt, names) {
   const step = Math.max(1, Math.ceil(days.length / 8));
   const last = days.length - 1;
   days.forEach((d, i) => { if ((i % step === 0 && last - i >= step / 2) || i === last) { const t = svg('text', { x: x(i), y: H - 8, 'text-anchor': 'middle' }); t.textContent = `Day ${d}`; s.append(t); } });
-  series.forEach((vals, si) => {
-    const pts = vals.map((v, i) => (v == null ? null : `${x(i)},${y(v)}`)).filter(Boolean);
-    s.append(svg('polyline', { points: pts.join(' '), fill: 'none', stroke: `var(--seat${si + 1})`, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
+  lines.forEach((l) => {
+    const pts = l.vals.map((v, i) => (v == null ? null : `${x(i)},${y(v)}`)).filter(Boolean);
+    s.append(svg('polyline', { points: pts.join(' '), fill: 'none', stroke: `var(--seat${l.seat})`, 'stroke-width': 2, 'stroke-dasharray': l.dash || '', 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
+    // A game that ended before the chart's last day: a dot where its line stops.
+    const end = l.vals.findLastIndex((v) => v != null);
+    if (end >= 0 && end < last) s.append(svg('circle', { cx: x(end), cy: y(l.vals[end]), r: 4, fill: `var(--seat${l.seat})`, stroke: 'var(--panel)', 'stroke-width': 2 }));
   });
   const cross = svg('line', { y1: T, y2: H - B, stroke: 'var(--muted)', 'stroke-width': 1, visibility: 'hidden' });
-  const dots = series.map((_, si) => svg('circle', { r: 4, fill: `var(--seat${si + 1})`, stroke: 'var(--panel)', 'stroke-width': 2, visibility: 'hidden' }));
+  const dots = lines.map((l) => svg('circle', { r: 4, fill: `var(--seat${l.seat})`, stroke: 'var(--panel)', 'stroke-width': 2, visibility: 'hidden' }));
   s.append(cross, ...dots);
   const tip = el('div', { className: 'tip', hidden: true });
   const hit = svg('rect', { x: L, y: T, width: W - L - R, height: H - T - B, fill: 'transparent' });
@@ -454,20 +467,53 @@ function lineChart(title, days, series, fmt, names) {
     const r = s.getBoundingClientRect(), px = ((e.clientX - r.left) / r.width) * W;
     const i = Math.max(0, Math.min(days.length - 1, Math.round(((px - L) / (W - L - R)) * (days.length - 1))));
     cross.setAttribute('x1', x(i)); cross.setAttribute('x2', x(i)); cross.setAttribute('visibility', 'visible');
-    series.forEach((vals, si) => { const v = vals[i]; dots[si].setAttribute('visibility', v == null ? 'hidden' : 'visible'); if (v != null) { dots[si].setAttribute('cx', x(i)); dots[si].setAttribute('cy', y(v)); } });
-    tip.replaceChildren(el('b', { textContent: `Day ${days[i]}` }), ...series.map((vals, si) => el('div', {}, Object.assign(el('i'), { style: `display:inline-block;width:10px;height:3px;margin-right:5px;vertical-align:middle;background:var(--seat${si + 1})` }), `${names[si]}: ${vals[i] == null ? '–' : fmt(vals[i])}`)));
+    lines.forEach((l, si) => { const v = l.vals[i]; dots[si].setAttribute('visibility', v == null ? 'hidden' : 'visible'); if (v != null) { dots[si].setAttribute('cx', x(i)); dots[si].setAttribute('cy', y(v)); } });
+    tip.replaceChildren(el('b', { textContent: `Day ${days[i]}` }), ...lines.map((l) => el('div', {}, key(l.seat, l.dash), ` ${l.label}: ${l.vals[i] == null ? (l.ended ? `ended day ${l.ended}` : '–') : fmt(l.vals[i])}`)));
     tip.hidden = false;
     const bx = box.getBoundingClientRect();
-    tip.style.left = `${Math.min(e.clientX - bx.left + 12, bx.width - 170)}px`; tip.style.top = `${e.clientY - bx.top + 12}px`;
+    tip.style.left = `${Math.max(0, Math.min(e.clientX - bx.left + 12, bx.width - tip.offsetWidth - 4))}px`; tip.style.top = `${e.clientY - bx.top + 12}px`;
   });
   hit.addEventListener('pointerleave', () => { tip.hidden = true; cross.setAttribute('visibility', 'hidden'); dots.forEach((d) => d.setAttribute('visibility', 'hidden')); });
   s.append(hit);
   box.append(s, tip);
   // The same numbers as a table.
-  const tb = el('table', { className: 't' }, el('tr', {}, el('th', { textContent: 'Day' }), ...names.map((n) => el('th', { textContent: n }))));
-  days.forEach((d, i) => tb.append(el('tr', {}, el('td', { textContent: d }), ...series.map((v) => el('td', { textContent: v[i] == null ? '–' : fmt(v[i]) })))));
+  const tb = el('table', { className: 't' }, el('tr', {}, el('th', { textContent: 'Day' }), ...lines.map((l) => el('th', { textContent: l.label }))));
+  days.forEach((d, i) => tb.append(el('tr', {}, el('td', { textContent: d }), ...lines.map((l) => el('td', { textContent: l.vals[i] == null ? '–' : fmt(l.vals[i]) })))));
   box.append(el('details', {}, el('summary', { textContent: 'Table' }), tb));
   return box;
+}
+
+// The report's charts: properties and army value by day, colored by army. Up to 8 games, a line per
+// game and army (games told apart by dash); a bigger set, the average over the days every game was
+// still being played. A report from an older relay (no all_days): its income and properties averages.
+const DASH = ['', '6 4', '2 3', '10 3 2 3', '1 5', '8 6', '4 2 1 2', '12 4'];
+const tenth = (v) => (Math.round(v * 10) / 10).toString();
+function charts(r, names) {
+  const sr = r.series, armies = [1, 2].map((seat) => ({ seat, text: names[seat - 1] }));
+  if (sr.all_days == null) {
+    const two = (k) => [1, 2].map((seat) => ({ vals: sr[k][String(seat)], seat, label: names[seat - 1] }));
+    return [lineChart('Income (average)', sr.days, two('income'), num, armies), lineChart('Properties (average)', sr.days, two('properties'), tenth, armies)];
+  }
+  if (sr.games?.length) {
+    const days = Array.from({ length: sr.all_days }, (_, i) => i + 1), many = sr.games.length > 1;
+    const legend = [...armies, ...(many ? sr.games.map((g, k) => ({ dash: DASH[k % DASH.length], text: `Game ${g.n + 1}` })) : [])];
+    const per = (k) => sr.games.flatMap((g, gi) => (g[k] ? [1, 2].map((seat) => {
+      const at = new Map(g.days.map((d, i) => [d, g[k][String(seat)][i]]));
+      return { vals: days.map((d) => at.get(d) ?? null), seat, dash: DASH[gi % DASH.length], ended: g.days.at(-1),
+               label: many ? `${names[seat - 1]}, game ${g.n + 1}` : names[seat - 1] };
+    }) : []));
+    const out = [lineChart('Properties', days, per('properties'), tenth, legend)];
+    const army = per('army');
+    if (army.length) out.push(lineChart('Army value', days, army, num, legend));
+    return out;
+  }
+  // A big set: averages, only over the days every game was still being played.
+  const short = sr.days.length < sr.all_days;
+  const note = short ? `Days 1–${sr.days.at(-1)} only: the shortest game ended on day ${sr.days.at(-1)}.` : '';
+  const two = (k) => [1, 2].map((seat) => ({ vals: sr[k][String(seat)], seat, label: names[seat - 1] }));
+  const out = [lineChart(`Properties (average of ${r.games} games)`, sr.days, two('properties'), tenth, armies, note)];
+  if (sr.army) out.push(lineChart(`Army value (average of ${r.games} games)`, sr.days, two('army'), num, armies, note));
+  return out;
 }
 
 // ---------- the contested properties as a heatmap over the map ----------
@@ -673,10 +719,7 @@ function render(p) {
   let gamesAt = parts.length;   // the Games card goes right under the headline numbers
   if (r) {
     gamesAt = parts.length;
-    const ds = r.series.days;
-    parts.push(el('div', { className: 'charts', style: 'margin-top:12px' },
-      lineChart('Income (average)', ds, [r.series.income['1'], r.series.income['2']], num, names),
-      lineChart('Properties (average)', ds, [r.series.properties['1'], r.series.properties['2']], (v) => (Math.round(v * 10) / 10).toString(), names)));
+    parts.push(el('div', { className: 'charts', style: 'margin-top:12px' }, ...charts(r, names)));
     const caps = r.captured ?? r.contested;
     if (caps?.length) parts.push(heatCard(p, caps));
   }

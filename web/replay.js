@@ -10,7 +10,7 @@
 // board takes them in place (libaw's __game.update). Never a fog game while it's played. A game
 // that just ended and isn't on the mirror yet comes from the relay's own copy (the turns it kept
 // following it, or loaded once from AWBW: the socket says "finished" and the page asks again).
-import { matchup, roster, outcome, teamName, brainTeamNames, brainTag, replayHref } from './recap-text.js';
+import { matchup, roster, outcome, teamName, brainTeamNames, brainTag, replayHref, overWhy, storyOver, overResult } from './recap-text.js';
 import { mountControls, initTheme, setTheme, initSound, initLook, initMenu, followArmy } from './controls.js';
 import { themeURL, stepSounds } from './sound.js';
 import { hydrateMaps } from './map-credit.js';
@@ -320,10 +320,16 @@ async function recap() {
       const m = doc.meta;
       if (m) Object.assign(r, { players: (m.players ?? []).map((p) => ({ name: p.name, co: p.co, team: p.team ?? String(p.id ?? '') })), map: m.map, days: m.day, playtest: m.playtest ?? null });
       // A playtest's seats are named by country (as on its report), the bot in small text.
+      // A finished storyboard (a playtest's, say) carries its result in its last turn's "over".
+      const over = storyOver(doc);
+      if (over) r.over = over;
       if (m?.playtest) await fetch(`${RELAY}/playtest/api/p/${encodeURIComponent(m.playtest)}.json`).then((x) => x.json())
         .then((pt) => {
           (pt.map?.armies ?? []).forEach((a, k) => { if (a?.country) COUNTRY.set(k + 1, a.country); });
           if (pt.map?.credit?.text) r.map_credit = pt.map.credit;   // a generated map: who made it
+          // How the game ended, as the report says it ("HQ captured"): the storyboard's message only names the winner.
+          const sl = (pt.slots ?? []).find((x) => x.n === m.playtest_game);
+          if (sl?.reason) r.reason = sl.reason;
         }).catch(() => {});
       // A game still being played (a map playtest's, "live": true): the board follows it as it grows.
       if (m?.live) {
@@ -353,6 +359,8 @@ function card(r) {
   RESULT = r.result ? { text: outcome(r), title: r.result + (r.reason ? ` (${r.reason})` : ''),
     // The winners by name ("Fixbot wins.", "A and B win."): at the end the panel names them, not the seat that moved last.
     names: /draw/i.test(r.result) ? [] : r.result.replace(/\s*\(.*$/s, '').replace(/\s+(wins?|won)\.?$/i, '').split(/,\s*|\s+and\s+|\s*&\s*/).map((x) => x.trim()).filter(Boolean) } : null;
+  // A storyboard's own result (the last turn's "over": player ids): the winners by id.
+  if (!RESULT && r.over) RESULT = overResult(r.over, (id) => COUNTRY.get(Number(id)) || r.players?.find((p) => String(p.id ?? p.team) === id)?.name);
   $('r-result').textContent = ''; $('r-result').hidden = true;
   for (const p of r.players ?? []) if (p.brain) BRAIN.set(p.name, p.brain);
   meta(r);
@@ -741,9 +749,14 @@ function hook(f, w, r) {
   function gameOver(end, won, i) {
     if (!end) { $('r-over').hidden = true; return; }
     const draw = !won.length;
-    $('r-over-who').replaceChildren(...(draw ? [RESULT.text.replace(/\s*\(.*$/s, '').replace(/\.$/, '') || 'Draw'] : won.flatMap((p, k) => [k ? ' · ' : '',
-      el('span', {}, el('i', { style: `background:${p.colour}` }), p.name, coName(p.co) ? el('small', { textContent: ` ${coName(p.co)}` }) : null)])));
-    const why = overWhy(r.reason || (String(r.result).match(/\((.*)\)\s*$/s) ?? [])[1]);
+    // A playtest's seat by its army ("Red Fire wins"), its bot and CO in small text.
+    const whoOf = (p) => {
+      const country = COUNTRY.get(i.players.indexOf(p) + 1), bot = country ? String(p.name).replace(/ \([AB]\)$/, '') : '';
+      const small = [bot, coName(p.co)].filter(Boolean).join(' · ');
+      return el('span', {}, el('i', { style: `background:${p.colour}` }), country ? `${country} wins` : p.name, small ? el('small', { textContent: ` ${small}` }) : null);
+    };
+    $('r-over-who').replaceChildren(...(draw ? [RESULT.text.replace(/\s*\(.*$/s, '').replace(/\.$/, '') || 'Draw'] : won.flatMap((p, k) => [k ? ' · ' : '', whoOf(p)])));
+    const why = overWhy(r.reason || (String(r.result ?? '').match(/\((.*)\)\s*$/s) ?? [])[1]);
     $('r-over-how').textContent = [why, `day ${DAY?.last ?? i.day}`].filter(Boolean).join(' · ').replace(/^./, (c) => c.toUpperCase());
     $('r-over').hidden = false;
   }
@@ -762,7 +775,7 @@ function hook(f, w, r) {
     $('r-play').textContent = i.playing ? 'Pause' : 'Play';
     const end = !!RESULT && i.turn === i.turns - 1 && i.k >= i.actions;
     // At the game's end, the winners are lit rather than whoever made the last move.
-    const won = end ? i.players.filter((p) => RESULT.names.includes(p.name)) : [];
+    const won = end ? i.players.filter((p) => RESULT.names.includes(p.name) || RESULT.ids?.includes(String(p.id))) : [];
     DAY = { now: i.day, last: G.game.turns.at(-1)?.day ?? i.day };
     meta(r);
     $('r-where').textContent = [`Turn ${i.turn + 1} of ${i.turns}`, `action ${i.k} of ${i.actions}`, i.weather].filter(Boolean).join(' · ');
@@ -832,15 +845,6 @@ function seatsHtml(i, won, state, pic) {
   }).join('');
 }
 
-// How it ended, short: AWBW's "eliminated by capture" is an HQ capture; others pass through.
-function overWhy(t) {
-  const x = String(t ?? '').trim().toLowerCase().replace(/^day limit \(\d+\):?\s*/, 'day limit, ');
-  if (!x) return '';
-  if (/capture/.test(x)) return 'HQ capture';
-  if (/rout/.test(x)) return 'rout';
-  if (/resign/.test(x)) return 'resignation';
-  return x.replace(/^eliminated\b/, 'elimination');
-}
 
 // The next turn: the rest of this one played quickly (libaw's G.nextTurn), or a cut on an older viewer.
 const nextTurn = (G) => (G.nextTurn ? G.nextTurn() : G.go(G.game.nextTurn(G.at)));

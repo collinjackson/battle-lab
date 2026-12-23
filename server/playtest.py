@@ -293,16 +293,54 @@ def terrain_kinds(terrain):
     return {int(k): v.get("building") for k, v in terrain.items() if v.get("building")}
 
 
-def game_stats(doc, kinds):
+STATS_V = 2   # game_stats' version: 2 added army value to the series and a specific end reason
+
+
+def army_value(units, costs, pid):
+    """A player's army value: each unit's cost times its displayed HP over 10 (as AWBW's and the
+    replay page's), carried units included."""
+    v = 0
+    for u in (units.values() if isinstance(units, dict) else units or []):
+        if isinstance(u, dict) and str(u.get("owner")) == pid:
+            hp = (u.get("hp") or {}).get("hi", 100) if isinstance(u.get("hp"), dict) else (u.get("hp") or 100)
+            v += (costs.get(u.get("kind")) or 0) * -(-int(hp) // 10) // 10
+    return v
+
+
+def end_reason(last, winners, kinds):
+    """Why the game ended, short, from the engine's game-over info and the last turn: the action
+    that ended it (libaw's storyboard ends on it) and the board it was taken on. A playtest game
+    has no resignations (a bot that fails only loses its turn), so a win not by capture is a rout."""
+    if not winners:
+        return "day limit"
+    steps = [x for x in last.get("steps") or [] if isinstance(x, dict)]
+    end = steps[-1] if steps else {}
+    if end.get("type") == "capture" and end.get("done") and isinstance(end.get("at"), list):
+        at = tuple(end["at"][:2])
+        tid = next((b[2].get("terrain") for b in last["start"].get("buildings") or []
+                    if len(b) >= 3 and isinstance(b[2], dict) and (b[0], b[1]) == at), None)
+        kind = kinds.get(tid)
+        if kind == "HQ":
+            return "HQ captured"
+        if kind == "Lab":
+            return "last Lab captured"
+        if kind == "Megabase":
+            return "Megabase captured"
+        if last["start"].get("capture_limit"):
+            return "property count reached"
+    return "all units destroyed"
+
+
+def game_stats(doc, kinds, costs=None):
     """What one finished game's storyboard says: winner (a player id, or None), day, reason, each
-    player's properties and income at the start of each day, and each tile's captures."""
+    player's properties, income and army value at the start of each day, and each tile's captures."""
     turns = [t for t in doc.get("turns") or [] if isinstance(t, dict) and isinstance(t.get("start"), dict)]
     if not turns:
         return None
     last = turns[-1]
     over = last.get("over") or {}
     winners = [str(w) for w in over.get("winners") or []]
-    series = {}   # day -> {pid: [props, income]}
+    series = {}   # day -> {pid: [props, income, army value]}
     caps, prev = {}, None
     for t in turns:
         s = t["start"]
@@ -323,12 +361,12 @@ def game_stats(doc, kinds):
                 pid = str(p.get("id"))
                 props = sum(1 for o, tid in owners.values() if str(o) == pid and kinds.get(tid) in INCOME)
                 allp = sum(1 for o, tid in owners.values() if str(o) == pid and kinds.get(tid) not in (None, "PipeSeam", "Missile"))
-                row[pid] = [allp, props * fpp]
+                row[pid] = [allp, props * fpp, army_value(s.get("units"), costs or {}, pid)]
             series[day] = row
     meta = doc.get("meta") or {}
     return {"winner": winners[0] if len(winners) == 1 else None, "day": last.get("day") or last["start"].get("day"),
             **({"strikes": int(meta["strikes"])} if isinstance(meta.get("strikes"), int) else {}),
-            "reason": str(over.get("message") or "")[:120] or None,
+            "reason": end_reason(last, winners, kinds) if over else None, "v": STATS_V,
             "series": {str(d): r for d, r in sorted(series.items())},
             "captures": [[x, y, n, owners_tid(prev, (x, y))] for (x, y), n in sorted(caps.items())]}
 
@@ -548,6 +586,43 @@ def owners_tid(owners, xy):
     return (owners or {}).get(xy, (None, None))[1]
 
 
+PER_GAME = 8   # sets up to this many games: each game's own series too (the page draws a line per game)
+
+
+def series_of(done):
+    """The report's series. A game's day only counts while every game is still being played, so
+    an average never turns into one game's numbers once the others have ended: days, properties,
+    income and army value (each pid's average per day; army None for games kept from before it).
+    Up to PER_GAME games, also each game's whole series ("games")."""
+    rows = []   # per game: {day: {pid: [props, income, army or None]}}
+    for s in done:
+        g = {}
+        for d, row in (s["stats"].get("series") or {}).items():
+            g[int(d)] = {pid: (list(v) + [None])[:3] for pid, v in row.items()}
+        rows.append(g)
+    common = sorted(set.intersection(*(set(g) for g in rows))) if rows else []
+    def avg(k, pid, d, nd):
+        vals = [g[d][pid][k] for g in rows if pid in g[d]]
+        return None if not vals or None in vals else round(sum(vals) / len(vals), nd)
+    out = {"days": common, "all_days": max((max(g) for g in rows if g), default=0), "properties": {}, "income": {}, "army": {}}
+    for pid in ("1", "2"):
+        out["properties"][pid] = [avg(0, pid, d, 1) for d in common]
+        out["income"][pid] = [avg(1, pid, d, None) for d in common]
+        out["army"][pid] = [avg(2, pid, d, None) for d in common]
+    if not any(v is not None for a in out["army"].values() for v in a):
+        out.pop("army")
+    if len(done) <= PER_GAME:
+        out["games"] = []
+        for s, g in zip(done, rows):
+            ds = sorted(g)
+            one = {"n": s.get("n", 0), "days": ds,
+                   "properties": {pid: [g[d][pid][0] if pid in g[d] else None for d in ds] for pid in ("1", "2")}}
+            if ds and all(g[d][pid][2] is not None for d in ds for pid in g[d]):
+                one["army"] = {pid: [g[d][pid][2] if pid in g[d] else None for d in ds] for pid in ("1", "2")}
+            out["games"].append(one)
+    return out
+
+
 def report(rec, terrain_names=None):
     """The set's report from its finished games' stats."""
     done = [s for s in rec["slots"] if s.get("state") == "done" and s.get("stats")]
@@ -555,24 +630,15 @@ def report(rec, terrain_names=None):
         return None
     wins = {"1": 0, "2": 0, "draw": 0}
     days = []
-    sums = {}   # day -> pid -> [props sum, income sum, n]
     caps = {}
     for s in done:
         st = s["stats"]
         wins[st["winner"] if st.get("winner") in ("1", "2") else "draw"] += 1
         days.append(st.get("day") or 0)
-        for d, row in st.get("series", {}).items():
-            for pid, (props, inc) in row.items():
-                a = sums.setdefault(int(d), {}).setdefault(pid, [0, 0, 0])
-                a[0] += props; a[1] += inc; a[2] += 1
         for x, y, n, tid in st.get("captures") or []:
             c = caps.setdefault((x, y), [0, tid])
             c[0] += n
-    dlist = sorted(sums)
-    series = {"days": dlist, "properties": {}, "income": {}}
-    for pid in ("1", "2"):
-        series["properties"][pid] = [round(sums[d][pid][0] / sums[d][pid][2], 1) if pid in sums[d] else None for d in dlist]
-        series["income"][pid] = [round(sums[d][pid][1] / sums[d][pid][2]) if pid in sums[d] else None for d in dlist]
+    series = series_of(done)
     ranked = sorted(caps.items(), key=lambda kv: (-kv[1][0], kv[0]))
     name = lambda tid: terrain_names.get(tid) if terrain_names else tid
     n = len(done)
@@ -597,8 +663,11 @@ def report(rec, terrain_names=None):
 # ---------- the queue ----------
 
 class Playtests:
-    def __init__(self, store, bin_path, fetch_map=None, terrain=None, cos=None, clock=time.time, log=print, backend=None):
+    def __init__(self, store, bin_path, fetch_map=None, terrain=None, cos=None, clock=time.time, log=print, backend=None, units=None):
         self.store, self.bin, self.fetch_map, self.clock, self.log = store, bin_path, fetch_map, clock, log
+        # Unit costs (libaw data/units.json), for the report's army value.
+        self.costs = {k: v.get("cost") or 0 for k, v in (units or {}).items() if isinstance(v, dict)}
+        self.restating = set()   # finished playtests whose games' stats are being made again (restat)
         self.backend = backend or BACKEND
         terrain = terrain or {}
         self.kinds = terrain_kinds(terrain)
@@ -664,6 +733,37 @@ class Playtests:
                 self.done_cache.pop(next(iter(self.done_cache)))
             self.done_cache[pid] = r
         return r
+
+    def stale(self, rec):
+        """A finished playtest whose games' stats predate STATS_V (no army value, the bot's "X wins"
+        as the reason): restat makes them again from the stored games."""
+        return (bool(self.costs) and rec.get("status") not in ("queued", "running") and rec.get("id") not in self.restating
+                and any(sl.get("state") == "done" and sl.get("stats") and sl["stats"].get("v", 1) < STATS_V for sl in rec.get("slots") or []))
+
+    def restat(self, rec):
+        """Blocking (run it in an executor): each done game's stats made again from its stored
+        storyboard (its strikes count kept), then the report, saved. A game that can't be read keeps
+        its old stats, so the page shows what it can."""
+        pid = rec["id"]
+        self.restating.add(pid)
+        try:
+            for sl in rec["slots"]:
+                st = sl.get("stats")
+                if sl.get("state") != "done" or not st or st.get("v", 1) >= STATS_V:
+                    continue
+                try:
+                    new = game_stats(json.loads(gzip.decompress(self.store.read_bytes(f"playtest/g/{pid}-{sl['n']}.json.gz") or b"")), self.kinds, self.costs)
+                except (OSError, ValueError, EOFError, TypeError):
+                    new = None
+                if new:
+                    if "strikes" in st:
+                        new["strikes"] = st["strikes"]
+                    sl["stats"] = new
+            rec["report"] = report(rec, self.tnames)
+            self._save(rec)
+            self.log(f"playtest {pid}: stats made again (v{STATS_V})")
+        finally:
+            self.restating.discard(pid)
 
     def _limits(self):
         d = today(self.clock())
@@ -762,7 +862,7 @@ class Playtests:
         out = {k: rec.get(k) for k in ("id", "created", "map", "cos", "games", "status", "started", "finished", "error", "feature", "report", "bot", "credits")}
         if out["bot"] and self.bots:
             out["bot"] = {**out["bot"], "games": self.bots.doc["played"].get(out["bot"]["name"], 0)}
-        if out["report"] and "captured" not in out["report"]:   # a report kept from before "captured": made again from the games' stats
+        if out["report"] and ("captured" not in out["report"] or "all_days" not in (out["report"].get("series") or {})):   # a report kept from before "captured": made again from the games' stats
             out["report"] = report(rec, self.tnames)
         if out["report"] and "strikes" in out["report"]:   # a report kept from before strikes went private
             out["report"] = {k: v for k, v in out["report"].items() if k != "strikes"}
@@ -1327,7 +1427,7 @@ class Playtests:
             doc = json.loads(gzip.decompress(data))
         except (OSError, ValueError, EOFError):
             return False, "a gzipped game storyboard is needed"
-        stats = game_stats(doc, self.kinds)
+        stats = game_stats(doc, self.kinds, self.costs)
         if not stats:
             return False, "the storyboard has no turns"
         async with self.lock:
@@ -1549,6 +1649,9 @@ def routes(app, pt, session, worker_token=None, signin_ready=lambda: False):
         rec = pt.get(pid) if ID.match(pid) else None
         if not rec or not may_see(rec, session(r), worker_ok(r)):
             return _json({"error": "no such playtest"}, 404)
+        if pt.stale(rec):   # kept from before army value and specific end reasons: made again, once, in the background
+            pt.restating.add(rec["id"])
+            asyncio.get_running_loop().run_in_executor(None, pt.restat, rec)
         return _json(pt.public(rec))
 
     async def game(r):

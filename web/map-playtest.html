@@ -98,6 +98,10 @@
   .charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr)); gap: 12px; }
   .chart { position: relative; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
   .chart h4 { margin: 0 0 2px; font-size: .9rem; }
+  .chart .legend { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: .78rem; color: var(--muted); margin: 0 0 4px; }
+  .chart .legend span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+  .chart svg.key { display: inline-block; width: 22px; height: 8px; vertical-align: middle; flex: none; }
+  .chart .chart-note { font-size: .75rem; color: var(--muted); margin: 0 0 4px; }
   .chart svg { display: block; width: 100%; height: auto; overflow: visible; }
   .chart svg text { fill: var(--muted); font-size: 11px; }
   .chart .grid { stroke: var(--line); stroke-width: 1; }

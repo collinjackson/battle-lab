@@ -1962,7 +1962,7 @@ def make_app(store=None, background=True):
         cos = list(co_table)
     except (OSError, ValueError):
         terrain, cos, co_table, unit_table = {}, ["Andy"], {}, {}
-    app["playtest"] = playtest.Playtests(app["hub"].store, BIN, fetch_map=app["awbw"].fetch_map_info, terrain=terrain, cos=cos, log=log)
+    app["playtest"] = playtest.Playtests(app["hub"].store, BIN, fetch_map=app["awbw"].fetch_map_info, terrain=terrain, cos=cos, log=log, units=unit_table)
     app["playtest"].load()
     # Outside bots, credits and the monthly compute cap (server/playtest_bots.py, docs/playtest-bots.md).
     ptb = playtest_bots.Registry(app["hub"].store, playtest.FUNDS, app["playtest"].cos, playtest.MAX_SIDE, playtest.MAX_AREA, log=log)

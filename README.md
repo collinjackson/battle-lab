@@ -36,7 +36,7 @@ The site has three sections.
      so the set shows whether the map favors one side. One game may be featured on the stream;
      the rest run in the background.
   3. You get a link to follow the game live, then a report: wins by side, how often the first
-     player wins, the average day the games ended, income and properties by side over time, the
+     player wins, how and when each game ended, properties and army value by side over time, the
      most contested properties, and a replay of every game.
 
   Each Twitch account can ask for 10 playtests a day. Results are public and have a permanent link.

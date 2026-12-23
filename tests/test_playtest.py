@@ -27,7 +27,8 @@ def board(day, current, city_owner, over=None):
 
 
 def game(winner="1", last_day=3):
-    turns = [board(1, 1, None), board(1, 2, None), board(2, 1, 1), board(2, 2, 2), board(3, 1, 1, {"winners": [winner], "message": "HQ captured"})]
+    turns = [board(1, 1, None), board(1, 2, None), board(2, 1, 1), board(2, 2, 2), board(3, 1, 1, {"winners": [winner], "message": "Bot wins"})]
+    turns[-1]["steps"] = [{"type": "capture", "at": [2, 0], "capture": 0, "done": True, "new_owner": winner}]   # the Blue Moon HQ
     return gzip.compress(json.dumps({"format": "libaw-game", "turns": turns[: 2 * last_day - 1]}).encode())
 
 
@@ -63,8 +64,8 @@ def test_policy():
 def test_stats_and_report():
     st = pt.game_stats(json.loads(gzip.decompress(game())), pt.terrain_kinds(TERRAIN))
     assert st["winner"] == "1" and st["day"] == 3 and st["reason"] == "HQ captured"
-    assert st["series"]["1"] == {"1": [1, 1000], "2": [1, 1000]}
-    assert st["series"]["2"] == {"1": [2, 2000], "2": [1, 1000]}
+    assert st["series"]["1"] == {"1": [1, 1000, 0], "2": [1, 1000, 0]}
+    assert st["series"]["2"] == {"1": [2, 2000, 0], "2": [1, 1000, 0]}
     assert st["captures"] == [[1, 0, 3, 4]]   # neutral -> 1 -> 2 -> 1
     rec = {"slots": [{"state": "done", "stats": st}, {"state": "done", "stats": {**st, "winner": None, "day": 5}}]}
     r = pt.report(rec, {4: "Neutral City"})
@@ -252,7 +253,7 @@ def test_income_scales_with_funds_per_property():
     for tb in doc["turns"]:
         tb["start"]["funds_per_property"] = 3000
     st = pt.game_stats(doc, pt.terrain_kinds(TERRAIN))
-    assert st["series"]["2"] == {"1": [2, 6000], "2": [1, 3000]}
+    assert st["series"]["2"] == {"1": [2, 6000, 0], "2": [1, 3000, 0]}
 
 
 def test_visibility_levels(tmp_path):
@@ -686,3 +687,75 @@ def test_ghost_units_are_not_players(tmp_path):
             d = await (await c.get("/playtest/api/map?m=5")).json()
             assert [x["code"] for x in d["armies"]] == ["os", "bm"] and d["problem"] is None, d
     asyncio.run(go())
+
+
+# ---------- end reasons, army value and series that don't mix finished games ----------
+
+KINDS = pt.terrain_kinds({**TERRAIN, "7": {"name": "Lab", "building": "Lab"}})
+COSTS = {"Infantry": 1000, "Tank": 7000}
+
+
+def ended(steps, buildings=None, winners=("1",), units=None, capture_limit=None, day=3):
+    """A storyboard whose last turn ends on steps."""
+    first = board(1, 1, None)
+    first["start"]["units"] = units or {}
+    last = board(day, 1, 1, {"winners": list(winners), "losers": [], "message": "Bot (B) wins" if winners else "Day limit (30): a draw"})
+    if buildings:
+        last["start"]["buildings"] = buildings
+    last["start"]["capture_limit"] = capture_limit
+    last["steps"] = steps
+    return {"turns": [first, last]}
+
+
+def test_end_reasons_come_from_the_last_action():
+    cap = lambda x, y: [{"type": "move", "path": [[x, y]]}, {"type": "capture", "at": [x, y], "capture": 0, "done": True, "new_owner": "1"}]
+    assert pt.game_stats(ended(cap(2, 0)), KINDS)["reason"] == "HQ captured"   # tile 3: Blue Moon HQ
+    lab = [[0, 0, {"owner": 1, "terrain": 7}], [2, 0, {"owner": 2, "terrain": 7}]]
+    assert pt.game_stats(ended(cap(2, 0), lab), KINDS)["reason"] == "last Lab captured"
+    city = [[1, 0, {"owner": None, "terrain": 4}]]
+    assert pt.game_stats(ended(cap(1, 0), city, capture_limit=2), KINDS)["reason"] == "property count reached"
+    fire = [{"type": "fire", "attacker": {"at": [0, 0]}, "defender": {"at": [1, 0], "hp": {"hi": 0, "lo": 0}}}]
+    assert pt.game_stats(ended(fire), KINDS)["reason"] == "all units destroyed"
+    st = pt.game_stats(ended([{"type": "end"}], winners=()), KINDS)
+    assert st["winner"] is None and st["reason"] == "day limit"
+
+
+def test_army_value_is_cost_times_displayed_hp():
+    units = {"1": {"kind": "Tank", "owner": 1, "hp": {"hi": 55}},   # 6 HP: 4200
+             "2": {"kind": "Infantry", "owner": 1, "hp": {"hi": 100}},
+             "3": {"kind": "Infantry", "owner": 2, "hp": {"hi": 10}, "carried_by": 9}}
+    st = pt.game_stats(ended([], units=units), KINDS, COSTS)
+    assert st["series"]["1"] == {"1": [1, 1000, 5200], "2": [1, 1000, 100]}
+    assert st["v"] == pt.STATS_V
+
+
+def test_series_average_only_while_every_game_is_played():
+    def stats(days, p1):
+        return {"winner": "1", "day": days, "series": {str(d): {"1": [p1, p1 * 1000, d * 100], "2": [2, 2000, d * 50]} for d in range(1, days + 1)}}
+    old = {"winner": None, "day": 4, "series": {str(d): {"1": [9, 9000], "2": [9, 9000]} for d in range(1, 5)}}   # kept from before army value
+    rec = {"slots": [{"n": 0, "state": "done", "stats": stats(30, 4)}, {"n": 1, "state": "done", "stats": stats(15, 6)}]}
+    sr = pt.report(rec)["series"]
+    assert sr["days"] == list(range(1, 16)) and sr["all_days"] == 30   # no day where only the long game counts
+    assert sr["properties"]["1"][0] == 5.0 and sr["army"]["2"][-1] == 750
+    g = {x["n"]: x for x in sr["games"]}
+    assert g[0]["days"][-1] == 30 and g[1]["days"][-1] == 15 and g[1]["army"]["1"][-1] == 1500
+    # A report with a game kept from before army value: no army average, that game without its own army line.
+    rec["slots"].append({"n": 2, "state": "done", "stats": old})
+    sr = pt.report(rec)["series"]
+    assert "army" not in sr and sr["days"] == [1, 2, 3, 4] and "army" not in sr["games"][2] and "army" in sr["games"][0]
+
+
+def test_old_stats_are_made_again_from_the_stored_game(tmp_path):
+    p, _ = make(tmp_path)
+    p.costs = COSTS
+    doc = ended([{"type": "capture", "at": [2, 0], "capture": 0, "done": True, "new_owner": "1"}],
+                units={"1": {"kind": "Tank", "owner": 1, "hp": {"hi": 100}}})
+    p.store.write_bytes("playtest/g/abcdef0123-0.json.gz", gzip.compress(json.dumps(doc).encode()))
+    stale = {"winner": "1", "day": 3, "reason": "Bot (B) wins", "strikes": 2, "series": {"1": {"1": [1, 1000], "2": [1, 1000]}}}
+    rec = {"id": "abcdef0123", "status": "done", "created": 1, "slots": [{"n": 0, "state": "done", "stats": stale}], "feature": {"state": "off"}}
+    assert p.stale(rec)
+    p.restat(rec)
+    st = rec["slots"][0]["stats"]
+    assert st["reason"] == "HQ captured" and st["strikes"] == 2 and st["series"]["1"]["1"][2] == 7000
+    assert not p.stale(rec) and rec["report"]["series"]["army"]["1"] == [7000, 0]
+    assert json.loads(p.store.read("playtest/p/abcdef0123.json"))["slots"][0]["stats"]["v"] == pt.STATS_V
