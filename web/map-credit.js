@@ -69,3 +69,22 @@ export function hydrateMaps(relay, root) {
     });
   }
 }
+
+/** The stream's map line (host: a <p class="sx-map">), under the link and day: "NAME by AUTHOR", or a
+ * generated map's "NAME · <credit>". The name is trimmed with an ellipsis before the author is. No name: hidden. */
+export async function streamMapLine(relay, host, ref) {
+  if (!host) return;
+  const gen = ref?.credit?.text ? ref.credit : null;
+  const name = ref?.name ?? '';
+  const key = `${name}|${ref?.id ?? ''}|${gen?.text ?? ''}|${gen?.seed ?? ''}`;
+  if (host.dataset.key === key) return;
+  host.dataset.key = key;
+  host.title = gen?.seed != null ? `Seed ${gen.seed}` : '';
+  const span = (cls, text) => { const s = document.createElement('span'); s.className = cls; s.textContent = text; return s; };
+  const fill = (by) => { host.replaceChildren(span('sx-map-name', name), ...(by ? [span('sx-map-by', by)] : [])); host.hidden = !name; };
+  if (gen || !name) { fill(gen ? (/^by /i.test(gen.text) ? gen.text : `· ${gen.text}`) : ''); return; }
+  fill('');
+  const c = await lookup(relay, ref);
+  if (host.dataset.key !== key || !c?.author) return;   // the game changed meanwhile, or no author known
+  fill(`by ${c.author}`);
+}

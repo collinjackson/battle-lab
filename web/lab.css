@@ -554,11 +554,13 @@ html.stream #stage.sx-has-result .gameover { display: none; }
 .sx-brand { flex: none; }
 .sx-title { font-weight: 650; font-size: 16px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: none; }
 .sx-title[hidden] { display: none; }
-.sx-credit { color: var(--muted); font-size: 12px; margin: -4px 2px 0; }
+.sx-map { display: flex; min-width: 0; color: var(--muted); font-size: 13px; margin: -6px 2px 0; white-space: nowrap; flex: none; }
+.sx-map[hidden] { display: none; }
+.sx-map-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ink, inherit); }
+.sx-map-by { flex: none; margin-left: .3em; max-width: 60%; overflow: hidden; text-overflow: ellipsis; }
 .sx-pt { font-size: 13px; margin: -4px 2px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sx-pt b { color: var(--accent, inherit); }
 .sx-pt[hidden] { display: none; }
-.sx-credit[hidden] { display: none; }
 .sx-muted { color: var(--muted); margin: 0; }
 .sx-opened { font-size: 13px; margin-top: 4px; }
 .sx-names { display: grid; gap: 3px; margin-bottom: 6px; }
@@ -679,7 +681,8 @@ html.stream.vertical #stage > #view-board { flex: 1; }
 html.stream.vertical .sx-head { display: flex; flex-direction: column; gap: 8px; zoom: 1.9; }
 html.stream.vertical .sx-head .sx-top { padding: 0 2px; }
 html.stream.vertical .sx-head .sx-mode { margin: 0; }
-html.stream.vertical .sx-head .sx-day { font-size: 14px; }
+html.stream.vertical .sx-head .sx-day, html.stream.vertical .sx-head .sx-map { font-size: 14px; }
+html.stream.vertical .sx-head .sx-map { margin: -6px 2px 0; }
 html.stream.vertical .sx { zoom: 1.75; gap: 8px; }
 html.stream.vertical .sx-stand { display: none !important; }
 html.stream.vertical .sx-foot { zoom: 1.6; justify-content: center; text-align: center; }

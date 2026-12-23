@@ -8,6 +8,7 @@ import { esc, gold, RELAY, COS, meter, portrait, armyOf } from './lab.js';
 import { params, segmentEnd, arenaUrl, segmentStopped, fogSafe, bgFog } from './stream-rotation.js';
 import { layoutOf } from './stream-layout.js';
 import { seatCard, statsLine, portraitCache } from './seat-card.js';
+import { streamMapLine } from './map-credit.js';
 
 const STREAM = document.documentElement.classList.contains('stream');
 // The phone view (layout=vertical) follows the 1280x720 page: it never tells the relay the stream's mode.
@@ -100,7 +101,8 @@ function draw() {
   $('sx-title').textContent = title;
   $('sx-fog').hidden = !T.board?.fog_replay;   // a finished fog game, shown whole
   const meta = m?.metadata || {};
-  $('sx-day').textContent = [s?.day ? `Day ${s.day}` : null, meta.map_name].filter(Boolean).join(' · ');
+  $('sx-day').textContent = s?.day ? `Day ${s.day}` : '';
+  streamMapLine(RELAY, $('sx-map'), { id: meta.maps_id, name: meta.map_name });
   const seatHtml = seats(st);
   $('sx-seats').hidden = !seatHtml;
   $('sx-seats').innerHTML = seatHtml;

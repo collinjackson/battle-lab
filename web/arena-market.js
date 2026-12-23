@@ -10,6 +10,7 @@
 // the agents approved, to revoke. Trades show "via <agent>" and the bettor's note, as text.
 import { esc, gold, RELAY, COS, meter, portrait } from './lab.js';
 import { seatCard, statsLine, kGold, portraitCache } from './seat-card.js';
+import { streamMapLine } from './map-credit.js';
 import { params as rotation, bgLive, bgUrl, switchedOff, RESULT_MS, tourneyLive, tourneyUrl } from './stream-rotation.js';
 
 // The stream's kiosk view (?stream=1). Declared first: the polling below reads it at load.
@@ -650,13 +651,12 @@ function streamDraw() {
   $('sx-title').hidden = seated;
   $('sx-title').textContent = m ? m.title.replace(/^Arena game #\d+: /, '') : 'Waiting for the next bot game…';
   const day = open && st.phase !== 'prematch' && stats?.day ? `Day ${stats.day}${stats.maxDays ? ` of ${stats.maxDays}` : ''}` : open ? 'Up next' : '';
-  const map = seated ? window.arenaSeats?.map : null;   // with the seat panel up, the map goes by the day
-  $('sx-day').textContent = [day, map].filter(Boolean).join(' · ');
-  // A generated map: its name and who made it (exhibition.map_credit), under the title.
+  $('sx-day').textContent = day;
+  // The map, on its own line under the link and day: "NAME by AUTHOR", or a generated map's name and who made
+  // it (exhibition.map_credit). With the seat panel up (else the title names the game), or a generated map's credit.
   const mc = open || (st?.market && !m) ? window.arenaSeats?.mapCredit : null;   // (or a spotlight's board, above)
-  $('sx-credit').hidden = !mc;
-  $('sx-credit').textContent = mc ? mc.text : '';   // the map's name is already in the header (sx-day)
-  $('sx-credit').title = mc?.seed != null ? `Seed ${mc.seed}` : '';
+  const A = window.arenaSeats;
+  streamMapLine(RELAY, $('sx-map'), seated || mc ? { id: A?.mapsId, name: A?.map, credit: mc } : null);
   // A map playtest's game (the relay's exhibition.playtest): labeled, with the bots credited.
   const pt = window.arenaSeats?.playtest, ptEl = $('sx-pt');
   if (ptEl) {

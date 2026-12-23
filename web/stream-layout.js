@@ -24,7 +24,7 @@ if (typeof document !== 'undefined' && document.documentElement.classList.contai
     if (!sx || !stage || $('sx-head')) return;
     const head = document.createElement('div');
     head.id = 'sx-head'; head.className = 'sx-head';
-    for (const el of [sx.querySelector('.sx-top'), sx.querySelector('.sx-mode')]) if (el) head.appendChild(el);
+    for (const el of [sx.querySelector('.sx-top'), sx.querySelector('.sx-map'), sx.querySelector('.sx-mode')]) if (el) head.appendChild(el);
     stage.before(head);
     let line = $('sx-line');
     if (!line) { line = document.createElement('section'); line.id = 'sx-line'; line.className = 'sx-line'; line.hidden = true; const cta = sx.querySelector('.sx-cta'); if (cta) cta.before(line); else sx.appendChild(line); }
