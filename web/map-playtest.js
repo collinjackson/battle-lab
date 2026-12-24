@@ -782,6 +782,7 @@ function botCredit(b) {
   return [el('strong', { textContent: `${name}: ` }), b.note ? `${b.note} ` : '', by,
     b.link ? el('span', {}, by ? ' · ' : '', el('a', { href: b.link, target: '_blank', rel: 'noopener', textContent: 'Source ↗' })) : ''];
 }
+const buildDate = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' });
 function gameList(n, odd) {
   const g = [];
   for (let k = odd ? 1 : 2; k <= n; k += 2) g.push(k);
@@ -824,6 +825,9 @@ function render(p) {
     playersHead(p),
     ...[...new Map((p.lineup ?? []).filter((b) => b.author && (b.link || b.awbw)).map((b) => [b.label, b])).values()]
       .map((b) => el('p', { className: 'muted bot-credit' }, ...botCredit(b))),
+    // Which build of our own bots played, by its date; an update during the set starts the counts again.
+    ...(p.report?.built ? [el('p', { className: 'muted bot-credit', textContent: [[...new Map(Object.entries(p.report.built).map(([k, d]) => [p.lineup['AB'.indexOf(k)].label, d]))].map(([l, d]) => `${l}: ${buildDate(d)} build`).join(' · '),
+      p.report.other_build ? `${p.report.other_build} game${p.report.other_build === 1 ? '' : 's'} by an earlier build not counted` : ''].filter(Boolean).join('. ') })] : []),
     p.report?.bots ? null : caveatBox(el('div', { className: 'caveat' }, p.caveat)));
   const done = p.slots.filter((s) => s.state === 'done').length;
   // Status: the first card in the row of headline numbers.

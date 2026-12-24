@@ -154,7 +154,7 @@ FFA = "ffa"   # and free for all: a bot's rule only (the worker's "teams" covers
 # variant that played ({"house": "flakbot", "variant": ID}). The variants themselves (HOUSE_BOTS) are
 # for the operator only (the worker token), to compare our own bots; the page never offers them.
 # label: the name shown for a variant picked by the operator; rules: the options it plays (the Learned AI refuses
-# fog; Greedy AI and the Learned AI would see the whole board in fog, and the Learned AI plans with
+# fog; Greedy and the Learned AI would see the whole board in fog, and the Learned AI plans with
 # AWBW's default units, so custom bans or Lab units would cut its turns short); minutes and lanes: a
 # game's usual length and how many play at once where it runs (search: the backend's LANES and
 # GAME_MINUTES; the others on the bot VM's worker, 2 at once).
@@ -162,15 +162,16 @@ FLAKBOT = "flakbot"
 DEFAULT_BOT = FLAKBOT
 # ghosts False: not on a map with ghost units (below): the ported bots bring libaw's engine from before it knew
 # them, count builds there as legal, and so name the wrong action. True again once they are rebuilt.
+# trial: what only the operator may ask of it so far, to measure it.
 # team_minutes: a game of four players on 400 tiles, on the bot VM (the form scales it by armies and tiles).
 HOUSE_BOTS = {
     "search": {"team_minutes": 30, "label": "Search AI", "rules": (*ALL_RULES, FFA), "minutes": None, "lanes": None,
                "note": "Plans each whole turn with a search over move sequences."},
-    "learned": {"label": "Learned AI", "rules": ("funds",), "minutes": int(os.environ.get("PLAYTEST_LEARNED_MINUTES", "40")), "lanes": 2,
+    "learned": {"label": "Learned AI", "rules": ("funds", "teams"), "trial": (FFA,), "team_minutes": 60, "minutes": int(os.environ.get("PLAYTEST_LEARNED_MINUTES", "40")), "lanes": 2,
                 "note": "A neural network trained on bot self-play and human games, with a short search each turn. No fog or unit changes."},
     # The open bots (libaw-arena's bots.json, named as there but "greedy"; the worker checks each module's
     # pinned sha256): anyone may pick them, while the bot VM's worker says it plays them (Playtests.plays).
-    "greedy": {"team_minutes": 1, "label": "Greedy AI", "rules": (*ALL_RULES, FFA), "minutes": int(os.environ.get("PLAYTEST_GREEDY_MINUTES", "5")), "lanes": 2,
+    "greedy": {"team_minutes": 1, "label": "Greedy", "rules": (*ALL_RULES, FFA), "minutes": int(os.environ.get("PLAYTEST_GREEDY_MINUTES", "5")), "lanes": 2,
                "open": True, "author": "hevol-awbw", "link": "https://github.com/collinjackson/awbw-sim-greedy", "license": "MIT", "version": "v2-teams",
                "note": "Plays the best-scoring action one step ahead."},
     "jakeman": {"ghosts": False, "team_minutes": 2, "label": "JakeMan", "rules": (*ALL_RULES, FFA), "minutes": 1, "lanes": 2,
@@ -192,7 +193,12 @@ OUTSIDE2 = "outside2"   # ... and two of them in one game (it names the seat in 
 FLAKBOT_VARIANT = os.environ.get("PLAYTEST_FLAKBOT", "search")
 if FLAKBOT_VARIANT not in HOUSE_BOTS:
     FLAKBOT_VARIANT = "search"
-FLAKBOT_LABEL = "FlakBot"
+FLAKBOT_LABEL = "FlakBot"   # on records from before there were two
+# The two FlakBots anyone may pick: id -> name, the variant that plays it now, one line. The names stay as the
+# bots improve; the build that played a game is in its slot ("builds", private), its date on the report.
+FLAKBOT13 = "flakbot-13"
+FLAKBOTS = {FLAKBOT: {"name": "FlakBot 53", "variant": FLAKBOT_VARIANT, "note": "Plans each whole turn with a search over move sequences."},
+            FLAKBOT13: {"name": "FlakBot 13", "variant": "learned", "note": "Learned by playing itself and studying human games."}}
 FLAKBOT_AWBW = "FlakBot"   # its AWBW username: reports link its profile
 CLOUD_BOTS = tuple(b for b in os.environ.get("PLAYTEST_CLOUD_BOTS", "search").split(",") if b in HOUSE_BOTS)
 MAP_FAIL_FOR = 3600
@@ -560,6 +566,11 @@ def lineup_of(rec):
     return [{"house": FLAKBOT, "variant": b if b in HOUSE_BOTS else "search"}] * 2
 
 
+def flakbot_id(spec):
+    """The page's id of a FlakBot entry; its record names which ("name"), one from before the two doesn't."""
+    return next((i for i, f in FLAKBOTS.items() if f["name"] == spec.get("name")), FLAKBOT)
+
+
 def variant_of(spec):
     """The HOUSE_BOTS variant an in-house lineup entry is played by, else None."""
     if "house" not in spec:
@@ -670,10 +681,10 @@ def ghosts(m, armies, kinds):
                for u in m.get("Predeployed Units") or [])
 
 
-def house_refusal(variant, rules, size=None, players=2, sides=2, ghost=False):
+def house_refusal(variant, rules, size=None, players=2, sides=2, ghost=False, name=None, trial=False):
     """Why this in-house or open bot can't play these rules or this map size (a sentence), or None."""
     hb = HOUSE_BOTS[variant]
-    nm, can = hb["label"], hb["rules"]
+    nm, can = name or hb["label"], (*hb["rules"], *(hb.get("trial", ()) if trial else ()))
     if players > 2 and "teams" not in can:
         return f"{nm} plays 1v1 only; this map has {players} players."
     if sides > 2 and FFA not in can:
@@ -702,24 +713,20 @@ OPERATED = set()
 def label_of(spec):
     if "house" not in spec:
         return OUTSIDE_NAMES.get(str(spec.get("outside")), str(spec.get("outside")))
-    return FLAKBOT_LABEL if spec["house"] == FLAKBOT else HOUSE_BOTS[spec["house"]]["label"]
+    return spec.get("name") or FLAKBOT_LABEL if spec["house"] == FLAKBOT else HOUSE_BOTS[spec["house"]]["label"]
 
 
 OPEN_CREDIT = ("author", "link", "license", "version")
 
 
-def flakbot_note(variant=None):
-    return "Battle Lab's strongest bot. " + HOUSE_BOTS[variant or FLAKBOT_VARIANT]["note"]
-
-
 def spec_public(spec, credit=None, job=False):
     """A lineup entry as the page shows it, or as a job names it (job: the variant to play as "id";
-    the page sees only "flakbot" for FlakBot)."""
+    the page sees a FlakBot's own id)."""
     if "house" in spec:
         v = variant_of(spec)
         fb = spec["house"] == FLAKBOT
-        return {"kind": "house", "id": v if job or not fb else FLAKBOT, "label": label_of(spec),
-                "note": flakbot_note(v) if fb else HOUSE_BOTS[v]["note"], **({"awbw": FLAKBOT_AWBW} if fb and not job else {}),
+        return {"kind": "house", "id": v if job or not fb else flakbot_id(spec), "label": label_of(spec),
+                "note": FLAKBOTS[flakbot_id(spec)]["note"] if fb and spec.get("name") else HOUSE_BOTS[v]["note"], **({"awbw": FLAKBOT_AWBW} if fb and not job else {}),
                 **({k: HOUSE_BOTS[v][k] for k in OPEN_CREDIT} if v in OPEN_BOTS and not fb and not job else {})}
     out = {"kind": "outside", "name": spec["outside"], "label": label_of(spec),
            **({"operated": True} if job and spec["outside"] in OPERATED else {})}
@@ -733,14 +740,14 @@ def spec_public(spec, credit=None, job=False):
 
 
 def house_bots(lanes=None, minutes=None, plays=()):
-    """The bots the page offers besides the registered ones (GET /playtest/api/me): FlakBot, with its
-    current variant's options and a game's minutes and lanes (the search AI's from the backend), then the
-    open bots among `plays` (the variants the VM worker plays now), each with its credit and rules."""
+    """The bots the page offers besides the registered ones (GET /playtest/api/me): FlakBot 53, FlakBot 13
+    when the VM worker plays it, each with its options and a game's minutes and lanes, then the open bots among `plays` (the variants the VM worker plays now), each with its credit and rules."""
     def one(v, **kw):
         b = HOUSE_BOTS[v]
         return {**kw, "rules": {**{k: k in b["rules"] for k in (*ALL_RULES, FFA)}, "ghosts": b.get("ghosts", True), "max_side": bot_size(b)[0], "max_area": bot_size(b)[1], "team_max_side": bot_size(b, 3)[0], "team_max_area": bot_size(b, 3)[1]},
                 "game_minutes": b["minutes"] or minutes or GAME_MINUTES, "lanes": b["lanes"] or lanes or LANES, "team_minutes": b.get("team_minutes")}
-    return [one(FLAKBOT_VARIANT, id=FLAKBOT, label=FLAKBOT_LABEL, note=flakbot_note(), default=True, awbw=FLAKBOT_AWBW)] + [
+    return [one(f["variant"], id=i, label=f["name"], note=f["note"], awbw=FLAKBOT_AWBW, **({"default": True} if i == DEFAULT_BOT else {}))
+            for i, f in FLAKBOTS.items() if i == FLAKBOT or f["variant"] in plays] + [
         one(v, id=v, label=HOUSE_BOTS[v]["label"], note=HOUSE_BOTS[v]["note"], **{k: HOUSE_BOTS[v][k] for k in OPEN_CREDIT})
         for v in OPEN_BOTS if v in plays]
 
@@ -851,9 +858,29 @@ def players_of(rec, done):
     return out
 
 
+BUILD = re.compile(r"^([a-z-]{1,40}):([0-9a-f]{8,64}):(\d{4}-\d\d-\d\d)$")
+
+
+def builds_in(text):
+    """A worker's "builds" (VARIANT:ID:DATE,...) as {variant: [id, date]}; what doesn't read is left out."""
+    ms = [BUILD.match(x) for x in str(text or "").split(",")[:8]]
+    return {m[1]: [m[2], m[3]] for m in ms if m and m[1] in HOUSE_BOTS}
+
+
+def one_build(done):
+    """The games of the newest builds only: an update in the middle of a set starts its counts again. An id is a
+    program's hash, so games are compared only within one kind of worker; one that sent none is kept."""
+    ids = lambda s: {v: b[0] for v, b in (s.get("builds") or {}).items()}
+    last = {}
+    for s in sorted((s for s in done if s.get("builds")), key=lambda s: s.get("at") or 0):
+        last[s.get("by")] = ids(s)
+    return [s for s in done if not s.get("builds") or ids(s) == last[s.get("by")]]
+
+
 def report(rec, terrain_names=None):
-    """The set's report from its finished games' stats."""
-    done = [s for s in rec["slots"] if s.get("state") == "done" and s.get("stats")]
+    """The set's report from its finished games' stats, all by the same builds of the bots (one_build)."""
+    every = [s for s in rec["slots"] if s.get("state") == "done" and s.get("stats")]
+    done = one_build(every)
     if not done:
         return None
     sides = sides_of(rec)
@@ -886,7 +913,10 @@ def report(rec, terrain_names=None):
         so = seats_of(bw, n)
         bots = {"A": {"label": label_of(lu[0]), **so["1"], "as": as_["A"]}, "B": {"label": label_of(lu[1]), **so["2"], "as": as_["B"]},
                 "draws": so["draws"], "decided": so["decided"], "a_share": so["first_share"], "separates": so["separates"]}
-    return {"games": n, "wins": wins, "first_player_wins": wins["1"], "first_player_rate": round(wins["1"] / n, 3),
+    dates = {v: b[1] for s in done for v, b in (s.get("builds") or {}).items()}
+    built = {k: dates[variant_of(x)] for k, x in zip("AB", lu) if variant_of(x) in dates}
+    return {"games": n, **({"other_build": len(every) - n} if len(every) > n else {}), **({"built": built} if built else {}),
+            "wins": wins, "first_player_wins": wins["1"], "first_player_rate": round(wins["1"] / n, 3),
             "seats": seats_of(wins, n), **({"bots": bots} if bots else {}),
             **({"players": players_of(rec, done)} if rec.get("teams") else {}),
             "avg_day": round(sum(days) / n, 1), "days": days, "series": series,
@@ -1286,8 +1316,11 @@ class Playtests:
         op = user["id"] == "operator"   # the operator's test playtests (worker token): any variant, no daily limits
         lineup = []
         for x in pick:
-            if x == FLAKBOT:
-                lineup.append({"house": FLAKBOT, "variant": FLAKBOT_VARIANT})
+            if x in FLAKBOTS:
+                f = FLAKBOTS[x]
+                if x != FLAKBOT and not op and not self.plays(f["variant"]):
+                    return None, (503, f"{f['name']} isn't available right now. Try again later.")
+                lineup.append({"house": FLAKBOT, "variant": f["variant"], "name": f["name"]})
             elif x in OPEN_BOTS or x in HOUSE_BOTS and op:   # the other variants: the operator only
                 if not op and not self.plays(x):
                     return None, (503, f"{HOUSE_BOTS[x]['label']} isn't available right now. Try again later.")
@@ -1342,8 +1375,9 @@ class Playtests:
         lab = body.get("lab_units")
         if lab is not None and unit_list(lab) is None:
             return None, (400, "Unknown unit in the Lab units.")
+        named = {variant_of(x): label_of(x) for x in lineup if "house" in x}
         for h in houses:
-            why = house_refusal(h, {"funds": funds, "fog": fog, "banned": DEFAULT_BANS, "lab_units": []})
+            why = house_refusal(h, {"funds": funds, "fog": fog, "banned": DEFAULT_BANS, "lab_units": []}, name=named[h])
             if why:
                 return None, (400, why)
         if not (len(houses) == 2 and set(houses) == {"search"} and lineup[0] == lineup[1]):
@@ -1390,7 +1424,7 @@ class Playtests:
         lab = unit_list(lab) if lab is not None and has_lab(m, self.kinds) else []   # only on a map with a Lab
         for h in houses:
             why = house_refusal(h, {"funds": funds, "fog": fog, "banned": banned, "lab_units": lab}, (check["width"], check["height"]), players, len(set(teams or "12")),
-                                ghosts(m, check["armies"], self.kinds))
+                                ghosts(m, check["armies"], self.kinds), named[h], trial=op)
             if why:
                 return None, (400, why)
         entries = [self.bots.get(o) for o in outs]
@@ -1456,7 +1490,7 @@ class Playtests:
             return None, "That playtest isn't finished yet."
         pick = []
         for x in lineup_of(src):
-            pick.append(FLAKBOT if x.get("house") == FLAKBOT else x.get("house") or x.get("outside"))
+            pick.append(flakbot_id(x) if x.get("house") == FLAKBOT else x.get("house") or x.get("outside"))
         r = rules_of(src)
         return {"map": src["map"]["id"], "games": len(src["slots"]), "cos": src["cos"], "bots": pick, **({"teams": src["teams"]} if src.get("teams") else {}),
                 "funds": r["funds"], "fog": r["fog"], "banned": r["banned"], "lab_units": r["lab_units"],
@@ -1739,15 +1773,16 @@ class Playtests:
             return True
         return False
 
-    async def result(self, pid, n, data):
-        """data: the game storyboard, gzipped. (ok, message)."""
+    async def result(self, pid, n, data, builds=None):
+        """data: the game storyboard, gzipped. builds: builds_in's, which build of each in-house bot played it
+        (private; the report shows their dates). (ok, message)."""
         try:
             doc = await asyncio.get_running_loop().run_in_executor(None, lambda: json.loads(gzip.decompress(data)))   # tens of MB for a big team game
         except (OSError, ValueError, EOFError):
             return False, "a gzipped game storyboard is needed"
         fault = ((doc.get("meta") or {}) if isinstance(doc, dict) else {}).get("bot_fault")
         if fault is not None:
-            return await self.fault(pid, n, fault, data if doc.get("turns") else None)
+            return await self.fault(pid, n, fault, data if doc.get("turns") else None, builds)
         kept = self.recs.get(pid) or {}
         stats = await asyncio.get_running_loop().run_in_executor(None, game_stats, doc, self.kinds, self.costs, kept.get("teams"))
         if not stats:
@@ -1764,7 +1799,7 @@ class Playtests:
                 if self.bots:
                     for o in outside_of(rec):
                         self.bots.count_played(o)
-            s.update(state="done", stats=stats, at=int(self.clock()))
+            s.update(state="done", stats=stats, at=int(self.clock()), **({"builds": builds} if builds else {}))
             if n == 0 and rec["feature"]["state"] == "live":
                 rec["feature"]["state"] = "done"
             fin = self._finish_if_done(rec)
@@ -1777,7 +1812,7 @@ class Playtests:
         self.log(f"playtest {pid}: game {n} done (day {stats['day']}, winner {stats['winner']})" + (" - set finished" if fin else ""))
         return True, None
 
-    async def fault(self, pid, n, f, data):
+    async def fault(self, pid, n, f, data, builds=None):
         """A game a bot's own failure stopped ({"seat", "kind", "day"}, from the worker): it ends there with
         that reason (state "fault"), its replay kept as far as it got. It never enters the report: no win for
         the other bot, nothing on the seats. Not played again: the same seeds would fail the same way."""
@@ -1792,7 +1827,7 @@ class Playtests:
             loop = asyncio.get_running_loop()
             if data:
                 await loop.run_in_executor(None, self.store.write_bytes, f"playtest/g/{pid}-{n}.json.gz", no_train_doc(rec, without_strikes(data)))
-            s.update(state="fault", at=int(self.clock()), fault={"seat": seat, "kind": kind, "day": day if isinstance(day, int) else None})
+            s.update(state="fault", at=int(self.clock()), fault={"seat": seat, "kind": kind, "day": day if isinstance(day, int) else None}, **({"builds": builds} if builds else {}))
             fin = self._finish_if_done(rec)
             text = self.fault_text(rec, s)
             await loop.run_in_executor(None, self._save, rec)
@@ -2052,7 +2087,7 @@ def routes(app, pt, session, worker_token=None, signin_ready=lambda: False):
         pid, n = slot(r)
         if pid is None:
             return _json({"error": "id and n"}, 400)
-        ok, msg = await pt.result(pid, n, await r.read())
+        ok, msg = await pt.result(pid, n, await r.read(), builds_in(r.query.get("builds")))
         return _json({"ok": ok, **({"error": msg} if msg else {})}, 200 if ok else 409)
 
     async def progress(r):

@@ -25,7 +25,7 @@ worker quiet for 15 minutes, or an older one, takes them off the form, and a req
 |---|---|---|---|
 | `search` | Search AI | funds, fog, units, teams, ffa | Cloud Run (`PLAYTEST_CLOUD_BOTS`, default `search`) or the bot VM's worker |
 | `learned` | Learned AI | funds | the bot VM's worker |
-| `greedy` | Greedy AI (by hevol-awbw, MIT) | funds, fog, units, teams, ffa | the bot VM's worker |
+| `greedy` | Greedy (by hevol-awbw, MIT) | funds, fog, units, teams, ffa | the bot VM's worker |
 | `jakeman` | JakeMan (DefendPeace, MIT) | funds, fog, units, teams, ffa | the bot VM's worker |
 | `commanderwars-normal` | Commander Wars Normal (LGPL-3.0) | funds, fog, units, teams, ffa | the bot VM's worker |
 | `commanderwars-counterpoint` | Counterpoint (Commander Wars, LGPL-3.0) | funds, fog, units, teams, ffa | the bot VM's worker |

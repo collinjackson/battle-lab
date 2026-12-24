@@ -529,7 +529,7 @@ def test_house_bots_flakbot_public_variants_operator_only(tmp_path):
         u, op = {"id": "42", "login": "ada"}, {"id": "operator", "login": "battle-lab-test"}
         # The default (nothing picked) is FlakBot, played by its current variant (the search AI); it may be featured.
         d, err = await p.create(u, "1.2.3.4", {"map": "7", "games": 2})
-        assert err is None and d["lineup"] == [{"house": "flakbot", "variant": pt.FLAKBOT_VARIANT}] * 2
+        assert err is None and d["lineup"] == [{"house": "flakbot", "variant": pt.FLAKBOT_VARIANT, "name": "FlakBot 53"}] * 2
         assert pt.brain_of(d) == "search" and d["feature"]["state"] == "waiting"
         f, err = await p.create(u, "1.2.3.4", {"map": "7", "games": 2, "bots": ["flakbot", "flakbot"], "visibility": "unlisted"})
         assert err is None and f["lineup"] == d["lineup"]
@@ -544,7 +544,7 @@ def test_house_bots_flakbot_public_variants_operator_only(tmp_path):
         assert (await p.create(u, "1.2.3.4", {"map": "7", "bot": "nope"}))[1][0] == 400
         # A worker from before the choice (no "bots") gets only the search AI's games; the job names the variant.
         j = await p.claim("offline", rules=pt.ALL_RULES)
-        assert j["id"] == d["id"] and j["bot"] == "search" and j["lineup"][0] == {"kind": "house", "id": "search", "label": "FlakBot", "note": pt.flakbot_note()}
+        assert j["id"] == d["id"] and j["bot"] == "search" and j["lineup"][0] == {"kind": "house", "id": "search", "label": "FlakBot 53", "note": pt.FLAKBOTS["flakbot"]["note"]}
         await p.claim("offline", rules=pt.ALL_RULES); await p.claim("offline", rules=pt.ALL_RULES)
         assert await p.claim("offline", rules=pt.ALL_RULES) is None
         t[0] += pt.FEATURE_WAIT + 1
@@ -555,11 +555,11 @@ def test_house_bots_flakbot_public_variants_operator_only(tmp_path):
         assert j["id"] == ln["id"] and j["bot"] == "learned" and j["funds"] == 2000 and j["lineup"][0]["label"] == "Learned AI"
         # The page sees FlakBot, never the variant; lists carry the labels; a record from before is FlakBot (search).
         pub = p.public(p.get(d["id"]))
-        assert pub["lineup"][0]["id"] == "flakbot" and pub["lineup"][0]["label"] == "FlakBot"
-        assert {x["id"]: x["lineup"] for x in p.recent()} == {d["id"]: ["FlakBot", "FlakBot"]}   # operator runs aren't listed
+        assert pub["lineup"][0]["id"] == "flakbot" and pub["lineup"][0]["label"] == "FlakBot 53"
+        assert {x["id"]: x["lineup"] for x in p.recent()} == {d["id"]: ["FlakBot 53", "FlakBot 53"]}   # operator runs aren't listed
         old = {k: v for k, v in p.get(d["id"]).items() if k != "lineup"}
         assert pt.lineup_of(old) == [{"house": "flakbot", "variant": "search"}] * 2 and pt.brain_of({"bot": {"name": "x"}}) is None
-        assert [(b["id"], b["label"]) for b in pt.house_bots()] == [("flakbot", "FlakBot")]
+        assert [(b["id"], b["label"]) for b in pt.house_bots()] == [("flakbot", "FlakBot 53")]
     asyncio.run(go())
 
 
@@ -774,10 +774,10 @@ def test_open_bots_are_offered_while_the_worker_plays_them(tmp_path):
         assert err == (503, "JakeMan isn't available right now. Try again later.")
         await p.claim("offline", rules=pt.ALL_RULES, bots=OPEN)
         offered = pt.house_bots(plays=p.plays())
-        assert [b["id"] for b in offered] == ["flakbot", *pt.OPEN_BOTS]   # never the learned or search variants
-        assert all(b["link"].startswith("https://github.com/") and b["license"] and b["author"] for b in offered[1:])
+        assert [b["id"] for b in offered] == ["flakbot", "flakbot-13", *pt.OPEN_BOTS]   # never a variant's own id
+        assert all(b["link"].startswith("https://github.com/") and b["license"] and b["author"] for b in offered[2:])
         rec, err = await p.create(U, "1.1.1.1", ask)
-        assert err is None and rec["lineup"] == [{"house": "flakbot", "variant": "search"}, {"house": "jakeman"}] and rec["feature"]["state"] == "off"
+        assert err is None and rec["lineup"] == [{"house": "flakbot", "variant": "search", "name": "FlakBot 53"}, {"house": "jakeman"}] and rec["feature"]["state"] == "off"
         assert (await p.create(U, "1.1.1.1", {**ask, "bots": ["flakbot", "learned"]}))[1] == (400, "No such bot.")
         pub = p.public(rec)
         assert pub["lineup"][0]["id"] == "flakbot" and "variant" not in json.dumps(pub["lineup"])
@@ -1005,7 +1005,7 @@ def test_a_long_games_claim_lasts_while_its_progress_comes(tmp_path):
 def test_a_resigned_or_timed_out_game_says_so():
     last = lambda msg: {"start": {}, "steps": [], "over": {"winners": ["1"], "message": msg}}
     assert pt.end_reason(last("JakeMan (1) resigns"), ["1"], {}) == "resignation"
-    assert pt.end_reason(last("Greedy AI (B1) + Greedy AI (B2) resign"), ["1"], {}) == "resignation"
+    assert pt.end_reason(last("Greedy (B1) + Greedy (B2) resign"), ["1"], {}) == "resignation"
     assert pt.end_reason(last("Day limit (30): most properties"), ["1"], {}) == "Day limit (30): most properties"
     assert pt.end_reason(last("Day limit (30): a draw"), [], {}) == "day limit"
     assert pt.end_reason(last(None), ["1"], {}) == "all units destroyed"
@@ -1026,4 +1026,34 @@ def test_the_ported_bots_are_refused_on_a_map_with_ghost_units(tmp_path):
         assert (await p.create(U, "1.1.1.1", {"map": "7", "games": 2, "bots": ["jakeman", "greedy"]}))[1] == (
             400, "JakeMan doesn't play maps with ghost units on a Base, Airport or Port.")
         assert (await p.create(U, "1.1.1.1", {"map": "7", "games": 2, "bots": ["flakbot", "greedy"]}))[1] is None
+    asyncio.run(go())
+
+
+def test_two_flakbots_by_name_with_their_builds_private(tmp_path):
+    async def go():
+        p, t = make(tmp_path)
+        ask = {"map": "7", "games": 2, "bots": ["flakbot", "flakbot-13"]}
+        await p.claim("offline", rules=pt.ALL_RULES, bots=[b for b in OPEN if b != "learned"])
+        assert (await p.create(U, "1.1.1.1", ask))[1] == (503, "FlakBot 13 isn't available right now. Try again later.")
+        await p.claim("offline", rules=pt.ALL_RULES, bots=OPEN)
+        assert [(b["id"], b["label"], b.get("default", False)) for b in pt.house_bots(plays=OPEN)][:2] == [("flakbot", "FlakBot 53", True), ("flakbot-13", "FlakBot 13", False)]
+        assert (await p.create(U, "1.1.1.1", {**ask, "fog": True}))[1] == (400, "FlakBot 13 doesn't play fog. Turn fog off or pick another bot.")
+        rec, err = await p.create(U, "1.1.1.1", ask)
+        assert err is None and rec["feature"]["state"] == "off"
+        j = await p.claim("offline", rules=pt.ALL_RULES, bots=OPEN)
+        assert [(x["id"], x["label"]) for x in j["lineup"]] == [("search", "FlakBot 53"), ("learned", "FlakBot 13")]
+        await p.claim("offline", rules=pt.ALL_RULES, bots=OPEN)
+        old, new = pt.builds_in("search:aaaaaaaaaaaa:2026-12-20,learned:bbbbbbbbbbbb:2026-12-24"), pt.builds_in("search:cccccccccccc:2026-12-25,learned:bbbbbbbbbbbb:2026-12-24,junk,other:abcdefab:2026-12-24")
+        assert set(new) == {"search", "learned"}
+        assert (await p.result(rec["id"], 0, game("1"), old))[0]
+        t[0] += 60
+        assert (await p.result(rec["id"], 1, game("1"), new))[0]
+        pub = p.public(p.get(rec["id"]))
+        # Two builds of FlakBot 53: only the newest one's game counts, and only dates are public.
+        assert pub["report"]["games"] == 1 and pub["report"]["other_build"] == 1 and pub["report"]["built"] == {"A": "2026-12-25", "B": "2026-12-24"}
+        assert "cccccccc" not in json.dumps(pub) and "learned" not in json.dumps(pub) and p.get(rec["id"])["slots"][1]["builds"]["search"][0] == "cccccccccccc"
+        assert [x["id"] for x in pub["lineup"]] == ["flakbot", "flakbot-13"]
+        assert p.rerun_body(U, {"rerun": rec["id"]})[0]["bots"] == ["flakbot", "flakbot-13"]
+        # A record from before the names still says FlakBot.
+        assert pt.spec_public({"house": "flakbot", "variant": "search"})["label"] == "FlakBot"
     asyncio.run(go())
