@@ -33,7 +33,9 @@ worker quiet for 15 minutes, or an older one, takes them off the form, and a req
 The open bots' options and sizes come from test games (2026-12-24, libaw's referee) in fog, High Funds,
 changed bans and Lab units on maps up to the tool's 40 a side and 1,000 tiles. With the Arena's compute for a
 decision, Counterpoint and Commander Wars Normal ran out on maps of 950 tiles and up, so the playtest worker
-gives them ten times that (a playtest has no clock). None scouts in fog.
+gives them ten times that (a playtest has no clock). None scouts in fog. JakeMan, Counterpoint and Commander
+Wars Normal are refused on maps with ghost units on a Base, Airport or Port (a predeployed unit of a country
+nobody plays): they bring libaw's engine from before it knew those tiles build nothing, and pick wrong actions.
 
 "Options" are the playtest rules a bot may be asked to play (`needs()`: `funds` = High Funds,
 `fog`, `units` = changed bans or Lab units, `teams` = more than two armies, `ffa` = more than two sides); a lineup must fit both bots' options and, for an outside

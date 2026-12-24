@@ -1009,3 +1009,21 @@ def test_a_resigned_or_timed_out_game_says_so():
     assert pt.end_reason(last("Day limit (30): most properties"), ["1"], {}) == "Day limit (30): most properties"
     assert pt.end_reason(last("Day limit (30): a draw"), [], {}) == "day limit"
     assert pt.end_reason(last(None), ["1"], {}) == "all units destroyed"
+
+
+def test_the_ported_bots_are_refused_on_a_map_with_ghost_units(tmp_path):
+    async def go():
+        p, t = make(tmp_path)
+        p.kinds = {**p.kinds, 4: "Base"}
+        ghost = {"Unit X": 1, "Unit Y": 0, "Unit HP": 10, "Country Code": "wn"}
+        m = {**MAP, "Predeployed Units": [ghost]}
+        assert pt.ghosts(m, CHECK["armies"], p.kinds) and not pt.ghosts(MAP, CHECK["armies"], p.kinds)
+        assert not pt.ghosts({**MAP, "Predeployed Units": [{**ghost, "Country Code": "os"}]}, CHECK["armies"], p.kinds)
+        async def fetch(mid):
+            return m
+        p.fetch_map = fetch
+        await p.claim("offline", rules=pt.ALL_RULES, bots=OPEN)
+        assert (await p.create(U, "1.1.1.1", {"map": "7", "games": 2, "bots": ["jakeman", "greedy"]}))[1] == (
+            400, "JakeMan doesn't play maps with ghost units on a Base, Airport or Port.")
+        assert (await p.create(U, "1.1.1.1", {"map": "7", "games": 2, "bots": ["flakbot", "greedy"]}))[1] is None
+    asyncio.run(go())

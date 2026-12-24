@@ -246,6 +246,7 @@ function bigGames(me) {
 }
 
 // ---------- the bots: A and B (B the same as A unless picked) ----------
+let MAP_GHOSTS = false;   // it has a predeployed unit of a country nobody plays on a production tile
 let MAP_SIZE = null;   // [width, height] of the map entered, once looked up
 // FlakBot and the open bots the worker plays now (GET /playtest/api/me "bots", each with its rules, credit
 // and pace); a relay from before the choice sends none.
@@ -305,6 +306,7 @@ async function bots(me) {
     if (o ? !r.funds.includes(funds) : !r.funds && funds !== 1000) return o ? `funds ${r.funds.map(num).join('/')} only` : 'standard funds only';
     if (h && !r.units && unitsChanged()) return 'default units only';
     if (o && r.cos && !ROWS.slice(0, ARMIES).map((x) => x.co.value).every((c) => r.cos.includes(c))) return 'other COs';
+    if (MAP_GHOSTS && r.ghosts === false) return 'no maps with ghost units on a Base, Airport or Port';
     const [side, area] = ARMIES > 2 && r.team_max_side ? [r.team_max_side, r.team_max_area] : [r.max_side, r.max_area];
     if (MAP_SIZE && side && (Math.max(...MAP_SIZE) > side || MAP_SIZE[0] * MAP_SIZE[1] > area)) return `maps up to ${side} a side and ${num(area)} tiles`;
     return '';
@@ -408,6 +410,7 @@ function units(me) {
     if (m !== last) return;
     // The lookup is advice: when it's unavailable (signed out, relay down) the form still submits.
     mapFacts(ok ? d : status === 401 ? null : { error: d.error || 'Couldn’t look up this map; the request checks it again.' });
+    MAP_GHOSTS = ok && !!d.ghosts;
     MAP_SIZE = ok && d.width ? [d.width, d.height] : null;
     document.dispatchEvent(new Event('playtest-map'));
     $('labs').hidden = !(ok && d.lab);

@@ -160,6 +160,8 @@ FFA = "ffa"   # and free for all: a bot's rule only (the worker's "teams" covers
 # GAME_MINUTES; the others on the bot VM's worker, 2 at once).
 FLAKBOT = "flakbot"
 DEFAULT_BOT = FLAKBOT
+# ghosts False: not on a map with ghost units (below): the ported bots bring libaw's engine from before it knew
+# them, count builds there as legal, and so name the wrong action. True again once they are rebuilt.
 # team_minutes: a game of four players on 400 tiles, on the bot VM (the form scales it by armies and tiles).
 HOUSE_BOTS = {
     "search": {"team_minutes": 30, "label": "Search AI", "rules": (*ALL_RULES, FFA), "minutes": None, "lanes": None,
@@ -171,13 +173,13 @@ HOUSE_BOTS = {
     "greedy": {"team_minutes": 1, "label": "Greedy AI", "rules": (*ALL_RULES, FFA), "minutes": int(os.environ.get("PLAYTEST_GREEDY_MINUTES", "5")), "lanes": 2,
                "open": True, "author": "hevol-awbw", "link": "https://github.com/collinjackson/awbw-sim-greedy", "license": "MIT", "version": "v2-teams",
                "note": "Plays the best-scoring action one step ahead."},
-    "jakeman": {"team_minutes": 2, "label": "JakeMan", "rules": (*ALL_RULES, FFA), "minutes": 1, "lanes": 2,
+    "jakeman": {"ghosts": False, "team_minutes": 2, "label": "JakeMan", "rules": (*ALL_RULES, FFA), "minutes": 1, "lanes": 2,
                 "open": True, "author": "ThislsAUsername (DefendPeace), ported by collinjackson", "link": "https://github.com/collinjackson/defendpeace-rs",
                 "license": "MIT", "version": "v1", "note": "Heuristics, no search. Never builds indirects, transports or ships."},
-    "commanderwars-normal": {"team_minutes": 2, "label": "Commander Wars Normal", "rules": (*ALL_RULES, FFA), "minutes": 1, "lanes": 2,
+    "commanderwars-normal": {"ghosts": False, "team_minutes": 2, "label": "Commander Wars Normal", "rules": (*ALL_RULES, FFA), "minutes": 1, "lanes": 2,
                              "open": True, "author": "Robosturm (Commander Wars), ported by collinjackson", "link": "https://github.com/collinjackson/commanderwars-rs",
                              "license": "LGPL-3.0", "version": "v1", "note": "Commander Wars' Normal AI with its standard production."},
-    "commanderwars-counterpoint": {"team_minutes": 3, "label": "Counterpoint", "rules": (*ALL_RULES, FFA), "minutes": 1, "lanes": 2,
+    "commanderwars-counterpoint": {"ghosts": False, "team_minutes": 3, "label": "Counterpoint", "rules": (*ALL_RULES, FFA), "minutes": 1, "lanes": 2,
                                    "open": True, "author": "Robosturm and TheMasterCreed (Commander Wars), ported by collinjackson",
                                    "link": "https://github.com/collinjackson/commanderwars-rs", "license": "LGPL-3.0", "version": "v2",
                                    "note": "Commander Wars' Normal AI with TheMasterCreed's production planner."},
@@ -658,7 +660,17 @@ def suggest_teams(m, armies, terrain):
     return ["1" if v == best[1][0] else "2" for v in best[1]] if best else alternate
 
 
-def house_refusal(variant, rules, size=None, players=2, sides=2):
+def ghosts(m, armies, kinds):
+    """Whether the map has a ghost unit on a production tile: a predeployed unit of a country nobody plays,
+    gone when the game starts, after which nothing can be built there (libaw's State::haunted)."""
+    codes, grid = {a["code"] for a in armies}, m.get("Terrain Map") or []
+    def kind(x, y):
+        return kinds.get(grid[x][y]) if 0 <= x < len(grid) and 0 <= y < len(grid[x]) else None
+    return any(u.get("Country Code") not in codes and kind(int(u["Unit X"]), int(u["Unit Y"])) in ("Base", "Airport", "Port")
+               for u in m.get("Predeployed Units") or [])
+
+
+def house_refusal(variant, rules, size=None, players=2, sides=2, ghost=False):
     """Why this in-house or open bot can't play these rules or this map size (a sentence), or None."""
     hb = HOUSE_BOTS[variant]
     nm, can = hb["label"], hb["rules"]
@@ -672,6 +684,8 @@ def house_refusal(variant, rules, size=None, players=2, sides=2):
         return f"{nm} plays standard funds only."
     if (rules["banned"] != DEFAULT_BANS or rules["lab_units"]) and "units" not in can:
         return f"{nm} plays only the default units (no bans changed, no Lab units)."
+    if ghost and not hb.get("ghosts", True):
+        return f"{nm} doesn't play maps with ghost units on a Base, Airport or Port."
     side, area = bot_size(hb, players)
     if size and (max(size) > side or size[0] * size[1] > area):
         return f"{nm} plays maps up to {side} a side and {area:,} tiles; this one is {size[0]}x{size[1]}."
@@ -724,7 +738,7 @@ def house_bots(lanes=None, minutes=None, plays=()):
     open bots among `plays` (the variants the VM worker plays now), each with its credit and rules."""
     def one(v, **kw):
         b = HOUSE_BOTS[v]
-        return {**kw, "rules": {**{k: k in b["rules"] for k in (*ALL_RULES, FFA)}, "max_side": bot_size(b)[0], "max_area": bot_size(b)[1], "team_max_side": bot_size(b, 3)[0], "team_max_area": bot_size(b, 3)[1]},
+        return {**kw, "rules": {**{k: k in b["rules"] for k in (*ALL_RULES, FFA)}, "ghosts": b.get("ghosts", True), "max_side": bot_size(b)[0], "max_area": bot_size(b)[1], "team_max_side": bot_size(b, 3)[0], "team_max_area": bot_size(b, 3)[1]},
                 "game_minutes": b["minutes"] or minutes or GAME_MINUTES, "lanes": b["lanes"] or lanes or LANES, "team_minutes": b.get("team_minutes")}
     return [one(FLAKBOT_VARIANT, id=FLAKBOT, label=FLAKBOT_LABEL, note=flakbot_note(), default=True, awbw=FLAKBOT_AWBW)] + [
         one(v, id=v, label=HOUSE_BOTS[v]["label"], note=HOUSE_BOTS[v]["note"], **{k: HOUSE_BOTS[v][k] for k in OPEN_CREDIT})
@@ -1375,7 +1389,8 @@ class Playtests:
             feature_ok = False
         lab = unit_list(lab) if lab is not None and has_lab(m, self.kinds) else []   # only on a map with a Lab
         for h in houses:
-            why = house_refusal(h, {"funds": funds, "fog": fog, "banned": banned, "lab_units": lab}, (check["width"], check["height"]), players, len(set(teams or "12")))
+            why = house_refusal(h, {"funds": funds, "fog": fog, "banned": banned, "lab_units": lab}, (check["width"], check["height"]), players, len(set(teams or "12")),
+                                ghosts(m, check["armies"], self.kinds))
             if why:
                 return None, (400, why)
         entries = [self.bots.get(o) for o in outs]
@@ -1975,6 +1990,7 @@ def routes(app, pt, session, worker_token=None, signin_ready=lambda: False):
                       "height": max((len(c) for c in m.get("Terrain Map") or []), default=0),
                       "armies": [{"code": a.get("code"), "country": a.get("country")} for a in (check or {}).get("armies") or []],
                       **({"teams": suggest_teams(m, check["armies"], pt.terrain)} if check and len(check.get("armies") or []) > 2 else {}),
+                      **({"ghosts": True} if check and ghosts(m, check.get("armies") or [], pt.kinds) else {}),
                       "problem": policy(check, teams=pt.plays("teams"))})
 
     async def recent(r):
