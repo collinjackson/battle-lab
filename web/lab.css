@@ -672,6 +672,9 @@ html.bgstream .sx-cta { flex: none; margin-top: auto; }
 .sx.fit1 .sx-pic { width: 30px; height: 30px; margin-top: 1px; }
 .sx.fit1 .sx-st { text-align: right; } .sx.fit1 .sx-long { display: none; } .sx.fit1 .sx-short { display: inline; }
 .sx.fit1 .sx-seat .sx-pct { margin-left: 6px; }
+/* No odds on the seat (team games: they're on the team's line): the stats run to the card's right edge, under the
+   funds, so neither a long meter nor long funds cut them, and they line up from card to card. */
+.sx.fit1 .sx-seat:not(:has(.sx-pct)) .sx-st { grid-column: 3 / -1; }
 /* A power in use: its label replaces the (drained) stars, so the stats beside them keep their room. */
 .sx.fit1 .sx-meter:has(.plabel.on) .stars { display: none; }
 .sx.fit2 .sx-stand { padding-top: 5px; padding-bottom: 5px; } .sx.fit2 .sx-stand thead, .sx.fit2 .sx-stand .wk { display: none; } .sx.fit2 .sx-stand td { padding: 0; }
