@@ -23,18 +23,20 @@ worker quiet for 15 minutes, or an older one, takes them off the form, and a req
 
 | variant | label (operator runs) | options it plays | where it runs |
 |---|---|---|---|
-| `search` | Search AI | funds, fog, units | Cloud Run (`PLAYTEST_CLOUD_BOTS`, default `search`) or the bot VM's worker |
+| `search` | Search AI | funds, fog, units, teams, ffa | Cloud Run (`PLAYTEST_CLOUD_BOTS`, default `search`) or the bot VM's worker |
 | `learned` | Learned AI | funds | the bot VM's worker |
-| `greedy` | Greedy AI (by hevol-awbw, MIT) | funds, fog, units | the bot VM's worker |
-| `jakeman` | JakeMan (DefendPeace, MIT) | funds, fog, units | the bot VM's worker |
-| `commanderwars-normal` | Commander Wars Normal (LGPL-3.0) | funds, fog, units | the bot VM's worker |
-| `commanderwars-counterpoint` | Counterpoint (Commander Wars, LGPL-3.0) | funds, fog, units | the bot VM's worker |
+| `greedy` | Greedy AI (by hevol-awbw, MIT) | funds, fog, units, teams, ffa | the bot VM's worker |
+| `jakeman` | JakeMan (DefendPeace, MIT) | funds, fog, units, teams, ffa | the bot VM's worker |
+| `commanderwars-normal` | Commander Wars Normal (LGPL-3.0) | funds, fog, units, teams, ffa | the bot VM's worker |
+| `commanderwars-counterpoint` | Counterpoint (Commander Wars, LGPL-3.0) | funds, fog, units, teams, ffa | the bot VM's worker |
 
-The open bots' options and sizes come from test games (2026-12-24, libaw's referee): no failure in fog, High
-Funds, changed bans or Lab units on maps up to the tool's 40 a side and 1,000 tiles. None scouts in fog.
+The open bots' options and sizes come from test games (2026-12-24, libaw's referee) in fog, High Funds,
+changed bans and Lab units on maps up to the tool's 40 a side and 1,000 tiles. With the Arena's compute for a
+decision, Counterpoint and Commander Wars Normal ran out on maps of 950 tiles and up, so the playtest worker
+gives them ten times that (a playtest has no clock). None scouts in fog.
 
 "Options" are the playtest rules a bot may be asked to play (`needs()`: `funds` = High Funds,
-`fog`, `units` = changed bans or Lab units); a lineup must fit both bots' options and, for an outside
+`fog`, `units` = changed bans or Lab units, `teams` = more than two armies, `ffa` = more than two sides); a lineup must fit both bots' options and, for an outside
 bot, its registry rules (`refusal`). Each entry also has `game_minutes` and `lanes` for the form's
 estimate.
 
@@ -94,6 +96,26 @@ player 1 in odd-numbered games and B in even ones, and the header says so per pl
 "a_share": [lo, hi], "separates"}`: each bot's wins over both seats with a 95% Wilson interval, and
 whether A's share of the decided games leaves out 50%. Lists (`/recent`, `/mine`) carry `"lineup"`
 as two labels.
+
+## Maps of more than two armies
+
+A map of 3 to `PLAYTEST_MAX_ARMIES` (12) armies is played by two teams or as a free-for-all, on up to
+`PLAYTEST_TEAM_MAX_SIDE` (50) tiles a side and `PLAYTEST_TEAM_MAX_AREA` (2,500) in all.
+
+- **Sides.** `"teams"` in the request, the record, the job and the public record: each player's side in
+  turn order, `"1"`, `"2"`, ... (side 1 has the first player). None in the request: `suggest_teams`, two
+  equal halves of the map for an even number of armies, a free-for-all for an odd one (AWBW's map data says
+  nothing about teams). `GET /playtest/api/map` gives the same suggestion. `"cos"` has one CO a player.
+- **Bots.** With two sides, bot A plays every seat of side 1 in even slots and of side 2 in odd ones. With
+  more, one bot plays every seat. Registered bots play 1v1 only.
+- **Who plays them.** The VM's worker only, `TEAM_LANES` (1) game at a time so that 1v1 sets keep a lane,
+  never the stream or Cloud Run. A game may take hours: its claim lasts while its progress keeps coming, and
+  the worker keeps each game's actions (`PLAYTEST_STATE_DIR`), so a restarted worker goes on with it, and a
+  finished game waits for a relay that is restarting.
+- **Report.** `wins`, `seats` and `series` are by side; `bots` as in 1v1, `"as"` by side. `players`: each
+  player's average income and properties on days 5, 10, 15 and 20, the games it was knocked out in (`out`,
+  `out_day`) and first of all (`first_out`), and in a free-for-all its average place (`place`: the winner,
+  those left by properties, then the others, the last one gone first).
 
 ## How a playtest uses an outside bot
 

@@ -553,6 +553,18 @@ def test_two_outside_bots_play_each_other_and_juggermasters_games_are_never_trai
     run(go())
 
 
+def test_registered_bots_are_refused_on_team_maps(tmp_path):
+    async def go():
+        import test_playtest as tp
+        p, t, reg = setup(tmp_path)
+        p.map_check = lambda m: tp.FOUR
+        reg.upsert({**ENTRY, "name": "juggermaster", "label": "JuggerMaster", "mode": "connect"})
+        await p.claim("offline", rules=pt.ALL_RULES, bots=tp.OPEN)
+        assert (await p.create(USER, "1.1.1.1", {"map": "7", "games": 2, "bots": ["flakbot", "juggermaster"], "cos": "Andy"}))[1] == (
+            422, "JuggerMaster plays 1v1 only; this map has 4 players.")
+    run(go())
+
+
 def test_two_outside_bots_prices(tmp_path):
     assert pb.pricing([]) == (8, 1) and pb.pricing([{"free_games": 16, "credit_per_game": 0.5}]) == (16, 0.5)
     assert pb.pricing([{"free_games": 16, "credit_per_game": 0.5}, {"name": "x"}]) == (8, 1)

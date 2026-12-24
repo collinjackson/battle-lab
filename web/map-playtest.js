@@ -39,14 +39,10 @@ async function requestPage() {
   const { d: me } = await getJSON(`${API}/me`);
   document.querySelector('.caveat-text').textContent = me.caveat || "Bots don't play like humans: treat this as a first look at balance, not a verdict.";
   caveatBox(document.querySelector('.caveat'));
-  for (const name of ['co1', 'co2']) {
-    const s = document.querySelector(`select[name=${name}]`);
-    for (const c of [...(me.cos ?? ['Andy'])].sort(byName)) s.append(el('option', { value: c, textContent: c, selected: c === 'Andy' }));
-    // The CO's portrait beside its dropdown (AWBW's art, loaded at view time).
-    const img = document.querySelector(`img.co-face[data-for=${name}]`);
-    const face = () => { const c = s.value; img.alt = c; img.title = c; portrait(c).then((src) => { if (s.value !== c) return; if (src) img.src = src; else img.removeAttribute('src'); }); };
-    s.addEventListener('change', face); face();
-  }
+  COS = [...(me.cos ?? ['Andy'])].sort(byName);
+  TEAMS_OK = !!me.teams;
+  playerRows(2);
+  field('sides').addEventListener('change', sidesChanged);
   const back = encodeURIComponent('/maps/playtest');
   const fs = $('fs'), who = $('who'), note = $('formnote');
   if (q.get('signin') === 'failed') $('formerr').textContent = 'Twitch sign-in didn’t go through. Try again.';
@@ -82,7 +78,7 @@ async function requestPage() {
     const picked = seeds.get();
     $('formerr').textContent = ''; $('go').disabled = true; $('go').textContent = 'Checking the map…';
     const { ok, d } = await getJSON(`${API}/new`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ map: f.get('map'), cos: [f.get('co1'), f.get('co2')], games: Number(f.get('games')), visibility: f.get('visibility') || 'public',
+      body: JSON.stringify({ map: f.get('map'), cos: ROWS.slice(0, ARMIES).map((r) => r.co.value), ...(ARMIES > 2 ? { teams: sidesPicked() } : {}), games: Number(f.get('games')), visibility: f.get('visibility') || 'public',
         funds: Number(f.get('funds')), fog: f.get('fog') === 'on', banned: f.getAll('ban'), bots: pickedBots(),
         ...(picked ? { seeds: picked } : {}),
         ...($('labs').hidden ? {} : { lab_units: f.getAll('lab') }) }) });
@@ -90,6 +86,45 @@ async function requestPage() {
     $('formerr').textContent = d.error || 'Something went wrong. Try again.';
     canGo(); $('go').textContent = 'Start playtest';
   };
+}
+
+// ---------- the players: a CO each and, on a map of more than two armies, their sides ----------
+let KEEP_SPLIT = false;   // a rerun's own sides stay when its map is looked up
+let COS = ['Andy'], TEAMS_OK = false, ARMIES = 2, SPLIT = null;   // SPLIT: the relay's suggested sides, one per army
+const ROWS = [];   // a row a player, kept (its CO with it) when the map changes
+function playerRows(n) {
+  while (ROWS.length < n) {
+    const k = ROWS.length + 1;
+    const label = el('span', { className: 'p-label', textContent: `Player ${k}` });
+    const img = el('img', { className: 'co-face', alt: '', width: 48, height: 48 });
+    const co = el('select', { name: `co${k}` }, ...COS.map((c) => el('option', { value: c, textContent: c, selected: c === 'Andy' })));
+    co.setAttribute('aria-label', `Player ${k} CO`);
+    const team = el('select', { name: `team${k}` }, el('option', { value: '1', textContent: 'Team 1' }), el('option', { value: '2', textContent: 'Team 2' }));
+    team.setAttribute('aria-label', `Player ${k} team`);
+    // The CO's portrait beside its dropdown (AWBW's art, loaded at view time).
+    const face = () => { const c = co.value; img.alt = c; img.title = c; portrait(c).then((src) => { if (co.value !== c) return; if (src) img.src = src; else img.removeAttribute('src'); }); };
+    co.addEventListener('change', face); face();
+    ROWS.push({ box: el('div', { className: 'player' }, label, img, el('label', {}, co), el('label', { hidden: true }, team)), label, co, team });
+  }
+  ARMIES = n;
+  $('players').replaceChildren(...ROWS.slice(0, n).map((r) => r.box));
+}
+const ffa = () => ARMIES > 2 && field('sides').value === 'ffa';
+const sidesPicked = () => ROWS.slice(0, ARMIES).map((r, i) => (ffa() ? String(i + 1) : r.team.value));
+function sidesChanged() {
+  $('sides-row').hidden = ARMIES < 3;
+  ROWS.forEach((r) => { r.team.closest('label').hidden = ARMIES < 3 || ffa(); r.team.style.display = r.team.closest('label').hidden ? 'none' : ''; });
+}
+// The rows for the map entered: a suggested side each, which the requester may change.
+function setPlayers(armies, teams) {
+  const n = armies?.length || 2, key = JSON.stringify([n, teams]);
+  playerRows(n);
+  if (n > 2 && SPLIT !== key) {
+    SPLIT = key;
+    field('sides').value = new Set(teams).size > 2 ? 'ffa' : 'teams';
+    ROWS.slice(0, n).forEach((r, i) => { r.team.value = new Set(teams).size > 2 ? (i % 2 ? '2' : '1') : teams[i]; });
+  }
+  sidesChanged();
 }
 
 // Start is off while the map or a picked bot can't be played (each says why).
@@ -134,7 +169,8 @@ function prefill(p, seeds) {
   };
   const mapIn = document.querySelector('input[name=map]');
   if (p.map?.id) { mapIn.value = String(p.map.id); mapIn.dispatchEvent(new Event('input')); }
-  set('co1', p.cos?.[0]); set('co2', p.cos?.[1]);
+  if ((p.teams?.length ?? 0) > 2) { setPlayers(p.map.armies, p.teams); KEEP_SPLIT = true; }
+  (p.cos ?? []).forEach((c, i) => set(`co${i + 1}`, c));
   const ids = (p.lineup ?? []).map((b) => (b.kind === 'outside' ? b.name : b.id));
   if (ids.length === 2) pickBots(ids);
   const games = document.querySelector('select[name=games]');
@@ -153,6 +189,10 @@ function prefill(p, seeds) {
 // The expected duration once the set starts: the relay's lanes play games side by side, each about
 // game_minutes (me.game_minutes, me.lanes). "about 45 min", "about 1 h 20 min".
 const dur = (m) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`);
+const roundMin = (m) => (m < 10 ? Math.max(1, Math.ceil(m)) : Math.ceil(m / 5) * 5);
+// A bot's minutes for a game of the map entered: team_minutes is a 4-player, 400-tile game's; the time
+// grows with the armies and, a little less, with the tiles.
+const teamMinutes = (h) => h.team_minutes * (ARMIES / 4) * Math.max(0.5, (MAP_SIZE[0] * MAP_SIZE[1]) / 400);
 function eta(me) {
   const sel = document.querySelector('select[name=games]');
   const show = () => {
@@ -163,10 +203,14 @@ function eta(me) {
     const credits = me.credits && n > free ? `; ${num(me.credits)} credits in your balance` : '';
     const wait = n > free && me.budget && !me.budget.open ? `; this month's compute is used up, so it starts ${new Date(me.budget.resets * 1000).toLocaleDateString([], { month: 'short', day: 'numeric' })}` : '';
     // Only for big runs: the balance, and a wait when the month's compute is used up.
-    $('eta').textContent = credits || wait ? `${(credits + wait).replace(/^; /, '')}.`.replace(/^./, (c) => c.toUpperCase()) : '';
+    const text = [credits || wait ? `${(credits + wait).replace(/^; /, '')}.`.replace(/^./, (c) => c.toUpperCase()) : '',
+      // A map of more than two armies takes far longer, one game at a time.
+      ARMIES > 2 && MAP_SIZE && h?.team_minutes ? `About ${dur(roundMin(teamMinutes(h) * n))} for ${n} games once it starts.` : ''];
+    $('eta').textContent = text.filter(Boolean).join(' ');
   };
   sel.addEventListener('change', show);
   document.addEventListener('playtest-bot', show);
+  document.addEventListener('playtest-map', show);
   show();
 }
 
@@ -221,7 +265,7 @@ const field = (name) => document.querySelector(`select[name=${name}]`);
 const pickedBots = () => {
   // A bot with styles (Commander Wars AI: Normal, Offensive, Very Easy): its Style select names the bot played.
   const one = (n) => { const st = field(`botstyle${n}`); return (st && !st.closest('label').hidden && st.value) || field(`bot${n}`)?.value; };
-  const a = one('') || 'flakbot', b = one('2') || SAME;
+  const a = one('') || 'flakbot', b = ffa() ? SAME : one('2') || SAME;   // a free-for-all: one bot in every seat
   return [a, b === SAME ? a : b];
 };
 let pickBots = () => {};   // set by bots(): puts two bots in the selects (a rerun's)
@@ -253,13 +297,16 @@ async function bots(me) {
     const o = list.find((b) => b.name === id), h = HOUSE.find((b) => b.id === id), r = (o || h)?.rules;
     if (!o && !h) return 'not available right now';
     if (o?.up === false) return 'offline';
+    if (ARMIES > 2 && !r.teams) return '1v1 only';
+    if (ffa() && !r.ffa) return 'teams only';
     // The selects themselves: a signed-out form is disabled, and FormData skips disabled fields.
     const fog = !!form.querySelector('[name=fog]')?.checked, funds = Number(field('funds')?.value || 1000);
     if (fog && !r.fog) return 'no fog';
     if (o ? !r.funds.includes(funds) : !r.funds && funds !== 1000) return o ? `funds ${r.funds.map(num).join('/')} only` : 'standard funds only';
     if (h && !r.units && unitsChanged()) return 'default units only';
-    if (o && r.cos && ![field('co1').value, field('co2').value].every((c) => r.cos.includes(c))) return 'other COs';
-    if (MAP_SIZE && r.max_side && (Math.max(...MAP_SIZE) > r.max_side || MAP_SIZE[0] * MAP_SIZE[1] > r.max_area)) return `maps up to ${r.max_side} a side and ${num(r.max_area)} tiles`;
+    if (o && r.cos && !ROWS.slice(0, ARMIES).map((x) => x.co.value).every((c) => r.cos.includes(c))) return 'other COs';
+    const [side, area] = ARMIES > 2 && r.team_max_side ? [r.team_max_side, r.team_max_area] : [r.max_side, r.max_area];
+    if (MAP_SIZE && side && (Math.max(...MAP_SIZE) > side || MAP_SIZE[0] * MAP_SIZE[1] > area)) return `maps up to ${side} a side and ${num(area)} tiles`;
     return '';
   };
   const houseDef = (HOUSE.find((b) => b.default) ?? HOUSE[0]).id;
@@ -308,13 +355,18 @@ async function bots(me) {
       n.replaceChildren(...t); n.hidden = !t.length;
     });
     const ab = pickedBots();
-    $('swap-note').hidden = ab[0] === ab[1];
+    sels[1].closest('.bot-row').hidden = ffa();
+    sels[0].closest('label').firstChild.textContent = ffa() ? 'Bot' : 'Bot A';
+    $('swap-note').hidden = ab[0] === ab[1] && !ffa();
+    $('swap-note').textContent = ffa() ? 'One bot plays every player in a free-for-all.'
+      : ARMIES > 2 ? 'Bot A plays team 1 in odd games, bot B in even games.' : 'Bot A is player 1 in odd games, bot B in even games.';
     const bad = [...new Set(ab)].map((id) => [id, why(id)]).filter(([, w]) => w).map(([id, w]) => `${labelOf(id)} can’t play this: ${w}.`);
     const opt = sels[1].selectedOptions[0];
-    if (!bad.length && opt?.disabled) bad.push(`${opt.textContent}.`);
+    if (ARMIES > 2 && new Set(sidesPicked()).size < 2) bad.push('Put at least one player on each team.');
+    if (!bad.length && !ffa() && opt?.disabled) bad.push(`${opt.textContent}.`);
     $('bot-err').textContent = bad.join(' '); $('bot-err').hidden = !bad.length;
     canGo('bots', bad.length);
-    if (form.dataset.botsShown !== String(ab)) { form.dataset.botsShown = String(ab); document.dispatchEvent(new Event('playtest-bot')); }
+    if (form.dataset.botsShown !== String([ab, ARMIES])) { form.dataset.botsShown = String([ab, ARMIES]); document.dispatchEvent(new Event('playtest-bot')); }
   };
   sels.forEach((s, i) => s.addEventListener('change', () => { touched[i] = true; }));
   pickBots = ([a, b]) => {
@@ -370,13 +422,14 @@ const MAP_ID = /(?:maps_id=|^)(\d{1,7})(?:\D|$)/;
 // take the map's countries in seat order. d: GET /playtest/api/map's answer, { error }, or null to clear.
 function mapFacts(d) {
   const box = $('map-facts');
-  const armies = d && !d.error && !d.problem && d.armies?.length === 2 ? d.armies : null;
+  const armies = d && !d.error && !d.problem && d.armies?.length >= 2 ? d.armies : null;
+  if (armies && !(KEEP_SPLIT && ARMIES === armies.length)) setPlayers(armies, d.teams);
+  KEEP_SPLIT = false;
   document.querySelectorAll('form.req .player .p-label').forEach((lab, i) => {
     const p = { map: { armies: armies || [] } };
-    lab.replaceChildren(...(armies ? [seatBadge(p, i), armies[i].country] : [`Player ${i + 1}`]));
+    lab.replaceChildren(...(armies?.[i] ? [seatBadge(p, i), armies[i].country] : [`Player ${i + 1}`]));
     lab.title = `Player ${i + 1}`;
   });
-  if (armies) seatColors({ map: { armies } });
   canGo('map', d?.problem);
   box.classList.toggle('bad', !!(d?.problem || d?.error));
   box.hidden = !d;
@@ -392,7 +445,7 @@ const unitsText = (r) => [
 // The win model's lead in a game being played ("Grey Sky 64%"), from the worker's live upload.
 const oddsText = (o, names) => {
   if (!o) return '';
-  const k = ['1', '2'].filter((x) => o[x] != null).sort((a, b) => o[b] - o[a])[0];
+  const k = Object.keys(o).filter((x) => names[Number(x) - 1]).sort((a, b) => o[b] - o[a])[0];
   return k ? ` · ${names[Number(k) - 1]} ${Math.round(o[k] * 100)}% (win model)` : '';
 };
 
@@ -430,14 +483,22 @@ const seatName = (p, i) => p.map?.armies?.[i]?.country || `Seat ${i + 1}`;
 const ARMY = { os: '#e8582c', bm: '#3a73e0', ge: '#38a84a', yc: '#d9b21c', bh: '#7a5aa6', rf: '#c02f32', gs: '#7f8996', bd: '#a5794a',
   ab: '#f09a3a', js: '#5fbf7a', ci: '#3f93c6', pc: '#e06fb2', tg: '#33b9ad', pl: '#8d52d6', ar: '#9cc93a', wn: '#e4e6ee', aa: '#4b9be6' };
 function seatColors(p) {
-  for (const i of [0, 1]) { const c = ARMY[p.map?.armies?.[i]?.code]; if (c) document.documentElement.style.setProperty(`--seat${i + 1}`, c); }
+  for (const k of sidesOf(p)) { const c = ARMY[p.map?.armies?.[membersOf(p, k)[0]]?.code]; if (c) document.documentElement.style.setProperty(`--seat${k}`, c); }
 }
+// The sides: teams (p.teams: each player's, in turn order), or one player each. Winners, colors and series are by side.
+const teamsOf = (p) => p.teams ?? ['1', '2'];
+const sidesOf = (p) => [...new Set(teamsOf(p))];
+const membersOf = (p, k) => teamsOf(p).flatMap((t, i) => (t === k ? [i] : []));
+const teamGame = (p) => teamsOf(p).length > sidesOf(p).length;
+const sideName = (p, k) => (teamGame(p) ? `Team ${k}` : seatName(p, membersOf(p, k)[0]));
+const sideBadge = (p, k) => el('span', { className: 'side-inf' }, ...membersOf(p, k).map((i) => seatBadge(p, i)));
 /** A seat's badge: its country's Infantry (AWBW's image, loaded from AWBW when shown), else a color dot. */
 function seatBadge(p, i) {
   const code = p.map?.armies?.[i]?.code, name = seatName(p, i);
-  if (!code) return el('i', { className: 'seat-dot', title: name, style: `background:var(--seat${i + 1})` });
+  const dot = () => el('i', { className: 'seat-dot', title: name, style: `background:${ARMY[code] ?? `var(--seat${i + 1}, #888)`}` });
+  if (!code) return dot();
   const img = el('img', { className: 'seat-inf', src: `https://awbw.amarriner.com/terrain/aw2/${code}infantry.gif`, alt: name, title: name, width: 24, height: 24 });
-  img.onerror = () => img.replaceWith(el('i', { className: 'seat-dot', title: name, style: `background:var(--seat${i + 1})` }));
+  img.onerror = () => img.replaceWith(dot());
   return img;
 }
 
@@ -508,15 +569,15 @@ function lineChart(title, days, lines, fmt, legend, note) {
 const DASH = ['', '6 4', '2 3', '10 3 2 3', '1 5', '8 6', '4 2 1 2', '12 4'];
 const tenth = (v) => (Math.round(v * 10) / 10).toString();
 function charts(r, names) {
-  const sr = r.series, armies = [1, 2].map((seat) => ({ seat, text: names[seat - 1] }));
+  const sr = r.series, sides = names.map((_, i) => i + 1), armies = sides.map((seat) => ({ seat, text: names[seat - 1] }));
   if (sr.all_days == null) {
-    const two = (k) => [1, 2].map((seat) => ({ vals: sr[k][String(seat)], seat, label: names[seat - 1] }));
+    const two = (k) => sides.map((seat) => ({ vals: sr[k][String(seat)], seat, label: names[seat - 1] }));
     return [lineChart('Income (average)', sr.days, two('income'), num, armies), lineChart('Properties (average)', sr.days, two('properties'), tenth, armies)];
   }
   if (sr.games?.length) {
     const days = Array.from({ length: sr.all_days }, (_, i) => i + 1), many = sr.games.length > 1;
     const legend = [...armies, ...(many ? sr.games.map((g, k) => ({ dash: DASH[k % DASH.length], text: `Game ${g.n + 1}` })) : [])];
-    const per = (k) => sr.games.flatMap((g, gi) => (g[k] ? [1, 2].map((seat) => {
+    const per = (k) => sr.games.flatMap((g, gi) => (g[k] ? sides.map((seat) => {
       const at = new Map(g.days.map((d, i) => [d, g[k][String(seat)][i]]));
       return { vals: days.map((d) => at.get(d) ?? null), seat, dash: DASH[gi % DASH.length], ended: g.days.at(-1),
                label: many ? `${names[seat - 1]}, game ${g.n + 1}` : names[seat - 1] };
@@ -529,7 +590,7 @@ function charts(r, names) {
   // A big set: averages, only over the days every game was still being played.
   const short = sr.days.length < sr.all_days;
   const note = short ? `Days 1–${sr.days.at(-1)} only: the shortest game ended on day ${sr.days.at(-1)}.` : '';
-  const two = (k) => [1, 2].map((seat) => ({ vals: sr[k][String(seat)], seat, label: names[seat - 1] }));
+  const two = (k) => sides.map((seat) => ({ vals: sr[k][String(seat)], seat, label: names[seat - 1] }));
   const out = [lineChart(`Properties (average of ${r.games} games)`, sr.days, two('properties'), tenth, armies, note)];
   if (sr.army) out.push(lineChart(`Army value (average of ${r.games} games)`, sr.days, two('army'), num, armies, note));
   return out;
@@ -627,7 +688,7 @@ function stat(k, v, s) { return el('div', { className: 'stat' }, el('div', { cla
 // interval, then the seats' totals: a map that favors a side shows in the columns, a stronger bot in the rows.
 function botsCard(p, r, names, partial) {
   const b = r.bots, of = (x) => (x.games ? `${x.wins} of ${x.games}` : '–');
-  const tb = el('table', { className: 't bots' }, el('tr', {}, el('th', { textContent: 'Wins' }), el('th', { textContent: 'Total' }), ...[0, 1].map((i) => el('th', {}, seatBadge(p, i), ` ${names[i]}`)),
+  const tb = el('table', { className: 't bots' }, el('tr', {}, el('th', { textContent: 'Wins' }), el('th', { textContent: 'Total' }), ...[0, 1].map((i) => el('th', {}, sideBadge(p, String(i + 1)), ` ${names[i]}`)),
     el('th', { textContent: 'Win rate (95% interval)' })));
   const n = { 1: 0, 2: 0 };
   for (const k of ['A', 'B']) {
@@ -644,12 +705,29 @@ function botsCard(p, r, names, partial) {
     tb, el('p', { className: 'note', textContent: [verdict, b.draws ? `${b.draws} drawn.` : '', p.caveat].filter(Boolean).join(' ') }));
 }
 
+// A map of more than two armies, player by player: average income and properties early on, how often it
+// was knocked out and first of all, and in a free-for-all its average place.
+function playersCard(p, r, partial) {
+  const places = r.players.some((x) => x.place != null), days = r.players[0].days.map((d, i) => [d, i]).filter(([, i]) => r.players.some((x) => x.income[i] != null));
+  const tb = el('table', { className: 't by-player' }, el('tr', {}, ...['Player', ...(places ? ['Average place'] : []), 'Knocked out', 'Out first', ...days.map(([d]) => `Day ${d} income`)].map((h) => el('th', { textContent: h }))));
+  const order = teamGame(p) ? sidesOf(p).flatMap((k) => membersOf(p, k)) : r.players.map((_, i) => i);
+  for (const i of order) {
+    const x = r.players[i];
+    tb.append(el('tr', {}, el('td', {}, seatBadge(p, i), ` ${seatName(p, i)}`, teamGame(p) ? el('span', { className: 's', textContent: `Team ${x.team}` }) : null),
+      ...(places ? [el('td', { textContent: x.place ?? '–' })] : []),
+      el('td', {}, `${x.out} of ${r.games}`, x.out_day ? el('span', { className: 's', textContent: `day ${x.out_day}${x.out > 1 ? ' on average' : ''}` }) : null), el('td', { textContent: `${x.first_out} of ${r.games}` }),
+      ...days.map(([, k]) => el('td', {}, x.income[k] == null ? '–' : num(x.income[k]), x.properties[k] == null ? null : el('span', { className: 's', textContent: `${x.properties[k]} properties` })))));
+  }
+  return el('div', { className: 'card', style: 'margin-top:12px' }, el('h3', { textContent: partial ? 'Players so far' : 'Players', style: 'margin:0 0 6px;font-size:1rem' }), tb);
+}
+
 // Big runs of one bot: each seat's win rate with its 95% interval, and whether the sample can tell the seats apart.
 function seatsCard(r, names, partial) {
   const s = r.seats;
   const tb = el('table', { className: 't' }, el('tr', {}, ...['Seat', 'Wins', 'Win rate', '95% interval'].map((h) => el('th', { textContent: h }))));
-  for (const [k, i] of [['1', 0], ['2', 1]]) tb.append(el('tr', {}, el('td', { textContent: names[i] }), el('td', { textContent: s[k].wins }), el('td', { textContent: pct(s[k].rate) }), el('td', { textContent: `${pct(s[k].lo)}–${pct(s[k].hi)}` })));
+  for (const [i, k] of names.map((_, j) => [j, String(j + 1)])) tb.append(el('tr', {}, el('td', { textContent: names[i] }), el('td', { textContent: s[k].wins }), el('td', { textContent: pct(s[k].rate) }), el('td', { textContent: `${pct(s[k].lo)}–${pct(s[k].hi)}` })));
   const verdict = !s.decided ? 'No game was decided, so the seats can’t be compared.'
+    : !s.first_share ? (s.separates ? 'The seats’ wins differ by more than chance explains.' : 'The sample can’t separate the seats.')
     : s.separates ? `${names[s.first_share[0] > 0.5 ? 0 : 1]} wins more often than chance explains: of ${s.decided} decided games, the first seat's share is ${pct(s.first_share[0])}–${pct(s.first_share[1])} (95%).`
     : `The sample can’t separate the seats: of ${s.decided} decided games, the first seat's share is ${pct(s.first_share[0])}–${pct(s.first_share[1])} (95%), which includes 50%.`;
   return el('div', { className: 'card', style: 'margin-top:12px' }, el('h3', { textContent: partial ? 'Seats so far' : 'Seats', style: 'margin:0 0 6px;font-size:1rem' }),
@@ -680,22 +758,25 @@ function gameList(n, odd) {
 function playersHead(p) {
   const l = p.lineup?.length === 2 ? p.lineup : null;
   if (!l || !p.cos) return null;
-  const mirror = l[0].label === l[1].label;
+  const mirror = l[0].label === l[1].label, team = teamGame(p);
+  const bots = (k) => (mirror ? [botLink(l[0])]
+    : [botLink(l[k === '1' ? 0 : 1]), ` (${gameList(p.games, true)}) · `, botLink(l[k === '1' ? 1 : 0]), ` (${gameList(p.games, false)})`]);
   const row = (i) => {
     const co = p.cos[i], img = el('img', { className: 'co-face', alt: co, title: co, width: 48, height: 48 });
     portrait(co).then((src) => { if (src) img.src = src; });
-    const bot = mirror ? [botLink(l[0])]
-      : [botLink(l[i]), ` (${gameList(p.games, true)}) · `, botLink(l[1 - i]), ` (${gameList(p.games, false)})`];
     return el('div', { className: 'player' }, el('span', { className: 'p-label', title: `Player ${i + 1}` }, seatBadge(p, i), p.map?.armies?.[i]?.country || `Player ${i + 1}`), img,
-      el('span', { className: 'p-co', textContent: co }), el('span', { className: 'p-bot' }, ...bot));
+      el('span', { className: 'p-co', textContent: co }), el('span', { className: 'p-bot' }, ...(team ? [] : bots(teamsOf(p)[i]))));
   };
-  return el('div', { className: 'players-head' }, row(0), row(1));
+  // Teams: each one's heading says which bot plays it, over its players.
+  return el('div', { className: 'players-head' }, ...(team
+    ? sidesOf(p).flatMap((k) => [el('div', { className: 'p-team' }, `Team ${k} · `, el('span', { className: 'p-bot' }, ...bots(k))), ...membersOf(p, k).map(row)])
+    : teamsOf(p).map((_, i) => row(i))));
 }
 
 function render(p) {
   const out = $('result');
   out.hidden = false;
-  const names = [seatName(p, 0), seatName(p, 1)];
+  const names = sidesOf(p).map((k) => sideName(p, k));   // by side: 1, 2, ...
   seatColors(p);
   document.title = `${p.map?.name ?? 'Map'} playtest · Battle Lab`;
   const head = el('div', {},
@@ -735,16 +816,17 @@ function render(p) {
   const partial = p.status === 'running' || p.status === 'queued';
   const row = el('div', { className: partial && r ? 'stats provisional-box' : 'stats' }, statusStat);
   if (r) {
-    const w1 = r.wins['1'], w2 = r.wins['2'], dr = r.wins.draw, b = r.bots;
+    const dr = r.wins.draw, b = r.bots;
     row.append(
       // Two different bots: their wins, not the seats' (those are in the bots' table).
       b ? stat(partial ? 'Wins so far' : 'Wins', `${b.A.wins}–${b.B.wins}`, `${b.A.label} – ${b.B.label}${dr ? `, ${dr} drawn` : ''}`) : el('div', { className: 'stat' }, el('div', { className: 'k', textContent: partial ? 'Wins so far' : 'Wins' }),
-        el('div', { className: 'v wins' }, el('span', {}, seatBadge(p, 0), `${w1}`), el('span', { className: 'sep', textContent: '–' }), el('span', {}, seatBadge(p, 1), `${w2}`)),
+        el('div', { className: 'v wins' }, ...sidesOf(p).flatMap((k, i) => [i ? el('span', { className: 'sep', textContent: '–' }) : null, el('span', {}, sideBadge(p, k), `${r.wins[k]}`)]).filter(Boolean)),
         dr ? el('div', { className: 's', textContent: `${dr} drawn` }) : null),
       stat('Average ending day', String(r.avg_day), `days: ${r.days.join(', ')}`));
   }
   parts.push(row, ...extra);
   if (r?.bots) parts.push(botsCard(p, r, names, partial));
+  if (r?.players) parts.push(playersCard(p, r, partial));
   if (r?.seats && !r.bots && (p.games > 8 || r.games > 8)) parts.push(seatsCard(r, names, partial));
   let gamesAt = parts.length;   // the Games card goes right under the headline numbers
   if (r) {
@@ -762,7 +844,7 @@ function render(p) {
     // The reason only when it adds something (a day limit, say), not "X wins" or a bot's seat name.
     // "Day limit (30): most properties" reads "day 30 limit, most properties"; "…: a draw" just "day 30 limit".
     const tidy = (r) => r.replace(/^Day limit \((\d+)\):?\s*/i, (_, d) => `day ${d} limit, `).replace(/,?\s*(a )?draw$/i, '').replace(/,\s*$/, '');
-    const why = s.reason && !/\bwins$|\((A|B)\)|resigns$/i.test(s.reason) ? ` · ${tidy(s.reason)}` : '';
+    const why = s.reason && !/\bwins$|\([AB]\)|\bresigns?$/i.test(s.reason) ? ` · ${tidy(s.reason)}` : '';
     const res = s.state === 'done' ? (s.winner ? `${names[Number(s.winner) - 1]}${by(String(s.winner))} wins${why}` : `Draw${why}`)
       : s.state === 'claimed' ? (s.by === 'stream' ? 'Playing live in the Arena' : `Playing${oddsText(s.live_odds, names)}`) : s.state === 'fault' ? `${s.fault.text}: game stopped, not counted` : s.state === 'failed' ? 'Couldn’t be played' : s.state === 'cancelled' ? 'Cancelled' : 'Waiting';
     const replay = `/replay?game=${encodeURIComponent(`/playtest/api/p/${p.id}/game/${s.n}.json`)}&kind=arena`;

@@ -24,7 +24,7 @@
   form.req .row { display: flex; flex-wrap: wrap; gap: 12px; }
   form.req .row { align-items: flex-end; }
   form.req .bot-row { margin-top: 10px; }
-  form.req .bot-row label[hidden] { display: none; }
+  form.req .bot-row label[hidden], form.req .bot-row[hidden] { display: none; }
   form.req .bot-row select { width: 17em; max-width: 100%; }
   form.req .bot-row select[name^=botstyle] { width: auto; }
   form.req .bot-row .bot-note { flex: 1 1 14em; min-width: 0; }
@@ -41,6 +41,9 @@
   form.req .row .bot-note { margin: 0; align-self: flex-end; padding-bottom: 10px; }   /* beside the Bot select: its source and license */
   form.req .player { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
   form.req .player .p-label { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; min-width: 140px; padding-bottom: 10px; }
+  form.req #sides-row { width: max-content; margin-top: 12px; }
+  form.req #sides-row[hidden] { display: none; }
+  #players .player { margin-top: 8px; }
   form.req .map-facts { font-size: .85rem; margin-top: -4px; }
   form.req .map-facts.bad { color: var(--bad, #c0392b); font-weight: 600; margin-top: 6px; padding: 8px 12px; line-height: 1.45; border: 1px solid color-mix(in srgb, var(--bad, #c0392b) 45%, transparent); border-radius: 6px; background: color-mix(in srgb, var(--bad, #c0392b) 8%, transparent); }
   form.req .map-facts.bad > div { margin-top: 4px; }
@@ -55,6 +58,7 @@
   .players-head .co-face { width: 40px; height: 40px; image-rendering: pixelated; border-radius: 6px; background: var(--card2, rgba(127,127,127,.12)); }
   .players-head .co-face:not([src]) { visibility: hidden; }
   .players-head .p-co { font-weight: 600; min-width: 64px; }
+  .players-head .p-team { grid-column: 1 / -1; font-weight: 600; margin-top: 4px; }
   .players-head .p-bot { font-size: .8rem; opacity: .75; }
   form.req input, form.req select { font: inherit; padding: 7px 9px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg, transparent); color: inherit; min-height: 38px; }
   /* The map field as big as the Custom page's paste box (replay.html .paste input). */
@@ -120,6 +124,13 @@
   table.t th { font-size: .75rem; color: var(--muted); text-transform: uppercase; letter-spacing: .4px; }
   table.bots .seat-inf { width: 16px; height: 16px; vertical-align: -3px; }
   table.bots tr.sum td { color: var(--muted); }
+  table.by-player .seat-inf { width: 20px; height: 20px; vertical-align: -4px; }
+  table.by-player td .s { display: block; font-size: .75rem; color: var(--muted); white-space: nowrap; }
+  table.by-player td:first-child { white-space: nowrap; }
+  .stat .v.wins { flex-wrap: wrap; }
+  .side-inf { display: inline-flex; align-items: center; }
+  .side-inf .seat-inf + .seat-inf { margin-left: -6px; }
+  @media (max-width: 560px) { table.by-player th, table.by-player td { padding-left: 4px; padding-right: 4px; } }
   @media (max-width: 560px) { table.bots th, table.bots td { white-space: normal; padding-left: 4px; padding-right: 4px; } table.bots tr > :nth-child(5) { display: none; } }
   details summary { cursor: pointer; font-size: .85rem; color: var(--muted); }
   :root { --seat1: #d0612a; --seat2: #2e6bd1; }
@@ -167,16 +178,8 @@
         <fieldset id="fs">
           <label>AWBW map link or number<input name="map" required placeholder="https://awbw.amarriner.com/prevmaps.php?maps_id=12345" autocomplete="off"></label>
           <div id="map-facts" class="map-facts muted" aria-live="polite" hidden></div>
-          <div class="player" style="margin-top:10px">
-            <span class="p-label">Player 1</span>
-            <img class="co-face" data-for="co1" alt="" width="48" height="48">
-            <label><select name="co1" aria-label="Player 1 CO"></select></label>
-          </div>
-          <div class="player" style="margin-top:8px">
-            <span class="p-label">Player 2</span>
-            <img class="co-face" data-for="co2" alt="" width="48" height="48">
-            <label><select name="co2" aria-label="Player 2 CO"></select></label>
-          </div>
+          <label id="sides-row" hidden>Sides<select name="sides"><option value="teams">Two teams</option><option value="ffa">Free-for-all</option></select></label>
+          <div id="players"></div>
           <div class="row" style="margin-top:10px">
             <label>Games<select name="games"><option value="2">2</option><option value="4" selected>4</option><option value="6">6</option><option value="8">8</option></select></label>
             <label>Funds per property<select name="funds"><option value="1000" selected>1,000 (standard)</option><option value="1500">1,500 (medium)</option><option value="2000">2,000 (high)</option></select></label>

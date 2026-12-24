@@ -872,3 +872,140 @@ def test_a_failing_bot_ends_its_game_and_is_never_charged_to_the_map(tmp_path):
         assert pub["status"] == "failed" and pub["report"] is None
         assert [s["fault"]["text"] for s in pub["slots"]] == ["JakeMan ran out of compute on day 2", "JakeMan crashed on day 2"]
     asyncio.run(go())
+
+
+# ---------- more than two armies ----------
+
+FOUR = {**CHECK, "armies": CHECK["armies"] + [{"code": "ge", "country": "Green Earth", "hq": 1}, {"code": "yc", "country": "Yellow Comet", "hq": 1}]}
+THREE = {**FOUR, "armies": FOUR["armies"][:3]}
+
+
+def team_make(tmp_path, check=FOUR):
+    p, t = make(tmp_path)
+    p.map_check = lambda m: check if m["Name"] == "Lab Map" else CHECK   # map 9
+    return p, t
+
+
+def team_game(winners, out=None, days=2, n=4):
+    """A storyboard of an n-player game: player k owns k properties; `out` {player: day} are gone from that day."""
+    turns = []
+    for d in range(1, days + 1):
+        for cur in range(1, n + 1):
+            gone = {k for k, x in (out or {}).items() if x <= d}
+            turns.append({"day": d, "start": {"day": d, "current": cur, "funds_per_property": 1000,
+                                              "players": [{"id": k, "team": "x", "eliminated": k in gone} for k in range(1, n + 1)],
+                                              "buildings": [[x, k, {"owner": k, "terrain": 4}] for k in range(1, n + 1) if k not in gone for x in range(k)]}})
+    turns[-1]["over"] = {"winners": [str(w) for w in winners], "message": None}
+    return gzip.compress(json.dumps({"format": "libaw-game", "turns": turns, "meta": {}}).encode())
+
+
+def test_teams_are_split_by_where_the_armies_are():
+    terrain = {"1": {"name": "Plain"}, **{str(i): {"name": f"{c} HQ", "building": "HQ"} for i, c in ((2, "Orange Star"), (3, "Blue Moon"), (4, "Green Earth"), (5, "Yellow Comet"))}}
+    def grid(at):   # {(x, y): terrain id} on a 10x6 map
+        return {"Terrain Map": [[at.get((x, y), 1) for y in range(6)] for x in range(10)]}
+    # Two on the left, two on the right, whatever their turn order.
+    assert pt.suggest_teams(grid({(0, 0): 2, (9, 0): 3, (0, 5): 4, (9, 5): 5}), FOUR["armies"], terrain) == ["1", "2", "1", "2"]
+    assert pt.suggest_teams(grid({(0, 0): 2, (0, 5): 3, (9, 0): 4, (9, 5): 5}), FOUR["armies"], terrain) == ["1", "1", "2", "2"]
+    assert pt.suggest_teams(grid({(0, 0): 2, (9, 0): 3, (0, 5): 4}), THREE["armies"], terrain) == ["1", "2", "3"]   # odd: free for all
+    assert pt.suggest_teams(grid({}), FOUR["armies"], terrain) == ["1", "2", "1", "2"]   # nowhere to be found: alternating
+    assert pt.teams_in([2, 1, "1", 2], 4) == ["1", "2", "2", "1"]   # the first player's side is side 1
+    assert pt.teams_in([4, 2, 1, 2], 4) == ["1", "2", "3", "2"]
+    for bad in ([1, 1, 1, 1], [1, 2], [1, 2, 5, 1], [0, 1, 1, 1], "1221", [1, 2, True, 2], None):
+        assert pt.teams_in(bad, 4) is None
+
+
+def test_a_team_playtest_from_request_to_report(tmp_path):
+    async def go():
+        p, t = team_make(tmp_path)
+        ask = {"map": "9", "games": 2, "bots": ["flakbot", "jakeman"], "teams": [1, 2, 2, 1], "cos": ["Andy", "Sami", "Andy", "Sami"]}
+        # An older worker plays no such games: 2-player maps only.
+        await p.claim("offline", rules=["funds", "fog", "units"], bots=OPEN)
+        assert (await p.create(U, "1.1.1.1", ask))[1] == (422, "This map has 4 players; playtests take 2-player maps only for now.")
+        await p.claim("offline", rules=pt.ALL_RULES, bots=OPEN)
+        assert (await p.create(U, "1.1.1.1", {**ask, "teams": [1, 1, 1, 1]}))[1][0] == 400
+        assert (await p.create(U, "1.1.1.1", {**ask, "teams": [1, 2, 3, 4]}))[1] == (400, "With more than two sides, one bot plays them all.")
+        assert (await p.create(U, "1.1.1.1", {**ask, "cos": ["Andy", "Sami"]}))[1] == (400, "Pick a CO for each of the map's 4 players.")
+        rec, err = await p.create(U, "1.1.1.1", ask)
+        assert err is None and rec["teams"] == ["1", "2", "2", "1"] and rec["feature"]["state"] == "off" and rec["featurable"] is False
+        # The VM worker's only, one such game at a time.
+        p.backend = "cloudrun"
+        assert await p.claim("cloudrun", rules=pt.ALL_RULES, bots=pt.CLOUD_BOTS) is None and await p.claim("stream", game=1, rules=pt.ALL_RULES) is None
+        j = await p.claim("offline", rules=pt.ALL_RULES, bots=OPEN)
+        assert j["teams"] == ["1", "2", "2", "1"] and j["cos"] == ask["cos"] and j["swap"] is False
+        assert await p.claim("offline", rules=pt.ALL_RULES, bots=OPEN) is None
+        one, _ = await p.create(U, "1.1.1.1", {"map": "7", "games": 2, "bots": ["jakeman", "greedy"]})
+        assert (await p.claim("offline", rules=pt.ALL_RULES, bots=OPEN))["id"] == one["id"]   # a 1v1 set isn't held up
+        # FlakBot (A) is team 1 in game 0, team 2 in game 1 and wins both; Blue Moon (player 2) falls first in game 0.
+        assert (await p.result(rec["id"], 0, team_game([1, 4], {2: 2})))[0]
+        assert (await p.claim("offline", rules=pt.ALL_RULES, bots=OPEN))["swap"] is True
+        assert (await p.result(rec["id"], 1, team_game([2, 3])))[0]
+        pub = p.public(p.get(rec["id"])); r = pub["report"]
+        assert pub["teams"] == ["1", "2", "2", "1"] and r["wins"] == {"1": 1, "2": 1, "draw": 0}
+        assert r["bots"]["A"]["wins"] == 2 and r["bots"]["A"]["as"] == {"1": {"wins": 1, "games": 1}, "2": {"wins": 1, "games": 1}}
+        assert r["series"]["properties"] == {"1": [5, 5], "2": [5, 4]}   # players 1 and 4; 2 and 3 (2 gone in one game)
+        two = r["players"][1]
+        assert (two["player"], two["team"], two["out"], two["first_out"], two["out_day"]) == (2, "2", 1, 1, 2)
+        assert [x["first_out"] for x in r["players"]] == [0, 1, 0, 0] and "place" not in two
+        # A rerun keeps the teams.
+        again, err = await p.create(U, "1.1.1.1", {"rerun": rec["id"]})
+        assert err is None and again["teams"] == rec["teams"] and again["cos"] == rec["cos"]
+    asyncio.run(go())
+
+
+def test_a_free_for_all_reports_every_seat_and_its_finishing_order(tmp_path):
+    async def go():
+        p, t = team_make(tmp_path, THREE)
+        await p.claim("offline", rules=pt.ALL_RULES, bots=OPEN)
+        rec, err = await p.create(U, "1.1.1.1", {"map": "9", "games": 2, "bots": ["jakeman", "jakeman"]})
+        assert err is None and rec["teams"] == ["1", "2", "3"] and rec["cos"] == ["Andy"] * 3
+        await p.claim("offline", rules=pt.ALL_RULES, bots=OPEN)
+        assert (await p.result(rec["id"], 0, team_game([1], {3: 1, 2: 2}, n=3)))[0]     # 3 goes first, then 2
+        await p.claim("offline", rules=pt.ALL_RULES, bots=OPEN)
+        assert (await p.result(rec["id"], 1, team_game([2], n=3)))[0]                   # the day limit: 2 wins, 3 owns more than 1
+        r = p.public(p.get(rec["id"]))["report"]
+        assert r["wins"] == {"1": 1, "2": 1, "3": 0, "draw": 0} and "bots" not in r
+        assert [x["place"] for x in r["players"]] == [2.0, 1.5, 2.5]
+        assert set(r["series"]["properties"]) == {"1", "2", "3"} and r["seats"]["3"]["wins"] == 0
+        assert r["seats"]["separates"] is False and "first_share" not in r["seats"]
+    asyncio.run(go())
+
+
+def test_many_sides_separate_when_one_wins_far_more_than_its_share():
+    assert pt.seats_of({"1": 18, "2": 1, "3": 1, "draw": 0}, 20)["separates"] is True
+    assert pt.seats_of({"1": 3, "2": 2, "3": 3, "draw": 0}, 8)["separates"] is False
+
+
+def test_a_team_games_failing_bot_is_named_by_its_seat(tmp_path):
+    async def go():
+        p, t = team_make(tmp_path)
+        await p.claim("offline", rules=pt.ALL_RULES, bots=OPEN)
+        rec, _ = await p.create(U, "1.1.1.1", {"map": "9", "games": 2, "bots": ["flakbot", "jakeman"], "teams": [1, 2, 2, 1]})
+        await p.claim("offline", rules=pt.ALL_RULES, bots=OPEN)
+        assert not (await p.result(rec["id"], 0, failed_game("5")))[0]
+        assert (await p.result(rec["id"], 0, failed_game("3")))[0]
+        assert "JakeMan" in p.public(rec)["slots"][0]["fault"]["text"]
+    asyncio.run(go())
+
+
+def test_a_long_games_claim_lasts_while_its_progress_comes(tmp_path):
+    async def go():
+        p, t = team_make(tmp_path)
+        rec, _ = await p.create({"id": "operator", "login": "operator"}, None, {"map": "9", "games": 2, "bots": ["jakeman", "jakeman"]})
+        await p.claim("offline", rules=pt.ALL_RULES, bots=OPEN)
+        for _ in range(4):
+            t[0] += pt.CLAIM_TTL["offline"] - 60
+            assert (await p.progress(rec["id"], 0, team_game([], days=1)))[0]
+            await p.claim("offline", rules=pt.ALL_RULES, bots=OPEN)
+            assert rec["slots"][0]["state"] == "claimed" and rec["slots"][1]["state"] == "pending"
+        t[0] += pt.CLAIM_TTL["offline"] + 60
+        assert (await p.claim("offline", rules=pt.ALL_RULES, bots=OPEN))["n"] == 0   # gone quiet: back in the queue
+    asyncio.run(go())
+
+
+def test_a_resigned_or_timed_out_game_says_so():
+    last = lambda msg: {"start": {}, "steps": [], "over": {"winners": ["1"], "message": msg}}
+    assert pt.end_reason(last("JakeMan (1) resigns"), ["1"], {}) == "resignation"
+    assert pt.end_reason(last("Greedy AI (B1) + Greedy AI (B2) resign"), ["1"], {}) == "resignation"
+    assert pt.end_reason(last("Day limit (30): most properties"), ["1"], {}) == "Day limit (30): most properties"
+    assert pt.end_reason(last("Day limit (30): a draw"), [], {}) == "day limit"
+    assert pt.end_reason(last(None), ["1"], {}) == "all units destroyed"
