@@ -30,6 +30,7 @@
   GET  /plan          Plan this turn (web/plan.html): a turn of an AWBW game from the Spectate page, in libaw's planner
   GET  /campaign      the Campaign page (web/campaign.html): libaw's practice page, the engine in the page
                       (/practice, and /custom?practice=1, redirect here with the query kept)
+  POST /recaps/backfill  lists a finished Arena game the recaps missed, from its kept turns (EXHIBITION_TOKEN)
   POST /exhibition/ingest  an external game feed pushed to the relay (EXHIBITION_TOKEN): the same
                       events as EXHIBITION_FEED's, one JSON object per line, with
                       "Authorization: Bearer <EXHIBITION_TOKEN>". For a feed source with no public
@@ -482,6 +483,8 @@ class Hub:
         self.replays = replays.Replays(store, BIN)
         self.previews = previews.Previews(store, self.replays, LIBAW_WEB)
         self.recaps.make_replay = self.make_replay
+        self.recaps.make_arena_replay = self.replays.make_arena
+        self.recaps.arena_boards = lambda g: [b for _, b in sorted(self._ex_turns_read(g).items())]
         self.recaps.on_new = lambda e: self.send(json.dumps({"type": "recap", "recap": e}))
         self.clients = set()
         self.walker = None
@@ -1665,6 +1668,27 @@ async def exhibition_json(r):
     return json_resp({**hub.exhibition, "age": hub.exhibition_age()})
 
 
+async def recaps_backfill(r):
+    """Lists a finished Arena game the recaps missed, from its turns kept in the store (server/recaps.py):
+    {"game": N, "label"?: "Playtest", "finished"?: ISO time, "short"?: false for its replay only}.
+    The Arena feed's bearer token; 404 without EXHIBITION_TOKEN."""
+    if not EXHIBITION_TOKEN:
+        raise web.HTTPNotFound()
+    if not hmac.compare_digest(r.headers.get("Authorization", "").encode(), f"Bearer {EXHIBITION_TOKEN}".encode()):
+        return web.json_response({"ok": False, "error": "unauthorized"}, status=401)
+    try:
+        d = await r.json()
+        game = int(d["game"])
+        finished = d.get("finished")
+        if finished is not None and recaps.parse_time(finished) is None:
+            raise ValueError("finished")
+    except Exception:
+        return web.json_response({"ok": False, "error": "game (a number) is needed; finished is an ISO time"}, status=400)
+    queued = r.app["hub"].recaps.enqueue("arena", game, at=time.time() - recaps.WAIT, label=str(d.get("label") or "")[:40] or None,
+                                         finished=finished, short=d.get("short") is not False)
+    return json_resp({"ok": True, "queued": queued})
+
+
 async def exhibition_ingest(r):
     """A pushed external game feed: one event per line, bearer token. 404 without EXHIBITION_TOKEN."""
     if not EXHIBITION_TOKEN:
@@ -1945,6 +1969,7 @@ def make_app(store=None, background=True):
     app.router.add_get("/exhibition-reels.json", exhibition_reels_json)
     app.router.add_get("/exhibition-reel.json", exhibition_reel_json)
     app.router.add_post("/exhibition/ingest", exhibition_ingest)
+    app.router.add_post("/recaps/backfill", recaps_backfill)
     app.router.add_get("/arena-season/{season}/{name:.+}", arena_season)
     # The Arena Market (server/market.py): play-money bets on the Arena game, Battleground's API under /market.
     # MARKET_BOOK=0: the plain market maker, no order book (docs/market-orderbook.md); on by default.

@@ -7,14 +7,8 @@ import { initBoardBar } from './boardbar.js';
 import { showCredit } from './map-credit.js';
 import { params as streamParams, fogSafe } from './stream-rotation.js';
 import { meterHtml } from './seat-card.js';
-// A game's sides for its title: "1 vs 1", "2 vs 2"; past 4 sides, teams and the free-for-all players
-// counted ("team of 4 vs 12 free-for-all", "16-player free-for-all").
-export const sidesLabel = (v) => {
-  if (v.length <= 4) return v.join(' vs ');
-  const solo = v.filter((n) => n === 1).length, teams = v.filter((n) => n > 1);
-  if (!teams.length) return `${solo}-player free-for-all`;
-  return [...teams.map((n) => `team of ${n}`), ...(solo ? [`${solo} free-for-all`] : [])].join(' vs ');
-};
+import { sidesLabel } from './recap-text.js';
+export { sidesLabel };
 export const RELAY = (window.BATTLE_LAB_RELAY || '').replace(/\/$/, '');   // the relay (Cloud Run); '' = this server
 const $ = (id) => document.getElementById(id);
 // What a page adds: hooks.players(players, stats) draws the seat panel itself.

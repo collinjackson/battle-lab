@@ -8,10 +8,12 @@ relay's own copies of the game's AWBW turns. Nothing extra is asked of AWBW.
   storyboard, gzipped, at replays/battleground-GAME.json.gz, served as /replay.json?id=...
 - Turns the relay never saw are skipped: the turn after them says how many are missing ("gap"),
   and the viewer notes it there.
+- An Arena game's replay (replays/arena-GAME.json.gz) is made when the game ends from the boards the
+  relay kept, without what the viewer has no use for (personas, engines, commentary).
 - Fog games: the relay never fetches them (spectators can't see their units), so they get no
   replay; a game storyboard of one would say "fog" and the page would offer only the players' views.
 """
-import gzip, json, re, subprocess, tempfile
+import gzip, io, json, re, subprocess, tempfile
 from pathlib import Path
 
 
@@ -36,6 +38,9 @@ def with_gaps(sbs, indices):
         prev = i
         out.append(sb)
     return out
+
+
+ARENA_DROP = ("exhibition", "pick", "captions", "speakers", "card", "threat_hq", "live", "prematch")
 
 
 class Replays:
@@ -137,6 +142,29 @@ class Replays:
         log(f"{rid}: {len(doc['turns'])} turns, {len(data) // 1024} KB" + (f", {doc['missing']} turns missing" if doc.get("missing") else ""))
         return rid
 
+    def make_arena(self, game, boards):
+        """Stores an Arena game's replay from its boards (one a turn, in order); its id, or None. The
+        game is over, so a fog game's board is shown whole. Blocking. Written turn by turn: a 16-seat
+        game's 400 turns are over 20 MB of JSON."""
+        boards = [b for b in boards or [] if isinstance(b, dict) and isinstance(b.get("turn"), int) and b.get("start")]
+        if len(boards) < 2:
+            return None
+        out, prev = io.BytesIO(), None
+        with gzip.GzipFile(fileobj=out, mode="wb", mtime=0) as z:
+            z.write(b'{"format":"libaw-game","game":%d,"turns":[' % int(game))
+            for b in boards:
+                sb = {k: v for k, v in b.items() if k not in ARENA_DROP}
+                sb["start"] = {**b["start"], "fog": False}
+                if prev is not None and b["turn"] - prev > 1:
+                    sb["gap"] = b["turn"] - prev - 1
+                z.write((b"," if prev is not None else b"") + json.dumps(sb, separators=(",", ":")).encode())
+                prev = b["turn"]
+            z.write(b"]}")
+        rid = f"arena-{int(game)}"
+        self.store.write_bytes(f"replays/{rid}.json.gz", out.getvalue())
+        log(f"{rid}: {len(boards)} turns, {out.tell() // 1024} KB")
+        return rid
+
     def _cache(self, rid, data):
         self.cache.pop(rid, None)
         self.cache[rid] = data
@@ -145,7 +173,7 @@ class Replays:
 
     def read(self, rid):
         """A stored replay's gzipped bytes, or None. Blocking."""
-        if not re.fullmatch(r"battleground-\d+", rid or ""):
+        if not re.fullmatch(r"(battleground|arena)-\d{1,12}", rid or ""):
             return None
         if rid in self.cache:
             return self.cache[rid]

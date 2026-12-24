@@ -15,6 +15,8 @@ css.textContent = `
 #recaps .rc-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; margin-top: 4px; }
 #recaps .rc { min-width: 0; }
 #recaps .rc video { display: block; width: 100%; aspect-ratio: 9 / 16; background: #10141c; border-radius: 8px; object-fit: cover; }
+#recaps .rc a.pic { display: block; aspect-ratio: 9 / 16; background: #10141c; border-radius: 8px; overflow: hidden; }
+#recaps .rc a.pic img { display: block; width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; }
 #recaps .rc b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; margin-top: 6px; font-size: 13px; line-height: 1.3; overflow-wrap: anywhere; }
 #recaps .rc small { display: block; color: var(--muted); font-size: 12px; line-height: 1.35; }
 #recaps .rc .res { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; color: var(--ink); font-weight: 600; }
@@ -61,6 +63,15 @@ const mapSpan = (name, id, credit) => {
 };
 function el(tag, props = {}, ...kids) { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(Boolean)); return e; }
 
+// A game listed without a Short (still being made, or it couldn't be): its map, linking to the replay.
+function noShort(r) {
+  const a = el('a', { className: 'pic', href: r.replay ? replayHref(r) : '#', target: '_blank', rel: 'noopener', title: 'Watch the replay' });
+  const im = el('img', { src: `${RELAY}/recap-preview/${r.id}.png`, loading: 'lazy', alt: `Map${r.map ? ` of ${r.map}` : ''} at the start of the game` });
+  im.onerror = () => im.remove();
+  a.append(im);
+  return a;
+}
+
 function render() {
   const list = $('rc-list'), rows = (doc?.recaps ?? []).filter((r) => !kind || r.kind === kind);
   list.replaceChildren();
@@ -68,9 +79,9 @@ function render() {
   const waiting = (doc?.pending ?? []).filter((p) => !kind || p.kind === kind).length;
   $('rc-empty').textContent = doc ? (waiting ? `A recap is being made (${waiting} waiting). Check back in a few minutes.` : 'No recaps yet: the first comes when the next game ends.') : 'Loading…';
   for (const r of rows) {
-    const v = el('video', { controls: true, preload: 'none', playsInline: true, poster: r.poster ?? '', src: r.url });
-    v.setAttribute('playsinline', '');
-    v.addEventListener('play', () => {
+    const v = r.url ? el('video', { controls: true, preload: 'none', playsInline: true, poster: r.poster ?? '', src: r.url }) : noShort(r);
+    if (r.url) v.setAttribute('playsinline', '');
+    if (r.url) v.addEventListener('play', () => {
       if (played.has(r.id)) return;
       played.add(r.id);
       fetch(`${RELAY}/recap-play.json?id=${encodeURIComponent(r.id)}`, { method: 'POST', keepalive: true, credentials: 'omit' }).catch(() => {});

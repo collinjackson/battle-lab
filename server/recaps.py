@@ -6,9 +6,16 @@ under a minute) and keeps a small index the page lists, newest first, with each 
   what's missing, once). A game that isn't over on AWBW yet is tried again later.
 - Arena: every bot game the exhibition feed ends, with the boards the relay saw (fog games too:
   the game is over).
-- Replays: an Arena recap's "replay" is the recap service's game storyboard (a URL); a Battleground
-  recap's is the relay's own (server/replays.py, "/replay.json?id=..." on the relay), made with its
-  Short, and for listed recaps without one when the relay starts, where it kept the game's turns.
+- Replays: an Arena game is listed as soon as the relay has made its replay from the boards it kept
+  ("/replay.json?id=arena-GAME", server/replays.py), before its Short is asked for: a Short that
+  fails, or takes long, costs only the video ("url" is missing and the page shows the replay alone).
+  Once the Short is made, the recap service's game storyboard (a URL) takes its place. A Battleground
+  recap's replay is the relay's own too, made with its Short, and for listed recaps without one when
+  the relay starts, where it kept the game's turns.
+- A test game's boards may name what its recap is labeled (exhibition.recap_label, "Playtest"); one
+  that should have none says exhibition.no_recap.
+- Backfill: an Arena game missed at the time, from the turns kept in the store (POST /recaps/backfill,
+  app.py). The running relay owns recaps.json, so never edit the stored file: it would be overwritten.
 
 One Short at a time, in order. The index (recaps.json), the plays (recap-plays.json) and the
 queue (recaps-queue.json) live in the relay's store, so a restart neither loses nor repeats one.
@@ -93,7 +100,37 @@ def playtest_of(boards):
         t = ((b or {}).get("exhibition") or {}).get("playtest") if isinstance(b, dict) else None
         if isinstance(t, dict) and t.get("id"):
             return {"label": str(t.get("label") or "Map playtest"), "id": str(t["id"])}
+        label = ((b or {}).get("exhibition") or {}).get("recap_label") if isinstance(b, dict) else None
+        if isinstance(label, str) and label.strip():   # an Arena test game: labeled, with no playtest page
+            return {"label": label.strip()[:40], "id": None}
     return None
+
+
+def and_list(names):
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+
+
+def arena_entry(game, boards, finished=None, label=None):
+    """An Arena game's index entry from its boards (one a turn, in order), without a Short: players in
+    seat order, map, days, result. None unless its last board says the game is over."""
+    boards = [b for b in boards or [] if isinstance(b, dict)]
+    last = max(boards, key=lambda b: b.get("turn") or 0, default={})
+    over = last.get("over")
+    if not isinstance(over, dict):
+        return None
+    names, countries = last.get("names") or {}, last.get("countries") or {}
+    name = lambda pid: str(names.get(str(pid)) or f"Player {pid}")
+    seats = sorted((last.get("start") or {}).get("players") or [], key=lambda p: p.get("order") or 0)
+    won = [name(w) for w in over.get("winners") or []]
+    return {"id": f"arena-{int(game)}", "kind": "arena", "game": int(game),
+            "players": with_brains([{"name": name(p["id"]), "co": p.get("co"), "country": countries.get(str(p["id"])),
+                                     "team": p.get("team")} for p in seats], brains(boards)),
+            "map": (last.get("exhibition") or {}).get("map"), "days": last.get("day"),
+            "result": f"{and_list(won)} win{'s' if len(won) == 1 else ''}." if won else "Draw.",
+            "reason": over.get("message"), "link": None,
+            "finished": finished or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            **({"map_credit": map_credit(boards)} if map_credit(boards) else {}),
+            **({"playtest": {"label": label, "id": None} if label else playtest_of(boards)} if label or playtest_of(boards) else {})}
 
 
 def with_brains(players, found):
@@ -137,12 +174,14 @@ class Recaps:
                 "pending": [{"id": j["id"], "kind": j["kind"], "game": j["game"]} for j in self.queue]}
 
     # Games that ended --------------------------------------------------------------------------
-    def enqueue(self, kind, game, payload=None, at=None):
-        """Asks for game's Short (once: not if it's in the index or the queue already)."""
+    def enqueue(self, kind, game, payload=None, at=None, **job):
+        """Asks for game's Short (once: not if it's in the index or the queue already; a backfill may
+        ask again for a listed game with no Short). job: "label" (the recap's playtest label),
+        "finished" (when it ended, if not now), "short": False (list its replay, make no Short)."""
         jid = f"{kind}-{game}"
-        if any(r["id"] == jid for r in self.index) or any(j["id"] == jid for j in self.queue):
+        if any(r["id"] == jid and (r.get("url") or not job) for r in self.index) or any(j["id"] == jid for j in self.queue):
             return False
-        self.queue.append({"id": jid, "kind": kind, "game": int(game), "tries": 0, "due": (at or self.clock()) + WAIT})
+        self.queue.append({"id": jid, "kind": kind, "game": int(game), "tries": 0, "due": (at or self.clock()) + WAIT, **job})
         if payload is not None:
             self.payloads[jid] = payload
         self._save("recaps-queue.json", self.queue)
@@ -179,6 +218,35 @@ class Recaps:
 
     # The worker ---------------------------------------------------------------------------------
     make_replay = None   # fn(game) -> replay id or None (blocking): a Battleground game's replay
+    make_arena_replay = None   # fn(game, boards) -> replay id or None (blocking): an Arena game's
+    arena_boards = None        # fn(game) -> an Arena game's kept boards (blocking), when a job has none in memory
+
+    async def list_entry(self, entry):
+        """Puts entry in the index (in place of the game's earlier one), saves it and tells the pages."""
+        self.index = [r for r in self.index if r["id"] != entry["id"]] + [entry]
+        self.index.sort(key=lambda r: r.get("finished") or "", reverse=True)
+        del self.index[KEPT:]
+        await asyncio.get_running_loop().run_in_executor(None, self._save, "recaps.json", self.index)
+        if self.on_new:
+            await self.on_new(entry)
+
+    async def list_replay(self, job, boards):
+        """Lists an Arena game with its replay, before (and whatever comes of) its Short. The entry, or None."""
+        listed = next((r for r in self.index if r["id"] == job["id"]), None)
+        if listed or not self.make_arena_replay:
+            return listed
+        try:
+            entry = arena_entry(job["game"], boards, job.get("finished"), job.get("label"))
+            rid = entry and await asyncio.get_running_loop().run_in_executor(None, self.make_arena_replay, job["game"], boards)
+        except Exception as e:
+            log(job["id"], "no replay:", type(e).__name__, e)
+            return None
+        if not rid:
+            return None
+        entry["replay"] = f"/replay.json?id={rid}"
+        await self.list_entry(entry)
+        log(job["id"], "listed with its replay")
+        return entry
 
     async def replay_of(self, entry):
         """Gives a Battleground entry its replay ("replay": the relay's path) when the relay can make one."""
@@ -226,12 +294,20 @@ class Recaps:
         if NARRATOR:
             body["narrator"] = NARRATOR
         p = self.payloads.get(job["id"])
+        if p is None and job["kind"] == "arena" and self.arena_boards:   # a restart lost them, or a backfill
+            p = lambda: self.arena_boards(job["game"])
         try:
             extra = (await asyncio.get_running_loop().run_in_executor(None, p)) if callable(p) else p
         except Exception:
             extra = None
         if extra:
             body["turns" if job["kind"] == "battleground" else "boards"] = extra
+        listed = await self.list_replay(job, extra) if job["kind"] == "arena" and isinstance(extra, list) and extra else None
+        if job.get("short") is False:
+            self._drop(job)
+            if not listed:
+                log(job["id"], "not listed: no finished game in its kept turns")
+            return
         t0 = self.clock()
         try:
             res = await self.post(body)
@@ -249,17 +325,17 @@ class Recaps:
                 entry["map_credit"] = map_credit(extra)
             if job["kind"] == "arena" and isinstance(extra, list) and playtest_of(extra):
                 entry["playtest"] = playtest_of(extra)
+            if job.get("label"):
+                entry["playtest"] = {"label": job["label"], "id": None}
+            if listed:   # as it was listed: when it ended, and a replay whatever the service made
+                entry["finished"] = listed.get("finished") or entry["finished"]
+                entry["replay"] = entry["replay"] or listed.get("replay")
             if job["kind"] == "battleground":
                 entry["replay"] = None
                 await self.replay_of(entry)
-            self.index = [r for r in self.index if r["id"] != job["id"]] + [entry]
-            self.index.sort(key=lambda r: r.get("finished") or "", reverse=True)
-            del self.index[KEPT:]
             self._drop(job)
-            await asyncio.get_running_loop().run_in_executor(None, self._save, "recaps.json", self.index)
             log(job["id"], f"made in {self.clock() - t0:.0f} s:", res.get("url"), "usd", (res.get("usd") or {}).get("total"))
-            if self.on_new:
-                await self.on_new(entry)
+            await self.list_entry(entry)
             return
         after, most = TRIES.get(err, (600, 4))
         job["tries"] += 1

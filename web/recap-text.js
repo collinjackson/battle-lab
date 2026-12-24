@@ -14,6 +14,14 @@ export function brainsOf(ps) {
   for (const p of ps) n.set(p.brain, (n.get(p.brain) ?? 0) + 1);
   return [...n].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([b, c]) => `${c} ${b}`).join(', ');
 }
+// A game's sides for its title: "1 vs 1", "2 vs 2"; past 4 sides, teams and the free-for-all players
+// counted ("team of 4 vs 12 free-for-all", "16-player free-for-all").
+export const sidesLabel = (v) => {
+  if (v.length <= 4) return v.join(' vs ');
+  const solo = v.filter((n) => n === 1).length, teams = v.filter((n) => n > 1);
+  if (!teams.length) return `${solo}-player free-for-all`;
+  return [...teams.map((n) => `team of ${n}`), ...(solo ? [`${solo} free-for-all`] : [])].join(' vs ');
+};
 export const teamName = (t, i) => `Team ${t || String.fromCharCode(65 + i)}`;
 // A bot team named for its brain: "Search AI", "Greedy AI", or "Greedy AI + Search AI" for a mixed
 // team (most common first). Each team's name must differ from the others', else every team falls
@@ -73,6 +81,7 @@ export const isTeamGame = (r) => playing(r).length > 2 && teamsOf(playing(r)).le
 export function matchup(r) {
   const ps = playing(r), teams = teamsOf(ps);
   if (isTeamGame(r)) {
+    if (teams.length > 4) { const t = sidesLabel(teams.map((t) => ps.filter((p) => (p.team ?? '') === t).length)); return t[0].toUpperCase() + t.slice(1); }
     const named = brainTeamNames(ps, teams);
     if (named) return named.join(' vs ');
     const parts = teams.map((t, i) => { const mine = ps.filter((p) => (p.team ?? '') === t), b = brainsOf(mine); return b ? `${teamName(t, i)} (${b})` : null; });
@@ -84,6 +93,10 @@ export function matchup(r) {
 export function roster(r) {
   const ps = playing(r), teams = teamsOf(ps);
   const nm = nameOf(ps, teams);
+  if (teams.length > 4) {   // the free-for-all players on one line, not a team each
+    const n = (t) => ps.filter((p) => (p.team ?? '') === t).length, solo = teams.filter((t) => n(t) === 1);
+    return [...teams.map((t, i) => (n(t) > 1 ? `${nm(t, i)}: ${side(ps, t)}` : '')), solo.length ? `Free-for-all: ${solo.map((t) => side(ps, t)).join(', ')}` : ''].filter(Boolean).join('\n');
+  }
   return teams.length > 1 ? teams.map((t, i) => `${nm(t, i)}: ${side(ps, t)}`).join('\n') : ps.map((p) => `${p.name}${p.co ? ` (${p.co})` : ''}`).join(', ');
 }
 // "Team B wins · day limit, most properties" from "Towerbot, ... win. (Day limit (15): most properties)".

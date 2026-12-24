@@ -69,7 +69,13 @@ The optional path arrows and cursor follow
 - **Recaps** (beside Commentary, on both pages): a Short of each finished game, under a minute and
   vertical, newest first, for Battleground, the Arena or both. Each plays in place and links to the
   game's **Replay** (and a Battleground game to AWBW too). The hosted relay asks a recap service for each one when
-  a game ends (`server/recaps.py`, with `SHORTS_URL`); plays are counted without cookies.
+  a game ends (`server/recaps.py`, with `SHORTS_URL`); plays are counted without cookies. An Arena game is
+  listed with its replay first, so it stays listed (its map in place of the video) if the Short can't be made.
+  A test game's boards can label its recap (`exhibition.recap_label`) or ask for none (`exhibition.no_recap`).
+  `POST /recaps/backfill` (the Arena feed's token) lists an Arena game that was missed, from the turns the
+  relay kept: `{"game": N, "label": "Playtest", "finished": "2026-12-24T19:39:20Z", "short": false}`; all but
+  `game` are optional, and `short: false` makes no video. Never edit the stored `recaps.json`: the running
+  relay holds the list and writes over it.
 - **Replay** (`/replay?id=...`, from a recap): the whole finished game on the board, every turn.
   Drag the timeline to any action of any turn, step with ← and → (Shift for a turn), play it at up
   to 8×, and view it as any player. Beside the board: the game's card (source, map, size, the day

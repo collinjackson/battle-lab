@@ -155,9 +155,11 @@ fi
 gcloud builds submit $CTX --project $P --region $R --config $CTX/cloudbuild.yaml "${MACHINE[@]}" \
   --substitutions _IMAGE=$IMAGE,_REPLAY=$REPLAY,_CACHE=$REPO/$SVC-cache --quiet
 waitall   # the IAM bindings, before the revision needs them
+# 1 GiB: a 16-seat game's 400 boards, while its replay is made, took a test relay to 320 MB on their
+# own, and the live one already sat at 350 MB (2026-12-24).
 gcloud run deploy $SVC --project $P --region $R --image $IMAGE --service-account $SA \
   --allow-unauthenticated --min-instances 1 --max-instances 1 --no-cpu-throttling \
-  --cpu 1 --memory 512Mi --concurrency 250 --timeout 3600 \
+  --cpu 1 --memory 1Gi --concurrency 250 --timeout 3600 \
   --set-env-vars "${(j:,:)ENVS}" "${SECRETS[@]}" --quiet
 rm -rf $CTX
 # Old revisions keep their minimum instance after traffic moves on, and with CPU always on they

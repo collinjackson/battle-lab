@@ -90,6 +90,59 @@ def test_arena_players_get_their_brain_from_the_boards_seats():
 
 
 
+def atoll(over=True):
+    """A 3-seat game's boards, one a turn: a team of two and a free-for-all seat."""
+    ps = [{"id": 2, "order": 2, "team": "A", "co": "Andy"}, {"id": 1, "order": 1, "team": "A", "co": "Andy"}, {"id": 3, "order": 3, "team": "B", "co": "Max"}]
+    b = lambda t, **k: {"format": "libaw-storyboard", "game": 77, "turn": t, "day": t, "names": {"1": "Fixbot", "2": "Wrenchbot", "3": "Luckbot"},
+                        "countries": {"1": "os"}, "start": {"players": ps, "fog": True}, "steps": [{"type": "end"}], "captions": {"0": "x"},
+                        "exhibition": {"map": "Atoll", "recap_label": "Playtest", "seats": {"1": {"name": "Fixbot", "engine": "search AI", "persona": "p"}}}, **k}
+    return [b(1), b(2), b(4, **({"over": {"winners": ["1", "2"], "losers": ["3"], "message": "Day limit (30): most properties"}} if over else {}))]
+
+
+def test_an_arena_game_is_listed_with_its_replay_though_its_short_fails():
+    async def go(store, post, **job):
+        r = recaps.Recaps(store, clock=lambda: 1000.0, post=post)
+        r.make_arena_replay = replays.Replays(store).make_arena
+        r.arena_boards = lambda g: atoll()
+        told = []
+        async def on_new(e):
+            told.append(e.get("url"))
+        r.on_new = on_new
+        assert r.enqueue("arena", 77, **job)
+        while r.queue:
+            await r.one(r.queue[0])
+        return r, told
+
+    async def bad(body):
+        raise TimeoutError()
+    store = BytesMem()
+    r, told = asyncio.run(go(store, bad))
+    e, = r.doc()["recaps"]
+    assert e["replay"] == "/replay.json?id=arena-77" and not e.get("url") and told == [None]
+    assert e["playtest"] == {"label": "Playtest", "id": None} and e["map"] == "Atoll" and e["days"] == 4
+    assert e["result"] == "Fixbot and Wrenchbot win." and e["reason"] == "Day limit (30): most properties"
+    assert [(p["name"], p["team"], p.get("brain")) for p in e["players"]] == [("Fixbot", "A", "search AI"), ("Wrenchbot", "A", None), ("Luckbot", "B", None)]
+    doc = json.loads(gzip.decompress(replays.Replays(store).read("arena-77")))
+    assert [(t["turn"], t.get("gap")) for t in doc["turns"]] == [(1, None), (2, None), (4, 1)]
+    assert not doc["turns"][0]["start"]["fog"] and not {"exhibition", "captions"} & set(doc["turns"][0])
+    assert not r.enqueue("arena", 77) and r.enqueue("arena", 77, short=True)   # listed: only a backfill asks for its Short again
+
+    async def good(body):
+        assert len(body["boards"]) == 3
+        return {"url": "https://x/v.mp4", "kind": "arena", "game": 77, "finished": "2026-12-24T20:00:00Z", "players": [], "replay": "https://x/g.json"}
+    r, told = asyncio.run(go(BytesMem(), good, label="Playtest", finished="2026-12-24T12:00:00Z"))
+    e, = r.doc()["recaps"]
+    assert e["url"] == "https://x/v.mp4" and e["replay"] == "https://x/g.json" and e["finished"] == "2026-12-24T12:00:00Z" and told == [None, "https://x/v.mp4"]
+    assert e["playtest"]["label"] == "Playtest"
+
+    r, _ = asyncio.run(go(BytesMem(), None, short=False))   # its replay only: the service is never asked
+    assert r.doc()["recaps"][0]["replay"] and not r.queue
+
+
+def test_a_game_with_no_end_is_not_listed():
+    assert recaps.arena_entry(77, atoll(over=False)) is None and recaps.arena_entry(77, []) is None
+
+
 class BytesMem(Mem):
     def read_bytes(self, name):
         return self.d.get(name)

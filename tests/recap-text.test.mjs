@@ -32,4 +32,10 @@ assert.equal(overWhy('HQ captured'), 'HQ captured');
 assert.equal(overWhy('eliminated by capture'), 'HQ captured');
 assert.equal(overWhy('all units destroyed'), 'all units destroyed');
 assert.equal(overWhy('rout'), 'all units destroyed');
+// More than 4 sides: teams and free-for-all players counted, not a name each.
+const ffa = { players: [...'abcd'].map((n) => ({ ...P(n, 'A'), brain: 'search AI' })).concat([...'efghi'].map((n, i) => ({ ...P(n, 'BCDEF'[i]), brain: 'learned AI' }))),
+  result: 'a, b, c and d win.', reason: 'Day limit (30): most properties' };
+assert.equal(matchup(ffa), 'Team of 4 vs 5 free-for-all');
+assert.equal(roster(ffa), 'Team A: a (Sami) & b (Sami) & c (Sami) & d (Sami)\nFree-for-all: e (Sami), f (Sami), g (Sami), h (Sami), i (Sami)');
+assert.equal(outcome(ffa), 'Team A wins \u00b7 day limit, most properties');
 console.log('recap-text ok');

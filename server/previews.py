@@ -132,7 +132,7 @@ class Previews:
             data = None
         if not data:
             if m[1] == "arena":
-                raw = self.fetch(m[2])
+                raw = self.fetch(m[2]) or self.store.read_bytes(f"replays/{rid}.json.gz")   # the relay's own, with no Short
             else:
                 raw = self.replays.cache.get(rid) or self.store.read_bytes(f"replays/{rid}.json.gz")   # not cached: replays are big
             if not raw:
