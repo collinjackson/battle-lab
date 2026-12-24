@@ -996,7 +996,7 @@ def test_a_long_games_claim_lasts_while_its_progress_comes(tmp_path):
             t[0] += pt.CLAIM_TTL["offline"] - 60
             assert (await p.progress(rec["id"], 0, team_game([], days=1)))[0]
             await p.claim("offline", rules=pt.ALL_RULES, bots=OPEN)
-            assert rec["slots"][0]["state"] == "claimed" and rec["slots"][1]["state"] == "pending"
+            assert rec["slots"][0]["state"] == "claimed" and rec["slots"][0]["tries"] == 0
         t[0] += pt.CLAIM_TTL["offline"] + 60
         assert (await p.claim("offline", rules=pt.ALL_RULES, bots=OPEN))["n"] == 0   # gone quiet: back in the queue
     asyncio.run(go())
@@ -1056,4 +1056,23 @@ def test_two_flakbots_by_name_with_their_builds_private(tmp_path):
         assert p.rerun_body(U, {"rerun": rec["id"]})[0]["bots"] == ["flakbot", "flakbot-13"]
         # A record from before the names still says FlakBot.
         assert pt.spec_public({"house": "flakbot", "variant": "search"})["label"] == "FlakBot"
+    asyncio.run(go())
+
+
+def test_long_games_leave_a_lane_and_take_turns(tmp_path):
+    async def go():
+        p, t = make(tmp_path)
+        p.backend = "cloudrun"
+        claim = lambda: p.claim("offline", rules=pt.ALL_RULES, bots=OPEN)
+        await claim()
+        ask = lambda ip, *b: p.create({"id": ip, "login": ip}, ip, {"map": "7", "games": 4, "bots": list(b)})
+        a, _ = await ask("1.1.1.1", "flakbot", "jakeman"); t[0] += 1
+        b, _ = await ask("1.1.1.2", "flakbot-13", "greedy"); t[0] += 1
+        q, _ = await ask("1.1.1.3", "jakeman", "greedy")
+        assert [(j := await claim())["id"], (await claim())["id"]] == [a["id"], q["id"]]   # one long game, then a quick one
+        assert (await p.result(a["id"], 0, game("1")))[0]
+        assert (await claim())["id"] == b["id"]   # the other long set's turn
+        assert [(await claim())["id"] for _ in range(3)] == [q["id"]] * 3
+        assert (await p.result(b["id"], 0, game("1")))[0]
+        assert (await claim())["id"] == a["id"]
     asyncio.run(go())

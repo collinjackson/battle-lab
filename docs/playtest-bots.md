@@ -110,8 +110,9 @@ A map of 3 to `PLAYTEST_MAX_ARMIES` (12) armies is played by two teams or as a f
   nothing about teams). `GET /playtest/api/map` gives the same suggestion. `"cos"` has one CO a player.
 - **Bots.** With two sides, bot A plays every seat of side 1 in even slots and of side 2 in odd ones. With
   more, one bot plays every seat. Registered bots play 1v1 only.
-- **Who plays them.** The VM's worker only, `TEAM_LANES` (1) game at a time so that 1v1 sets keep a lane,
-  never the stream or Cloud Run. A game may take hours: its claim lasts while its progress keeps coming, and
+- **Who plays them.** The VM's worker only, never the stream or Cloud Run. It plays one long game at a time
+  (`LONG_LANES`: a FlakBot against another bot, or `LONG_MINUTES` or more on a team map), so quick sets keep a
+  lane; long sets take turns, a game each. A game may take hours: its claim lasts while its progress keeps coming, and
   the worker keeps each game's actions (`PLAYTEST_STATE_DIR`), so a restarted worker goes on with it, and a
   finished game waits for a relay that is restarting.
 - **Report.** `wins`, `seats` and `series` are by side; `bots` as in 1v1, `"as"` by side. `players`: each

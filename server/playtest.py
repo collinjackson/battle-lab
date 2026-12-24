@@ -135,12 +135,13 @@ MAX_AREA = 1000
 MAX_DAYS = 30
 RECENT = 20
 FEATURE_WAIT = 20 * 60
-# Playtests of more than two armies (in teams or free for all; record "teams", each player's side): the VM worker's, TEAM_LANES games at a
-# time so they leave a lane for 1v1 sets, on bigger maps than 1v1, never on the stream.
+# Playtests of more than two armies (in teams or free for all; record "teams", each player's side): the VM worker's, on bigger maps than 1v1, never on the stream.
 MAX_ARMIES = int(os.environ.get("PLAYTEST_MAX_ARMIES", "12"))
 TEAM_MAX_SIDE = int(os.environ.get("PLAYTEST_TEAM_MAX_SIDE", "50"))
 TEAM_MAX_AREA = int(os.environ.get("PLAYTEST_TEAM_MAX_AREA", "2500"))
-TEAM_LANES = 1
+# The VM worker plays LONG_LANES long games at a time (LONG_MINUTES or more by long_game's guess), whoever's they are, so
+# quick ones always have a lane; long sets take turns, a game each, after any quick set waiting.
+LONG_LANES, LONG_MINUTES = 1, 8
 CLAIM_TTL = {"offline": 200 * 60, "cloudrun": 200 * 60, "stream": 3 * 3600, "hosted": 200 * 60}   # offline: past the worker's 180-min game timeout
 TRIES = 3
 BACKEND = os.environ.get("PLAYTEST_BACKEND", "vm")
@@ -669,6 +670,15 @@ def suggest_teams(m, armies, terrain):
         if best is None or gap > best[0] + 1e-9:
             best = (gap, [v > 0 for v in side])
     return ["1" if v == best[1][0] else "2" for v in best[1]] if best else alternate
+
+
+def long_game(rec):
+    """Whether a game of this set is a long one for the VM worker: a FlakBot plays, or the open bots on a big enough team map."""
+    vs = [v for v in map(variant_of, lineup_of(rec)) if v]
+    if not rec.get("teams"):
+        return any(v in ("search", "learned") for v in vs)
+    area = (rec["map"].get("width") or 20) * (rec["map"].get("height") or 20)
+    return max([HOUSE_BOTS[v].get("team_minutes", 0) for v in vs] or [0]) * len(rec["teams"]) / 4 * max(0.5, area / 400) >= LONG_MINUTES
 
 
 def ghosts(m, armies, kinds):
@@ -1582,7 +1592,8 @@ class Playtests:
             now = int(self.clock())
             self._expire(now)
             order = sorted((r for r in self.recs.values() if r["status"] in ("queued", "running")),
-                           key=lambda r: (2 if r.get("idle") else 1 if r.get("arena") else 0, big_run(r), r["created"]))
+                           key=lambda r: (2 if r.get("idle") else 1 if r.get("arena") else 0, big_run(r),
+                                          sum(1 for s in r["slots"] if s["state"] != "pending") if worker == "offline" and self.held(r) else 0, r["created"]))
             idle_ok = idle and worker == "stream" and budget_open_now(self) and not self.user_pending()
             budget_open = self.budget.open() if self.budget else True
             pick = None
@@ -1595,7 +1606,7 @@ class Playtests:
                     continue   # the Arena's sets: the stream only, while the month's compute lasts
                 if not needs(rec) <= set(rules or ()):
                     continue
-                if rec.get("teams") and (worker != "offline" or self.team_games() >= TEAM_LANES):
+                if rec.get("teams") and worker != "offline" or worker == "offline" and self.held(rec) and self.long_games() >= LONG_LANES:
                     continue
                 if (rec.get("bot") or {}).get("name") != bot:
                     continue
@@ -1645,9 +1656,13 @@ class Playtests:
         self.log(f"playtest {rec['id']}: game {s['n']} to {worker}")
         return job
 
-    def team_games(self):
-        """The team games being played now."""
-        return sum(1 for r in self.recs.values() if r.get("teams") for s in r["slots"] if s["state"] == "claimed")
+    def held(self, rec):
+        """Whether LONG_LANES holds this set back. Not a 1v1 one with the VM backend, where that is every FlakBot set."""
+        return long_game(rec) and (bool(rec.get("teams")) or self.backend == "cloudrun")
+
+    def long_games(self):
+        """The long games the VM worker is playing now."""
+        return sum(1 for r in self.recs.values() if self.held(r) for s in r["slots"] if s["state"] == "claimed" and s.get("by") == "offline")
 
     def _fits(self, rec, worker, house, can_outside):
         """Whether a worker (not "hosted") that plays the in-house bots `house`, and can_outside different
