@@ -11,7 +11,7 @@ const DOC = { rows: [
 
 test('standings: rating with its uncertainty, record, Verified only on sealed seats, names escaped', () => {
   const h = standingsRows(DOC);
-  assert.match(h, /Search AI<\/b> <span class="verified"/);
+  assert.match(h, /FlakBot 53<\/b> <span class="verified"/);
   assert.match(h, /1712<small class="pm"> ±180/);
   assert.match(h, /9-1-0/);
   assert.match(h, /Random &lt;b&gt;/);

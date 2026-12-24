@@ -6,11 +6,14 @@
 // replay and, for sealed seats, its signed transcript. The pilot season is labeled as one.
 import { loadRegistry, regBadge } from './registry.js';
 import { hydrateMaps } from './map-credit.js';
+import { brainLabel } from './recap-text.js';
 
 export const SEASON = '0';
 const REPO = 'https://github.com/collinjackson/libaw-arena';
 const BARRED = new RegExp('\\bfl' + 'ak', 'i');   // never shown
 const safe = (s) => (BARRED.test(String(s ?? '')) ? '' : String(s ?? ''));
+// A bot's title: the house bots' own names are public, exactly as written.
+const safeBot = (s) => (/^FlakBot (53|13)$/.test(String(s ?? '')) ? String(s) : safe(s));
 // One CO has the word for a name: a seat's CO that is exactly that name is shown.
 const safeCo = (s) => (s === 'Fl' + 'ak' ? s : safe(s));
 const esc = (x) => String(x ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -24,7 +27,7 @@ export function standingsRows(doc, reg = new Map()) {
     const e = reg.get(r.name);
     const badge = r.kind === 'verified' ? (e?.verified ? regBadge(e, { transcripts: false }) : ' <span class="verified" title="Sealed by its author and sandboxed by the arena; anyone can check its signed transcripts">Verified</span>') : '';
     const rec = `${r.wins}-${r.draws}-${r.losses}`;
-    return `<tr><td class="rank">${r.rank}</td><td class="who"><b>${esc(safe(r.title))}</b>${badge}</td>` +
+    return `<tr><td class="rank">${r.rank}</td><td class="who"><b>${esc(safeBot(brainLabel(r.title)))}</b>${badge}</td>` +
       `<td class="num" title="Bradley-Terry rating, Elo scale; ± two standard errors">${r.rating}<small class="pm"> ±${r.pm}</small></td>` +
       `<td class="num">${r.games}</td><td class="num" title="won-drawn-lost${r.forfeits ? `; ${r.forfeits} by forfeit` : ''}">${rec}</td></tr>`;
   }).join('');
@@ -32,7 +35,7 @@ export function standingsRows(doc, reg = new Map()) {
 
 /** One game's line: map, seats with COs, result, replay and transcript links (pure). */
 export function gameLine(g, titles) {
-  const name = (k) => esc(safe(titles[g.seats?.[k]?.bot] ?? g.seats?.[k]?.bot));
+  const name = (k) => esc(safeBot(titles[g.seats?.[k]?.bot] ?? g.seats?.[k]?.bot));
   const co = (k) => (safeCo(g.seats?.[k]?.co) ? ` <small class="co">${esc(safeCo(g.seats[k].co))}</small>` : '');
   let res;
   if (g.status === 'void') res = `<span class="void" title="${esc(g.reason ?? '')}">void</span>`;
@@ -54,7 +57,7 @@ const $ = (id) => document.getElementById(id);
 function draw() {
   if (!$('xseason')) return;
   const d = DOC;
-  const titles = Object.fromEntries((d?.rows ?? []).map((r) => [r.name, r.title]));
+  const titles = Object.fromEntries((d?.rows ?? []).map((r) => [r.name, brainLabel(r.title)]));
   $('xsh').innerHTML = `Arena ratings <span class="pilot" title="The Arena rated pilot: the rules and caveats are in libaw-arena docs/seasons.md">pilot</span>`;
   $('xsmeta').textContent = d ? `${d.played ?? d.counted} of ${d.scheduled} scheduled games played${d.void ? `, ${d.void} void` : ''}` : 'Loading…';
   $('xst').tHead.innerHTML = '<tr><th class="rank">#</th><th>Bot</th><th class="num">Rating</th><th class="num narrow">Games</th><th class="num">W-D-L</th></tr>';

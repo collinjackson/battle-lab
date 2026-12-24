@@ -43,5 +43,5 @@ console.log('recap-text ok');
 // The house bots go by their names.
 {
   const { brainLabel } = await import('../web/recap-text.js');
-  assert.deepEqual(['search AI', 'learned AI', 'greedy AI', 'FlakBot', 'hosted'].map(brainLabel), ['FlakBot 53', 'FlakBot 13', 'Greedy AI', 'FlakBot', 'Hosted AI']);
+  assert.deepEqual(['search AI', 'learned AI', 'greedy AI', 'FlakBot', 'hosted'].map(brainLabel), ['FlakBot 53', 'FlakBot 13', 'Greedy', 'FlakBot', 'Hosted AI']);
 }

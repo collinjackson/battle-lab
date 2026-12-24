@@ -23,7 +23,7 @@ export const sidesLabel = (v) => {
   return [...teams.map((n) => `team of ${n}`), ...(solo ? [`${solo} free-for-all`] : [])].join(' vs ');
 };
 export const teamName = (t, i) => `Team ${t || String.fromCharCode(65 + i)}`;
-// A bot team named for its brain: "Search AI", "Greedy AI", or "Greedy AI + Search AI" for a mixed
+// A bot team named for its brain: "FlakBot 53", "Greedy", or "Greedy + FlakBot 53" for a mixed
 // team (most common first). Each team's name must differ from the others', else every team falls
 // back to its letter. null when any player has no brain (human games).
 // Open bots' authors, credited wherever their brain is named: the label links to the bot's repo.
@@ -34,14 +34,14 @@ export const BRAIN_CREDITS = {
   'Commander Wars AI · port': { by: 'Robosturm and TheMasterCreed, ported by collinjackson', url: 'https://github.com/collinjackson/commanderwars-rs' },
   'Counterpoint · CW port': { by: 'Robosturm and TheMasterCreed, ported by collinjackson', url: 'https://github.com/collinjackson/commanderwars-rs' },
   // The house bot's entry in the libaw-arena registry (its hosted list).
-  'search AI': { by: 'collinjackson', url: 'https://github.com/collinjackson/libaw-arena/blob/main/bots.json#L44-L55' },
+  'search AI': { by: 'collinjackson', url: 'https://github.com/collinjackson/libaw-arena/blob/main/bots.json' },
 };
 const credit = (b) => BRAIN_CREDITS[String(b).trim()] ?? BRAIN_CREDITS[String(b).trim().toLowerCase()];
 const escH = (x) => String(x).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 // What each brain is, for the Arena's ⓘ next to a team named for it. HTML; keys as the feed names them.
 export const BRAIN_INFO = {
-  'greedy AI': 'Scores every legal action by the position right after it and plays the best one. Open source: <a href="https://github.com/hevol-awbw/awbw-sim-greedy" target="_blank" rel="noopener">Greedy AI</a> by hevol-awbw.',
-  'search AI': 'Plans each whole turn ahead with a search over move sequences on the libaw engine, then plays it. Closed source; a hosted bot in the <a href="https://github.com/collinjackson/libaw-arena/blob/main/bots.json#L44-L55" target="_blank" rel="noopener">libaw-arena registry</a>.',
+  'greedy AI': 'Scores every legal action by the position right after it and plays the best one. Open source: <a href="https://github.com/hevol-awbw/awbw-sim-greedy" target="_blank" rel="noopener">awbw-sim-greedy</a> by hevol-awbw.',
+  'search AI': 'Plans each whole turn ahead with a search over move sequences on the libaw engine, then plays it. Closed source; a hosted bot in the <a href="https://github.com/collinjackson/libaw-arena/blob/main/bots.json" target="_blank" rel="noopener">libaw-arena registry</a>.',
   'Commander Wars AI': 'The built-in AI of Commander Wars, an open-source Advance Wars clone: <a href="https://github.com/Robosturm/Commander_Wars" target="_blank" rel="noopener">Commander Wars</a> by Robosturm (LGPL-3.0). Normal AI with Counterpoint builds. Battle Lab runs it on its own network-jailed machine.',
   'JakeMan · DefendPeace port': 'JakeMan, an AI from DefendPeace (an open-source Advance Wars clone) by ThislsAUsername, designed by Lost&Found, ported to Rust as an open libaw-arena bot: <a href="https://github.com/collinjackson/defendpeace-rs" target="_blank" rel="noopener">defendpeace-rs</a> (MIT). Heuristics, no search. Its games are unranked for now.',
   'Commander Wars AI · port': 'The Normal AI from Commander Wars (an open-source, moddable Advance Wars clone) by Robosturm, with fixes by TheMasterCreed, ported to Rust as an open libaw-arena bot: <a href="https://github.com/collinjackson/commanderwars-rs" target="_blank" rel="noopener">commanderwars-rs</a> (LGPL-3.0). Heuristics, no search. Its games are unranked for now.',
@@ -56,15 +56,15 @@ export const BRAIN_INFO = {
 export const BRAIN_REGISTRY = { 'search AI': 'search-ai' };
 export const brainRegistry = (b) => BRAIN_REGISTRY[String(b).trim()] ?? null;
 export const brainInfo = (b) => BRAIN_INFO[String(b).trim()] ?? BRAIN_INFO[String(b).trim().toLowerCase()] ?? null;
-// A brain's tag as HTML: "Greedy AI" linked to its repo, titled "Greedy AI by hevol-awbw".
+// A brain's tag as HTML: "Greedy" linked to its repo, titled "Greedy by hevol-awbw".
 export function brainTag(b, cls = 'tag') {
   const label = brainLabel(b), c = credit(b);
   const k = cls ? ` class="${cls}"` : '';
   return c ? `<a${k} href="${escH(c.url)}" target="_blank" rel="noopener" title="${escH(`${label} by ${c.by}`)}">${escH(label)}</a>`
     : (cls ? `<span class="${cls}">${escH(label)}</span>` : escH(label));
 }
-// A generic engine kind ("search", "greedy") reads "Search AI"; a named bot ("FlakBot", "JuggerMaster_BOT by Eurgg") stays as named.
-const BRAIN_NAMES = { 'search ai': 'FlakBot 53', search: 'FlakBot 53', 'learned ai': 'FlakBot 13', learned: 'FlakBot 13' };   // the house bots, by the feed's name
+// A generic engine kind ("search", "greedy") reads "FlakBot 53", "Greedy"; a named bot ("FlakBot", "JuggerMaster_BOT by Eurgg") stays as named.
+const BRAIN_NAMES = { 'search ai': 'FlakBot 53', search: 'FlakBot 53', 'learned ai': 'FlakBot 13', learned: 'FlakBot 13', 'greedy ai': 'Greedy', greedy: 'Greedy' };   // names shown for the feed's names
 export const brainLabel = (b) => { const s = String(b).trim(); if (Object.hasOwn(BRAIN_NAMES, s.toLowerCase())) return BRAIN_NAMES[s.toLowerCase()]; const c = s.charAt(0).toUpperCase() + s.slice(1); return /\bAI$/i.test(c) || s !== s.toLowerCase() ? c : `${c} AI`; };
 export function brainTeamNames(ps, teams, key = 'brain') {
   const names = teams.map((t) => {
