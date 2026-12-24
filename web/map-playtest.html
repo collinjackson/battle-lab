@@ -38,7 +38,8 @@
   form.req .player { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
   form.req .player .p-label { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; min-width: 140px; padding-bottom: 10px; }
   form.req .map-facts { font-size: .85rem; margin-top: -4px; }
-  form.req .map-facts.bad { color: var(--bad, #c0392b); font-weight: 600; }
+  form.req .map-facts.bad { color: var(--bad, #c0392b); font-weight: 600; margin-top: 6px; padding: 8px 12px; line-height: 1.45; border: 1px solid color-mix(in srgb, var(--bad, #c0392b) 45%, transparent); border-radius: 6px; background: color-mix(in srgb, var(--bad, #c0392b) 8%, transparent); }
+  form.req .map-facts.bad > div { margin-top: 4px; }
   form.req .co-face { width: 48px; height: 48px; image-rendering: pixelated; border-radius: 6px; background: var(--card2, rgba(127,127,127,.12)); }
   form.req .co-face:not([src]) { visibility: hidden; }
   /* One grid for both rows, so the portrait, CO and bot line up whatever the country's length. */
