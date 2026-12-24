@@ -277,3 +277,7 @@ def test_seat_lines_from_their_own_account_or_prefixed(monkeypatch):
     assert sent == [("battlelab-twitch-chat-claude", {"broadcaster_id": "100", "sender_id": "7", "message": "60 gold on A"}),
                     (tc.ITEM, {"broadcaster_id": "100", "sender_id": "100", "message": "[GPT] 40 gold on B"}),
                     (tc.ITEM, {"broadcaster_id": "100", "sender_id": "100", "message": "New game on M"})]
+
+
+def test_house_bots_named_as_viewers_see_them():
+    assert md.house_names("brain: search AI vs Learned AI; research AI") == "brain: FlakBot 53 (a search bot) vs FlakBot 13 (a neural-network bot); research AI"

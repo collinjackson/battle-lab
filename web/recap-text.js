@@ -64,7 +64,8 @@ export function brainTag(b, cls = 'tag') {
     : (cls ? `<span class="${cls}">${escH(label)}</span>` : escH(label));
 }
 // A generic engine kind ("search", "greedy") reads "Search AI"; a named bot ("FlakBot", "JuggerMaster_BOT by Eurgg") stays as named.
-export const brainLabel = (b) => { const s = String(b).trim(); const c = s.charAt(0).toUpperCase() + s.slice(1); return /\bAI$/i.test(c) || s !== s.toLowerCase() ? c : `${c} AI`; };
+const BRAIN_NAMES = { 'search ai': 'FlakBot 53', search: 'FlakBot 53', 'learned ai': 'FlakBot 13', learned: 'FlakBot 13' };   // the house bots, by the feed's name
+export const brainLabel = (b) => { const s = String(b).trim(); if (Object.hasOwn(BRAIN_NAMES, s.toLowerCase())) return BRAIN_NAMES[s.toLowerCase()]; const c = s.charAt(0).toUpperCase() + s.slice(1); return /\bAI$/i.test(c) || s !== s.toLowerCase() ? c : `${c} AI`; };
 export function brainTeamNames(ps, teams, key = 'brain') {
   const names = teams.map((t) => {
     const mine = ps.filter((p) => (p.team ?? '') === t);

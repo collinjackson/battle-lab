@@ -240,7 +240,17 @@ def records(results):
     return {b: f"{w}-{n - w}" for b, (w, n) in sorted(rec.items())}
 
 
+def house_names(text):
+    """The house bots as viewers see them named, with what each one is (for the seats)."""
+    text = re.sub(r"\b[Ss]earch AI\b", "FlakBot 53 (a search bot)", text)
+    return re.sub(r"\b[Ll]earned AI\b", "FlakBot 13 (a neural-network bot)", text)
+
+
 def briefing(state, results, prices=True):
+    return house_names(_briefing(state, results, prices))
+
+
+def _briefing(state, results, prices=True):
     """What a seat reads of an Arena game. prices=False (the estimates): the win model's odds but not
     the market's price, which the estimates are about to set."""
     m = state["market"]

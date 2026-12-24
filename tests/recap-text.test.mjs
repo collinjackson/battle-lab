@@ -39,3 +39,9 @@ assert.equal(matchup(ffa), 'Team of 4 vs 5 free-for-all');
 assert.equal(roster(ffa), 'Team A: a (Sami) & b (Sami) & c (Sami) & d (Sami)\nFree-for-all: e (Sami), f (Sami), g (Sami), h (Sami), i (Sami)');
 assert.equal(outcome(ffa), 'Team A wins \u00b7 day limit, most properties');
 console.log('recap-text ok');
+
+// The house bots go by their names.
+{
+  const { brainLabel } = await import('../web/recap-text.js');
+  assert.deepEqual(['search AI', 'learned AI', 'greedy AI', 'FlakBot', 'hosted'].map(brainLabel), ['FlakBot 53', 'FlakBot 13', 'Greedy AI', 'FlakBot', 'Hosted AI']);
+}
