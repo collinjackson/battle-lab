@@ -639,3 +639,35 @@ def test_trade_notes_need_a_key(tmp_path):
             d = await (await c.get("/trade-notes.json?market=15400")).json()
             assert d["notes"][0]["username"] == "trader" and d["notes"][0]["note"] == "her income lead"
     asyncio.run(run())
+
+
+def test_diplomacy_is_logged_apart_from_the_chat_and_served(tmp_path, monkeypatch):
+    from aiohttp.test_utils import TestClient, TestServer
+    sb = {"format": "libaw-storyboard", "game": 9, "turn": 3, "steps": [], "start": {}}
+    msg = {"kind": "diplomacy", "event": "message", "game": 9, "turn": 3, "day": 1, "pid": 2, "name": "Honorbot", "co": "Max",
+           "to": ["Copterbot"], "to_pids": [1], "text": "Leave my cities alone and I'll leave yours.", "secret": "x"}
+    pact = {"kind": "diplomacy", "event": "pacts", "game": 9, "turn": 3, "day": 1, "pid": 2, "name": "Honorbot", "co": "Max",
+            "text": "Honorbot pledges Copterbot (no captures)", "pacts": [{"pid": 1, "name": "Copterbot", "terms": "no_capture"}]}
+    body = "\n".join(json.dumps(e) for e in [{"type": "board", "board": sb}, {"type": "chat", "line": msg}, {"type": "chat", "line": pact}])
+
+    async def run():
+        monkeypatch.setattr(appmod, "EXHIBITION_TOKEN", "s3cret")
+        auth = {"Authorization": "Bearer s3cret"}
+        a = appmod.make_app(store=appmod.LocalStore(tmp_path), background=False)
+        async with TestClient(TestServer(a)) as c:
+            r = await c.post("/exhibition/ingest", data=body, headers=auth)
+            assert (await r.json())["used"] == 3
+            await c.post("/exhibition/ingest", data=body, headers=auth)   # a resend isn't kept twice
+            assert (await (await c.get("/exhibition-chat.json")).json())["lines"] == []   # not the team chat
+            d = await (await c.get("/exhibition-diplomacy.json")).json()
+            assert d["game"] == 9 and [e["seq"] for e in d["entries"]] == [1, 2] and "secret" not in d["entries"][0]
+            assert d["entries"][0]["to"] == ["Copterbot"] and d["entries"][1]["pacts"][0]["terms"] == "no_capture"
+            assert [e["seq"] for e in (await (await c.get("/exhibition-diplomacy.json?game=9&after=1")).json())["entries"]] == [2]
+            g = await (await c.get("/exhibition-diplomacy.json?games=1")).json()
+            assert g["games"][0]["game"] == 9 and g["games"][0]["entries"] == 2
+        # Kept across a restart (the store).
+        a = appmod.make_app(store=appmod.LocalStore(tmp_path), background=False)
+        async with TestClient(TestServer(a)) as c:
+            d = await (await c.get("/exhibition-diplomacy.json?game=9")).json()
+            assert len(d["entries"]) == 2
+    asyncio.run(run())

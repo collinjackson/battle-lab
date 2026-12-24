@@ -123,6 +123,7 @@ import lease  # noqa: E402
 import playtest_bots  # noqa: E402
 import arena_schedule  # noqa: E402
 import idle_playtests  # noqa: E402
+import diplomacy  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / "web"
@@ -467,6 +468,7 @@ class Hub:
         self.exhibition = {"none": True}   # the external feed's game (bot exhibitions), if any
         self.exhibition_at = 0.0
         self.exhibition_chat = []          # the exhibition game's team chat so far
+        self.diplomacy = diplomacy.Log(store)   # free-for-all bots' messages and pacts (server/diplomacy.py)
         self.exhibition_reels = {}         # that game's newest turn reels: turn -> (card, reel)
         self.exhibition_lb = None          # the exhibition bots' leaderboard (kept across restarts)
         try:
@@ -715,6 +717,12 @@ class Hub:
                 del self.exhibition_reels[t]
             if fresh:
                 await self.send(json.dumps({"type": "exhibition_reel", "card": card}))
+            return True
+        dl = exhibition_diplomacy(data)
+        if dl:
+            e = await asyncio.get_running_loop().run_in_executor(None, self.diplomacy.add, dl)
+            if e:
+                await self.send(json.dumps({"type": "exhibition_diplomacy", "entry": e}))
             return True
         line = relay.exhibition_chat(data)
         if line and str(line.get("game")) == str(self.exhibition.get("game")):
@@ -1705,6 +1713,36 @@ async def exhibition_game_json(r):
                         headers={"Content-Encoding": "gzip", "Cache-Control": "no-store"})
 
 
+def exhibition_diplomacy(data):
+    """A diplomacy entry in an exhibition feed event (a chat line with "kind": "diplomacy"), or None."""
+    if not data or '"diplomacy"' not in data:
+        return None
+    try:
+        m = json.loads(data)
+    except ValueError:
+        return None
+    if not isinstance(m, dict) or m.get("type") != "chat":
+        return None
+    return diplomacy.entry(m.get("line"))
+
+
+async def exhibition_diplomacy_json(r):
+    """/exhibition-diplomacy.json[?game=G][&after=SEQ]: a game's diplomacy (the newest game without
+    one), every message public, private ones with their recipients; ?games=1 lists the games."""
+    log_ = r.app["hub"].diplomacy
+    if r.query.get("games"):
+        return json_resp(log_.games_doc(), headers={"Access-Control-Allow-Origin": "*"})
+    try:
+        after = int(r.query.get("after", "0"))
+    except ValueError:
+        after = 0
+    game = r.query.get("game") or None
+    if game is not None and not re.fullmatch(r"\d{1,20}", game):
+        raise web.HTTPBadRequest()
+    doc = await asyncio.get_running_loop().run_in_executor(None, log_.doc, game, after)
+    return json_resp(doc, headers={"Access-Control-Allow-Origin": "*"})
+
+
 async def exhibition_chat_json(r):
     hub = r.app["hub"]
     return json_resp({"game": hub.exhibition.get("game"), "lines": hub.exhibition_chat})
@@ -1901,6 +1939,7 @@ def make_app(store=None, background=True):
     app.router.add_get("/awbw-live/{gid}", awbw_live)
     app.router.add_get("/exhibition.json", exhibition_json)
     app.router.add_get("/exhibition-chat.json", exhibition_chat_json)
+    app.router.add_get("/exhibition-diplomacy.json", exhibition_diplomacy_json)
     app.router.add_get("/exhibition-game.json", exhibition_game_json)
     app.router.add_get("/exhibition-leaderboard.json", exhibition_lb_json)
     app.router.add_get("/exhibition-reels.json", exhibition_reels_json)
