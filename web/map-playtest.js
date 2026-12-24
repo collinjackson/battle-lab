@@ -250,7 +250,7 @@ let MAP_GHOSTS = false;   // it has a predeployed unit of a country nobody plays
 let MAP_SIZE = null;   // [width, height] of the map entered, once looked up
 // FlakBot and the open bots the worker plays now (GET /playtest/api/me "bots", each with its rules, credit
 // and pace); a relay from before the choice sends none.
-const HOUSE_FALLBACK = [{ id: 'flakbot', label: 'FlakBot', awbw: 'FlakBot', default: true, rules: { fog: true, funds: true, units: true } }];
+const HOUSE_FALLBACK = [{ id: 'flakbot', label: 'FlakBot 53', awbw: 'FlakBot', default: true, rules: { fog: true, funds: true, units: true } }];
 let HOUSE = HOUSE_FALLBACK;
 // Shown, never selectable: not registered yet.
 const SOON = ['JuggerMaster_BOT'];
@@ -264,8 +264,8 @@ const price = (me) => {
 };
 const field = (name) => document.querySelector(`select[name=${name}]`);
 const pickedBots = () => {
-  // A bot with styles (Commander Wars AI: Normal, Offensive, Very Easy): its Style select names the bot played.
-  const one = (n) => { const st = field(`botstyle${n}`); return (st && !st.closest('label').hidden && st.value) || field(`bot${n}`)?.value; };
+  // The Bot select names a family (families()); its Style select, shown only when there's a choice, the bot played.
+  const one = (n) => field(`botstyle${n}`)?.value || field(`bot${n}`)?.value;
   const a = one('') || 'flakbot', b = ffa() ? SAME : one('2') || SAME;   // a free-for-all: one bot in every seat
   return [a, b === SAME ? a : b];
 };
@@ -315,15 +315,34 @@ async function bots(me) {
   // The default for now: JuggerMaster_BOT when it can play the request, else FlakBot.
   const DEFAULT_OUTSIDE = 'JuggerMaster_BOT';
   const pick = () => { const j = list.find((b) => b.awbw === DEFAULT_OUTSIDE); return j && !why(j.name) ? j.name : houseDef; };
-  const baseOf = (id) => list.find((x) => id?.startsWith(x.name + '-'))?.name ?? id;   // commanderwars-offensive: a style of commanderwars
-  const styleName = (b, base) => (b === base ? 'Normal' : (/\(([^)]+)\)\s*$/.exec(b.label || '')?.[1] || b.name.slice(base.name.length + 1)));
+  // Bots that are one bot in several styles are one entry in the Bot select: {key, label, ids (the first is its default)}.
+  const FAMILY = { flakbot: 'FlakBot', commanderwars: 'Commander Wars' }, FIRST = ['commanderwars-counterpoint', 'commanderwars-normal'];
+  const baseOf = (id) => Object.keys(FAMILY).find((k) => id === k || id?.startsWith(k + '-')) ?? id;
+  const families = () => {
+    const out = new Map(), rank = (id) => (FIRST.indexOf(id) + 1) || FIRST.length + 1;
+    for (const id of [...HOUSE.map((b) => b.id), ...list.map((b) => b.name)]) {
+      const key = baseOf(id);
+      if (!out.has(key)) out.set(key, { key, ids: [] });
+      if (!out.get(key).ids.includes(id)) out.get(key).ids.push(id);
+    }
+    // The hosted commanderwars is Counterpoint again, slower: offered only without the port.
+    const cw = out.get('commanderwars');
+    if (cw?.ids.includes(FIRST[0])) cw.ids = cw.ids.filter((id) => id !== 'commanderwars');
+    for (const f of out.values()) {
+      f.ids.sort((a, b) => rank(a) - rank(b));
+      f.label = f.ids.length > 1 || f.key === 'commanderwars' ? FAMILY[f.key] ?? labelOf(f.ids[0]) : labelOf(f.ids[0]);
+    }
+    return [...out.values()];
+  };
+  const CW = { commanderwars: 'Counterpoint', 'commanderwars-counterpoint': 'Counterpoint', 'commanderwars-normal': 'Normal' };
+  const styleName = (id) => CW[id] ?? (/\(([^)]+)\)\s*$/.exec(labelOf(id))?.[1] || labelOf(id).replace(/^FlakBot (?=.)/, ''));
   const isOut = (id) => list.some((b) => b.name === id);
+  const cant = (id, a) => why(id) || (a && !me.two_outside && isOut(a) && isOut(id) && a !== id ? `not against ${labelOf(a)} right now` : '');
   const options = (a) => {
     // a: bot A, for bot B's list. Two different registered bots need a worker that plays both (me.two_outside).
-    const ids = [...HOUSE.map((b) => b.id), ...list.map((b) => b.name).filter((n) => baseOf(n) === n)];
-    const opts = ids.map((id) => {
-      const w = why(id) || (a && !me.two_outside && isOut(a) && isOut(id) && a !== id ? `not against ${labelOf(a)} right now` : '');
-      return el('option', { value: id, disabled: !!w, textContent: `${labelOf(id)}${w ? ` (${w})` : ''}` });
+    const opts = families().map((f) => {
+      const ws = f.ids.map((id) => cant(id, a)), w = ws.every(Boolean) ? ws[0] : '';
+      return el('option', { value: f.key, disabled: !!w, textContent: `${f.label}${w ? ` (${w})` : ''}` });
     });
     const soon = SOON.filter((n) => !list.some((b) => b.awbw === n)).map((n) => el('option', { value: `soon:${n}`, disabled: true, textContent: `${n} (coming soon)` }));
     return [...opts.sort((x, y) => byName(x.textContent, y.textContent)), ...soon];
@@ -335,24 +354,33 @@ async function bots(me) {
     const by = o.author ? `by ${o.author}` : '';
     const link = o.awbw ? el('a', { href: AWBW_PROFILE + encodeURIComponent(o.awbw), target: '_blank', rel: 'noopener', title: by, textContent: 'AWBW profile ↗' })
       : o.link ? el('a', { href: o.link, target: '_blank', rel: 'noopener', title: by, textContent: `${o.license ? `${o.license} source` : 'Source'} ↗` }) : null;
-    return [o.note && id !== houseDef ? `${o.note} ` : '', link].filter(Boolean);
+    return [o.note ? `${o.note} ` : '', link].filter(Boolean);
   };
+  const styled = [false, false];   // a style someone picked, likewise
   const touched = [false, false];   // a bot someone picked stays picked: when the form asks for something it can't play, Start says why
   const show = () => {
     const keep = sels.map((s) => s.value), keepStyle = styles.map((s) => s.value);
-    const a = touched[0] ? keep[0] : pick();
+    const a = touched[0] ? keep[0] : baseOf(pick());
     sels[0].replaceChildren(...options());
     sels[0].value = a;
-    if (sels[0].selectedIndex < 0) { sels[0].value = pick(); touched[0] = false; }
-    sels[1].replaceChildren(el('option', { value: SAME, textContent: 'Same as bot A' }), ...options(sels[0].value));
+    if (sels[0].selectedIndex < 0) { sels[0].value = baseOf(pick()); touched[0] = false; }
+    // A family's styles that can play this, and the one picked even if it can't (Start says why).
+    const setStyles = (i, vs) => {
+      const f = families().find((x) => x.key === sels[i].value), was = baseOf(keepStyle[i]) === sels[i].value ? keepStyle[i] : '';
+      const kept = was && (styled[i] || !cant(was, vs)) ? was : '';
+      const ids = f ? f.ids.filter((id) => !cant(id, vs) || id === kept) : [];
+      if (kept && !ids.includes(kept)) ids.unshift(kept);   // a rerun's bot that isn't offered any more
+      if (f && !ids.length) ids.push(f.ids[0]);
+      styles[i].replaceChildren(...ids.map((id) => el('option', { value: id, textContent: styleName(id) })));
+      styles[i].value = kept || ids[0] || '';
+      styles[i].closest('label').hidden = ids.length < 2;
+    };
+    setStyles(0);
+    sels[1].replaceChildren(el('option', { value: SAME, textContent: 'Same as bot A' }), ...options(styles[0].value));
     sels[1].value = touched[1] ? keep[1] : SAME;
     if (sels[1].selectedIndex < 0) sels[1].value = SAME;
-    sels.forEach((s, i) => {   // the Style selects, only for a bot with styles that can play this
-      const base = list.find((x) => x.name === s.value);
-      const st = base ? [base, ...list.filter((x) => x.name !== base.name && baseOf(x.name) === base.name && !why(x.name))] : [];
-      styles[i].replaceChildren(...st.map((x) => el('option', { value: x.name, textContent: styleName(x, base) })));
-      styles[i].value = st.some((x) => x.name === keepStyle[i]) ? keepStyle[i] : (base?.name || '');
-      styles[i].closest('label').hidden = st.length < 2;
+    setStyles(1, styles[0].value);
+    sels.forEach((s, i) => {
       const n = form.querySelector(`.bot-note[data-for=${s.name}]`), t = s.value === SAME ? [] : about(pickedBots()[i]);
       n.replaceChildren(...t); n.hidden = !t.length;
     });
@@ -370,14 +398,15 @@ async function bots(me) {
     canGo('bots', bad.length);
     if (form.dataset.botsShown !== String([ab, ARMIES])) { form.dataset.botsShown = String([ab, ARMIES]); document.dispatchEvent(new Event('playtest-bot')); }
   };
-  sels.forEach((s, i) => s.addEventListener('change', () => { touched[i] = true; }));
+  sels.forEach((s, i) => s.addEventListener('change', () => { touched[i] = true; styled[i] = false; }));
+  styles.forEach((s, i) => s.addEventListener('change', () => { touched[i] = styled[i] = true; }));
   pickBots = ([a, b]) => {
     [a, b === a ? SAME : b].forEach((id, i) => {
-      touched[i] = i === 0 || id !== SAME;
+      touched[i] = styled[i] = i === 0 || id !== SAME;
       const base = baseOf(id);
       if (![...sels[i].options].some((o) => o.value === base)) sels[i].append(el('option', { value: base }));
       sels[i].value = base;
-      if (base !== id) { styles[i].replaceChildren(el('option', { value: id })); styles[i].value = id; }
+      styles[i].replaceChildren(...(id === SAME ? [] : [el('option', { value: id })])); styles[i].value = id;
     });
     show();
   };
