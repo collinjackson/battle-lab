@@ -197,6 +197,8 @@ function eta(me) {
   const sel = document.querySelector('select[name=games]');
   const show = () => {
     const h = pace();
+    const mirror = new Set(pickedBots()).size === 1;
+    const vm = Math.max(0, ...pickedBots().map((id) => HOUSE.find((b) => b.id === id)?.vm_minutes ?? 0)) * (mirror && h?.lanes > 2 ? 0 : 1);
     const n = Number(sel.value), per = h?.game_minutes ?? me.game_minutes ?? 20, lanes = h?.lanes ?? me.lanes ?? 2;
     // The balance, once a big run is picked (the option itself says what it costs).
     const free = price(me).free;
@@ -204,8 +206,11 @@ function eta(me) {
     const wait = n > free && me.budget && !me.budget.open ? `; this month's compute is used up, so it starts ${new Date(me.budget.resets * 1000).toLocaleDateString([], { month: 'short', day: 'numeric' })}` : '';
     // Only for big runs: the balance, and a wait when the month's compute is used up.
     const text = [credits || wait ? `${(credits + wait).replace(/^; /, '')}.`.replace(/^./, (c) => c.toUpperCase()) : '',
-      // A map of more than two armies takes far longer, one game at a time.
-      ARMIES > 2 && MAP_SIZE && h?.team_minutes ? `About ${dur(roundMin(teamMinutes(h) * n))} for ${n} games once it starts.` : ''];
+      // The bot VM's sets (a map of more than two armies, a FlakBot against another bot) take long, one game at a time.
+      ARMIES > 2 && MAP_SIZE && h?.team_minutes ? `About ${dur(roundMin(teamMinutes(h) * n))} for ${n} games once it starts.`
+        : ARMIES <= 2 && MAP_SIZE && vm ? `About ${dur(roundMin(vm * Math.max(0.4, (MAP_SIZE[0] * MAP_SIZE[1]) / 400) * n))} for ${n} games once it starts.` : ''];
+    const os = $('onstream');   // only a 1v1 between FlakBot 53 and itself is ever shown
+    if (os) os.hidden = ARMIES > 2 || new Set(pickedBots()).size > 1 || pickedBots()[0] !== 'flakbot';
     $('eta').textContent = text.filter(Boolean).join(' ');
   };
   sel.addEventListener('change', show);

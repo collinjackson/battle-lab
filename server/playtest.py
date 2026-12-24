@@ -164,11 +164,12 @@ DEFAULT_BOT = FLAKBOT
 # ghosts False: not on a map with ghost units (below): the ported bots bring libaw's engine from before it knew
 # them, count builds there as legal, and so name the wrong action. True again once they are rebuilt.
 # trial: what only the operator may ask of it so far, to measure it.
-# team_minutes: a game of four players on 400 tiles, on the bot VM (the form scales it by armies and tiles).
+# team_minutes: a game of four players on 400 tiles, on the bot VM (the form scales it by armies and tiles);
+# vm_minutes: a 1v1 game there. Both measured 2026-12-24 beside the Arena.
 HOUSE_BOTS = {
-    "search": {"team_minutes": 30, "label": "Search AI", "rules": (*ALL_RULES, FFA), "minutes": None, "lanes": None,
+    "search": {"team_minutes": 8, "vm_minutes": 24, "label": "Search AI", "rules": (*ALL_RULES, FFA), "minutes": None, "lanes": None,
                "note": "Plans each whole turn with a search over move sequences."},
-    "learned": {"label": "Learned AI", "rules": ("funds", "teams"), "trial": (FFA,), "team_minutes": 60, "minutes": int(os.environ.get("PLAYTEST_LEARNED_MINUTES", "40")), "lanes": 2,
+    "learned": {"label": "Learned AI", "rules": ("funds", "teams"), "trial": (FFA,), "team_minutes": 14, "vm_minutes": 10, "minutes": int(os.environ.get("PLAYTEST_LEARNED_MINUTES", "40")), "lanes": 2,
                 "note": "A neural network trained on bot self-play and human games, with a short search each turn. No fog or unit changes."},
     # The open bots (libaw-arena's bots.json, named as there but "greedy"; the worker checks each module's
     # pinned sha256): anyone may pick them, while the bot VM's worker says it plays them (Playtests.plays).
@@ -675,8 +676,8 @@ def suggest_teams(m, armies, terrain):
 def long_game(rec):
     """Whether a game of this set is a long one for the VM worker: a FlakBot plays, or the open bots on a big enough team map."""
     vs = [v for v in map(variant_of, lineup_of(rec)) if v]
-    if not rec.get("teams"):
-        return any(v in ("search", "learned") for v in vs)
+    if not rec.get("teams") or {"search", "learned"} & set(vs):
+        return bool({"search", "learned"} & set(vs))
     area = (rec["map"].get("width") or 20) * (rec["map"].get("height") or 20)
     return max([HOUSE_BOTS[v].get("team_minutes", 0) for v in vs] or [0]) * len(rec["teams"]) / 4 * max(0.5, area / 400) >= LONG_MINUTES
 
@@ -755,7 +756,7 @@ def house_bots(lanes=None, minutes=None, plays=()):
     def one(v, **kw):
         b = HOUSE_BOTS[v]
         return {**kw, "rules": {**{k: k in b["rules"] for k in (*ALL_RULES, FFA)}, "ghosts": b.get("ghosts", True), "max_side": bot_size(b)[0], "max_area": bot_size(b)[1], "team_max_side": bot_size(b, 3)[0], "team_max_area": bot_size(b, 3)[1]},
-                "game_minutes": b["minutes"] or minutes or GAME_MINUTES, "lanes": b["lanes"] or lanes or LANES, "team_minutes": b.get("team_minutes")}
+                "game_minutes": b["minutes"] or minutes or GAME_MINUTES, "lanes": b["lanes"] or lanes or LANES, "team_minutes": b.get("team_minutes"), "vm_minutes": b.get("vm_minutes")}
     return [one(f["variant"], id=i, label=f["name"], note=f["note"], awbw=FLAKBOT_AWBW, **({"default": True} if i == DEFAULT_BOT else {}))
             for i, f in FLAKBOTS.items() if i == FLAKBOT or f["variant"] in plays] + [
         one(v, id=v, label=HOUSE_BOTS[v]["label"], note=HOUSE_BOTS[v]["note"], **{k: HOUSE_BOTS[v][k] for k in OPEN_CREDIT})
