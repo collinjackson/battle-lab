@@ -7,6 +7,14 @@ import { initBoardBar } from './boardbar.js';
 import { showCredit } from './map-credit.js';
 import { params as streamParams, fogSafe } from './stream-rotation.js';
 import { meterHtml } from './seat-card.js';
+// A game's sides for its title: "1 vs 1", "2 vs 2"; past 4 sides, teams and the free-for-all players
+// counted ("team of 4 vs 12 free-for-all", "16-player free-for-all").
+export const sidesLabel = (v) => {
+  if (v.length <= 4) return v.join(' vs ');
+  const solo = v.filter((n) => n === 1).length, teams = v.filter((n) => n > 1);
+  if (!teams.length) return `${solo}-player free-for-all`;
+  return [...teams.map((n) => `team of ${n}`), ...(solo ? [`${solo} free-for-all`] : [])].join(' vs ');
+};
 export const RELAY = (window.BATTLE_LAB_RELAY || '').replace(/\/$/, '');   // the relay (Cloud Run); '' = this server
 const $ = (id) => document.getElementById(id);
 // What a page adds: hooks.players(players, stats) draws the seat panel itself.
@@ -227,7 +235,7 @@ function ownCards(gs) {
     });
     [...players].sort((a, b) => (a.order ?? 0) - (b.order ?? 0)).forEach((p, i) => { p.seat = i + 1; });
     state = { own: true, exhibition: true, mode: d.exhibition?.mode, stats: { players, currentTurnPid: gs.current ?? d.player, day: gs.day ?? d.day, weather: gs.weather },
-              game: { game_id: d.game, title: `${d.exhibition?.map ?? 'Bot game'}: ${Object.values(sizes).join(' vs ')}`, game_url: null } };
+              game: { game_id: d.game, title: `${d.exhibition?.map ?? 'Bot game'}: ${sidesLabel(Object.values(sizes))}`, game_url: null } };
     render();
     return;
   }
