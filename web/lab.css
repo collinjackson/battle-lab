@@ -276,6 +276,9 @@ nav.site-nav a:focus-visible, nav.site-nav .nav-toggle:focus-visible { outline: 
 .seats .binfo-text b { font-size: 12px; }
 .seat { display: grid; grid-template-columns: 6px 16px minmax(0, auto) minmax(0, auto) 1fr; grid-template-areas: "sw no name tag co" "sw no stats stats stats"; column-gap: 6px; align-items: baseline;
   padding: 4px 6px; border-radius: 6px; }
+/* Two players: no seat numbers (they only help tell seats apart in bigger games). */
+.seat.nono { grid-template-columns: 6px minmax(0, auto) minmax(0, auto) 1fr; grid-template-areas: "sw name tag co" "sw stats stats stats"; }
+.seat.nono:has(.copic) { grid-template-areas: "sw name tag co" "sw stats stats co"; }
 .seat.on { background: color-mix(in srgb, var(--army) 16%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--army) 45%, transparent); }
 .seat .sw { grid-area: sw; align-self: stretch; background: var(--army); border-radius: 3px; }
 .seat .no { grid-area: no; color: var(--muted); font-size: 11px; text-align: right; font-variant-numeric: tabular-nums; }
