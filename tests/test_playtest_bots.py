@@ -401,9 +401,9 @@ def test_a_bot_per_seat_in_house_and_against_an_outside_bot(tmp_path):
         assert [(x["kind"], x["message"], x["bot"], x["game"]) for x in log] == [("error", "not an action", "stub", j["n"])]
         assert "strikes" not in json.dumps(p.public(p.get(vs["id"])))
         assert p.public(p.get(vs["id"]))["lineup"][1]["awbw"] == "FlakBot"
-        # Two different outside bots can't meet yet.
+        # Two different outside bots need a worker that plays two outside seats.
         reg.upsert({**ENTRY, "name": "stub2"})
-        assert (await p.create(USER, "1.1.1.1", {"map": "7", "bots": ["stub", "stub2"]}))[1][0] == 400
+        assert (await p.create(USER, "1.1.1.1", {"map": "7", "bots": ["stub", "stub2"]}))[1][0] == 503   # the worker heard from plays one outside seat
     run(go())
 
 
@@ -512,34 +512,50 @@ def test_a_bots_own_free_games_and_price_per_game(tmp_path):
     run(go())
 
 
-def test_juggermaster_and_commander_wars_never_play_each_other(tmp_path):
-    """NEVER_PAIRED: refused when asked for (even by the operator), never handed to a worker if such a
-    set got queued anyway, and refused as an Arena lineup."""
+def test_two_outside_bots_play_each_other_and_juggermasters_games_are_never_training_data(tmp_path):
     async def go():
-        import arena_schedule as A
         p, t, reg = setup(tmp_path)
-        for name in ("juggermaster", "commanderwars"):
-            reg.upsert({**ENTRY, "name": name, "mode": "connect"})
-        assert pb.paired_ok(["flakbot", "commanderwars"]) and pb.paired_ok(["juggermaster", "flakbot"]) and pb.paired_ok(["commanderwars", "commanderwars"])
-        assert not pb.paired_ok(["juggermaster", "commanderwars"]) and not pb.paired_ok(["commanderwars", "JuggerMaster_BOT"])
-        OP = {"id": "operator", "login": "op"}
-        for who in (USER, OP):
-            for pair in (["juggermaster", "commanderwars"], ["commanderwars", "juggermaster"]):
-                assert (await p.create(who, "1.1.1.1", {"map": "7", "games": 2, "bots": pair, "cos": ["Andy", "Sami"]}))[1] == (400, "These two bots don't play each other.")
-        # A set with that lineup however it got in (an old record, a bug): no worker gets its games.
-        rec, err = await p.create(OP, "1.1.1.1", {"map": "7", "games": 2, "bots": ["commanderwars", "flakbot"], "cos": ["Andy", "Sami"]})
-        assert err is None
-        rec["lineup"] = [{"outside": "commanderwars"}, {"outside": "juggermaster"}]
-        assert await p.claim("offline", rules=pt.ALL_RULES, bots=["search", "outside"]) is None
-        rec["lineup"] = [{"outside": "commanderwars"}, {"house": "flakbot", "variant": "search"}]
-        assert (await p.claim("offline", rules=pt.ALL_RULES, bots=["search", "outside"]))["id"] == rec["id"]
-        # The Arena: never as a lineup, whatever the entries say.
-        reg.upsert({**ENTRY, "name": "commanderwars", "mode": "connect", "arena": True})
-        assert A.clean_config({"lineups": [["commanderwars", "search"]]}, A.CONFIG, p.cos, reg)["lineups"] == [["commanderwars", "search"]]
-        with pytest.raises(ValueError, match="never play each other"):
-            A.clean_config({"lineups": [["juggermaster", "commanderwars"]]}, A.CONFIG, p.cos, reg)
-        assert A.Arena(p, reg)._fits(["commanderwars", "juggermaster"], {"funds": 1000}, (5, 5), ["Andy", "Andy"]) == "these two bots never play each other"
+        for name, mode in (("juggermaster", "connect"), ("commanderwars", "connect")):
+            reg.upsert({**ENTRY, "name": name, "mode": mode, "author": f"{name} author"})
+        both = {"map": "7", "games": 2, "bots": ["juggermaster", "commanderwars"], "cos": ["Andy", "Sami"]}
+        # Only once the VM worker says it plays two outside seats; an older one never gets such a game.
+        assert (await p.create(USER, "1.1.1.1", both))[1][0] == 503
+        assert await p.claim("offline", rules=pt.ALL_RULES, bots=["search", "jakeman", "outside", "outside2"]) is None
+        rec, err = await p.create(USER, "1.1.1.1", both)
+        assert err is None and rec["no_train"] is True
+        assert [x["author"] for x in p.public(rec)["lineup"]] == ["juggermaster author", "commanderwars author"]
+        assert not p._fits(rec, "offline", {"search"}, 1)
+        j = [await p.claim("offline", rules=pt.ALL_RULES, bots=["search", "jakeman", "outside", "outside2"]) for _ in range(2)]
+        assert [x["swap"] for x in j] == [False, True] and all(x["no_train"] for x in j)
+        # Each seat's request goes to the bot playing it, the seats swapped in game 1.
+        asked = []
+
+        class Runner:
+            async def ask(self, entry, body):
+                asked.append(entry["name"])
+                return {"type": "end_turn"}, None
+        p.runner = Runner()
+        for n, seat in ((0, "1"), (0, "2"), (1, "1"), (1, "2")):
+            assert (await p.outside_act(rec["id"], n, {"state": {}}, seat))[0]
+        assert asked == ["juggermaster", "commanderwars", "commanderwars", "juggermaster"]
+        assert await p.outside_act(rec["id"], 0, {"state": {}}) == (None, "no seat")
+        # JuggerMaster against any other bot: labeled never to train on, in the record and the stored game.
+        for other in ("jakeman", "flakbot", "juggermaster"):
+            r, err = await p.create(USER, "1.1.1.1", {**both, "bots": ["juggermaster", other]})
+            assert err is None and p.public(r)["no_train"] is True, other
+        r, _ = await p.create(USER, "1.1.1.1", {**both, "bots": ["commanderwars", "jakeman"]})
+        assert "no_train" not in p.public(r)
+        assert (await p.result(rec["id"], 0, game("1")))[0]
+        assert json.loads(gzip.decompress(p.store.read_bytes(f"playtest/g/{rec['id']}-0.json.gz")))["meta"]["no_train"] is True
+        # Its author agreed to playtests only: never the Arena.
+        with pytest.raises(ValueError, match="playtests only"):
+            reg.upsert({**ENTRY, "name": "juggermaster", "mode": "connect", "arena": True})
     run(go())
+
+
+def test_two_outside_bots_prices(tmp_path):
+    assert pb.pricing([]) == (8, 1) and pb.pricing([{"free_games": 16, "credit_per_game": 0.5}]) == (16, 0.5)
+    assert pb.pricing([{"free_games": 16, "credit_per_game": 0.5}, {"name": "x"}]) == (8, 1)
 
 
 def test_an_operated_bots_job_says_so_and_its_label_names_it(tmp_path):

@@ -70,10 +70,9 @@ GAME_USD = {"cloudrun": float(os.environ.get("PLAYTEST_GAME_USD_CLOUDRUN", "0.05
             "offline": 0.0, "stream": 0.0}
 # Bots whose authors agreed to playtests only: never in an Arena game, whatever their entry says.
 NEVER_ARENA = re.compile(r"jugger", re.I)
-# Pairs of bots that never play each other, in a playtest, an Arena set or anywhere else (an operator
-# rule, whatever their entries say): registry names matching both sides of a pair. Checked on every
-# lineup (playtest.Playtests.create and claim, arena_schedule's lineups and sets).
-NEVER_PAIRED = ((re.compile(r"jugger", re.I), re.compile(r"commander", re.I)),)
+# Bots shared on the promise that no bot is trained or tuned on their playtest games: every set with one
+# is labeled no_train (playtest.no_train_of), whoever it plays.
+NO_TRAIN = re.compile(r"jugger", re.I)
 NAME = re.compile(r"^[a-z0-9][a-z0-9-]{1,30}$")
 LOGIN = re.compile(r"^[a-z0-9_]{1,40}$")
 GRACE_S = 5             # past think_ms before an answer counts as late
@@ -119,19 +118,13 @@ def rate_text(rate):
     return "half a credit a game" if rate == 0.5 else f"{rate:g} credit{'' if rate == 1 else 's'} a game"
 
 
-def paired_ok(names):
-    """Whether these bots (registry names, in-house ids) may play in one game (NEVER_PAIRED)."""
-    names = [str(n or "") for n in names]
-    return not any(any(a.search(x) for x in names) and any(b.search(x) for x in names) for a, b in NEVER_PAIRED)
-
-
 def pricing(entries):
-    """(free games, credits a game above them) of a lineup with these registry entries (None for an
-    in-house seat): the outside bot's own, else FREE_GAMES and 1."""
-    for e in entries:
-        if e:
-            return e.get("free_games", FREE_GAMES), e.get("credit_per_game", 1)
-    return FREE_GAMES, 1
+    """(free games, credits a game above them) of a lineup with these outside bots' registry entries: the
+    bot's own, the dearer of two, else FREE_GAMES and 1."""
+    es = [e for e in entries if e]
+    if not es:
+        return FREE_GAMES, 1
+    return min(e.get("free_games", FREE_GAMES) for e in es), max(e.get("credit_per_game", 1) for e in es)
 
 
 # ---------- the registry ----------

@@ -28,9 +28,7 @@ asks after a user's featured game and an Arena set, so these come last.
 Lineups: "lineups", [A, B] pairs taken in turn: exactly one outside bot (a registry name; enabled, not
 hidden, inside its own rules) and one in-house bot ("flakbot", "search", "learned", "greedy"). Two
 outside bots meeting is not supported yet: "later" keeps such pairs (e.g. ["commanderwars",
-"juggermaster"]) but nothing schedules them. TODO(two outside bots): needs the operator to lift
-playtest_bots.NEVER_PAIRED for the pair, a claim path (_fits) and a runner that play two outside
-seats (playtest_worker.OutsideProxy is one seat), and the strike log per seat.
+"juggermaster"]) but nothing schedules them (the stream's runner plays one outside seat a game).
 
 Maps (Collin's rule): any map of a finished PUBLIC playtest a user asked for (its newest such
 playtest gives the COs and rules when the lineup plays them, else standard ones), and generated maps
@@ -89,7 +87,6 @@ def house_spec(name):
 
 def clean_config(body, base, cos_all, bots=None):
     """base updated with body's keys, checked (ValueError with what's wrong)."""
-    import playtest_bots
     c = dict(base)
     if not isinstance(body, dict):
         raise ValueError("a JSON object")
@@ -111,8 +108,6 @@ def clean_config(body, base, cos_all, bots=None):
                 e = bots.get(outs[0]) if bots else None
                 if not e:
                     raise ValueError(f"lineups: {outs[0]} isn't a registered bot")
-                if not playtest_bots.paired_ok((a, b)):
-                    raise ValueError(f"lineups: {a} and {b} never play each other")
             elif len(outs) != 2 or a == b:
                 raise ValueError("later: pairs of two different outside bots")
         c[k] = [list(x) for x in lu]
@@ -264,8 +259,6 @@ class Idle:
     # the scheduler -------------------------------------------------------
     def _fits(self, pair, rules, size, cos):
         import playtest_bots
-        if not playtest_bots.paired_ok(pair):
-            return "these two bots never play each other"
         need = P.needs({"rules": rules})
         outs = [b for b in pair if b not in HOUSE]
         if len(outs) != 1:

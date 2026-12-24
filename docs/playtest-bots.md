@@ -10,17 +10,28 @@ slots (`n` = 0, 2, ...) and player 2 in odd ones (the job's `"swap": true`), so 
 sides. The default is the search AI on both seats, so a request that names no bot is mirrored as
 before.
 
-**In-house bots.** The page offers one: **FlakBot** (`"flakbot"`, the default), our best bot. Which
+**In-house and open bots.** The page offers **FlakBot** (`"flakbot"`, the default), our best bot. Which
 variant plays it is one relay setting, `PLAYTEST_FLAKBOT` (default `search`), so switching it is a
 config change; records keep the variant that played (`{"house": "flakbot", "variant": "search"}`).
 The variants (`HOUSE_BOTS` in `server/playtest.py`) can be named directly only by the operator (the
-worker token), to compare our own bots; `GET /playtest/api/me` lists FlakBot only (`"bots"`).
+worker token), to compare our own bots. Anyone may also pick the **open bots** (`OPEN_BOTS`), the WASM
+modules of [libaw-arena's bots.json](https://github.com/collinjackson/libaw-arena/blob/main/bots.json);
+the worker checks each module's pinned sha256 before it plays it. `GET /playtest/api/me` lists FlakBot
+and the open bots the VM's worker plays now (`"bots"`, each with its rules, author, link and license).
+The relay learns that from the worker's claims (`Playtests.plays`, kept in `playtest/worker.json`): a
+worker quiet for 15 minutes, or an older one, takes them off the form, and a request for one gets a 503.
 
 | variant | label (operator runs) | options it plays | where it runs |
 |---|---|---|---|
 | `search` | Search AI | funds, fog, units | Cloud Run (`PLAYTEST_CLOUD_BOTS`, default `search`) or the bot VM's worker |
 | `learned` | Learned AI | funds | the bot VM's worker |
-| `greedy` | Greedy AI (hevol-awbw's open-source bot) | funds, units | the bot VM's worker |
+| `greedy` | Greedy AI (by hevol-awbw, MIT) | funds, fog, units | the bot VM's worker |
+| `jakeman` | JakeMan (DefendPeace, MIT) | funds, fog, units | the bot VM's worker |
+| `commanderwars-normal` | Commander Wars Normal (LGPL-3.0) | funds, fog, units | the bot VM's worker |
+| `commanderwars-counterpoint` | Counterpoint (Commander Wars, LGPL-3.0) | funds, fog, units | the bot VM's worker |
+
+The open bots' options and sizes come from test games (2026-12-24, libaw's referee): no failure in fog, High
+Funds, changed bans or Lab units on maps up to the tool's 40 a side and 1,000 tiles. None scouts in fog.
 
 "Options" are the playtest rules a bot may be asked to play (`needs()`: `funds` = High Funds,
 `fog`, `units` = changed bans or Lab units); a lineup must fit both bots' options and, for an outside
@@ -28,8 +39,9 @@ bot, its registry rules (`refusal`). Each entry also has `game_minutes` and `lan
 estimate.
 
 **Request** (`POST /playtest/api/new`): `"bots": [A, B]`, each `"flakbot"`, a registered bot's name,
-or (operator only) a variant. `"bot": X` still means `[X, X]`. At most one outside bot per set (two different outside bots
-can't meet yet). Only search vs search is featured on the stream.
+an open bot's id, or (operator only) another variant. `"bot": X` still means `[X, X]`. Two different
+outside bots can meet while the VM's worker plays two outside seats (`"outside2"` in its claim). Only
+search vs search is featured on the stream.
 
 **Record** (`playtest/p/ID.json`): `"lineup": [A, B]`, each `{"house": "flakbot", "variant": ID}`,
 `{"house": ID}` (an operator's variant) or `{"outside": NAME}`.
@@ -38,7 +50,7 @@ An outside bot's credit is kept in `"bot"` when it plays both seats (the relay's
 outside bot, else `"brain"`, else the search AI on both seats.
 
 **Who claims what** (`POST /playtest/work/claim`, body `"bots"`: the variants the worker plays,
-plus `"outside"` when it can play an outside seat; no `"bots"` = `["search"]`):
+plus `"outside"` when it can play an outside seat and `"outside2"` when it can play two; no `"bots"` = `["search"]`):
 
 - an outside bot on both seats: the relay's `HostedRunner` (worker `"hosted"`);
 - the stream (the Arena runner): search vs search only;
@@ -47,12 +59,23 @@ plus `"outside"` when it can play an outside seat; no `"bots"` = `["search"]`):
   Run can't play (a VM-only bot, or an outside seat).
 
 An outside seat in a worker's game is still the bot's own caps (`at_once`, `per_day`) and health. The
-worker sends each of that seat's decisions to `POST /playtest/work/act?id=ID&n=N` (worker token; the
+worker sends each of that seat's decisions to `POST /playtest/work/act?id=ID&n=N&seat=K` (worker token; K is the player, needed when both are outside bots; the
 body as an HTTP seat's request: `state`, `powers`, `dives`, `banned`), and the relay asks the bot
 through the same hosted or connect path as its own games (`HostedRunner.ask`, act v1, the bot's
 token). It answers with the action, or 502 `{"error"}`, which the worker's referee counts as a
 strike. The relay logs each such failure (Strikes, below). An illegal action is judged by the worker's
 own referee, so the worker reports those to `POST /playtest/admin/strikes?id=ID&n=N`.
+
+**A bot that fails.** An open bot that makes an illegal move, runs out of its compute allowance or crashes
+stops its game. The worker uploads the storyboard so far with `meta.bot_fault` = `{"seat", "kind":
+"illegal" | "timeout" | "crash", "day"}`; the slot ends in state `"fault"` with the reason ("JakeMan made
+an illegal move on day 12") and keeps its replay. It is not replayed (the same seeds fail the same way), is
+refunded like a game that couldn't be played, and counts in no report: not a win for the other bot, nothing
+on the map's sides. An outside bot's failures are strikes, as before.
+
+**Two bots' reports.** With two different bots, `report.bots` has each bot's wins in all and `"as"`: its wins
+and games as player 1 and as player 2. A stronger bot shows in a bot's total, a map that favors a side in
+the seats' totals. The page shows that table instead of the seats' balance verdict.
 
 **Job** (claim's answer): as before (`id`, `n`, `map`, `cos`, `seed`, `swap`, rules), plus
 `"lineup": [A, B]`, each `{"kind": "house", "id": VARIANT, "label", "note"}` (FlakBot's label is
@@ -174,9 +197,9 @@ curl -sS "$RELAY/playtest/admin/bots" -H "$OP"                          # the re
 curl -sS -X DELETE "$RELAY/playtest/admin/bots?name=NAME" -H "$OP"     # remove (reports keep the credit)
 ```
 
-**Never paired.** `NEVER_PAIRED` in `server/playtest_bots.py` lists bots that never play each other,
-whatever their entries say: JuggerMaster and Commander Wars' AI. A request with both is refused (the
-operator's too), a worker is never handed such a set, and the Arena refuses the lineup.
+**Never trained on.** `NO_TRAIN` in `server/playtest_bots.py` names the bots shared on the promise that
+no bot is trained or tuned on their playtest games (JuggerMaster). Every set with one, whoever it plays,
+carries `"no_train": true`: the record, the job, the stream's tag, and each stored game's meta.
 
 `"arena": true` lets the bot play in Arena games (below). It is false unless set: only set it when
 the author has said yes to the Arena, not just to playtests. A bot whose author agreed to playtests

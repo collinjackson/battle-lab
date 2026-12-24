@@ -75,8 +75,6 @@ def clean_config(body, base, cos_all, bots=None):
             raise ValueError("lineups: a list of [A, B] bot pairs")
         import playtest_bots
         for a, b in lu:
-            if not playtest_bots.paired_ok((a, b)):
-                raise ValueError(f"lineups: {a} and {b} never play each other")
             outs = [x for x in (a, b) if x not in P.HOUSE_BOTS]
             for o in outs:
                 if not playtest_bots.arena_ok(bots.get(o) if bots else None):
@@ -180,8 +178,6 @@ class Arena:
     def _fits(self, pair, rules, size, cos):
         """Why this pair can't play these rules (a sentence), or None."""
         import playtest_bots
-        if not playtest_bots.paired_ok(pair):
-            return "these two bots never play each other"
         need = P.needs({"rules": rules})
         for b in pair:
             if b in P.HOUSE_BOTS:

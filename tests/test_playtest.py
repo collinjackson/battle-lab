@@ -541,7 +541,6 @@ def test_house_bots_flakbot_public_variants_operator_only(tmp_path):
         assert err is None and pt.brain_of(ln) == "learned" and ln["feature"]["state"] == "off" and "bot" not in ln
         g, err = await p.create(op, "op", {"map": "7", "games": 2, "bot": "greedy", "banned": ["Bomber"]})
         assert err is None and pt.brain_of(g) == "greedy"
-        assert (await p.create(op, "op", {"map": "7", "bot": "greedy", "fog": True}))[1][0] == 400
         assert (await p.create(u, "1.2.3.4", {"map": "7", "bot": "nope"}))[1][0] == 400
         # A worker from before the choice (no "bots") gets only the search AI's games; the job names the variant.
         j = await p.claim("offline", rules=pt.ALL_RULES)
@@ -759,3 +758,117 @@ def test_old_stats_are_made_again_from_the_stored_game(tmp_path):
     assert st["reason"] == "HQ captured" and st["strikes"] == 2 and st["series"]["1"]["1"][2] == 7000
     assert not p.stale(rec) and rec["report"]["series"]["army"]["1"] == [7000, 0]
     assert json.loads(p.store.read("playtest/p/abcdef0123.json"))["slots"][0]["stats"]["v"] == pt.STATS_V
+
+
+# ---------- cross-bot playtests with the open bots ----------
+
+U = {"id": "42", "login": "ada"}
+OPEN = ["search", "greedy", "jakeman", "commanderwars-normal", "commanderwars-counterpoint", "learned", "outside"]
+
+
+def test_open_bots_are_offered_while_the_worker_plays_them(tmp_path):
+    async def go():
+        p, t = make(tmp_path)
+        ask = {"map": "7", "games": 2, "bots": ["flakbot", "jakeman"]}
+        rec, err = await p.create(U, "1.1.1.1", ask)
+        assert err == (503, "JakeMan isn't available right now. Try again later.")
+        await p.claim("offline", rules=pt.ALL_RULES, bots=OPEN)
+        offered = pt.house_bots(plays=p.plays())
+        assert [b["id"] for b in offered] == ["flakbot", *pt.OPEN_BOTS]   # never the learned or search variants
+        assert all(b["link"].startswith("https://github.com/") and b["license"] and b["author"] for b in offered[1:])
+        rec, err = await p.create(U, "1.1.1.1", ask)
+        assert err is None and rec["lineup"] == [{"house": "flakbot", "variant": "search"}, {"house": "jakeman"}] and rec["feature"]["state"] == "off"
+        assert (await p.create(U, "1.1.1.1", {**ask, "bots": ["flakbot", "learned"]}))[1] == (400, "No such bot.")
+        pub = p.public(rec)
+        assert pub["lineup"][0]["id"] == "flakbot" and "variant" not in json.dumps(pub["lineup"])
+        assert pub["lineup"][1]["link"] == "https://github.com/collinjackson/defendpeace-rs" and pub["lineup"][1]["license"] == "MIT"
+        assert "compare the two bots" in pub["caveat"]
+        # A restarted relay remembers what the worker plays; a worker gone quiet takes its bots off the form.
+        q, _ = make(tmp_path, t)
+        q.load()
+        assert q.plays("jakeman")
+        t[0] += pt.WORKER_FRESH + 1
+        assert not p.plays() and (await p.create(U, "1.1.1.1", ask))[1][0] == 503
+        # Not Cloud Run's nor the stream's: the VM worker's, with the open bot's id.
+        p.backend = "cloudrun"
+        assert await p.claim("cloudrun", rules=pt.ALL_RULES, bots=pt.CLOUD_BOTS) is None
+        assert await p.claim("stream", game=1, rules=pt.ALL_RULES) is None
+        j = await p.claim("offline", rules=pt.ALL_RULES, bots=OPEN)
+        assert [x["id"] for x in j["lineup"]] == ["search", "jakeman"]
+    asyncio.run(go())
+
+
+def test_a_bot_that_cant_play_the_rules_is_refused_with_the_reason(tmp_path):
+    async def go():
+        p, t = make(tmp_path)
+        await p.claim("offline", rules=pt.ALL_RULES, bots=OPEN)
+        op = {"id": "operator", "login": "operator"}   # may name the learned variant, which plays no fog and no changed units
+        assert (await p.create(op, None, {"map": "7", "bots": ["jakeman", "learned"], "fog": True}))[1] == (400, "Learned AI doesn't play fog. Turn fog off or pick another bot.")
+        assert (await p.create(op, None, {"map": "7", "bots": ["jakeman", "learned"], "banned": ["Bomber"]}))[1][0] == 400
+        assert (await p.create(U, "1.1.1.1", {"map": "7", "bots": ["jakeman", "greedy"], "fog": True}))[1] is None
+        pt.HOUSE_BOTS["jakeman"]["max_side"] = 2   # the map is 3x2
+        try:
+            assert (await p.create(U, "1.1.1.1", {"map": "7", "bots": ["jakeman", "flakbot"]}))[1] == (400, "JakeMan plays maps up to 2 a side and 1,000 tiles; this one is 3x2.")
+        finally:
+            del pt.HOUSE_BOTS["jakeman"]["max_side"]
+        rec, err = await p.create(U, "1.1.1.1", {"map": "7", "games": 2, "bots": ["jakeman", "flakbot"], "funds": 2000, "banned": ["Bomber"]})
+        assert err is None
+    asyncio.run(go())
+
+
+def test_cross_bot_wins_are_counted_by_bot_and_by_seat(tmp_path):
+    async def go():
+        p, t = make(tmp_path)
+        await p.claim("offline", rules=pt.ALL_RULES, bots=OPEN)
+        rec, _ = await p.create(U, "1.1.1.1", {"map": "7", "games": 4, "bots": ["jakeman", "greedy"]})
+        for _ in range(4):
+            assert await p.claim("offline", rules=pt.ALL_RULES, bots=OPEN)
+        # JakeMan (A) is player 1 in games 0 and 2, player 2 in 1 and 3; it wins every game.
+        for n, w in enumerate("1212"):
+            assert (await p.result(rec["id"], n, game(w)))[0]
+        r = p.public(p.get(rec["id"]))["report"]
+        assert r["bots"]["A"]["wins"] == 4 and r["bots"]["B"]["wins"] == 0
+        assert r["bots"]["A"]["as"] == {"1": {"wins": 2, "games": 2}, "2": {"wins": 2, "games": 2}}
+        assert r["bots"]["B"]["as"] == {"1": {"wins": 0, "games": 2}, "2": {"wins": 0, "games": 2}}
+        assert r["wins"] == {"1": 2, "2": 2, "draw": 0}   # the map favored nobody
+        # A mirror's report has no bots section.
+        m, _ = await p.create(U, "1.1.1.1", {"map": "7", "games": 2, "bots": ["jakeman", "jakeman"]})
+        for n in range(2):
+            await p.claim("offline", rules=pt.ALL_RULES, bots=OPEN); await p.result(m["id"], n, game("1"))
+        assert "bots" not in p.public(p.get(m["id"]))["report"] and p.public(p.get(m["id"]))["caveat"] == pt.CAVEAT
+    asyncio.run(go())
+
+
+def failed_game(seat="1", kind="illegal", day=2):
+    doc = json.loads(gzip.decompress(game("1", 2)))
+    doc["meta"] = {"bot_fault": {"seat": seat, "bot": "whatever", "kind": kind, "day": day}}
+    return gzip.compress(json.dumps(doc).encode())
+
+
+def test_a_failing_bot_ends_its_game_and_is_never_charged_to_the_map(tmp_path):
+    async def go():
+        p, t = make(tmp_path)
+        await p.claim("offline", rules=pt.ALL_RULES, bots=OPEN)
+        rec, _ = await p.create(U, "1.1.1.1", {"map": "7", "games": 2, "bots": ["flakbot", "jakeman"]})
+        for _ in range(2):
+            await p.claim("offline", rules=pt.ALL_RULES, bots=OPEN)
+        assert not (await p.result(rec["id"], 1, failed_game(kind="bored")))[0]
+        assert (await p.result(rec["id"], 1, failed_game()))[0]   # game 1 is swapped: player 1 is JakeMan
+        assert not (await p.result(rec["id"], 1, game("1")))[0]   # over: nothing replaces it
+        assert (await p.result(rec["id"], 0, game("1")))[0]
+        pub = p.public(p.get(rec["id"]))
+        assert pub["status"] == "done" and pub["slots"][1]["state"] == "fault" and pub["slots"][1]["fault"]["text"] == "JakeMan made an illegal move on day 2"
+        assert "winner" not in pub["slots"][1] and pub["report"]["games"] == 1 and pub["report"]["wins"] == {"1": 1, "2": 0, "draw": 0}
+        assert pub["report"]["bots"]["A"]["as"]["2"]["games"] == 0
+        assert pub["error"] == "1 of 2 games stopped because a bot failed, and counts for neither side."
+        assert p.store.read_bytes(f"playtest/g/{rec['id']}-1.json.gz")   # its replay, as far as it got
+        assert await p.claim("offline", rules=pt.ALL_RULES, bots=OPEN) is None   # not played again
+        # Every game stopped: no report at all.
+        rec, _ = await p.create(U, "1.1.1.1", {"map": "7", "games": 2, "bots": ["jakeman", "flakbot"]})
+        for n, kind in enumerate(("timeout", "crash")):
+            await p.claim("offline", rules=pt.ALL_RULES, bots=OPEN)
+            assert (await p.result(rec["id"], n, failed_game(str(n + 1), kind)))[0]
+        pub = p.public(p.get(rec["id"]))
+        assert pub["status"] == "failed" and pub["report"] is None
+        assert [s["fault"]["text"] for s in pub["slots"]] == ["JakeMan ran out of compute on day 2", "JakeMan crashed on day 2"]
+    asyncio.run(go())
