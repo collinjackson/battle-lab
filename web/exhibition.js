@@ -21,13 +21,11 @@ const regOf = (x) => (x?.registry ? REG.get(x.registry) ?? null : null);
 const regName = (x) => regOf(x)?.title ?? x.registry;
 const brainCell = (x, cls = '') => (x.registry ? regTag(regOf(x), regName(x), cls) + regBadge(regOf(x), { transcripts: false }) : brainTag(x.engine, cls));
 // A seat's brain tag, unless it repeats the seat's name: a named bot (an idle playtest's
-// "JuggerMaster_BOT" seat, engine "JuggerMaster_BOT by Eurgg") shows just the rest ("by Eurgg"),
-// or no tag when the engine is the name itself ("FlakBot").
+// "JuggerMaster_BOT" seat, engine "JuggerMaster_BOT by Eurgg", or "FlakBot") gets no tag; the
+// game's label and its ⓘ carry the credit.
 const seatBrain = (p) => {
   const name = String(p.username ?? '').trim(), eng = String(p.engine ?? '').trim();
-  if (p.registry || !name || !eng.startsWith(name)) return brainCell(p, 'tag');
-  const rest = eng.slice(name.length).trim();
-  return rest ? `<span class="tag">${esc(rest)}</span>` : '';
+  return !p.registry && name && eng.startsWith(name) ? '' : brainCell(p, 'tag');
 };
 function aboutBrain(p) {
   if (p.registry) return regInfo(regOf(p)) || brainInfo(p.brain) || '';
