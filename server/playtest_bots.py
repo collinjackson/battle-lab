@@ -590,6 +590,12 @@ class Connected:
         self.queue = asyncio.Queue()
         self.waiting = {}      # request id -> future (the act() call waiting on it)
         self.polled = 0.0      # when the worker last asked for work
+        # A worker's poll may name its slot (?slot=: one of its threads, unique to the process). A
+        # request handed to a slot stays its own until answered: if that slot polls again first, the
+        # hand-over never reached it (a proxy in front of the relay retried the poll, or the answer
+        # was lost on the way), so it gets the same request again rather than the bot losing it to
+        # the deadline (2026-12-24: JuggerMaster's end of turn lost behind battlelab.tv's proxy).
+        self.slots = {}        # slot -> (request id, body, deadline)
 
 
 class Game:
@@ -752,11 +758,23 @@ class HostedRunner:
         action = parse_reply(reply["action"], e.get("reply", "act"))
         return action, None if action else "not an action"
 
-    async def poll(self, entry, wait):
-        """The next request for this bot's worker, or None after `wait` seconds."""
+    async def poll(self, entry, wait, slot=None):
+        """The next request for this bot's worker, or None after `wait` seconds. slot: the polling
+        thread's own name (Connected.slots): a request it was handed and hasn't answered comes again."""
         c = self.conn(entry["name"])
         c.polled = time.time()
         self.reg.health[entry["name"]] = (c.polled, True)   # the public list's "up"
+        if slot is not None:
+            held = c.slots.pop(slot, None)
+            if held:
+                rid, body, deadline = held
+                if rid in c.waiting and not c.waiting[rid].done() and deadline > time.monotonic():
+                    self.log(f"playtest bots: {entry['name']}: request {rid} handed to slot again (its poll never got it)")
+                    c.slots[slot] = held
+                    return {"id": rid, **body, "deadline_ms": int((deadline - time.monotonic() - GRACE_S) * 1000)}
+            if len(c.slots) > 64:   # slots of workers long gone
+                for k in [k for k, (r, _, _) in c.slots.items() if r not in c.waiting]:
+                    c.slots.pop(k, None)
         end = time.monotonic() + wait
         while True:
             left = end - time.monotonic()
@@ -769,10 +787,15 @@ class HostedRunner:
                 return None
             if rid in c.waiting and not c.waiting[rid].done() and deadline > time.monotonic():
                 c.polled = time.time()
+                if slot is not None:
+                    c.slots[slot] = (rid, body, deadline)
                 return {"id": rid, **body, "deadline_ms": int((deadline - time.monotonic() - GRACE_S) * 1000)}
 
     def answer(self, entry, rid, doc):
-        fut = self.conn(entry["name"]).waiting.get(rid)
+        c = self.conn(entry["name"])
+        for k in [k for k, (r, _, _) in c.slots.items() if r == rid]:
+            c.slots.pop(k, None)
+        fut = c.waiting.get(rid)
         if not fut or fut.done():
             return False
         fut.set_result(doc)
@@ -981,7 +1004,8 @@ def routes(app, registry, credits, worker_token=None, runner=None):
             wait = max(0.0, min(float(r.query.get("wait", "20")), 25.0))
         except ValueError:
             wait = 20.0
-        return _json({"request": await runner.poll(entry, wait), "enabled": bool(entry.get("enabled"))})
+        slot = (r.query.get("slot") or "")[:64] or None
+        return _json({"request": await runner.poll(entry, wait, slot), "enabled": bool(entry.get("enabled"))})
 
     async def bot_reply(r):
         entry = await worker_auth(r)

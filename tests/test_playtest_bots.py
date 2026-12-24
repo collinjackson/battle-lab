@@ -552,3 +552,25 @@ def test_an_operated_bots_job_says_so_and_its_label_names_it(tmp_path):
         assert j["lineup"][0] == {"kind": "outside", "name": "cw", "label": "Commander Wars AI", "operated": True}
         assert "operated" not in p.public(p.get(rec["id"]))["lineup"][0]
     run(go())
+
+
+def test_a_request_whose_poll_answer_was_lost_comes_again_to_the_same_slot(tmp_path):
+    """2026-12-24: a poll's answer lost on the way (battlelab.tv's proxy retried the poll) cost
+    JuggerMaster its end of turn. A slot that polls again without answering gets its request again;
+    another slot doesn't, and once answered it's gone."""
+    async def go():
+        p, _, reg = setup(tmp_path)
+        runner = pb.HostedRunner(p, reg, "", 0, None, pb.Tokens(), {}, {}, {}, log=lambda *a: None)
+        entry = {**ENTRY, "mode": "connect", "think_ms": 5000}
+        ask = asyncio.ensure_future(runner._ask_worker(entry, None, {"game": "g1", "state": {}}))
+        first = await runner.poll(entry, 1, slot="a-0")
+        assert first and first["game"] == "g1"
+        assert await runner.poll(entry, 0.05, slot="b-0") is None          # someone else's slot: nothing
+        again = await runner.poll(entry, 1, slot="a-0")                     # the same slot, unanswered
+        assert again and again["id"] == first["id"]
+        assert runner.answer(entry, first["id"], {"action": {"type": "end_turn"}})
+        action, why = await ask
+        assert action == {"type": "end_turn"} and why is None
+        assert await runner.poll(entry, 0.05, slot="a-0") is None           # answered: not handed out again
+        assert await runner.poll(entry, 0.05) is None                       # no slot: as before
+    run(go())

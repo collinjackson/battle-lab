@@ -137,7 +137,7 @@ Routes (bearer `EXHIBITION_TOKEN`, as the other `/playtest/admin/*` routes):
 | mode | the author runs | the relay |
 |---|---|---|
 | `hosted` | an HTTPS server: `GET ENDPOINT/health`, `POST ENDPOINT/act` with the bearer token (act v1, as in the Arena) | calls the endpoint |
-| `connect` | [`tools/playtest-bot-worker.py`](../tools/playtest-bot-worker.py) on their own machine, no inbound port ([author spec](playtest-bot-worker.md)) | queues requests; the worker long-polls `POST /playtest/api/bot/poll?bot=NAME` and answers `POST /playtest/api/bot/reply?bot=NAME&id=ID`, both with the bot's token |
+| `connect` | [`tools/playtest-bot-worker.py`](../tools/playtest-bot-worker.py) on their own machine, no inbound port ([author spec](playtest-bot-worker.md)) | queues requests; the worker long-polls `POST /playtest/api/bot/poll?bot=NAME&slot=S` and answers `POST /playtest/api/bot/reply?bot=NAME&id=ID`, both with the bot's token. `slot`: the polling thread's own name; a request handed to a slot that polls again before answering is handed to it again (its poll's answer was lost on the way) |
 
 A connect-mode bot is "up" while its worker polled within the last minute.
 

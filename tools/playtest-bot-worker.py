@@ -15,7 +15,7 @@ action as the reply body):
 Options: --relay URL (default https://battlelab.tv), --parallel N (requests handled at once, default
 1; each has its own copy of --cmd), --verbose.
 """
-import argparse, json, os, shlex, subprocess, sys, threading, time, urllib.error, urllib.parse, urllib.request
+import argparse, json, os, secrets, shlex, subprocess, sys, threading, time, urllib.error, urllib.parse, urllib.request
 
 VERSION = "1"
 POLL_WAIT = 20          # seconds the relay holds a poll open when there's nothing to do
@@ -55,8 +55,10 @@ class Relay:
             except ValueError:
                 return e.code, {}
 
-    def poll(self):
-        return self._post("poll", {}, POLL_WAIT + 15, wait=POLL_WAIT)
+    def poll(self, slot=None):
+        # slot: this thread's own name. If a request handed to it never arrives (a proxy on the way
+        # retried the poll), Battle Lab hands it to the same slot again on its next poll.
+        return self._post("poll", {}, POLL_WAIT + 15, wait=POLL_WAIT, **({"slot": slot} if slot else {}))
 
     def reply(self, rid, doc):
         return self._post("reply", doc, 30, id=rid)
@@ -113,12 +115,12 @@ class UrlBot:
             return json.loads(r.read(MAX_LINE + 1))
 
 
-def serve(relay, bot, stop, verbose=False):
+def serve(relay, bot, stop, verbose=False, slot=None):
     """Poll, ask the bot, reply, until stop is set. 401 (wrong token or bot name) ends it."""
     backoff = 1
     while not stop.is_set():
         try:
-            status, doc = relay.poll()
+            status, doc = relay.poll(slot)
         except (OSError, ValueError) as e:
             log(f"can't reach Battle Lab ({type(e).__name__}); retrying in {backoff} s")
             stop.wait(backoff)
@@ -166,8 +168,9 @@ def main(argv=None):
     a = ap.parse_args(argv)
     relay = Relay(a.relay, a.bot, read_token(a.token_file))
     stop = threading.Event()
-    threads = [threading.Thread(target=serve, args=(relay, CommandBot(a.cmd) if a.cmd else UrlBot(a.url), stop, a.verbose), daemon=True)
-               for _ in range(max(1, a.parallel))]
+    run = secrets.token_hex(4)   # this process's slots: unique, so two machines never share one
+    threads = [threading.Thread(target=serve, args=(relay, CommandBot(a.cmd) if a.cmd else UrlBot(a.url), stop, a.verbose, f"{run}-{i}"), daemon=True)
+               for i in range(max(1, a.parallel))]
     for t in threads:
         t.start()
     log(f"playing {a.bot} for {a.relay} ({len(threads)} at once); Ctrl-C to stop")
