@@ -2,7 +2,8 @@
 // board, sound, settings and cards are lab.js's, shared with the Battleground page; this adds the
 // seat panel (compact, by team, following the seat to move), the live commentary (each bot
 // turn's lines, in step with the board) and the bots' leaderboard.
-import { hooks, ARMY, COS, esc, gold, codeOf, barBtn, RELAY } from './lab.js';
+import { hooks, ARMY, COS, esc, gold, codeOf, barBtn, RELAY, portrait } from './lab.js';
+import { portraitCache } from './seat-card.js';
 import { isDark } from './controls.js';
 import { commentary, linesFrom } from './commentary.js';
 import { brainTeamNames, brainTag, brainInfo, brainLabel, brainRegistry } from './recap-text.js';
@@ -51,6 +52,9 @@ function keepInView() {
 }
 const infoOpen = new Set();
 let lastPlayers = null;
+// CO portraits (AWBW's, linked at view time) in place of the CO's name, as on the stream.
+const coPic = portraitCache(portrait, () => { if (lastPlayers) hooks.players(...lastPlayers); });
+const coCell = (co) => { if (!co) return ''; const src = coPic(co); return src ? `<img class="copic" src="${esc(src)}" alt="${esc(co)}" title="${esc(co)}">` : esc(co); };
 panel.addEventListener('click', (e) => {
   const b = e.target.closest('.binfo'); if (!b) return;
   const k = b.dataset.k; if (infoOpen.has(k)) infoOpen.delete(k); else infoOpen.add(k);
@@ -85,7 +89,7 @@ hooks.players = (seats, stats) => {
       const army = ARMY[codeOf(p.pid, X.countries?.[p.pid])] ?? 'var(--muted)';
       html.push(`<div class="seat${on ? ' on' : ''}" style="--army:${army}">` +
         `${barBtn(p.pid, 'sw')}<small class="no">${p.seat}</small>` +
-        `<span class="name">${esc(p.username)}</span><span class="sbrain">${seatBrain(p)}</span><span class="co">${esc(COS[p.coId] ?? '')}</span>` +
+        `<span class="name">${esc(p.username)}</span><span class="sbrain">${seatBrain(p)}</span><span class="co">${coCell(COS[p.coId])}</span>` +
         `<span class="stats">army ${gold(p.armyValue ?? 0)} · funds ${gold(p.funds)} · ${gold(p.income)}/day</span></div>`);
     }
   }
