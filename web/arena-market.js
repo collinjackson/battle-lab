@@ -195,13 +195,13 @@ function modelDiffers(outs, model) {
   return outs.some((o) => model.has(o.id) && Math.abs(model.get(o.id) - o.price) >= MODEL_SHOWN_AT);
 }
 // What set the game's opening price, when not the win model (the market's "opened", e.g. the
-// model desk's average estimate): "Opened at the desks' average: Fixbot 58%".
+// model desk's average estimate): "Opening odds by Claude, GPT and Gemini: Fixbot 58%".
 function openedText(m) {
   const op = m?.opened;
   if (!op?.p || op.by !== 'desks') return '';
   const outs = m.outcomes.filter((o) => op.p[o.id] != null);
   const shown = outs.length === 2 ? [outs.reduce((a, b) => (op.p[b.id] > op.p[a.id] ? b : a))] : outs;
-  return "Opened at the desks' average: " + shown.map((o) => `${o.name} ${Math.round(100 * op.p[o.id])}%`).join(', ');
+  return "Opening odds by Claude, GPT and Gemini: " + shown.map((o) => `${o.name} ${Math.round(100 * op.p[o.id])}%`).join(', ');
 }
 function oddsHtml(m, mine) {
   const open = m.status === 'open';

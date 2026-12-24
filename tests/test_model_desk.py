@@ -229,7 +229,7 @@ def test_round_opens_at_the_average_and_every_seat_bets(monkeypatch, tmp_path):
     monkeypatch.setattr(md, "chat_say", said.append)
     monkeypatch.setattr(md, "seat_say", lambda seat, text: said.append(f"<{seat}> {text}"))
     md.chat_picks(st["market"], picks)
-    assert said[1] == "Opened at the desks' average: A 52%."
+    assert said[1] == "Opening odds by Claude, GPT and Gemini: A 52%."
 
 
 def test_a_seat_exactly_at_the_open_backs_its_favorite(monkeypatch, tmp_path):

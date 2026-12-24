@@ -83,6 +83,7 @@ What is an edge: the CO matchup on this map (powers, which units the terrain fav
 cities), each bot's brain and how it plays, its record, and later in the game real board changes \
 (properties taken, army value, units lost, a power coming up)."""
 REASON = """Write the reason in plain words, under 120 characters, with no emoji or hashtags. Speak for yourself. \
+Viewers don't know the words "the desk", so never write them; say "the other two" if you must compare. \
 Base it on what you're given (map, COs, the bots' brains and records, the board), \
 not on invented facts."""
 SYSTEM = INTRO + """You bet play gold (no real value) on who wins the game about to start or in \
@@ -124,10 +125,10 @@ SYSTEM_BET = INTRO + """You bet play gold (no real value) on who wins the game a
 why in one line that viewers will read.
 
 How the market works: one outcome per side. A share costs its price in cents and pays 100 cents if that \
-side wins. The House opened this game's price at the average of the desk's estimates, yours among them; \
+side wins. The House opened this game's price at the average of three bettors' estimates, yours among them; \
 each turn after this it moves the price partway toward a public win model. You rate one side above that \
 price, so you are buying it: stake 10 to {max_bet} gold, more the further your estimate is from the price, \
-and say why you rate that side higher than the rest of the desk does.
+and say why you rate that side higher than the other two bettors do.
 
 """ + EDGES + "\n\n" + REASON
 SCHEMA_BET = {
@@ -529,7 +530,7 @@ def round_(api_key, state, results, budget, live_orders, venue="arena", open_bea
         mine = ""
         if opened:
             mine = "\n\nYour estimate before the open: " + ", ".join(f"{names[k]} {v * 100:.0f}%" for k, v in est[seat].items()) + \
-                f". The open (the desk's average): " + ", ".join(f"{names[k]} {v * 100:.0f}%" for k, v in price.items()) + \
+                f". The open (the average of the three): " + ", ".join(f"{names[k]} {v * 100:.0f}%" for k, v in price.items()) + \
                 (f". You rate {names[side]} above the price, so you are buying {names[side]}."
                  if est[seat][side] - price[side] >= SKIP_AT else
                  f". Your estimate matches the open, so as a tiebreak you are buying your favorite, {names[side]}.")
@@ -633,9 +634,9 @@ def chat_picks(m, picks):
 
 
 def opened_line(op):
-    """ "Opened at the desks' average: Fixbot 58%." (two sides: the favorite; more: every side)."""
+    """ "Opening odds by Claude, GPT and Gemini: Fixbot 58%." (two sides: the favorite; more: every side)."""
     shown = [max(op, key=op.get)] if len(op) == 2 else list(op)
-    return "Opened at the desks' average: " + ", ".join(f"{k} {op[k] * 100:.0f}%" for k in shown) + "."
+    return "Opening odds by Claude, GPT and Gemini: " + ", ".join(f"{k} {op[k] * 100:.0f}%" for k in shown) + "."
 
 
 def chat_result(lr, picks):
