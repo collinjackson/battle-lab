@@ -24,6 +24,7 @@ export const BRAIN_CREDITS = {
   'Commander Wars AI': { by: 'Robosturm', url: 'https://github.com/Robosturm/Commander_Wars' },
   'JakeMan · DefendPeace port': { by: 'ThislsAUsername, ported by collinjackson', url: 'https://github.com/collinjackson/defendpeace-rs' },
   'Commander Wars AI · port': { by: 'Robosturm and TheMasterCreed, ported by collinjackson', url: 'https://github.com/collinjackson/commanderwars-rs' },
+  'Counterpoint · CW port': { by: 'Robosturm and TheMasterCreed, ported by collinjackson', url: 'https://github.com/collinjackson/commanderwars-rs' },
   // The house bot's entry in the libaw-arena registry (its hosted list).
   'search AI': { by: 'collinjackson', url: 'https://github.com/collinjackson/libaw-arena/blob/main/bots.json#L44-L55' },
 };
@@ -36,6 +37,7 @@ export const BRAIN_INFO = {
   'Commander Wars AI': 'The built-in AI of Commander Wars, an open-source Advance Wars clone: <a href="https://github.com/Robosturm/Commander_Wars" target="_blank" rel="noopener">Commander Wars</a> by Robosturm (LGPL-3.0). Normal AI with Counterpoint builds. Battle Lab runs it on its own network-jailed machine.',
   'JakeMan · DefendPeace port': 'JakeMan, an AI from DefendPeace (an open-source Advance Wars clone) by ThislsAUsername, designed by Lost&Found, ported to Rust as an open libaw-arena bot: <a href="https://github.com/collinjackson/defendpeace-rs" target="_blank" rel="noopener">defendpeace-rs</a> (MIT). Heuristics, no search. Its games are unranked for now.',
   'Commander Wars AI · port': 'The Normal AI from Commander Wars (an open-source, moddable Advance Wars clone) by Robosturm, with fixes by TheMasterCreed, ported to Rust as an open libaw-arena bot: <a href="https://github.com/collinjackson/commanderwars-rs" target="_blank" rel="noopener">commanderwars-rs</a> (LGPL-3.0). Heuristics, no search. Its games are unranked for now.',
+  'Counterpoint · CW port': 'The Normal AI from Commander Wars (an open-source, moddable Advance Wars clone) by Robosturm, building with the Counterpoint production planner by TheMasterCreed, which buys counters to the enemy army\'s mix. Ported to Rust as an open libaw-arena bot: <a href="https://github.com/collinjackson/commanderwars-rs" target="_blank" rel="noopener">commanderwars-rs</a> (LGPL-3.0). Heuristics, no search. Its games are unranked for now.',
   'learned AI': 'A neural network trained on bot self-play and human AWBW games. It plans each turn with a short search guided by the network. Closed source.',
   // A third-party bot reached by URL. The house's own API seats are the search AI. A seat naming its
   // registry entry gets that entry's own info instead (web/registry.js).
