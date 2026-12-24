@@ -45,6 +45,8 @@ def line(e):
         out = f"[Pact] {text}"
     elif ev == "betrayal":
         out = f"[Betrayal] {text}"
+    elif ev == "result":
+        out = f"[Result] {text}"
     else:
         return None
     return out if len(out) <= MAX_LEN else out[:MAX_LEN - 1] + "…"

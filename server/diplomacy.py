@@ -2,8 +2,10 @@
 
 The Arena runner sends them as team-chat lines with "kind": "diplomacy" (open press: private
 messages are public here, marked from A to B):
-    {"kind": "diplomacy", "event": "message" | "pacts" | "betrayal", "game", "turn", "day", "pid", "name",
-     "co", "text", "to": "all" | [names], "to_pids", "pacts": [{"pid", "name", "terms"}], "dropped", "victims"}
+    {"kind": "diplomacy", "event": "message" | "pacts" | "betrayal" | "result", "game", "turn", "day", "pid",
+     "name", "co", "text", "to": "all" | [names], "to_pids", "pacts": [{"pid", "name", "terms"}], "dropped",
+     "victims", "result": {"cooperation", "team_a_won", "winners", "survivors", "survivors_n", ...}}
+A game's result entry also goes in the index row, so ?games=1 is the table for tuning the knob.
 They're kept apart from the team chat, numbered per game, saved to the store (diplomacy/GAME.json,
 and diplomacy/index.json listing the games), and served as /exhibition-diplomacy.json.
 """
@@ -11,8 +13,8 @@ import json
 import threading
 import time
 
-KEYS = ("kind", "event", "game", "turn", "day", "pid", "name", "co", "text", "to", "to_pids", "pacts", "dropped", "victims")
-EVENTS = ("message", "pacts", "betrayal")
+KEYS = ("kind", "event", "game", "turn", "day", "pid", "name", "co", "text", "to", "to_pids", "pacts", "dropped", "victims", "result")
+EVENTS = ("message", "pacts", "betrayal", "result")
 GAMES_KEPT = 200   # in the index; each game's own file stays
 
 
@@ -31,6 +33,8 @@ def entry(m):
     for k in ("pacts", "dropped", "victims", "to_pids"):
         if k in e and not isinstance(e[k], list):
             del e[k]
+    if "result" in e and not isinstance(e["result"], dict):
+        del e["result"]
     return e
 
 
@@ -69,6 +73,8 @@ class Log:
                 row = {"game": e["game"], "entries": 0}
                 idx.append(row)
             row.update(entries=len(lst), day=e.get("day"), betrayals=sum(1 for x in lst if x.get("event") == "betrayal"))
+            if e.get("event") == "result" and e.get("result"):
+                row["result"] = e["result"]   # the cooperation knob and the outcome, for tuning
             del idx[:-GAMES_KEPT]
             self.store.write("diplomacy/index.json", json.dumps(idx))
             return e

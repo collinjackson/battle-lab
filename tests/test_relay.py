@@ -671,3 +671,16 @@ def test_diplomacy_is_logged_apart_from_the_chat_and_served(tmp_path, monkeypatc
             d = await (await c.get("/exhibition-diplomacy.json?game=9")).json()
             assert len(d["entries"]) == 2
     asyncio.run(run())
+
+
+def test_a_games_result_goes_in_the_index():
+    import diplomacy
+    class Mem:
+        def __init__(self): self.d = {}
+        def read(self, n): return self.d.get(n)
+        def write(self, n, t): self.d[n] = t
+    lg = diplomacy.Log(Mem())
+    e = diplomacy.entry({"kind": "diplomacy", "event": "result", "game": 3, "day": 20, "pid": None, "text": "Game over, day 20: team A wins",
+                         "result": {"cooperation": 0.5, "team_a_won": True, "survivors_n": 2}})
+    assert lg.add(e)["seq"] == 1
+    assert lg.games_doc()["games"][0]["result"]["team_a_won"] is True
