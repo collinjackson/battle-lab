@@ -71,9 +71,15 @@ hooks.players = (seats, stats) => {
   }
   const html = [];
   const named = brainTeamNames(players, [...byTeam.keys()], 'engine');
-  let ti = 0;
+  const labels = new Map([...byTeam.keys()].map((t, i) => [t, named ? named[i] : `Team ${t}`]));
+  // Eliminated seats (libaw's flag) go last in their team, and a team with every seat out goes last.
+  for (const ps of byTeam.values()) ps.sort((a, b) => !!a.eliminated - !!b.eliminated);
+  const teamOut = (ps) => ps.every((p) => p.eliminated);
+  const order = [...byTeam].sort((a, b) => teamOut(a[1]) - teamOut(b[1]));
+  byTeam.clear();
+  for (const [t, ps] of order) byTeam.set(t, ps);
   for (const [team, ps] of byTeam) {
-    const label = named ? named[ti] : `Team ${team}`; ti++;
+    const label = labels.get(team);
     const units = ps.reduce((n, p) => n + p.unitCount, 0), income = ps.reduce((n, p) => n + p.income, 0), armyV = ps.reduce((n, p) => n + (p.armyValue ?? 0), 0);
     // Named for its brain: a small ⓘ opens what that brain is (kept open across updates).
     const about = new Map();
@@ -83,14 +89,14 @@ hooks.players = (seats, stats) => {
     const btn = kinds.length ? ` <button class="binfo" data-k="${esc(key)}" aria-expanded="${open}" aria-label="About ${esc(label)}" title="About ${esc(label)}">?</button>` : '';
     // The explanation sits inside the (sticky) team header, so it stays in view while the seats scroll.
     const info = open && kinds.length ? `<div class="binfo-text">${kinds.map((k) => (kinds.length > 1 ? `<b>${esc(brainLabel(k))}</b>: ` : '') + about.get(k)).join('<br>')}</div>` : '';
-    html.push(`<div class="team"><b>${esc(label)}${btn}</b><span>army ${gold(armyV)} · ${gold(income)} income · ${units} units</span>${info}</div>`);
+    html.push(`<div class="team${teamOut(ps) ? ' out' : ''}"><b>${esc(label)}${btn}</b><span>${teamOut(ps) ? '' : `army ${gold(armyV)} · ${gold(income)} income · ${units} units`}</span>${info}</div>`);
     for (const p of ps) {
       const on = p.pid === stats?.currentTurnPid;
       const army = ARMY[codeOf(p.pid, X.countries?.[p.pid])] ?? 'var(--muted)';
-      html.push(`<div class="seat${on ? ' on' : ''}${seats.length > 2 ? '' : ' nono'}" style="--army:${army}">` +
+      html.push(`<div class="seat${on ? ' on' : ''}${p.eliminated ? ' out' : ''}${seats.length > 2 ? '' : ' nono'}" style="--army:${army}">` +
         `${barBtn(p.pid, 'sw')}${seats.length > 2 ? `<small class="no">${p.seat}</small>` : ''}` +
         `<span class="name">${esc(p.username)}</span><span class="sbrain">${seatBrain(p)}</span><span class="co">${coCell(COS[p.coId])}</span>` +
-        `<span class="stats">army ${gold(p.armyValue ?? 0)} · funds ${gold(p.funds)} · ${gold(p.income)}/day</span></div>`);
+        `<span class="stats">${p.eliminated ? 'eliminated' : `army ${gold(p.armyValue ?? 0)} · funds ${gold(p.funds)} · ${gold(p.income)}/day`}</span></div>`);
     }
   }
   panel.innerHTML = html.join('');

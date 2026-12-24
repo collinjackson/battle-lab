@@ -30,4 +30,8 @@ assert.ok(seatCard({ name: 'B', funds: null, fundsUnknown: true }).includes('>?<
 assert.ok(seatCard({ name: 'B', meter: '', noPowers: 'No CO powers' }).includes('No CO powers'));
 assert.ok(seatCard({ name: 'B', won: true, out: false }).includes('sx-won'));
 assert.ok(seatCard({ name: 'B', out: true }).includes('sx-seat out'));
+// Eliminated: "Eliminated" in place of the funds, and no meter or stats.
+const gone = seatCard({ name: 'B', out: true, funds: 214000, meter: '<div class="stars"></div>', stats: '+0/day · 0 units' });
+assert.ok(gone.includes('Eliminated') && !gone.includes('214,000') && !gone.includes('stars') && !gone.includes('sx-st'));
+assert.ok(c.includes('title="Funds'));
 console.log('seat-card: ok');

@@ -1,5 +1,5 @@
 // A player's card as the stream's side panel draws it (lab.css .sx-seat): the army's edge bar, the
-// CO's portrait, name and CO, funds right-aligned, the CO meter (with "COP active" / "SCOP active"),
+// CO's portrait, name and CO, funds (labeled) right-aligned, the CO meter (with "COP active" / "SCOP active"),
 // then a line of stats. Shared by the stream's Arena and Battleground overlays (arena-market.js,
 // bg-stream.js) and the replay page's player cards (replay.js). Pure strings, no DOM: tested in
 // tests/seat-card.test.mjs.
@@ -45,9 +45,12 @@ export function statsLine(p) {
 // funds (number, or null: left out, or '?' with fundsUnknown), meter (meterHtml's; '' gives
 // noPowers if set, else no meter), pct (HTML: odds), stats (text), short (text: a shorter stats line
 // for tight layouts)}.
+// An eliminated seat (out) shows "Eliminated" where its funds were, with no meter, odds or stats.
 export function seatCard(s) {
-  const funds = s.funds != null ? `<span class="sx-funds">${gold(s.funds)}<small> G</small></span>`
-    : s.fundsUnknown ? '<span class="sx-funds sx-muted">?</span>' : '';
+  const funds = s.out ? '<span class="sx-out">Eliminated</span>'
+    : s.funds != null ? `<span class="sx-funds" title="Funds: gold on hand, unspent"><small>funds </small>${gold(s.funds)}<small> G</small></span>`
+    : s.fundsUnknown ? '<span class="sx-funds sx-muted" title="Funds">?</span>' : '';
+  if (s.out) s = { ...s, meter: '', noPowers: '', pct: '', stats: '', short: null };
   const meter = s.meter || (s.noPowers ? `<span class="sx-muted">${esc(s.noPowers)}</span>` : '');
   const stats = s.short != null ? `<span class="sx-long">${esc(s.stats)}</span><span class="sx-short">${esc(s.short)}</span>` : esc(s.stats ?? '');
   return `<div class="sx-seat${s.on ? ' on' : ''}${s.out ? ' out' : ''}" style="--army:${s.army ?? 'var(--muted)'}">` +

@@ -612,7 +612,7 @@ function streamSeats() {
   const row = (p, odds) => {
     const won = over?.winners?.map(String).includes(String(p.pid));
     const on = over ? won : String(p.pid) === String(A.current);
-    return seatCard({ army: p.army, on, toMove: on && !over, won, pic: pic(COS[p.coId]), name: p.username, co: COS[p.coId] ?? '', funds: p.funds ?? 0,
+    return seatCard({ army: p.army, on, toMove: on && !over, won, out: !!p.eliminated, pic: pic(COS[p.coId]), name: p.username, co: COS[p.coId] ?? '', funds: p.funds ?? 0,
       meter: meter(p), noPowers: 'No CO powers', stats: statsLine({ ...p, armyValue: p.armyValue ?? 0 }), short: `+${kGold(p.income)}/day · ${p.unitCount} units`,
       pct: odds ? `<b class="sx-pct" style="color:${odds.color}" title="Win model">${odds.text}${odds.market ? `<small class="sx-mkt"> · ${odds.market}</small>` : ''}</b>` : '' });
   };
@@ -621,9 +621,10 @@ function streamSeats() {
     if (!teamGame) return row(t.players[0], odds);
     const sum = (f) => t.players.reduce((n, p) => n + (f(p) ?? 0), 0);
     const props = t.players.every((p) => p.properties != null) ? ` · ${sum((p) => p.properties)} props` : '';
-    return `<div class="sx-team"><span>${t.players.map((p) => `<i style="background:${p.army ?? 'var(--muted)'}"></i>`).join('')}<b>Team ${esc(t.team ?? ti + 1)}</b>` +
-      `<small>${kGold(sum((p) => p.armyValue))} army · ${sum((p) => p.unitCount)} units${props}</small></span>` +
-      (odds ? `<b class="sx-pct" style="color:${odds.color}">${odds.text}${odds.market ? `<small class="sx-mkt"> · ${odds.market}</small>` : ''}</b>` : '') + '</div>' + t.players.map((p) => row(p, null)).join('');
+    const out = t.players.every((p) => p.eliminated);   // exhibition.js lists these teams (and seats) last
+    return `<div class="sx-team${out ? ' out' : ''}"><span>${t.players.map((p) => `<i style="background:${p.army ?? 'var(--muted)'}"></i>`).join('')}<b>Team ${esc(t.team ?? ti + 1)}</b>` +
+      `<small>${out ? '' : `${kGold(sum((p) => p.armyValue))} army · ${sum((p) => p.unitCount)} units${props}`}</small></span>` +
+      (odds && !out ? `<b class="sx-pct" style="color:${odds.color}">${odds.text}${odds.market ? `<small class="sx-mkt"> · ${odds.market}</small>` : ''}</b>` : '') + '</div>' + t.players.map((p) => row(p, null)).join('');
   }).join('');
   return true;
 }

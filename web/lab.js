@@ -215,7 +215,7 @@ function ownCards(gs) {
     const mine = units.filter((u) => u.owner === p.id);
     return {
       pid: p.id, username: d.names?.[p.id] ?? `Player ${p.id}`, coId: COID[p.co], countriesId: COUNTRY.indexOf(d.countries?.[p.id]),
-      funds: p.funds, unitCount: mine.length, order: p.order,
+      funds: p.funds, unitCount: mine.length, order: p.order, eliminated: !!p.eliminated,
       armyValue: mine.reduce((v, u) => v + ((UNITCOST[u.kind] ?? 0) * Math.ceil((u.hp?.hi ?? 100) / 10)) / 10, 0),
       income: blds.filter((b) => b && b.owner === p.id && !NOINCOME.has(b.terrain)).length * (gs.funds_per_property ?? 1000),
       properties: blds.filter((b) => b && b.owner === p.id).length,

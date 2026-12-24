@@ -280,6 +280,9 @@ nav.site-nav a:focus-visible, nav.site-nav .nav-toggle:focus-visible { outline: 
 .seat.nono { grid-template-columns: 6px minmax(0, auto) minmax(0, auto) 1fr; grid-template-areas: "sw name tag co" "sw stats stats stats"; }
 .seat.nono:has(.copic) { grid-template-areas: "sw name tag co" "sw stats stats co"; }
 .seat.on { background: color-mix(in srgb, var(--army) 16%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--army) 45%, transparent); }
+/* Eliminated (libaw's flag): dimmed, the name struck through, listed last. */
+.seat.out, .seats .team.out { opacity: .5; }
+.seat.out .name, .seats .team.out > b { text-decoration: line-through; }
 .seat .sw { grid-area: sw; align-self: stretch; background: var(--army); border-radius: 3px; }
 .seat .no { grid-area: no; color: var(--muted); font-size: 11px; text-align: right; font-variant-numeric: tabular-nums; }
 .seat .name { grid-area: name; font-weight: 650; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -642,6 +645,9 @@ html.bgstream .sx-cta { flex: none; margin-top: auto; }
 .sx-seat .sx-pct { grid-area: pct; text-align: right; font-size: 16px; line-height: 1.1; }
 .sx-seat { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; grid-template-areas: "pic pn funds" "pic meter pct" "pic st st";
   column-gap: 8px; align-items: center; padding: 3px 7px 3px 5px; border-left: 4px solid var(--army); border-radius: 6px; line-height: 1.25; }
+.sx-seat.out, .sx-team.out { opacity: .45; }
+.sx-seat.out .sx-pn b, .sx-team.out b { text-decoration: line-through; }
+.sx-out { grid-area: funds; color: var(--muted); font-size: 11px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; white-space: nowrap; }
 .sx-seat.on { background: color-mix(in srgb, var(--army) 22%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--army) 60%, transparent); }
 .sx-pic { grid-area: pic; width: 40px; height: 40px; border-radius: 5px; background: color-mix(in srgb, var(--army) 35%, transparent); overflow: hidden; align-self: start; margin-top: 2px; }
 .sx-pic img { width: 100%; height: 100%; object-fit: cover; object-position: top; image-rendering: pixelated; display: block; }
