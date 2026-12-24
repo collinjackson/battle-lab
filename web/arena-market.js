@@ -345,9 +345,26 @@ function drawTradeParts() {
   return true;
 }
 
+// The board shown is a game with no market (lab.js's arenaNoMarket, from the runner's exhibition.no_market),
+// and the market here isn't a newer game's (one opened for the game up next): the market stands down. The
+// state then still holds the game before's market (resolved, or left open), which isn't this game's.
+function marketOff() {
+  const m = M.state?.market, on = window.arenaBoardGame;
+  return !!window.arenaNoMarket && !(m?.status === 'open' && on && Number(m.external_id) > Number(on));
+}
+let wasOff = null;
+function tellOff() {
+  const off = marketOff();
+  if (off !== wasOff) { wasOff = off; dispatchEvent(new CustomEvent('arena:nomarket', { detail: off })); }
+  return off;
+}
+addEventListener('arena:board', () => { if (tellOff() !== M.drawnOff) draw(); if (STREAM) streamDraw(); });
+
 function draw(full = false) {
   const box = $('xbet');
+  M.drawnOff = tellOff();
   if (!box) return;
+  if (M.drawnOff) { box.replaceChildren(); drawStageBand(); return; }   // exhibition.js hides the tab
   if (M.view === 'trade' && !full && box.contains(document.activeElement) && document.activeElement.tagName === 'INPUT' && drawTradeParts()) return;
   const st = M.state, m = st?.market, a = M.me?.account;
   const mine = new Map((a?.positions || []).map((p) => [p.outcome_id, p]));
@@ -645,12 +662,16 @@ function streamDraw() {
   // A board with no market of its own (an operator's spotlight on a map playtest's game, which comes
   // after the market's game): the game before's odds and desk picks don't belong next to it.
   const on = window.arenaBoardGame, mg = st?.market?.external_id;
-  const m = on && mg && Number(on) > Number(mg) && st.market.status !== 'open' ? null : st?.market;
+  const off = tellOff();   // a game with no market at all (the runner's no_market): no odds, desk or standings
+  const m = off || (on && mg && Number(on) > Number(mg) && st.market.status !== 'open') ? null : st?.market;
   const open = m?.status === 'open';
   const seated = streamSeats();
   $('sx-title').hidden = seated;
   $('sx-title').textContent = m ? m.title.replace(/^Arena game #\d+: /, '') : 'Waiting for the next bot game…';
-  const day = open && st.phase !== 'prematch' && stats?.day ? `Day ${stats.day}${stats.maxDays ? ` of ${stats.maxDays}` : ''}` : open ? 'Up next' : '';
+  // The day: the board's (exhibition.js's seats, each step as it plays), so every game has it, a market or not;
+  // the market's stats while the board has none yet. "Up next" before a market game's first move.
+  const A0 = window.arenaSeats, bd = A0?.day && A0.teams?.length ? { day: A0.day, maxDays: A0.maxDays ?? stats?.maxDays } : stats;
+  const day = open && st.phase === 'prematch' ? 'Up next' : bd?.day && (seated || open) ? `Day ${bd.day}${bd.maxDays ? ` of ${bd.maxDays}` : ''}` : open ? 'Up next' : '';
   $('sx-day').textContent = day;
   // The map, on its own line under the link and day: "NAME by AUTHOR", or a generated map's name and who made
   // it (exhibition.map_credit). With the seat panel up (else the title names the game), or a generated map's credit.
@@ -673,8 +694,9 @@ function streamDraw() {
         : oddsBar('Odds', outs, (o) => o.price)) +
       (openedText(m) ? `<p class="sx-muted sx-opened">${esc(openedText(m))}</p>` : '');
   } else $('sx-odds').innerHTML = '<p class="sx-muted">Odds open with the next game.</p>';
+  $('sx-odds').hidden = off;
   // Desk cards: one per seat, its newest trade in this market.
-  const seats = [...S.seats.entries()], desk = m || !st?.market ? seats : [];
+  const seats = off ? [] : [...S.seats.entries()], desk = m || !st?.market ? seats : [];
   $('sx-desk').hidden = !desk.length;
   $('sx-desk').innerHTML = desk.map(([id, s]) => {
     const t = S.last.get(id);

@@ -99,7 +99,7 @@ hooks.players = (seats, stats) => {
   for (const [, ps] of byTeam) for (const p of ps) armies[p.username] = ARMY[codeOf(p.pid, X.countries?.[p.pid])];
   window.arenaArmies = armies;
   // The seats as the board shows them (each step as it plays), for the stream overlay's seat panel.
-  window.arenaSeats = { map: X.map ?? null, mapsId: X.mapsId ?? null, mapCredit: X.mapCredit ?? null, playtest: X.playtest ?? null, current: stats?.currentTurnPid ?? null, day: stats?.day ?? null,
+  window.arenaSeats = { map: X.map ?? null, mapsId: X.mapsId ?? null, mapCredit: X.mapCredit ?? null, playtest: X.playtest ?? null, current: stats?.currentTurnPid ?? null, day: stats?.day ?? null, maxDays: X.maxDays ?? null,
     teams: [...byTeam].map(([team, ps]) => ({ team, players: ps.map((p) => ({ ...p, army: ARMY[codeOf(p.pid, X.countries?.[p.pid])] ?? null })) })) };
   dispatchEvent(new CustomEvent('arena:seats'));
   if (stats?.currentTurnPid !== follow.last) { follow.last = stats?.currentTurnPid; follow.moved = true; }
@@ -148,7 +148,7 @@ function newGame(game) {
 addEventListener('lab:relay', (e) => {
   const d = e.detail;
   if (d.type === 'exhibition' && d.board && !d.board.none) {
-    X.seats = d.board.exhibition?.seats ?? X.seats; X.countries = d.board.countries; X.map = d.board.exhibition?.map ?? X.map; X.mapsId = d.board.exhibition?.maps_id ?? X.mapsId; X.mapCredit = d.board.exhibition?.map_credit ?? X.mapCredit; X.playtest = d.board.exhibition?.playtest ?? null;
+    X.seats = d.board.exhibition?.seats ?? X.seats; X.countries = d.board.countries; X.map = d.board.exhibition?.map ?? X.map; X.mapsId = d.board.exhibition?.maps_id ?? X.mapsId; X.mapCredit = d.board.exhibition?.map_credit ?? X.mapCredit; X.playtest = d.board.exhibition?.playtest ?? null; X.maxDays = d.board.exhibition?.max_days ?? null;
     newGame(d.board.game);
   }
   if (d.type === 'exhibition_reel' && d.card) {
@@ -160,7 +160,7 @@ addEventListener('lab:relay', (e) => {
 addEventListener('lab:progress', (e) => { newGame(e.detail.game); cast.progress(e.detail); });
 // The board also arrives by plain GET (lab.js's relayFetch): pick up its seats and game from it.
 fetch(RELAY + '/exhibition.json', { cache: 'no-store' }).then((r) => r.json()).then((b) => {
-  if (b && !b.none) { X.seats = b.exhibition?.seats ?? {}; X.countries = b.countries; X.map = b.exhibition?.map ?? null; X.mapsId = b.exhibition?.maps_id ?? null; X.mapCredit = b.exhibition?.map_credit ?? null; X.playtest = b.exhibition?.playtest ?? null; newGame(b.game); }
+  if (b && !b.none) { X.seats = b.exhibition?.seats ?? {}; X.countries = b.countries; X.map = b.exhibition?.map ?? null; X.mapsId = b.exhibition?.maps_id ?? null; X.mapCredit = b.exhibition?.map_credit ?? null; X.playtest = b.exhibition?.playtest ?? null; X.maxDays = b.exhibition?.max_days ?? null; newGame(b.game); }
 }).catch(() => {});
 
 // Leaderboard --------------------------------------------------------------------------------
@@ -188,7 +188,7 @@ function xchat() {
   $('xchat').innerHTML = `<iframe title="Twitch chat" src="https://www.twitch.tv/embed/${STREAM_CHANNEL}/chat?parent=${encodeURIComponent(location.hostname)}${isDark() ? '&darkpopout' : ''}"></iframe>`;
 }
 new MutationObserver(() => { if (!$('xchat').hidden) xchat(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-function xpane(which) {
+function xpane(which, auto = false) {
   for (const [t, id] of [['bet', 'xbet'], ['commentary', 'xreels'], ['chat', 'xchat'], ['board', 'xboard'], ['season', 'xseason']]) {
     $('xt-' + t).setAttribute('aria-selected', String(t === which));
     $(id).hidden = t !== which;
@@ -197,6 +197,8 @@ function xpane(which) {
   if (which === 'board') lbxFetch();
   if (which === 'season') seasonFetch(RELAY);
   cast.wake();
+  if (auto) return;
+  betAway = false;   // the visitor's own pick: kept, and not undone when a market comes back
   try { localStorage.setItem('battle-lab-xpane', which); } catch {}
 }
 $('xt-bet').onclick = () => xpane('bet');
@@ -204,6 +206,15 @@ $('xt-commentary').onclick = () => xpane('commentary');
 $('xt-chat').onclick = () => xpane('chat');
 $('xt-board').onclick = () => xpane('board');
 $('xt-season').onclick = () => xpane('season');
+// A game with no market (arena-market.js's arena:nomarket): no Bet tab. Its pane gives way to Commentary
+// (not saved as the visitor's pick) and comes back with the next game that has a market.
+let betAway = false;
+addEventListener('arena:nomarket', (e) => {
+  const off = !!e.detail;
+  $('xt-bet').hidden = off;
+  if (off && !$('xbet').hidden) { xpane('commentary', true); betAway = true; }
+  else if (!off && betAway) { betAway = false; xpane('bet', true); }
+});
 // The Arena Market's Bet pane (web/arena-market.js) is the first one a visitor sees, and where a
 // Twitch sign-in comes back to; a pane picked before stays picked.
 try {

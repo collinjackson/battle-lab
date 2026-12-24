@@ -596,6 +596,10 @@ function showBoard(doc, age = doc?.age ?? null) {
   else if (!state?.game) render();
   $('gameover').hidden = true;
   window.arenaBoardGame = doc && !doc.none ? String(doc.game) : window.arenaBoardGame ?? null;   // the game the board is on
+  // A board whose game has no market (the runner's no_market: a test game, an operator's spotlight): the Bet pane
+  // and the stream's odds and desk stand down (arena-market.js) rather than show the game before's market.
+  const noMarket = doc && !doc.none ? !!doc.exhibition?.no_market : window.arenaNoMarket ?? false;
+  if (noMarket !== window.arenaNoMarket) { window.arenaNoMarket = noMarket; dispatchEvent(new CustomEvent('arena:board')); }
   if (doc && !doc.none && String(doc.game) !== window.arenaShownOver?.game) shownOver(null);
   // Warm the cut-in's portraits: every CO in the game, so a power shows its face at once.
   for (const p of doc?.start?.players ?? []) if (p.co) portrait(p.co);
