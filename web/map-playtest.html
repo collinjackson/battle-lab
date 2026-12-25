@@ -23,11 +23,7 @@
   form.req label { display: grid; gap: 4px; font-size: .85rem; font-weight: 600; }
   form.req .row { display: flex; flex-wrap: wrap; gap: 12px; }
   form.req .row { align-items: flex-end; }
-  form.req .bot-row { margin-top: 10px; }
   form.req label[hidden], form.req .row[hidden] { display: none; }   /* the display rules above would show them */
-  form.req .bot-row select { width: 17em; max-width: 100%; }
-  form.req .bot-row select[name^=botstyle] { width: auto; }
-  form.req .bot-row .bot-note { flex: 1 1 14em; min-width: 0; }
   form.req .bot-swap { font-size: .85rem; margin-top: 6px; }
   form.req .row .ask-big { order: 9; flex-basis: 100%; }   /* the big-run link under the row, not between its fields */
   main.mpt { padding-bottom: 96px; flex: 0 0 auto; }   /* body is a 100vh flex column: without this, main shrinks and its content spills past the padding */
@@ -37,15 +33,45 @@
   header .acct-out { font: inherit; color: var(--muted); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
   header .acct-out:hover { color: var(--ink); }
   form.req .ask-big { align-self: flex-end; padding-bottom: 10px; font-size: .85rem; }
-  form.req .bot-note, .bot-credit { font-size: .85rem; margin: 6px 0 0; }
+  .bot-credit { font-size: .85rem; margin: 6px 0 0; }
   .bot-credit:has(+ :not(.bot-credit)), .bot-credit:last-child { margin-bottom: 10px; }
-  form.req .row .bot-note { margin: 0; align-self: flex-end; padding-bottom: 10px; }   /* beside the Bot select: its source and license */
-  form.req .player { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
-  form.req .player .p-label { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; min-width: 140px; padding-bottom: 10px; }
-  form.req #sides-row { width: max-content; margin-top: 12px; }
-  form.req #sides-row[hidden] { display: none; }
-  #players .player { margin-top: 8px; }
-  form.req .map-facts { font-size: .85rem; margin-top: -4px; }
+  /* The format: three joined buttons over their radios. */
+  form.req .format legend { padding: 0; margin: 10px 0 4px; font-size: .85rem; font-weight: 600; }
+  form.req .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  form.req .seg label { display: block; position: relative; cursor: pointer; }
+  form.req .seg label + label { border-left: 1px solid var(--line); }
+  form.req .seg input { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; margin: 0; opacity: 0; cursor: inherit; }
+  form.req .seg span { display: block; padding: 9px 16px; }
+  form.req .seg input:checked + span { background: var(--accent); color: #fff; }
+  form.req .seg input:focus-visible + span { outline: 2px solid var(--ink); outline-offset: -4px; border-radius: 6px; }
+  form.req .seg label:has(input:disabled) { cursor: not-allowed; }
+  form.req .seg input:disabled:not(:checked) + span { opacity: .45; }
+  form.req .format-note { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: .85rem; margin-top: 6px; }
+  form.req .format-note[hidden] { display: none; }
+  /* Player, portrait, CO, then the bot and its style (1v1) or the move button (teams). */
+  #players { margin-top: 12px; display: grid; gap: 8px; }
+  #players select { width: 100%; min-width: 0; box-sizing: border-box; }
+  #players select[hidden] { display: none; }
+  #players .player, #players .side-head { display: grid; grid-template-columns: 140px 48px 120px 220px 150px; gap: 6px 12px; align-items: center; }
+  #players .p-label { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; min-width: 0; }
+  #players .side { display: grid; gap: 8px; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+  #players .side-head { grid-template-columns: 140px 220px 150px; }
+  #players .side-name { font-weight: 700; }
+  #players .move { justify-self: start; min-height: 38px; font-size: .85rem; padding: 4px 12px; white-space: nowrap; }
+  form.req .bot-about { font-size: .85rem; margin-top: 8px; display: grid; gap: 2px; }
+  form.req .bot-about:empty { display: none; }
+  @media (max-width: 700px) {
+    #players select { font-size: .85rem; }
+    #players .player { grid-template-columns: 44px minmax(0, 1fr) 160px; gap: 4px 8px; }
+    #players .side .player { grid-template-columns: 44px minmax(0, 1fr) 130px; }
+    #players .player .p-label { grid-column: 2 / -1; grid-row: 1; }
+    #players .player .co-face { grid-column: 1; grid-row: 1 / span 2; width: 44px; height: 44px; }
+    #players .player select[name^=co] { grid-column: 2; grid-row: 2; }
+    #players .player select[name^=botstyle] { grid-column: 3; }
+    #players .side-head { grid-template-columns: max-content minmax(0, 1fr); }
+    #players .side-head select[name^=botstyle] { grid-column: 2; }
+  }
+  form.req .map-facts { font-size: .85rem; margin-top: 6px; }
   form.req .map-facts.bad { color: var(--bad, #c0392b); font-weight: 600; margin-top: 6px; padding: 8px 12px; line-height: 1.45; border: 1px solid color-mix(in srgb, var(--bad, #c0392b) 45%, transparent); border-radius: 6px; background: color-mix(in srgb, var(--bad, #c0392b) 8%, transparent); }
   form.req .map-facts.bad > div { margin-top: 4px; }
   form.req .co-face { width: 48px; height: 48px; image-rendering: pixelated; border-radius: 6px; background: var(--card2, rgba(127,127,127,.12)); }
@@ -123,6 +149,7 @@
   table.games th:first-child, table.games td:first-child, table.games th:nth-child(3), table.games td:nth-child(3) { width: 1%; white-space: nowrap; }
   table.games .go { width: 1%; white-space: nowrap; text-align: right; }
   table.t th { font-size: .75rem; color: var(--muted); text-transform: uppercase; letter-spacing: .4px; }
+  #recent td:nth-child(4), #mine td:nth-child(2) { white-space: normal; }
   table.bots .seat-inf { width: 16px; height: 16px; vertical-align: -3px; }
   table.bots tr.sum td { color: var(--muted); }
   table.by-player .seat-inf { width: 20px; height: 20px; vertical-align: -4px; }
@@ -179,25 +206,25 @@
         <fieldset id="fs">
           <label>AWBW map link or number<input name="map" required placeholder="https://awbw.amarriner.com/prevmaps.php?maps_id=12345" autocomplete="off"></label>
           <div id="map-facts" class="map-facts muted" aria-live="polite" hidden></div>
-          <label id="sides-row" hidden>Sides<select name="sides"><option value="teams">Two teams</option><option value="ffa">Free-for-all</option></select></label>
+          <fieldset class="format">
+            <legend>Format</legend>
+            <div class="seg">
+              <label><input type="radio" name="format" value="1v1" checked aria-describedby="format-note"><span>1v1</span></label>
+              <label><input type="radio" name="format" value="teams" aria-describedby="format-note"><span>Teams</span></label>
+              <label><input type="radio" name="format" value="ffa" aria-describedby="format-note"><span>Free-for-all</span></label>
+            </div>
+          </fieldset>
+          <div id="format-note" class="muted format-note" aria-live="polite" hidden></div>
           <div id="players"></div>
+          <div id="spare-bots" hidden><select name="bot"></select><select name="botstyle" hidden></select><select name="bot2"></select><select name="botstyle2" hidden></select></div>
+          <div id="swap-note" class="muted bot-swap" hidden>The bots swap sides in even games.</div>
+          <div id="bot-err" class="map-facts bad" role="alert" hidden></div>
+          <div id="bot-about" class="muted bot-about"></div>
           <div class="row" style="margin-top:10px">
             <label>Games<select name="games"><option value="2">2</option><option value="4" selected>4</option><option value="6">6</option><option value="8">8</option></select></label>
             <label>Funds per property<select name="funds"><option value="1000" selected>1,000 (standard)</option><option value="1500">1,500 (medium)</option><option value="2000">2,000 (high)</option></select></label>
             <!-- Fog of war: off for now (JuggerMaster_BOT plays without it); the server still takes "fog". -->
           </div>
-          <div class="row bot-row">
-            <label>Bot A<select name="bot"><option value="flakbot">FlakBot</option></select></label>
-            <label hidden>Style<select name="botstyle" aria-label="Bot A's style"></select></label>
-            <span class="muted bot-note" data-for="bot" hidden></span>
-          </div>
-          <div class="row bot-row">
-            <label>Bot B<select name="bot2"><option value="">Same as bot A</option></select></label>
-            <label hidden>Style<select name="botstyle2" aria-label="Bot B's style"></select></label>
-            <span class="muted bot-note" data-for="bot2" hidden></span>
-          </div>
-          <div id="swap-note" class="muted bot-swap" hidden>Bot A is player 1 in odd games, bot B in even games.</div>
-          <div id="bot-err" class="map-facts bad" role="alert" hidden></div>
           <div id="eta" class="muted" style="margin-top:6px"></div>
           <details class="units">
             <summary>Units <span class="muted" id="units-sum"></span></summary>

@@ -1,4 +1,5 @@
 import { portrait } from './co-portrait.js';
+import { baseOf, botName, CW, CW_LABEL, formatNote, formatOf, formatsFor, lineupName, sidesAndBots, startTeams, styleOf } from './playtest-format.js';
 // The map playtest page (/maps/playtest; server/playtest.py). Without ?id: the request form (Twitch
 // sign-in needed). With ?id=ID: that playtest, queued, running or finished, with its report. The API
 // is on this site's own address (/playtest/api/..., passed to the relay), so the sign-in cookie is ours.
@@ -40,9 +41,7 @@ async function requestPage() {
   document.querySelector('.caveat-text').textContent = me.caveat || "Bots don't play like humans: treat this as a first look at balance, not a verdict.";
   caveatBox(document.querySelector('.caveat'));
   COS = [...(me.cos ?? ['Andy'])].sort(byName);
-  TEAMS_OK = !!me.teams;
-  playerRows(2);
-  field('sides').addEventListener('change', sidesChanged);
+  formatChoice();
   const back = encodeURIComponent('/maps/playtest');
   const fs = $('fs'), who = $('who'), note = $('formnote');
   if (q.get('signin') === 'failed') $('formerr').textContent = 'Twitch sign-in didn’t go through. Try again.';
@@ -57,6 +56,7 @@ async function requestPage() {
     // The account sits in the header, beside sound and settings: the name, and a small Sign out.
     const out = el('button', { className: 'acct-out', type: 'button', textContent: 'Sign out' });
     out.onclick = async () => { await fetch('/auth/logout', { method: 'POST', credentials: 'same-origin' }); location.reload(); };
+    await import('./page-sound.js').catch(() => {});   // it fills the header's controls only while they're empty
     document.querySelector('header .controls')?.prepend(el('span', { className: 'acct', title: `Signed in with Twitch as ${me.user.login}` }, el('span', { className: 'acct-name', textContent: me.user.login }),
       ...(me.credits ? [el('span', { className: 'acct-credits', title: 'Playtest credits: 1 a game above 8 in a run, or the bot\'s own price', textContent: `${num(me.credits)} credits` })] : []), out));
     who.replaceChildren();
@@ -64,22 +64,25 @@ async function requestPage() {
     $('left').textContent = `${me.left_today} of ${me.daily} left today · queue ${me.waiting}/${me.cap}${me.credits ? ` · ${me.credits} credits` : ''}`;
     if (!me.left_today) { fs.disabled = true; note.hidden = false; note.textContent = 'No playtests left today. More at 00:00 UTC.'; }
   }
-  lists(!!(me.signin_ready && me.user));
+  HOUSE = me.bots?.length ? me.bots : HOUSE_FALLBACK;
+  const registered = getJSON(`${API}/bots`).then(({ ok, d }) => { OUTSIDE = ok ? d.bots || [] : []; });
+  registered.then(() => lists(!!(me.signin_ready && me.user)));   // the lists name bots as the form does
   units(me);
   const seeds = seedRows();
   const src = q.get('rerun') ? getJSON(`${API}/p/${encodeURIComponent(q.get('rerun'))}.json`) : null;
-  await bots(me);
+  await registered;
+  bots(me);
   bigGames(me);
   eta(me);
   if (src) { const { ok, d } = await src; if (ok && d.slots) prefill(d, seeds); else $('formerr').textContent = 'Couldn’t load that playtest to rerun.'; }
   $('form').onsubmit = async (e) => {
     e.preventDefault();
     const f = new FormData(e.target);
-    const picked = seeds.get();
+    const picked = seeds.get(), sides = sidesAndBots(FORMAT, ROWS.slice(0, ARMIES).map((r) => r.team), pickedBots());
     $('formerr').textContent = ''; $('go').disabled = true; $('go').textContent = 'Checking the map…';
     const { ok, d } = await getJSON(`${API}/new`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ map: f.get('map'), cos: ROWS.slice(0, ARMIES).map((r) => r.co.value), ...(ARMIES > 2 ? { teams: sidesPicked() } : {}), games: Number(f.get('games')), visibility: f.get('visibility') || 'public',
-        funds: Number(f.get('funds')), fog: f.get('fog') === 'on', banned: f.getAll('ban'), bots: pickedBots(),
+      body: JSON.stringify({ map: f.get('map'), cos: ROWS.slice(0, ARMIES).map((r) => r.co.value), ...(sides.teams ? { teams: sides.teams } : {}), games: Number(f.get('games')), visibility: f.get('visibility') || 'public',
+        funds: Number(f.get('funds')), fog: f.get('fog') === 'on', banned: f.getAll('ban'), bots: sides.bots,
         ...(picked ? { seeds: picked } : {}),
         ...($('labs').hidden ? {} : { lab_units: f.getAll('lab') }) }) });
     if (ok && d.id) { location.href = `/maps/playtest?id=${d.id}&new=1`; return; }
@@ -88,43 +91,89 @@ async function requestPage() {
   };
 }
 
-// ---------- the players: a CO each and, on a map of more than two armies, their sides ----------
+// ---------- the format and the players ----------
+// The map decides how many players there are, so also which formats can be picked. In 1v1 each player's
+// row has its bot; a team shares one, on its heading; a free-for-all has one for every player.
 let KEEP_SPLIT = false;   // a rerun's own sides stay when its map is looked up
-let COS = ['Andy'], TEAMS_OK = false, ARMIES = 2, SPLIT = null;   // SPLIT: the relay's suggested sides, one per army
-const ROWS = [];   // a row a player, kept (its CO with it) when the map changes
-function playerRows(n) {
-  while (ROWS.length < n) {
-    const k = ROWS.length + 1;
-    const label = el('span', { className: 'p-label', textContent: `Player ${k}` });
-    const img = el('img', { className: 'co-face', alt: '', width: 48, height: 48 });
-    const co = el('select', { name: `co${k}` }, ...COS.map((c) => el('option', { value: c, textContent: c, selected: c === 'Andy' })));
-    co.setAttribute('aria-label', `Player ${k} CO`);
-    const team = el('select', { name: `team${k}` }, el('option', { value: '1', textContent: 'Team 1' }), el('option', { value: '2', textContent: 'Team 2' }));
-    team.setAttribute('aria-label', `Player ${k} team`);
-    // The CO's portrait beside its dropdown (AWBW's art, loaded at view time).
-    const face = () => { const c = co.value; img.alt = c; img.title = c; portrait(c).then((src) => { if (co.value !== c) return; if (src) img.src = src; else img.removeAttribute('src'); }); };
-    co.addEventListener('change', face); face();
-    ROWS.push({ box: el('div', { className: 'player' }, label, img, el('label', {}, co), el('label', { hidden: true }, team)), label, co, team });
-  }
-  ARMIES = n;
-  $('players').replaceChildren(...ROWS.slice(0, n).map((r) => r.box));
+let COS = ['Andy'], SPLIT = null;   // SPLIT: the map's sides last filled in
+let MAP_ARMIES = null;   // the map's armies in turn order ({code, country}), once looked up
+let ARMIES = 2, FORMAT = '1v1', WANTED = null;   // WANTED: the format someone picked, kept for a map that can play it
+const TEAM_MAP = { id: 182230, name: 'Golden Eye 4p' };   // offered when a format needs a map
+const ROWS = [];   // a row a player, kept (its CO and team with it) when the map changes
+const ffa = () => FORMAT === 'ffa';
+const mapField = () => document.querySelector('input[name=map]');
+function addRow() {
+  const k = ROWS.length + 1;
+  const label = el('span', { className: 'p-label' });
+  const img = el('img', { className: 'co-face', alt: '', width: 48, height: 48 });
+  const co = el('select', { name: `co${k}` }, ...COS.map((c) => el('option', { value: c, textContent: c, selected: c === 'Andy' })));
+  // The CO's portrait beside its dropdown (AWBW's art, loaded at view time).
+  const face = () => { const c = co.value; img.title = c; portrait(c).then((src) => { if (co.value !== c) return; if (src) img.src = src; else img.removeAttribute('src'); }); };
+  co.addEventListener('change', face); face();
+  const move = el('button', { type: 'button', className: 'btn move' });
+  const row = { box: el('div', { className: 'player' }), label, img, co, move, team: k % 2 ? '1' : '2' };
+  move.onclick = () => { row.team = row.team === '1' ? '2' : '1'; playersChanged(); move.focus(); };
+  ROWS.push(row);
 }
-const ffa = () => ARMIES > 2 && field('sides').value === 'ffa';
-const sidesPicked = () => ROWS.slice(0, ARMIES).map((r, i) => (ffa() ? String(i + 1) : r.team.value));
-function sidesChanged() {
-  $('sides-row').hidden = ARMIES < 3;
-  ROWS.forEach((r) => { r.team.closest('label').hidden = ARMIES < 3 || ffa(); r.team.style.display = r.team.closest('label').hidden ? 'none' : ''; });
+// A bot's selects, in the place the format has for them. name: whose bot it is, for a screen reader.
+let BOT_SELS = null;   // kept: a select is out of the page while its row is redrawn
+function botCell(i, name) {
+  BOT_SELS ??= ['', '2'].map((x) => [field(`bot${x}`), field(`botstyle${x}`)]);
+  const [bot, style] = BOT_SELS[i];
+  bot.setAttribute('aria-label', `${name} bot`); style.setAttribute('aria-label', `${name} bot style`);
+  return [bot, style];
 }
-// The rows for the map entered: a suggested side each, which the requester may change.
+function drawPlayers() {
+  const rows = ROWS.slice(0, ARMIES);
+  rows.forEach((r, i) => {
+    const country = MAP_ARMIES?.[i]?.country, who = country ? `Player ${i + 1} (${country})` : `Player ${i + 1}`;
+    r.label.replaceChildren(...(country ? [seatBadge({ map: { armies: MAP_ARMIES } }, i), country] : [`Player ${i + 1}`]));
+    r.label.title = `Player ${i + 1}`;
+    r.co.setAttribute('aria-label', `${who} CO`);
+    const to = `Move to Team ${r.team === '1' ? 2 : 1}`;
+    r.move.textContent = to; r.move.setAttribute('aria-label', `${to}: ${who}`);
+    r.box.replaceChildren(r.label, r.img, r.co, ...(FORMAT === 'teams' ? [r.move] : FORMAT === '1v1' ? botCell(i, who) : []));
+  });
+  const spare = $('spare-bots');   // the second bot's selects wait here in a free-for-all
+  if (ffa()) spare.append(...botCell(1, 'Second'));
+  const group = (name, i, members, title = name) => {
+    const g = el('div', { className: 'side' }, el('div', { className: 'side-head' }, el('span', { className: 'side-name', textContent: title }), ...botCell(i, name)), ...members.map((r) => r.box));
+    g.setAttribute('role', 'group'); g.setAttribute('aria-label', name);
+    return g;
+  };
+  $('players').replaceChildren(...(FORMAT === '1v1' ? rows.map((r) => r.box)
+    : ffa() ? [group('Every player', 0, rows)]
+      : ['1', '2'].map((t, i) => group(`Team ${t}`, i, rows.filter((r) => r.team === t)))));
+}
+const playersChanged = () => { drawPlayers(); document.dispatchEvent(new Event('playtest-map')); };
+// Fit the form to the map (its armies; null: none yet) and the format picked. teams: the sides to start from.
 function setPlayers(armies, teams) {
-  const n = armies?.length || 2, key = JSON.stringify([n, teams]);
-  playerRows(n);
+  const n = armies?.length ?? null;
+  MAP_ARMIES = armies;
+  FORMAT = formatOf(n, WANTED);
+  ARMIES = n ?? (FORMAT === '1v1' ? 2 : Math.max(4, ARMIES));
+  while (ROWS.length < ARMIES) addRow();
+  const key = JSON.stringify([n, teams]);
   if (n > 2 && SPLIT !== key) {
     SPLIT = key;
-    field('sides').value = new Set(teams).size > 2 ? 'ffa' : 'teams';
-    ROWS.slice(0, n).forEach((r, i) => { r.team.value = new Set(teams).size > 2 ? (i % 2 ? '2' : '1') : teams[i]; });
+    startTeams(n, teams).forEach((t, i) => { ROWS[i].team = t; });
   }
-  sidesChanged();
+  const can = formatsFor(n);
+  document.querySelectorAll('input[name=format]').forEach((i) => { i.checked = i.value === FORMAT; i.disabled = !can.includes(i.value); });
+  drawPlayers();
+  drawFormatNote();
+}
+function drawFormatNote() {
+  const box = $('format-note'), n = MAP_ARMIES?.length ?? null, ask = n == null && FORMAT !== '1v1' && !mapField().value.trim();
+  const use = el('button', { type: 'button', className: 'btn', textContent: `Use ${TEAM_MAP.name}` });
+  use.onclick = () => { mapField().value = String(TEAM_MAP.id); mapField().dispatchEvent(new Event('input', { bubbles: true })); mapField().focus(); };
+  box.replaceChildren(...(ask ? [el('span', { textContent: FORMAT === 'teams' ? 'Needs a map with 3 or more players (4 for 2v2).' : 'Needs a map with 3 or more players.' }), use] : [formatNote(n)]));
+  box.hidden = !ask && n == null;
+}
+function formatChoice() {
+  setPlayers(null);
+  document.querySelectorAll('input[name=format]').forEach((i) => i.addEventListener('change', () => { WANTED = i.value; setPlayers(MAP_ARMIES, SPLIT && JSON.parse(SPLIT)[1]); }));
+  mapField().addEventListener('input', drawFormatNote);
 }
 
 // Start is off while the map or a picked bot can't be played (each says why).
@@ -169,7 +218,12 @@ function prefill(p, seeds) {
   };
   const mapIn = document.querySelector('input[name=map]');
   if (p.map?.id) { mapIn.value = String(p.map.id); mapIn.dispatchEvent(new Event('input')); }
-  if ((p.teams?.length ?? 0) > 2) { setPlayers(p.map.armies, p.teams); KEEP_SPLIT = true; }
+  if (p.map?.armies?.length >= 2) {
+    const n = p.teams?.length ?? 0;
+    if (n > 2) WANTED = new Set(p.teams).size > 2 ? 'ffa' : 'teams';
+    setPlayers(p.map.armies, p.teams);
+    KEEP_SPLIT = n > 2;
+  }
   (p.cos ?? []).forEach((c, i) => set(`co${i + 1}`, c));
   const ids = (p.lineup ?? []).map((b) => (b.kind === 'outside' ? b.name : b.id));
   if (ids.length === 2) pickBots(ids);
@@ -250,7 +304,7 @@ function bigGames(me) {
   draw();
 }
 
-// ---------- the bots: A and B (B the same as A unless picked) ----------
+// ---------- the bots: player 1's (or team 1's) and player 2's, the same until it's changed ----------
 let MAP_GHOSTS = false;   // it has a predeployed unit of a country nobody plays on a production tile
 let MAP_SIZE = null;   // [width, height] of the map entered, once looked up
 // FlakBot and the open bots the worker plays now (GET /playtest/api/me "bots", each with its rules, credit
@@ -259,7 +313,6 @@ const HOUSE_FALLBACK = [{ id: 'flakbot', label: 'FlakBot 53', awbw: 'FlakBot', d
 let HOUSE = HOUSE_FALLBACK;
 // Shown, never selectable: not registered yet.
 const SOON = ['JuggerMaster_BOT'];
-const SAME = '';   // bot B's "Same as bot A"
 let OUTSIDE = [];   // GET /playtest/api/bots: the registered bots on offer
 // The lineup's free games and credits a game above them: its outside bot's own (the dearer of two), else 8 and 1.
 const price = (me) => {
@@ -269,10 +322,10 @@ const price = (me) => {
 };
 const field = (name) => document.querySelector(`select[name=${name}]`);
 const pickedBots = () => {
-  // The Bot select names a family (families()); its Style select, shown only when there's a choice, the bot played.
+  // The bot select names a family (families()); its style select, shown only when there's a choice, the bot played.
   const one = (n) => field(`botstyle${n}`)?.value || field(`bot${n}`)?.value;
-  const a = one('') || 'flakbot', b = ffa() ? SAME : one('2') || SAME;   // a free-for-all: one bot in every seat
-  return [a, b === SAME ? a : b];
+  const a = one('') || 'flakbot';
+  return [a, ffa() ? a : one('2') || a];   // a free-for-all: one bot in every seat
 };
 let pickBots = () => {};   // set by bots(): puts two bots in the selects (a rerun's)
 // The slower in-house bot's pace sets the set's (another machine may play it); null: the relay's own.
@@ -281,17 +334,12 @@ const pace = () => {
   return hs.length ? hs.reduce((x, y) => ((y.game_minutes ?? 0) > (x.game_minutes ?? 0) ? y : x)) : null;
 };
 const houseLabel = (id) => (HOUSE.find((b) => b.id === id) ?? {}).label ?? id;
-// A list row's bots: "Search AI", or "Search AI vs Learned AI".
-const botOf = (x) => {
-  const l = x.lineup?.length === 2 ? x.lineup : [x.bot || 'FlakBot'];
-  return l[0] === l[1] || l.length === 1 ? l[0] : `${l[0]} vs ${l[1]}`;
-};
-async function bots(me) {
-  HOUSE = me.bots?.length ? me.bots : HOUSE_FALLBACK;
-  const { ok, d } = await getJSON(`${API}/bots`);
-  const list = ok ? d.bots || [] : [];
-  OUTSIDE = list;
+// A list row's bots, named as the form names them.
+const botOf = (x) => lineupName(x, HOUSE, OUTSIDE);
+function bots(me) {
+  const list = OUTSIDE;
   const form = $('form'), sels = [field('bot'), field('bot2')], styles = [field('botstyle'), field('botstyle2')];
+  const nameOf = (id) => botName(id, HOUSE, list);
   const labelOf = (id) => { const o = list.find((b) => b.name === id); return o ? o.awbw || o.label || o.name : houseLabel(id); };
   const unitsChanged = () => {
     const b = [...document.querySelectorAll('input[name=ban]:checked')].map((i) => i.value).join(',');
@@ -299,12 +347,13 @@ async function bots(me) {
     return b !== (me.default_bans ?? DEFAULT_BANS).join(',') || !!lab;
   };
   // Why a bot can't play what the form asks for, short, or ''. The relay checks the same on Start.
+  const rulesOf = (id) => (list.find((b) => b.name === id) || HOUSE.find((b) => b.id === id))?.rules;
+  const formatWhy = (id) => { const r = rulesOf(id); return !r ? '' : ARMIES > 2 && !r.teams ? '1v1 only' : ffa() && !r.ffa ? 'teams only' : ''; };
   const why = (id) => {
-    const o = list.find((b) => b.name === id), h = HOUSE.find((b) => b.id === id), r = (o || h)?.rules;
+    const o = list.find((b) => b.name === id), h = HOUSE.find((b) => b.id === id), r = rulesOf(id);
     if (!o && !h) return 'not available right now';
     if (o?.up === false) return 'offline';
-    if (ARMIES > 2 && !r.teams) return '1v1 only';
-    if (ffa() && !r.ffa) return 'teams only';
+    if (formatWhy(id)) return formatWhy(id);
     // The selects themselves: a signed-out form is disabled, and FormData skips disabled fields.
     const fog = !!form.querySelector('[name=fog]')?.checked, funds = Number(field('funds')?.value || 1000);
     if (fog && !r.fog) return 'no fog';
@@ -321,8 +370,7 @@ async function bots(me) {
   const DEFAULT_OUTSIDE = 'JuggerMaster_BOT';
   const pick = () => { const j = list.find((b) => b.awbw === DEFAULT_OUTSIDE); return j && !why(j.name) ? j.name : houseDef; };
   // Bots that are one bot in several styles are one entry in the Bot select: {key, label, ids (the first is its default)}.
-  const FAMILY = { flakbot: 'FlakBot', commanderwars: 'Commander Wars' }, FIRST = ['commanderwars-counterpoint', 'commanderwars-normal'];
-  const baseOf = (id) => Object.keys(FAMILY).find((k) => id === k || id?.startsWith(k + '-')) ?? id;
+  const FIRST = ['commanderwars-counterpoint', 'commanderwars-normal'];
   const families = () => {
     const out = new Map(), rank = (id) => (FIRST.indexOf(id) + 1) || FIRST.length + 1;
     for (const id of [...HOUSE.map((b) => b.id), ...list.map((b) => b.name)]) {
@@ -331,20 +379,18 @@ async function bots(me) {
       if (!out.get(key).ids.includes(id)) out.get(key).ids.push(id);
     }
     // The hosted commanderwars is Counterpoint again, slower: offered only without the port.
-    const cw = out.get('commanderwars');
-    if (cw?.ids.includes(FIRST[0])) cw.ids = cw.ids.filter((id) => id !== 'commanderwars');
+    const cw = out.get(CW);
+    if (cw?.ids.includes(FIRST[0])) cw.ids = cw.ids.filter((id) => id !== CW);
     for (const f of out.values()) {
       f.ids.sort((a, b) => rank(a) - rank(b));
-      f.label = f.ids.length > 1 || f.key === 'commanderwars' ? FAMILY[f.key] ?? labelOf(f.ids[0]) : labelOf(f.ids[0]);
+      f.label = f.key === CW ? CW_LABEL : labelOf(f.ids[0]);
     }
     return [...out.values()];
   };
-  const CW = { commanderwars: 'Counterpoint', 'commanderwars-counterpoint': 'Counterpoint', 'commanderwars-normal': 'Normal' };
-  const styleName = (id) => CW[id] ?? (/\(([^)]+)\)\s*$/.exec(labelOf(id))?.[1] || labelOf(id).replace(/^FlakBot (?=.)/, ''));
   const isOut = (id) => list.some((b) => b.name === id);
   const cant = (id, a) => why(id) || (a && !me.two_outside && isOut(a) && isOut(id) && a !== id ? `not against ${labelOf(a)} right now` : '');
   const options = (a) => {
-    // a: bot A, for bot B's list. Two different registered bots need a worker that plays both (me.two_outside).
+    // a: the first bot, for the second's list. Two different registered bots need a worker that plays both (me.two_outside).
     const opts = families().map((f) => {
       const ws = f.ids.map((id) => cant(id, a)), w = ws.every(Boolean) ? ws[0] : '';
       return el('option', { value: f.key, disabled: !!w, textContent: `${f.label}${w ? ` (${w})` : ''}` });
@@ -361,58 +407,47 @@ async function bots(me) {
       : o.link ? el('a', { href: o.link, target: '_blank', rel: 'noopener', title: by, textContent: `${o.license ? `${o.license} source` : 'Source'} ↗` }) : null;
     return [o.note ? `${o.note} ` : '', link].filter(Boolean);
   };
-  const styled = [false, false];   // a style someone picked, likewise
-  const touched = [false, false];   // a bot someone picked stays picked: when the form asks for something it can't play, Start says why
+  // What someone picked for each side: {key: a family, id: its style, or null for the first that can play}, or
+  // null. A pick stays when the form asks for something it can't play (Start says why), except a format: that
+  // shows the default, and the pick again once the format allows it. The second bot follows the first until picked.
+  const chosen = [null, null];
+  const effective = (i, a) => {
+    const c = chosen[i], f = c && families().find((x) => x.key === c.key), ids = f?.ids ?? (c?.id ? [c.id] : []);
+    if (c?.id && !formatWhy(c.id)) return { key: c.key, id: c.id };
+    const open = ids.filter((id) => !formatWhy(id));
+    if (open.length) return { key: c.key, id: open.find((id) => !cant(id, a)) ?? open[0] };
+    const id = i ? a : pick();
+    return { key: baseOf(id), id };
+  };
   const show = () => {
-    const keep = sels.map((s) => s.value), keepStyle = styles.map((s) => s.value);
-    const a = touched[0] ? keep[0] : baseOf(pick());
-    sels[0].replaceChildren(...options());
-    sels[0].value = a;
-    if (sels[0].selectedIndex < 0) { sels[0].value = baseOf(pick()); touched[0] = false; }
-    // A family's styles that can play this, and the one picked even if it can't (Start says why).
-    const setStyles = (i, vs) => {
-      const f = families().find((x) => x.key === sels[i].value), was = baseOf(keepStyle[i]) === sels[i].value ? keepStyle[i] : '';
-      const kept = was && (styled[i] || !cant(was, vs)) ? was : '';
-      const ids = f ? f.ids.filter((id) => !cant(id, vs) || id === kept) : [];
-      if (kept && !ids.includes(kept)) ids.unshift(kept);   // a rerun's bot that isn't offered any more
-      if (f && !ids.length) ids.push(f.ids[0]);
-      styles[i].replaceChildren(...ids.map((id) => el('option', { value: id, textContent: styleName(id) })));
-      styles[i].value = kept || ids[0] || '';
-      styles[i].closest('label').hidden = ids.length < 2;
-    };
-    setStyles(0);
-    sels[1].replaceChildren(el('option', { value: SAME, textContent: 'Same as bot A' }), ...options(styles[0].value));
-    sels[1].value = touched[1] ? keep[1] : SAME;
-    if (sels[1].selectedIndex < 0) sels[1].value = SAME;
-    setStyles(1, styles[0].value);
+    let a;
     sels.forEach((s, i) => {
-      const n = form.querySelector(`.bot-note[data-for=${s.name}]`), t = s.value === SAME ? [] : about(pickedBots()[i]);
-      n.replaceChildren(...t); n.hidden = !t.length;
+      const { key, id } = effective(i, a), f = families().find((x) => x.key === key);
+      s.replaceChildren(...options(a));
+      if (![...s.options].some((o) => o.value === key)) s.append(el('option', { value: key, textContent: labelOf(id) }));   // a rerun's bot that isn't offered any more
+      s.value = key;
+      // The family's styles that can play this, and the one picked even if it can't.
+      const ids = (f?.ids ?? []).filter((x) => x === id || !cant(x, a));
+      if (!ids.includes(id)) ids.unshift(id);
+      styles[i].replaceChildren(...ids.map((x) => el('option', { value: x, textContent: styleOf(x, labelOf(x)) })));
+      styles[i].value = id;
+      styles[i].hidden = ids.length < 2;
+      a ??= id;
     });
-    const ab = pickedBots();
-    sels[1].closest('.bot-row').hidden = ffa();
-    sels[0].closest('label').firstChild.textContent = ffa() ? 'Bot' : 'Bot A';
-    $('swap-note').hidden = ab[0] === ab[1] && !ffa();
-    $('swap-note').textContent = ffa() ? 'One bot plays every player in a free-for-all.'
-      : ARMIES > 2 ? 'Bot A plays team 1 in odd games, bot B in even games.' : 'Bot A is player 1 in odd games, bot B in even games.';
+    const ab = pickedBots(), differ = ab[0] !== ab[1];
+    $('bot-about').replaceChildren(...[...new Set(ab)].map((id) => [id, about(id)]).filter(([, t]) => t.length).map(([id, t]) => el('div', {}, el('b', { textContent: nameOf(id) }), ' ', ...t)));
+    $('swap-note').hidden = !differ;
     const bad = [...new Set(ab)].map((id) => [id, why(id)]).filter(([, w]) => w).map(([id, w]) => `${labelOf(id)} can’t play this: ${w}.`);
-    const opt = sels[1].selectedOptions[0];
-    if (ARMIES > 2 && new Set(sidesPicked()).size < 2) bad.push('Put at least one player on each team.');
-    if (!bad.length && !ffa() && opt?.disabled) bad.push(`${opt.textContent}.`);
+    if (FORMAT === 'teams' && new Set(ROWS.slice(0, ARMIES).map((r) => r.team)).size < 2) bad.push('Put at least one player on each team.');
+    if (!bad.length && differ && cant(ab[1], ab[0])) bad.push(`${labelOf(ab[1])} can’t play this: ${cant(ab[1], ab[0])}.`);
     $('bot-err').textContent = bad.join(' '); $('bot-err').hidden = !bad.length;
     canGo('bots', bad.length);
     if (form.dataset.botsShown !== String([ab, ARMIES])) { form.dataset.botsShown = String([ab, ARMIES]); document.dispatchEvent(new Event('playtest-bot')); }
   };
-  sels.forEach((s, i) => s.addEventListener('change', () => { touched[i] = true; styled[i] = false; }));
-  styles.forEach((s, i) => s.addEventListener('change', () => { touched[i] = styled[i] = true; }));
+  sels.forEach((s, i) => s.addEventListener('change', () => { chosen[i] = { key: s.value, id: null }; }));
+  styles.forEach((s, i) => s.addEventListener('change', () => { chosen[i] = { key: baseOf(s.value), id: s.value }; }));
   pickBots = ([a, b]) => {
-    [a, b === a ? SAME : b].forEach((id, i) => {
-      touched[i] = styled[i] = i === 0 || id !== SAME;
-      const base = baseOf(id);
-      if (![...sels[i].options].some((o) => o.value === base)) sels[i].append(el('option', { value: base }));
-      sels[i].value = base;
-      styles[i].replaceChildren(...(id === SAME ? [] : [el('option', { value: id })])); styles[i].value = id;
-    });
+    [a, b].forEach((id, i) => { chosen[i] = i && a === b ? null : { key: baseOf(id), id }; });
     show();
   };
   form.addEventListener('change', show);
@@ -439,7 +474,12 @@ function units(me) {
     const m = document.querySelector('input[name=map]').value.trim();
     if (m === last) return;
     last = m;
-    if (!MAP_ID.test(m)) { mapFacts(m ? { error: 'Not an AWBW map link or number.' } : null); return; }
+    if (!MAP_ID.test(m)) {
+      MAP_GHOSTS = false; MAP_SIZE = null;
+      mapFacts(m ? { error: 'Not an AWBW map link or number.' } : null);
+      document.dispatchEvent(new Event('playtest-map'));
+      return;
+    }
     const { ok, status, d } = await getJSON(`${API}/map?m=${encodeURIComponent(m)}`);
     if (m !== last) return;
     // The lookup is advice: when it's unavailable (signed out, relay down) the form still submits.
@@ -460,13 +500,10 @@ const MAP_ID = /(?:maps_id=|^)(\d{1,7})(?:\D|$)/;
 function mapFacts(d) {
   const box = $('map-facts');
   const armies = d && !d.error && !d.problem && d.armies?.length >= 2 ? d.armies : null;
-  if (armies && !(KEEP_SPLIT && ARMIES === armies.length)) setPlayers(armies, d.teams);
+  // A rerun's sides stay: its map's suggestion counts as already filled in.
+  if (KEEP_SPLIT && armies && ARMIES === armies.length) SPLIT = JSON.stringify([armies.length, d.teams]);
   KEEP_SPLIT = false;
-  document.querySelectorAll('form.req .player .p-label').forEach((lab, i) => {
-    const p = { map: { armies: armies || [] } };
-    lab.replaceChildren(...(armies?.[i] ? [seatBadge(p, i), armies[i].country] : [`Player ${i + 1}`]));
-    lab.title = `Player ${i + 1}`;
-  });
+  setPlayers(armies, d?.teams);
   canGo('map', d?.problem);
   box.classList.toggle('bad', !!(d?.problem || d?.error));
   box.hidden = !d;
