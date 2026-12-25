@@ -60,9 +60,25 @@ def test_text_secret_ballots_and_versions():
     got = council.clean(d)
     assert got["laws"][0]["text"] == "a b c d <b>x</b>"          # plain text: the page never reads it as HTML
     assert [v["n"] for v in got["documents"][0]["versions"]] == list(range(21, 31)) and got["documents"][0]["versions"][0]["text"] == "one\n\ntwo"
-    p = got["proposals"][-1]
-    assert p["status"] == "open" and p["votes"] is None and p["yes"] is None and p["no"] is None
-    assert got["proposals"][0]["votes"]                          # an earlier public vote stays public
+
+
+def test_a_secret_ballot_gives_only_its_closed_totals():
+    d = copy.deepcopy(BOOK)
+    for p in d["proposals"]:                                     # the data carries names and weights all the same
+        p["ballots"] = "secret"
+        p["votes"] = [{"pid": 104, "name": "Voter X", "co": "Voter X", "yes": True, "weight": 77777}]
+    d["proposals"][0].update(ballots=None, status="open")        # one that doesn't say follows the rule now
+    d["proposals"][1]["status"] = "odd"
+    d["rules"]["ballots"] = "secret"
+    got = council.clean(d)
+    for text in (json.dumps(got), json.dumps(council.brief(got))):
+        assert "77777" not in text and "Voter X" not in text
+    for p, was in zip(got["proposals"], BOOK["proposals"]):
+        closed = p["status"] in ("passed", "failed")
+        assert p["votes"] is None and [p[k] for k in ("yes", "no", "could_vote", "heads")] == ([was[k] for k in ("yes", "no", "could_vote", "heads")] if closed else [None] * 4)
+    d = copy.deepcopy(BOOK)
+    d["rules"]["ballots"] = "secret"                             # the rule changed since: a vote keeps its own
+    assert council.clean(d)["proposals"] == BOOK["proposals"]
 
 
 def test_the_lineup_never_says_which_bot_uses_which_model():

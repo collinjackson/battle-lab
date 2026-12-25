@@ -85,7 +85,11 @@ def _law(x):
 
 def _vote(x):
     s = _seat(x)
-    return s and isinstance(x.get("yes"), bool) and {**s, "yes": x["yes"]} or None
+    return s and isinstance(x.get("yes"), bool) and {**s, "yes": x["yes"], "weight": _int(x.get("weight"))} or None
+
+
+def _heads(x):
+    return {k: _int(x.get(k)) for k in ("yes", "no", "could_vote")} if isinstance(x, dict) else None
 
 
 def _rule(x):
@@ -94,15 +98,21 @@ def _rule(x):
 
 
 def _proposal(x, secret):
+    """A vote, its totals by weight ("basis" says of what) and by head. A secret one never passes who voted, or what a
+    vote weighed, and no count at all while it's open. secret: the rule now, for a vote that doesn't say."""
     h = _head(x)
     if not h:
         return None
     p = {**h, "kind": _slug(x.get("kind")), "text": _page(x.get("text")), "by": _seat(x.get("by")), "day": _int(x.get("day")),
-         "status": _slug(x.get("status")), "closed_day": _int(x.get("closed_day")), "yes": _int(x.get("yes")), "no": _int(x.get("no")),
+         "status": _slug(x.get("status")), "closed_day": _int(x.get("closed_day")),
+         "basis": _slug(x.get("basis")), "ballots": _slug(x.get("ballots")), "final": x.get("final") is True,
+         "yes": _int(x.get("yes")), "no": _int(x.get("no")), "could_vote": _int(x.get("could_vote")), "heads": _heads(x.get("heads")),
          "votes": _items(x["votes"], _vote) if isinstance(x.get("votes"), list) else None,
          "repeals": _int(x.get("repeals")), "rule": _rule(x.get("rule")), **_follow(x)}
-    if secret and p["status"] == "open":
-        p.update(yes=None, no=None, votes=None)
+    if p["ballots"] == "secret" or (p["ballots"] is None and secret):
+        p["votes"] = None
+        if p["status"] not in ("passed", "failed"):
+            p.update(yes=None, no=None, could_vote=None, heads=None)
     return p
 
 

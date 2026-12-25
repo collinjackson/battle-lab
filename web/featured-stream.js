@@ -6,7 +6,7 @@ import { arenaUrl } from './stream-rotation.js';
 import { portrait } from './co-portrait.js';
 import { portraitCache, kGold, esc, meterHtml } from './seat-card.js';
 import { streamMapLine } from './map-credit.js';
-import { lawLine, tallySays, voteText } from './laws-core.js';
+import { lawLine, tallySays, weightSays, voteText } from './laws-core.js';
 import { EVENT_TAG, enqueue, stale, keyOf, waited, seats, tally, pactGrid, replayable, shares, waiting, readMs } from './featured-core.js';
 
 const RELAY = (window.BATTLE_LAB_RELAY || '').replace(/\/$/, '');
@@ -184,7 +184,7 @@ function sayNext() {
   if (!e) {
     const last = F.chat.filter((x) => x.event === 'message').slice(-4), v = F.council?.open;
     if (v) last.unshift({ event: 'open', pid: v.by?.pid, name: v.by?.name, day: v.day,   // the open vote's text, once a round
-      text: voteText(v), tail: v.yes == null ? 'secret ballot' : tallySays(v) });
+      text: voteText(v), tail: v.yes == null ? 'secret ballot' : [tallySays(v), weightSays(v)].filter(Boolean).join(', ') });
     if (!last.length || (last.length === 1 && SAY.shown?.event === last[0].event && SAY.shown.text === last[0].text && SAY.shown.tail === last[0].tail)) return;
     e = last[SAY.again++ % last.length];
     SAY.until = now + readMs(e.text) + 4000;

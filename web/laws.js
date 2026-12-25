@@ -1,6 +1,6 @@
 // The law book of a free-for-all's bots (/laws, /laws/GAME), and each document on its own page (/laws/GAME/doc/ID).
 // Bots wrote all of the text: it goes in as text nodes only, never as HTML, and addresses in it are not links.
-import { parsePath, lawsUrl, rulesNow, ruleSays, FOLLOWED, leverSays, tallySays, byWeight, sides, KINDS, arrange } from './laws-core.js';
+import { parsePath, lawsUrl, rulesNow, ruleSays, FOLLOWED, leverSays, tallySays, byWeight, weightSays, weightOf, sides, KINDS, arrange } from './laws-core.js';
 
 const RELAY = (window.BATTLE_LAB_RELAY || '').replace(/\/$/, '');
 const AT = parsePath(location.pathname, location.search);
@@ -24,11 +24,13 @@ const who = (s) => {
 const names = (list) => list.flatMap((s, i) => (i ? [', ', who(s)] : [who(s)]));
 const facts = (...rows) => el('dl.facts', rows.filter(Boolean).flatMap(([k, ...v]) => [el('dt', k), el('dd', ...v)]));
 
-const count = (p) => tallySays(p) + (byWeight(p) ? ', counted by properties held' : '') + (!p.votes && p.yes != null ? ' (secret ballot)' : '');
-// Who voted what; the count too when the names don't already say it.
+const secret = (p) => p.ballots === 'secret' || !p.votes;
+const count = (p) => [tallySays(p) + (p.status === 'open' && p.yes != null ? ' so far' : ''), weightSays(p), p.yes != null && secret(p) && 'secret ballot'].filter(Boolean).join(', ');
+const voters = (p, list) => list.flatMap((v, i) => [i ? ', ' : '', who(v), weightOf(p, v)]);
+// Who voted what, and what each vote weighed; the count too when the names don't already say it.
 function ballots(p) {
-  const s = sides(p), plain = s && s.yes.length === p.yes && s.no.length === p.no;
-  return [!plain && ['Vote', count(p) || 'not known'], s?.yes.length && [plain ? `Yes (${p.yes})` : 'Yes', ...names(s.yes)], s?.no.length && [plain ? `No (${p.no})` : 'No', ...names(s.no)]];
+  const s = sides(p), plain = s && !byWeight(p) && s.yes.length === p.yes && s.no.length === p.no;
+  return [!plain && ['Vote', count(p) || 'not known'], s?.yes.length && [plain ? `Yes (${p.yes})` : 'Yes', ...voters(p, s.yes)], s?.no.length && [plain ? `No (${p.no})` : 'No', ...voters(p, s.no)]];
 }
 function effect(x, past, before = '') {
   const f = FOLLOWED[x.followed];

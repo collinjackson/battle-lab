@@ -10,7 +10,7 @@ export const lawsUrl = (game, doc, version) => `/laws/${game}` + (doc != null ? 
 
 const words = (s) => String(s ?? '').replace(/[_-]+/g, ' ');
 const RULES = {
-  voters: { living: 'Every living bot has one vote.', everyone: 'Every bot has one vote, the eliminated too.', property: 'Every living bot has one vote for each property it holds.' },
+  voters: { income: 'Votes count by income: a living bot’s vote weighs what its properties earn a day, counted when the vote closes.', living: 'Every living bot has one vote.', everyone: 'Every bot has one vote, the eliminated too.', property: 'Votes count by properties: a living bot’s vote weighs the number it holds, counted when the vote closes.' },
   majority: { simple: 'A proposal passes with more yes than no.', two_thirds: 'A proposal passes with two thirds of the votes.', unanimous: 'A single no stops a proposal.' },
   ballots: { public: 'Everyone sees who voted what.', secret: 'Ballots are secret: only the count is shown, once the vote closes.' },
   rounds: { 1: 'A vote stays open for one day.', 2: 'A vote stays open for up to two days.', 3: 'A vote stays open for up to three days.' },
@@ -37,12 +37,29 @@ export function leverSays(v) {
   return say + (v.until_day ? `, through day ${v.until_day}` : '');
 }
 
-// A vote's count. Votes can weigh more than one each (by property), so the count can be more than the names.
+// A vote's count: by head when each bot has one vote, else as shares of the weight cast (p.basis: what a vote weighs).
+const WEIGHS = { income: 'income', property: 'properties held' };
+export const byWeight = (p) => Object.hasOwn(WEIGHS, p.basis ?? '');
+// [yes, no] in percent, adding up to 100; a decimal when whole numbers would hide who's ahead or that anyone disagreed.
+export function shares(p) {
+  const all = (p.yes ?? 0) + (p.no ?? 0);
+  if (!all) return null;
+  const y = 100 * p.yes / all, r = Math.round(y), fine = (r === 50 || r === 0 || r === 100 || r === 67) && Math.abs(r - y) > 1e-9;
+  const yes = fine ? Math.min(99.9, Math.max(0.1, Math.round(y * 10) / 10)) : r;
+  return [`${yes}%`, `${fine ? (100 - yes).toFixed(1) : 100 - yes}%`];
+}
+const bots = (n) => `${n} bot${n === 1 ? '' : 's'}`;
 export function tallySays(p) {
   if (p.yes == null || p.no == null) return p.status === 'open' ? 'Secret ballot: the count is hidden until the vote closes' : '';
-  return `${p.yes} yes, ${p.no} no`;
+  const s = byWeight(p) ? shares(p) : null;
+  return s ? `${s[0]} yes, ${s[1]} no` : `${p.yes} yes, ${p.no} no`;
 }
-export const byWeight = (p) => !!p.votes && (p.yes ?? 0) + (p.no ?? 0) > p.votes.length;
+// What the shares are of, and the count by head beside them.
+export function weightSays(p) {
+  if (!byWeight(p) || p.yes == null || p.no == null) return '';
+  return `by ${WEIGHS[p.basis]}` + (p.heads?.yes != null && p.heads.no != null ? ` (${bots(p.heads.yes)} yes, ${p.heads.no} no)` : '');
+}
+export const weightOf = (p, v) => (!byWeight(p) || v.weight == null ? '' : ` (${v.weight.toLocaleString('en-US')})`);
 export function sides(p) {
   return p.votes ? { yes: p.votes.filter((v) => v.yes), no: p.votes.filter((v) => !v.yes) } : null;
 }
@@ -58,7 +75,7 @@ export function arrange(book) {
 // The stream's one line: the open vote, else the newest law. {tag, count, title}, or null.
 export function lawLine(brief) {
   const p = brief?.open, l = brief?.law;
-  if (p) return { tag: 'Vote', count: p.yes == null || p.no == null ? 'secret' : `${p.yes}–${p.no}`, title: p.title };
+  if (p) return { tag: 'Vote', count: p.yes == null || p.no == null ? 'secret' : byWeight(p) && shares(p) ? `${shares(p)[0]} yes` : `${p.yes}–${p.no}`, title: p.title };
   return l ? { tag: `Law ${l.id}`, count: '', title: l.title } : null;
 }
 // The open vote as the strip under the stream's board shows it: about three lines of text.

@@ -1,7 +1,7 @@
 // node tests/laws.test.mjs: the law book's pure parts (the made-up book of fixtures/council-book.json).
 import assert from 'assert/strict';
 import fs from 'fs';
-import { parsePath, lawsUrl, rulesNow, ruleSays, leverSays, tallySays, byWeight, sides, arrange, lawLine, voteText } from '../web/laws-core.js';
+import { parsePath, lawsUrl, rulesNow, ruleSays, leverSays, tallySays, byWeight, shares, weightSays, weightOf, sides, arrange, lawLine, voteText } from '../web/laws-core.js';
 import { EVENT_TAG } from '../web/featured-core.js';
 const book = JSON.parse(fs.readFileSync(new URL('./fixtures/council-book.json', import.meta.url)));
 assert.deepEqual(parsePath('/laws'), { game: null, doc: null, version: null });
@@ -12,15 +12,22 @@ const A = arrange(book);
 assert.deepEqual([A.laws.map((l) => l.id), A.past.map((l) => l.id), A.open.id, A.closed.length], [[4, 3, 2], [1], 8, 7]);
 assert.deepEqual(arrange({}).laws, []);
 const R = rulesNow(book);
-assert.equal(R.length, 4); assert.equal(R[1].was.from, 'simple'); assert.equal(R[0].was, null);
+assert.equal(R.length, 4); assert.equal(R[0].was.from, 'living'); assert.match(R[0].says, /^Votes count by income/); assert.equal(R[1].was, null);
 assert.equal(ruleSays('voters', 'coin_flip'), 'voters: coin flip');   // a rule this page doesn't know
 assert.equal(leverSays(book.laws[0].lever), 'don’t end a move in the center, through day 6');
 assert.equal(leverSays(A.open.lever), 'leave the property at (4, 17) alone');
 assert.equal(leverSays({ do: 'sing_songs' }), 'sing songs'); assert.equal(leverSays(null), '');
-assert.equal(tallySays(A.open), '2 yes, 1 no'); assert.match(tallySays({ status: 'open', yes: null, no: null }), /^Secret/);
-assert.equal(byWeight(A.open), false); assert.equal(byWeight({ votes: [1, 2], yes: 9, no: 3 }), true);
+assert.equal(tallySays(A.open), '47% yes, 53% no'); assert.equal(weightSays(A.open), 'by income (2 bots yes, 1 no)'); assert.equal(weightOf(A.open, A.open.votes[0]), ' (12,000)'); assert.match(tallySays({ status: 'open', yes: null, no: null }), /^Secret/);
+const one = A.proposal.get(1);   // one vote each
+assert.deepEqual([byWeight(A.open), byWeight(one), byWeight({ basis: 'toString' }), tallySays(one), weightSays(one), weightOf(one, one.votes[0])], [true, false, false, '3 yes, 1 no', '', '']);
+const sh = (yes, no) => shares({ yes, no })?.join();
+assert.deepEqual([sh(50, 50), sh(5010, 4990), sh(9999, 1), sh(1, 99999), sh(5, 0), sh(0, 0), sh(664, 336), sh(666, 334), sh(2, 1)], ['50%,50%', '50.1%,49.9%', '99.9%,0.1%', '0.1%,99.9%', '100%,0%', undefined, '66%,34%', '66.6%,33.4%', '66.7%,33.3%']);
+const sec = A.proposal.get(6);   // closed and secret: totals only
+assert.deepEqual([tallySays(sec), weightSays(sec), sides(sec)], ['64% yes, 36% no', 'by income (3 bots yes, 1 no)', null]);
+assert.equal(weightSays({ basis: 'income', status: 'open', yes: null, no: null, heads: null }), '');
 assert.deepEqual(sides(A.open).no.map((v) => v.name), ['Jugger']); assert.equal(sides({ votes: null }), null);
-assert.deepEqual(lawLine({ open: A.open }), { tag: 'Vote', count: '2–1', title: 'Leave the island City alone' });
+assert.deepEqual(lawLine({ open: A.open }), { tag: 'Vote', count: '47% yes', title: 'Leave the island City alone' });
+assert.equal(lawLine({ open: { ...one, status: 'open' } }).count, '3–1');
 assert.equal(lawLine({ open: { ...A.open, yes: null } }).count, 'secret');
 assert.deepEqual(lawLine({ open: null, law: A.laws[0] }), { tag: 'Law 4', count: '', title: 'Press person_one' });
 assert.equal(lawLine(null), null); assert.equal(lawLine({ open: null, law: null }), null);

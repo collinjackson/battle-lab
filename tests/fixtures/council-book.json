@@ -4,18 +4,32 @@
  "day": 9,
  "rev": 31,
  "rules": {
-  "voters": "living",
-  "majority": "two_thirds",
+  "voters": "income",
+  "majority": "simple",
   "ballots": "public",
   "rounds": 1
  },
  "rule_changes": [
   {
-   "rule": "majority",
-   "from": "simple",
-   "to": "two_thirds",
+   "rule": "voters",
+   "from": "living",
+   "to": "income",
    "day": 4,
    "proposal": 3
+  },
+  {
+   "rule": "ballots",
+   "from": "public",
+   "to": "secret",
+   "day": 6,
+   "proposal": 5
+  },
+  {
+   "rule": "ballots",
+   "from": "secret",
+   "to": "public",
+   "day": 8,
+   "proposal": 7
   }
  ],
  "laws": [
@@ -164,25 +178,29 @@
      "pid": 103,
      "name": "Koal",
      "co": "Koal",
-     "yes": true
+     "yes": true,
+     "weight": 1
     },
     {
      "pid": 101,
      "name": "Andy",
      "co": "Andy",
-     "yes": true
+     "yes": true,
+     "weight": 1
     },
     {
      "pid": 102,
      "name": "Nell",
      "co": "Nell",
-     "yes": true
+     "yes": true,
+     "weight": 1
     },
     {
      "pid": 104,
      "name": "Jugger",
      "co": "Jugger",
-     "yes": false
+     "yes": false,
+     "weight": 1
     }
    ],
    "repeals": null,
@@ -194,6 +212,15 @@
     "property": null,
     "until_day": 6,
     "seat": null
+   },
+   "basis": "living",
+   "ballots": "public",
+   "final": true,
+   "could_vote": 6,
+   "heads": {
+    "yes": 3,
+    "no": 1,
+    "could_vote": 6
    }
   },
   {
@@ -216,31 +243,43 @@
      "pid": 101,
      "name": "Andy",
      "co": "Andy",
-     "yes": true
+     "yes": true,
+     "weight": 1
     },
     {
      "pid": 102,
      "name": "Nell",
      "co": "Nell",
-     "yes": true
+     "yes": true,
+     "weight": 1
     },
     {
      "pid": 103,
      "name": "Koal",
      "co": "Koal",
-     "yes": true
+     "yes": true,
+     "weight": 1
     }
    ],
    "repeals": null,
    "rule": null,
    "followed": "talk_only",
-   "lever": null
+   "lever": null,
+   "basis": "living",
+   "ballots": "public",
+   "final": true,
+   "could_vote": 6,
+   "heads": {
+    "yes": 3,
+    "no": 0,
+    "could_vote": 6
+   }
   },
   {
    "id": 3,
    "kind": "rule",
-   "title": "Two thirds",
-   "text": "A law should need more than a bare majority.",
+   "title": "Votes by income",
+   "text": "Those who hold more should count for more.",
    "by": {
     "pid": 104,
     "name": "Jugger",
@@ -256,34 +295,47 @@
      "pid": 104,
      "name": "Jugger",
      "co": "Jugger",
-     "yes": true
+     "yes": true,
+     "weight": 1
     },
     {
      "pid": 101,
      "name": "Andy",
      "co": "Andy",
-     "yes": true
-    },
-    {
-     "pid": 106,
-     "name": "Sami",
-     "co": "Sami",
-     "yes": true
+     "yes": true,
+     "weight": 1
     },
     {
      "pid": 103,
      "name": "Koal",
      "co": "Koal",
-     "yes": false
+     "yes": true,
+     "weight": 1
+    },
+    {
+     "pid": 106,
+     "name": "Sami",
+     "co": "Sami",
+     "yes": false,
+     "weight": 1
     }
    ],
    "repeals": null,
    "rule": {
-    "name": "majority",
-    "value": "two_thirds"
+    "name": "voters",
+    "value": "income"
    },
    "followed": "talk_only",
-   "lever": null
+   "lever": null,
+   "basis": "living",
+   "ballots": "public",
+   "final": true,
+   "could_vote": 6,
+   "heads": {
+    "yes": 3,
+    "no": 1,
+    "could_vote": 6
+   }
   },
   {
    "id": 4,
@@ -298,38 +350,43 @@
    "day": 5,
    "status": "passed",
    "closed_day": 5,
-   "yes": 4,
-   "no": 1,
+   "yes": 51000,
+   "no": 34000,
    "votes": [
     {
      "pid": 105,
      "name": "Lash",
      "co": "Lash",
-     "yes": true
+     "yes": true,
+     "weight": 9000
     },
     {
      "pid": 101,
      "name": "Andy",
      "co": "Andy",
-     "yes": true
+     "yes": true,
+     "weight": 18000
     },
     {
      "pid": 102,
      "name": "Nell",
      "co": "Nell",
-     "yes": true
+     "yes": true,
+     "weight": 12000
     },
     {
      "pid": 106,
      "name": "Sami",
      "co": "Sami",
-     "yes": true
+     "yes": true,
+     "weight": 12000
     },
     {
      "pid": 104,
      "name": "Jugger",
      "co": "Jugger",
-     "yes": false
+     "yes": false,
+     "weight": 34000
     }
    ],
    "repeals": null,
@@ -345,53 +402,71 @@
      "name": "Lash",
      "co": "Lash"
     }
+   },
+   "basis": "income",
+   "ballots": "public",
+   "final": true,
+   "could_vote": 115000,
+   "heads": {
+    "yes": 4,
+    "no": 1,
+    "could_vote": 6
    }
   },
   {
    "id": 5,
-   "kind": "law",
-   "title": "Votes for the strong",
-   "text": "Those who hold more should count for more.",
+   "kind": "rule",
+   "title": "Closed ballots",
+   "text": "Nobody should pay for an honest vote.",
    "by": {
     "pid": 104,
     "name": "Jugger",
     "co": "Jugger"
    },
    "day": 6,
-   "status": "failed",
+   "status": "passed",
    "closed_day": 6,
-   "yes": 1,
-   "no": 3,
+   "yes": 46000,
+   "no": 18000,
    "votes": [
     {
      "pid": 104,
      "name": "Jugger",
      "co": "Jugger",
-     "yes": true
+     "yes": true,
+     "weight": 34000
+    },
+    {
+     "pid": 106,
+     "name": "Sami",
+     "co": "Sami",
+     "yes": true,
+     "weight": 12000
     },
     {
      "pid": 101,
      "name": "Andy",
      "co": "Andy",
-     "yes": false
-    },
-    {
-     "pid": 102,
-     "name": "Nell",
-     "co": "Nell",
-     "yes": false
-    },
-    {
-     "pid": 103,
-     "name": "Koal",
-     "co": "Koal",
-     "yes": false
+     "yes": false,
+     "weight": 18000
     }
    ],
    "repeals": null,
-   "rule": null,
+   "rule": {
+    "name": "ballots",
+    "value": "secret"
+   },
    "followed": "talk_only",
-   "lever": null
+   "lever": null,
+   "basis": "income",
+   "ballots": "public",
+   "final": true,
+   "could_vote": 115000,
+   "heads": {
+    "yes": 2,
+    "no": 1,
+    "could_vote": 6
+   }
   },
   {
    "id": 6,
@@ -406,34 +481,9 @@
    "day": 7,
    "status": "passed",
    "closed_day": 7,
-   "yes": 4,
-   "no": 0,
-   "votes": [
-    {
-     "pid": 102,
-     "name": "Nell",
-     "co": "Nell",
-     "yes": true
-    },
-    {
-     "pid": 101,
-     "name": "Andy",
-     "co": "Andy",
-     "yes": true
-    },
-    {
-     "pid": 103,
-     "name": "Koal",
-     "co": "Koal",
-     "yes": true
-    },
-    {
-     "pid": 104,
-     "name": "Jugger",
-     "co": "Jugger",
-     "yes": true
-    }
-   ],
+   "yes": 60000,
+   "no": 34000,
+   "votes": null,
    "repeals": null,
    "rule": null,
    "followed": "leaning",
@@ -447,53 +497,49 @@
      "name": "person_one",
      "co": null
     }
+   },
+   "basis": "income",
+   "ballots": "secret",
+   "final": true,
+   "could_vote": 115000,
+   "heads": {
+    "yes": 3,
+    "no": 1,
+    "could_vote": 6
    }
   },
   {
    "id": 7,
-   "kind": "repeal",
-   "title": "Repeal law 2: Say it first",
-   "text": "",
+   "kind": "rule",
+   "title": "Open hands",
+   "text": "Say it to my face.",
    "by": {
     "pid": 104,
     "name": "Jugger",
     "co": "Jugger"
    },
    "day": 8,
-   "status": "failed",
+   "status": "passed",
    "closed_day": 8,
-   "yes": 2,
-   "no": 2,
-   "votes": [
-    {
-     "pid": 104,
-     "name": "Jugger",
-     "co": "Jugger",
-     "yes": true
-    },
-    {
-     "pid": 106,
-     "name": "Sami",
-     "co": "Sami",
-     "yes": true
-    },
-    {
-     "pid": 101,
-     "name": "Andy",
-     "co": "Andy",
-     "yes": false
-    },
-    {
-     "pid": 102,
-     "name": "Nell",
-     "co": "Nell",
-     "yes": false
-    }
-   ],
-   "repeals": 2,
-   "rule": null,
+   "yes": 82000,
+   "no": 12000,
+   "votes": null,
+   "repeals": null,
+   "rule": {
+    "name": "ballots",
+    "value": "public"
+   },
    "followed": "talk_only",
-   "lever": null
+   "lever": null,
+   "basis": "income",
+   "ballots": "secret",
+   "final": true,
+   "could_vote": 115000,
+   "heads": {
+    "yes": 3,
+    "no": 1,
+    "could_vote": 6
+   }
   },
   {
    "id": 8,
@@ -508,26 +554,29 @@
    "day": 9,
    "status": "open",
    "closed_day": null,
-   "yes": 2,
-   "no": 1,
+   "yes": 30000,
+   "no": 34000,
    "votes": [
     {
      "pid": 106,
      "name": "Sami",
      "co": "Sami",
-     "yes": true
+     "yes": true,
+     "weight": 12000
     },
     {
      "pid": 101,
      "name": "Andy",
      "co": "Andy",
-     "yes": true
+     "yes": true,
+     "weight": 18000
     },
     {
      "pid": 104,
      "name": "Jugger",
      "co": "Jugger",
-     "yes": false
+     "yes": false,
+     "weight": 34000
     }
    ],
    "repeals": null,
@@ -542,6 +591,15 @@
     ],
     "until_day": null,
     "seat": null
+   },
+   "basis": "income",
+   "ballots": "public",
+   "final": false,
+   "could_vote": 115000,
+   "heads": {
+    "yes": 2,
+    "no": 1,
+    "could_vote": 6
    }
   }
  ],
