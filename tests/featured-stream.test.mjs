@@ -1,6 +1,6 @@
 // node tests/featured-stream.test.mjs: the featured game's page (made-up players).
 import assert from 'assert/strict';
-import { enqueue, stale, waited, seats, alliances, replayable } from '../web/featured-core.js';
+import { enqueue, stale, waited, seats, alliances, replayable, shares, waiting, readMs, WAIT_MAX } from '../web/featured-core.js';
 import { featuredUrl } from '../web/stream-rotation.js';
 const d = (turn, n = 0, x = {}) => ({ game: 7, turn, steps: Array(n).fill({}), live: true, ...x });
 let q = [];
@@ -17,4 +17,12 @@ assert.deepEqual(s.map((p) => [p.pid, p.bot, p.team, p.units, p.props]), [['1', 
 assert.deepEqual(alliances([{ event: 'pacts', pid: 1, pacts: [{ pid: 2 }] }, { event: 'message', pid: 1 }, { event: 'pacts', pid: 1, pacts: [] }, { event: 'pacts', pid: 2, pacts: [{ pid: 1 }] }]), { 1: [], 2: ['1'] });
 assert.equal(replayable([d(1), d(2, 1)]).length, 1);
 assert.equal(featuredUrl('?stream=1&seg=4'), '/featured-stream?stream=1');
+const doc = { start: { players: [{ id: 1, team: 'A', order: 1 }, { id: 2, team: 'A', order: 2, eliminated: true }, { id: 3, team: '3', order: 3, power: 'N', meter: 5 }],
+  units: { 1: { owner: 1, kind: 'Tank', hp: { hi: 100 } }, 2: { owner: 3, kind: 'Tank', hp: { hi: 50 } } }, buildings: [[0, 0, { owner: 1, terrain: 1 }], [0, 1, { owner: 3, terrain: 1 }], [0, 2, { owner: 3, terrain: 9 }], [0, 3, { owner: null, terrain: 1 }]] },
+  steps: [{ type: 'power', player: 3, super: true }] };
+assert.deepEqual(shares(doc, { Tank: 7000 }, (t) => t !== 9), { army: 2 / 3, income: 0.5 });
+assert.deepEqual(seats(doc).map((p) => [p.pid, p.out, p.power.coPowerOn]), [['1', false, undefined], ['3', false, 'S'], ['2', true, undefined]]);
+const w = waiting([{ event: 'pacts', n: 0 }], Array.from({ length: WAIT_MAX }, (_, n) => ({ event: 'message', n: n + 1 })));
+assert.deepEqual(w.map((e) => e.n), [1, 2, 3, 4, 5, 6]);
+assert.ok(readMs('x'.repeat(170)) > 11000 && readMs('x'.repeat(999)) === 20000);
 console.log('featured-stream: ok');

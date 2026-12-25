@@ -21,8 +21,9 @@ function star(size, frac, colour) {
 // '' when the CO has no powers or the meter isn't known.
 export function meterHtml(p, stars) {
   const [cop, scop] = stars ?? [0, 0];
-  if (!cop || !p?.coMaxPower) return '';
-  const per = p.coMaxPower / cop, have = p.coPower ?? 0;
+  const single = !cop && scop && p?.coMaxSpower;   // a CO with only a Super (Von Bolt)
+  if (!single && (!cop || !p?.coMaxPower)) return '';
+  const per = single ? p.coMaxSpower / scop : p.coMaxPower / cop, have = p.coPower ?? 0;
   let html = '';
   for (let i = 0; i < Math.max(scop, cop); i++) {
     const frac = Math.min(1, Math.max(0, (have - i * per) / per));
@@ -31,7 +32,7 @@ export function meterHtml(p, stars) {
   const on = p.coPowerOn === 'Y' ? 'COP active' : p.coPowerOn === 'S' ? 'SCOP active' : null;
   // Only a power in use gets a label: a full meter already shows in the stars.
   const label = on ? `<span class="plabel on">${on}</span>` : '';
-  return `<div class="stars" title="${gold(have)} / ${gold(p.coMaxPower)} (COP) / ${gold(p.coMaxSpower)} (SCOP)">${html}</div>${label}`;
+  return `<div class="stars" title="${gold(have)}${single ? '' : ` / ${gold(p.coMaxPower)} (COP)`} / ${gold(p.coMaxSpower)} (SCOP)">${html}</div>${label}`;
 }
 
 // The stats line: "+20k/day · 24 units · army 119k · 21 props", each part only if known.

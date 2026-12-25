@@ -34,4 +34,5 @@ assert.ok(seatCard({ name: 'B', out: true }).includes('sx-seat out'));
 const gone = seatCard({ name: 'B', out: true, funds: 214000, meter: '<div class="stars"></div>', stats: '+0/day · 0 units' });
 assert.ok(gone.includes('Eliminated') && !gone.includes('214,000') && !gone.includes('stars') && !gone.includes('sx-st'));
 assert.ok(c.includes('title="Funds'));
+{ const h = meterHtml({ coPower: 0, coMaxPower: null, coMaxSpower: 900000 }, [0, 10]); assert.equal(h.split('<svg').length - 1, 10); }   // only a Super
 console.log('seat-card: ok');
