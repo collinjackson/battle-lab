@@ -44,6 +44,23 @@ test('badges: Verified links the entry and its transcripts; hosted is unranked',
   assert.equal(regTag(null, '<x>'), '<span class="tag">&lt;x&gt;</span>');
 });
 
+test('a public source links to the entry\'s commit, never a default branch', () => {
+  const fork = 'https://github.com/alice/Commander_Wars', c = '2ca9cae02a17227e6e362b4498aee0c23b7fd6ad';
+  const r = parseRegistry(JSON.stringify({ hosted: [
+    { ...entry('pinned', v(A)), source: fork, commit: c },
+    { ...entry('repo'), source: fork },
+    { ...entry('badcommit'), source: fork, commit: 'master' },
+    { ...entry('badsource'), source: 'javascript:alert(1)', commit: c },
+  ] }), LOADERS);
+  assert.equal(r.get('pinned').sourceHref, `${fork}/tree/${c}`);
+  assert.match(regInfo(r.get('pinned')), new RegExp(`<a href="${fork}/tree/${c}"[^>]*>Source</a>\\. Sealed by its author`));
+  assert.equal(r.get('repo').sourceHref, fork);
+  assert.equal(r.get('badcommit').sourceHref, fork);
+  assert.equal(r.get('badsource').sourceHref, null);
+  assert.doesNotMatch(regInfo(r.get('badsource')), /Source/);
+  assert.equal(parseRegistry(BOTS, LOADERS).get('ok').sourceHref, null);   // closed
+});
+
 test('a registry that cannot be read gives no badges', async () => {
   const m = await loadRegistry(() => Promise.resolve({ ok: false }));
   assert.equal(m.size, 0);

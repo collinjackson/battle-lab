@@ -7,6 +7,11 @@ const REPO = 'https://github.com/collinjackson/libaw-arena';
 const RAW = 'https://raw.githubusercontent.com/collinjackson/libaw-arena/main/';
 const DIGEST = /^sha256:[0-9a-f]{64}$/;
 const esc = (x) => String(x ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const REPO_URL = /^https:\/\/github\.com\/[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/;
+const COMMIT = /^[0-9a-f]{40}$/;
+// A public source's link: at the entry's commit when it gives one (a fork's default branch may not
+// be what was built), else the repo.
+const sourceHref = (h) => (REPO_URL.test(h.source ?? '') ? (COMMIT.test(h.commit ?? '') ? `${h.source}/tree/${h.commit}` : h.source) : null);
 const https = (u) => (/^https:\/\/[^\s"'<>]+$/.test(String(u ?? '')) ? String(u) : null);
 
 // The approved loader digests: the first field of each line that isn't blank or a # comment.
@@ -19,8 +24,9 @@ export function parseLoaders(text) {
   return out;
 }
 
-// Hosted entries by name: { name, title, owner, style, source, href (its lines in bots.json),
-// verified: null or { commitment, loader, since, transcripts } }.
+// Hosted entries by name: { name, title, owner, style, source, sourceHref (the public source at the
+// entry's commit, else null), href (its lines in bots.json), verified: null or
+// { commitment, loader, since, transcripts } }.
 export function parseRegistry(botsText, loadersText) {
   const doc = JSON.parse(botsText), loaders = parseLoaders(loadersText), lines = String(botsText).split('\n');
   const out = new Map();
@@ -30,7 +36,7 @@ export function parseRegistry(botsText, loadersText) {
     const v = h.verified;
     const ok = v && v.sealed === true && DIGEST.test(v.commitment ?? '') && loaders.has(v.loader);
     out.set(h.name, {
-      name: h.name, title: h.title || h.name, owner: h.owner ?? '', style: h.style ?? '', source: h.source ?? '',
+      name: h.name, title: h.title || h.name, owner: h.owner ?? '', style: h.style ?? '', source: h.source ?? '', sourceHref: sourceHref(h),
       href: `${REPO}/blob/main/bots.json${at >= 0 ? `#L${at + 1}` : ''}`,
       verified: ok ? { commitment: v.commitment, loader: v.loader, since: v.since ?? '',
         transcripts: https(v.transcripts) ?? `${REPO}/tree/main/sealed/transcripts` } : null,
@@ -72,5 +78,7 @@ export function regInfo(e) {
   const how = e.verified
     ? `Sealed by its author and run by the Arena in a sandbox (no network, only the referee); anyone can check its games' signed transcripts.${regBadge(e)}`
     : `A hosted bot, called on its owner's server: its games are unranked.${regBadge(e)}`;
-  return `${esc(e.style)}${e.style ? ' ' : ''}${e.source === 'closed' ? 'Closed source. ' : ''}${how}`;
+  const src = e.source === 'closed' ? 'Closed source. '
+    : e.sourceHref ? `<a href="${esc(e.sourceHref)}" target="_blank" rel="noopener">Source</a>. ` : '';
+  return `${esc(e.style)}${e.style ? ' ' : ''}${src}${how}`;
 }
