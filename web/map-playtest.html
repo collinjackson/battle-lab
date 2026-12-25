@@ -89,6 +89,8 @@
   .players-head .co-face { width: 40px; height: 40px; image-rendering: pixelated; border-radius: 6px; background: var(--card2, rgba(127,127,127,.12)); }
   .players-head .co-face:not([src]) { visibility: hidden; }
   .players-head .p-co { font-weight: 600; min-width: 64px; }
+  .players-head .p-vs { grid-column: 1 / -1; font-weight: 600; font-size: 1rem; }
+  .players-head .p-vs .p-bot { font-weight: 400; margin-left: 12px; }
   .players-head .p-team { grid-column: 1 / -1; font-weight: 600; margin-top: 4px; }
   .players-head .p-bot { font-size: .8rem; opacity: .75; }
   form.req input, form.req select { font: inherit; padding: 7px 9px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg, transparent); color: inherit; min-height: 38px; }
@@ -150,7 +152,21 @@
   .tip { position: absolute; pointer-events: none; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font-size: .78rem; box-shadow: 0 4px 14px rgba(0,0,0,.18); white-space: nowrap; }
   table.t { border-collapse: collapse; width: 100%; font-size: .85rem; font-variant-numeric: tabular-nums; }
   table.t th, table.t td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); }
-  table.games th:first-child, table.games td:first-child, table.games th:nth-child(3), table.games td:nth-child(3) { width: 1%; white-space: nowrap; }
+  table.games th:first-child, table.games td:first-child, table.games .day { width: 1%; white-space: nowrap; }
+  table.games .won { font-weight: 600; }
+  /* Two bots' names need the seeds' room; the form Rerun opens has them. */
+  table.two-bots .seed { display: none; }
+  table.two-bots th .seat-inf { width: 16px; height: 16px; vertical-align: -3px; }
+  table.two-bots th.on-side, table.two-bots td:not(.go) { white-space: normal; }
+  @media (max-width: 700px) { table.games .seed { display: none; } table.games .res { white-space: normal; } }   /* so the Replay links fit */
+  @media (max-width: 700px) {   /* a game's result goes on a second line, under who played */
+    table.two-bots tr { display: grid; grid-template-columns: 24px minmax(0, 1fr) minmax(0, 1fr) 76px; align-items: baseline; border-bottom: 1px solid var(--line); padding: 5px 0; }
+    table.two-bots th, table.two-bots td { border: 0; padding: 1px 4px; }
+    table.two-bots tr > .res { grid-column: 2 / -1; grid-row: 2; color: var(--muted); }
+    table.two-bots tr > .go { grid-column: 4; grid-row: 1; width: auto; }
+    table.two-bots th.res, table.two-bots .day { display: none; }
+    table.two-bots th:first-child { font-size: 0; }
+  }
   table.games .go { width: 1%; white-space: nowrap; text-align: right; }
   table.t th { font-size: .75rem; color: var(--muted); text-transform: uppercase; letter-spacing: .4px; }
   #recent td:nth-child(4), #mine td:nth-child(2) { white-space: normal; }

@@ -824,8 +824,9 @@ function seatsCard(r, names, partial) {
     tb, el('p', { className: 'note', textContent: verdict + (s.draws ? ` ${s.draws} drawn.` : '') }));
 }
 
-// Who played: each player's CO portrait, CO and bot, as on the request form. A CO stays with its
-// seat; two different bots swap seats every game (bot A is player 1 in odd-numbered games).
+// Who played. One bot: each player's CO portrait, CO and bot, as on the request form. Two different
+// bots swap sides every game while a CO stays with its side, so the bots and the sides are shown
+// apart, and the games' table says who had which side.
 const AWBW_PROFILE = 'https://awbw.amarriner.com/profile.php?username=';
 function botLink(b) {
   const href = b.awbw ? AWBW_PROFILE + encodeURIComponent(b.awbw) : b.link;
@@ -841,26 +842,24 @@ function botCredit(b) {
     b.link ? el('span', {}, by ? ' · ' : '', el('a', { href: b.link, target: '_blank', rel: 'noopener', textContent: 'Source ↗' })) : ''];
 }
 const buildDate = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' });
-function gameList(n, odd) {
-  const g = [];
-  for (let k = odd ? 1 : 2; k <= n; k += 2) g.push(k);
-  return n > 8 ? (odd ? 'odd games' : 'even games') : `game${g.length === 1 ? '' : 's'} ${g.join(', ')}`;
-}
+/** Text that may wrap after an underscore (AWBW names have no spaces). */
+const breakable = (t) => t.split(/(?<=_)/).flatMap((x, i) => (i ? [el('wbr'), x] : [x]));
+const twoBots = (p) => p.lineup?.length === 2 && p.lineup[0].label !== p.lineup[1].label;
+/** Which of two different bots has side k ('1' or '2') in a game: bot A has side 1 unless it's swapped. */
+const botOn = (p, s, k) => p.lineup[(k === '1') !== !!s.swap ? 0 : 1];
 function playersHead(p) {
   const l = p.lineup?.length === 2 ? p.lineup : null;
   if (!l || !p.cos) return null;
-  const mirror = l[0].label === l[1].label, team = teamGame(p);
-  const bots = (k) => (mirror ? [botLink(l[0])]
-    : [botLink(l[k === '1' ? 0 : 1]), ` (${gameList(p.games, true)}) · `, botLink(l[k === '1' ? 1 : 0]), ` (${gameList(p.games, false)})`]);
+  const two = twoBots(p), team = teamGame(p);
   const row = (i) => {
     const co = p.cos[i], img = el('img', { className: 'co-face', alt: co, title: co, width: 48, height: 48 });
     portrait(co).then((src) => { if (src) img.src = src; });
     return el('div', { className: 'player' }, el('span', { className: 'p-label', title: `Player ${i + 1}` }, seatBadge(p, i), p.map?.armies?.[i]?.country || `Player ${i + 1}`), img,
-      el('span', { className: 'p-co', textContent: co }), el('span', { className: 'p-bot' }, ...(team ? [] : bots(teamsOf(p)[i]))));
+      el('span', { className: 'p-co', textContent: co }), el('span', { className: 'p-bot' }, ...(team || two ? [] : [botLink(l[0])])));
   };
-  // Teams: each one's heading says which bot plays it, over its players.
-  return el('div', { className: 'players-head' }, ...(team
-    ? sidesOf(p).flatMap((k) => [el('div', { className: 'p-team' }, `Team ${k} · `, el('span', { className: 'p-bot' }, ...bots(k))), ...membersOf(p, k).map(row)])
+  const vs = two ? [el('div', { className: 'p-vs' }, botLink(l[0]), ' vs ', botLink(l[1]), el('span', { className: 'p-bot' }, 'Bots swap sides every game'))] : [];
+  return el('div', { className: 'players-head' }, ...vs, ...(team
+    ? sidesOf(p).flatMap((k) => [el('div', { className: 'p-team' }, `Team ${k}`, ...(two ? [] : [' · ', el('span', { className: 'p-bot' }, botLink(l[0]))])), ...membersOf(p, k).map(row)])
     : teamsOf(p).map((_, i) => row(i))));
 }
 
@@ -931,24 +930,27 @@ function render(p) {
     const caps = r.captured ?? r.contested;
     if (caps?.length) parts.push(heatCard(p, caps));
   }
-  const games = el('table', { className: 't' }, el('tr', {}, el('th', { textContent: 'Game' }), el('th', { textContent: 'Status' }), el('th', { textContent: 'Day' }),
-    el('th', { textContent: 'Luck seed' }), el('th', { textContent: 'Bot seed' }), el('th', { className: 'go', 'aria-label': 'Replay' })));
+  // Two different bots: a column per side, saying which bot had it in each game.
+  const two = twoBots(p), sides = two ? sidesOf(p) : [];
+  const games = el('table', { className: 't' }, el('tr', {}, el('th', { textContent: 'Game' }), ...sides.map((k, i) => el('th', { className: 'on-side' }, sideBadge(p, k), ` ${names[i]}`)), el('th', { className: 'res', textContent: 'Status' }), el('th', { className: 'day', textContent: 'Day' }),
+    el('th', { className: 'seed', textContent: 'Luck seed' }), el('th', { className: 'seed', textContent: 'Bot seed' }), el('th', { className: 'go', 'aria-label': 'Replay' })));
   games.classList.add('games');
+  if (two) games.classList.add('two-bots');
   for (const s of p.slots) {
-    // Two different bots: who played the winning seat (bot A is player 1 unless the game is swapped).
-    const by = (k) => (p.lineup?.length === 2 && p.lineup[0].label !== p.lineup[1].label ? ` (${p.lineup[(k === '1') !== !!s.swap ? 0 : 1].label})` : '');
+    // Two different bots: a result names the bot, whose side is in its own column.
+    const who = two ? sides.map((k) => botOn(p, s, k).label) : names;
     // The reason only when it adds something (a day limit, say), not "X wins" or a bot's seat name.
     // "Day limit (30): most properties" reads "day 30 limit, most properties"; "…: a draw" just "day 30 limit".
     const tidy = (r) => r.replace(/^Day limit \((\d+)\):?\s*/i, (_, d) => `day ${d} limit, `).replace(/,?\s*(a )?draw$/i, '').replace(/,\s*$/, '');
     const why = s.reason && !/\bwins$|\([AB]\)|\bresigns?$/i.test(s.reason) ? ` · ${tidy(s.reason)}` : '';
-    const res = s.state === 'done' ? (s.winner ? `${names[Number(s.winner) - 1]}${by(String(s.winner))} wins${why}` : `Draw${why}`)
-      : s.state === 'claimed' ? (s.by === 'stream' ? 'Playing live in the Arena' : `Playing${oddsText(s.live_odds, names)}`) : s.state === 'fault' ? `${s.fault.text}: game stopped, not counted` : s.state === 'failed' ? 'Couldn’t be played' : s.state === 'cancelled' ? 'Cancelled' : 'Waiting';
+    const res = s.state === 'done' ? (s.winner ? `${who[Number(s.winner) - 1]} wins${why}` : `Draw${why}`)
+      : s.state === 'claimed' ? (s.by === 'stream' ? 'Playing live in the Arena' : `Playing${oddsText(s.live_odds, who)}`) : s.state === 'fault' ? `${s.fault.text}: game stopped, not counted` : s.state === 'failed' ? 'Couldn’t be played' : s.state === 'cancelled' ? 'Cancelled' : 'Waiting';
     const replay = `/replay?game=${encodeURIComponent(`/playtest/api/p/${p.id}/game/${s.n}.json`)}&kind=arena`;
     const link = s.state === 'done' || (s.state === 'fault' && s.fault.day) ? el('a', { href: replay, textContent: 'Replay' })
       : s.state === 'claimed' && s.by === 'stream' ? el('a', { href: '/arena', textContent: 'Watch live' })
       : s.state === 'claimed' && s.live_day ? el('a', { href: replay, textContent: 'Watch live' }) : '';
-    games.append(el('tr', {}, el('td', { textContent: `${s.n + 1}` }), el('td', { textContent: res }), el('td', { textContent: s.day ?? s.fault?.day ?? (s.state === 'claimed' ? s.live_day ?? '' : '') }),
-      el('td', { textContent: s.seeds ? String(s.seeds.luck) : '' }), el('td', { textContent: s.seeds ? String(s.seeds.bot) : '' }), el('td', { className: 'go' }, link)));
+    games.append(el('tr', {}, el('td', { textContent: `${s.n + 1}` }), ...sides.map((k) => el('td', { className: `on-side${s.state === 'done' && String(s.winner) === k ? ' won' : ''}` }, ...breakable(botOn(p, s, k).label))), el('td', { className: 'res' }, ...breakable(res)), el('td', { className: 'day', textContent: s.day ?? s.fault?.day ?? (s.state === 'claimed' ? s.live_day ?? '' : '') }),
+      el('td', { className: 'seed', textContent: s.seeds ? String(s.seeds.luck) : '' }), el('td', { className: 'seed', textContent: s.seeds ? String(s.seeds.bot) : '' }), el('td', { className: 'go' }, link)));
   }
   // The games' heading; a run with any seeds (queued and running too) gets "Rerun" at its right.
   const gamesHead = el('div', { style: 'display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 6px' }, el('h3', { textContent: 'Games', style: 'margin:0;font-size:1rem' }));
