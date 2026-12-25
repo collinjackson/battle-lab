@@ -4,9 +4,9 @@
 // While a player thinks, the last round's turns play again now and then. No market, no odds.
 import { arenaUrl } from './stream-rotation.js';
 import { portrait } from './co-portrait.js';
-import { portraitCache, kGold, esc } from './seat-card.js';
+import { portraitCache, kGold, esc, meterHtml } from './seat-card.js';
 import { streamMapLine } from './map-credit.js';
-import { enqueue, stale, keyOf, waited, seats, alliances, replayable } from './featured-core.js';
+import { enqueue, stale, keyOf, waited, seats, alliances, replayable, shares, waiting, readMs } from './featured-core.js';
 
 const RELAY = (window.BATTLE_LAB_RELAY || '').replace(/\/$/, '');
 const $ = (id) => document.getElementById(id);
@@ -18,6 +18,13 @@ const ARMY = { os: '#e8582c', bm: '#3a73e0', ge: '#38a84a', yc: '#d9b21c', bh: '
   ne: '#4a4a5c', sc: '#aab3bd', uw: '#7d5c3c' };   // lab.js's
 const F = { live: null, shown: null, queue: [], replay: null, done: false, moved: Date.now(), replayed: 0, chat: [], seq: 0, off: 0, left: false, heard: Date.now() };
 const army = (doc, pid) => ARMY[doc?.countries?.[pid]] ?? 'var(--muted)';
+const DATA = { stars: {}, cost: {}, pays: () => true };   // libaw's tables: a CO's stars, unit prices, which properties pay
+Promise.all(['cos', 'units', 'terrain'].map((f) => fetch(`/libaw/data/${f}.json`).then((r) => r.json()))).then(([cos, units, terrain]) => {
+  for (const [n, c] of Object.entries(cos)) DATA.stars[n] = [c.cop?.PowerStars ?? 0, c.scop?.PowerStars ?? 0];
+  for (const [n, u] of Object.entries(units)) DATA.cost[n] = u.cost ?? 0;
+  DATA.pays = (id) => !['ComTower', 'Lab'].includes(terrain[id]?.building);
+  draw();
+}).catch(() => {});
 const pic = portraitCache(portrait, () => draw());
 
 // ---------- the board ----------
@@ -51,7 +58,7 @@ function fresh(doc, from) {
   if (B.blob) URL.revokeObjectURL(B.blob);
   B.blob = URL.createObjectURL(new Blob([JSON.stringify(doc)], { type: 'application/json' }));
   f.title = 'The game';
-  f.src = `/libaw/web/replay.html?capture=1&embed=1&power=0&face=sides&pad=even&anim=1&hp=bars&theme=dark&bg=${encodeURIComponent('#0b0e13')}&art=awbw&shoals=custom&ghost=1&water=${encodeURIComponent(location.origin + '/awbw-water.json')}&sb=` + encodeURIComponent(B.blob);
+  f.src = `/libaw/web/replay.html?capture=1&embed=1&power=0&face=sides&anim=1&hp=bars&theme=dark&bg=${encodeURIComponent('#0b0e13')}&art=awbw&shoals=custom&ghost=1&water=${encodeURIComponent(location.origin + '/awbw-water.json')}&sb=` + encodeURIComponent(B.blob);
   if (old) f.style.opacity = '0';
   f.onload = () => { f.style.opacity = '1'; setTimeout(() => old?.remove(), 300); if (B.frame === f) play(from); };
   $('board').insertBefore(f, $('result'));
@@ -115,11 +122,15 @@ function draw() {
   if (F.mapDone !== x.maps_id) { F.mapDone = x.maps_id; streamMapLine(RELAY, $('map'), { id: x.maps_id, name: x.map }); }
   const al = alliances(F.chat);
   const on = String(wait?.pid ?? live.player);
-  $('seats').innerHTML = '<div class="seat hd"><span></span><span></span><span class="r">Pacts</span><span class="r">Funds</span><span class="r">Units</span><span class="r">Props</span></div>' + S.map((p) => {
+  const sh = shares(live, DATA.cost, DATA.pays), pct = (v) => `${Math.round(100 * v)}%`;
+  $('share').innerHTML = sh ? [['army value', sh.army], ['income', sh.income]].filter((q) => q[1] != null).map(([what, v]) =>
+    `<span><b>Team A: ${pct(v)}</b> of all ${what}<i><u style="width:${pct(v)}"></u></i></span>`).join('') : '';
+  $('seats').innerHTML = '<div class="seat hd"><span></span><span></span><span>CO power</span><span>Pacts</span><span>Funds</span><span>Units</span><span>Props</span></div>' + S.map((p) => {
     const src = pic(p.co);
     return `<div class="seat${p.pid === on && !live.over ? ' on' : ''}${p.out ? ' out' : ''}" style="--c:${army(live, p.pid)}">` +
       (src ? `<img src="${esc(src)}" alt="">` : '<span class="nopic"></span>') +
       `<span class="n"><b>${esc(p.name)}</b><small>${p.bot ? 'FlakBot' : `${esc(p.co)}${p.team ? ` · Team ${esc(p.team)}` : ''}`}</small></span>` +
+      `<span class="pw">${p.out ? '<em>OUT</em>' : meterHtml(p.power, DATA.stars[p.co])}</span>` +
       `<span class="al">${p.out ? '' : (al[p.pid] ?? []).map((q) => `<i style="background:${army(live, q)}"></i>`).join('')}</span>` +
       `<span class="f">${p.out || p.funds == null ? '' : kGold(p.funds)}</span><span class="r">${p.out ? '' : p.units}</span><span class="r">${p.out ? '' : p.props}</span></div>`;
   }).join('');
@@ -148,14 +159,32 @@ function since(wait) {
 }
 
 // ---------- the bots' messages ----------
-function drawChat() {
-  const colour = (pid) => army(F.live, pid);
-  $('chat').innerHTML = F.chat.slice(-14).reverse().filter((e) => e.event !== 'result').map((e) => {
-    const to = e.to && e.to !== 'all' ? ` to <b>${esc(e.to.join(', '))}</b>` : '';
-    return e.event === 'message' ? `<div class="m" style="--c:${colour(e.pid)}"><small><b>${esc(e.name)}</b>${to} · day ${esc(e.day)}</small>${esc(e.text)}</div>`
-      : `<div class="m ${e.event === 'betrayal' ? 'x' : 'p'}" style="--c:${colour(e.pid)}">${esc(e.text)}</div>`;
-  }).join('');
+// The strip under the board: one line at a time, each up long enough to read. With nothing new, the last few again.
+const SAY = { wait: [], until: 0, again: 0 };
+function sayNext() {
+  const now = Date.now();
+  if (now < SAY.until) return;
+  let e = SAY.wait.shift();
+  if (!e) {
+    const last = F.chat.filter((x) => x.event === 'message').slice(-4);
+    if (!last.length || (last.length === 1 && SAY.shown === last[0])) return;
+    e = last[SAY.again++ % last.length];
+    SAY.until = now + readMs(e.text) + 4000;
+  } else { SAY.again = 0; SAY.until = now + readMs(e.text); }
+  SAY.shown = e;
+  const box = $('said');
+  box.classList.add('off');
+  setTimeout(() => {
+    const to = e.event !== 'message' ? '' : ` to <b>${e.to && e.to !== 'all' ? esc(e.to.join(', ')) : 'everyone'}</b>`;
+    box.style.setProperty('--c', army(F.live, e.pid));
+    box.innerHTML = `<div class="who"><b>${esc(e.name)}</b>${to} · day ${esc(e.day)}${e.event === 'pacts' ? ' · pact' : e.event === 'betrayal' ? ' · broken pact' : ''}</div>` +
+      `<div class="txt${e.event === 'pacts' ? ' p' : e.event === 'betrayal' ? ' x' : ''}">${esc(e.text)}</div>`;
+    const t = box.lastChild;
+    for (let px = 18; px > 11 && t.scrollHeight > t.clientHeight; px -= 0.5) t.style.fontSize = `${px}px`;   // a long one: smaller, never cut
+    box.classList.remove('off');
+  }, 250);
 }
+setInterval(sayNext, 500);
 function loadChat() {
   const g = F.live?.game;
   if (!g) return;
@@ -163,8 +192,9 @@ function loadChat() {
     if (String(d.game) !== String(F.live?.game)) return;
     const news = (d.entries ?? []).filter((e) => e.seq > F.seq);
     if (!news.length) return;
+    SAY.wait = F.seq ? waiting(SAY.wait, news) : [];   // the page just opened: the last few, not the whole log
     F.chat = [...F.chat, ...news].slice(-600); F.seq = news[news.length - 1].seq;
-    drawChat(); draw();
+    draw();
   }).catch(() => {});
 }
 
@@ -198,3 +228,12 @@ setInterval(() => {
   draw(); maybeReplay();
   if (B.loading && Date.now() - B.loading > 60000) { console.warn('battle-lab: the board never loaded: reloading'); location.reload(); }
 }, 5000);
+// A new version of this page: take it, once the board is still (the stream's browser otherwise runs for hours).
+let version = null;
+setInterval(async () => {
+  try {
+    const now = (await Promise.all(['/featured-stream', '/featured-stream.js', '/featured-core.js', '/seat-card.js'].map((u) => fetch(u, { cache: 'no-store' }).then((r) => (r.ok ? r.text() : Promise.reject()))))).join('');
+    if (version != null && now !== version && F.done && !F.queue.length) { console.info('battle-lab: a new version of the page: reloading'); location.reload(); return; }
+    version ??= now;
+  } catch {}
+}, 60000);

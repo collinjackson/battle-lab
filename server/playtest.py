@@ -134,7 +134,9 @@ MAX_SIDE = 40
 MAX_AREA = 1000
 MAX_DAYS = 30
 RECENT = 20
-FEATURE_WAIT = 20 * 60
+# A user waits for game 0 only this long: the stream takes it if it is between games just then. It was 20 min, and
+# with one long game on the stream (2026-12-25) a finished-looking set sat with its first game "Waiting".
+FEATURE_WAIT = 2 * 60
 # Playtests of more than two armies (in teams or free for all; record "teams", each player's side): the VM worker's, on bigger maps than 1v1, never on the stream.
 MAX_ARMIES = int(os.environ.get("PLAYTEST_MAX_ARMIES", "12"))
 TEAM_MAX_SIDE = int(os.environ.get("PLAYTEST_TEAM_MAX_SIDE", "50"))
