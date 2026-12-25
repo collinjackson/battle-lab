@@ -151,7 +151,7 @@ class Recaps:
         self.plays = self._load("recap-plays.json", {})
         self.queue = self._load("recaps-queue.json", [])
         self.given_up = self._load("recaps-given-up.json", {})   # job id -> when: never queued again from the results
-        self.failed = []             # when each failure since the last working answer was (memory only)
+        self.failed = {}             # kind -> when each failure since its last working answer was (memory only)
         self.payloads = {}           # job id -> callable giving its turns/boards (memory only)
         self.seen_ip = {}            # (hash of address + video, hour) -> True, memory only
         self.wake = asyncio.Event()
@@ -340,23 +340,20 @@ class Recaps:
             if job["kind"] == "battleground":
                 entry["replay"] = None
                 await self.replay_of(entry)
-            self.failed = []
-            for j in self.queue:   # AWBW answers again: no need to wait
-                if j.get("error") == "TimeoutError":
-                    j["due"] = min(j["due"], self.clock())
+            self._answered(job)
             self._drop(job)
             log(job["id"], f"made in {self.clock() - t0:.0f} s:", res.get("url"), "usd", (res.get("usd") or {}).get("total"))
             await self.list_entry(entry)
             return
         after, most = TRIES.get(err, (600, 4))
         if err in WAITING:
-            self.failed = []
+            self._answered(job)
         else:
-            self.failed.append(self.clock())
+            self.failed.setdefault(job["kind"], []).append(self.clock())
         if err == "TimeoutError" and job["kind"] == "battleground":
             for j in self.queue:   # AWBW isn't answering: one game at a time finds out when it does
                 if j is not job and j["kind"] == "battleground":
-                    j["due"] = max(j["due"], self.clock() + after + 1)
+                    j["due"], j["held"] = max(j["due"], self.clock() + after + 1), True
         job["tries"] += 1
         if job["tries"] >= most:
             log(job["id"], "given up:", err)
@@ -368,11 +365,19 @@ class Recaps:
             log(job["id"], f"{err}: again in {after // 60:.0f} min (try {job['tries']} of {most})")
         self._save("recaps-queue.json", self.queue)
 
+    def _answered(self, job):
+        """The service read job's game. An Arena game comes from the relay, so it says nothing about AWBW."""
+        self.failed.pop(job["kind"], None)
+        if job["kind"] == "battleground":
+            for j in self.queue:   # AWBW answers again: those held back for it needn't wait
+                if j is not job and (j.pop("held", None) or j.get("error") == "TimeoutError"):
+                    j["due"], j["error"] = min(j["due"], self.clock()), None
+
     def problem(self):
         """For /health: FAILS recaps in a row failed, the last one lately, or None. A game that isn't over yet is no failure."""
-        if len(self.failed) < FAILS or self.clock() - self.failed[-1] > 2 * 3600:
-            return None
-        return f"recaps have failed {len(self.failed)} times in a row since {time.strftime('%H:%M', time.gmtime(self.failed[0]))} UTC"
+        bad = [f"{kind} recaps have failed {len(t)} times in a row since {time.strftime('%H:%M', time.gmtime(t[0]))} UTC"
+               for kind, t in self.failed.items() if len(t) >= FAILS and self.clock() - t[-1] <= 2 * 3600]
+        return "; ".join(bad) or None
 
     on_new = None   # async fn(entry): tell the pages
 

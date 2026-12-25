@@ -241,8 +241,9 @@ def test_while_awbw_hangs_one_recap_asks_and_health_says_so():
         up, asked = [False], []
 
         async def post(body):
+            nonlocal asked
             asked.append((now[0], body["gameId"]))
-            return {"url": "https://x/y.mp4", "game": body["gameId"]} if up[0] else {"error": "TimeoutError"}
+            return {"url": "https://x/y.mp4", "game": body["gameId"]} if up[0] or body["kind"] == "arena" else {"error": "TimeoutError"}
         now = [recaps.parse_time("2026-12-25T08:10:00Z")]
         r = recaps.Recaps(Mem(), clock=lambda: now[0], post=post)
         r.battleground_results(results(1, 2, 3, 4))
@@ -254,9 +255,11 @@ def test_while_awbw_hangs_one_recap_asks_and_health_says_so():
                     await r.one(min(due, key=lambda j: j["due"]))
         await pass_s(1800)
         assert len(asked) == 1 and r.problem() is None
+        r.enqueue("arena", 50)   # an Arena recap working says nothing about AWBW
         await pass_s(3600)
+        asked = [x for x in asked if x[1] != 50]
         assert len(asked) == 3 and "failed 3 times" in r.problem()
         up[0] = True
         await pass_s(1860)
-        assert not r.queue and len(r.index) == 4 and r.problem() is None
+        assert not r.queue and len(r.index) == 5 and r.problem() is None
     asyncio.run(go())

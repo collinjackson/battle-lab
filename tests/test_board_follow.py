@@ -108,6 +108,6 @@ def test_health_says_when_the_board_is_behind_but_not_when_all_is_quiet(tmp_path
             doc = await r.json()
             assert r.status == 503 and not doc["ok"] and "game 9 moved 17 min ago" in doc["problem"]
             hub.moved_at = None
-            hub.recaps.failed = [time.time()] * 3
-            assert "recaps have failed 3 times" in (await (await c.get("/health")).json())["problem"]
+            hub.recaps.failed = {"battleground": [time.time()] * 3}
+            assert "battleground recaps have failed 3 times" in (await (await c.get("/health")).json())["problem"]
     asyncio.run(go())
