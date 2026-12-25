@@ -1,0 +1,1262 @@
+{
+ "format": 1,
+ "game": 7,
+ "day": 11,
+ "rev": 58,
+ "rules": {
+  "voters": "income",
+  "majority": "simple",
+  "ballots": "public",
+  "rounds": 1,
+  "second": "needed",
+  "debate": "long",
+  "amend": "once",
+  "chair": "tiebreak"
+ },
+ "rule_changes": [
+  {
+   "rule": "voters",
+   "from": "living",
+   "to": "income",
+   "day": 4,
+   "proposal": 3
+  },
+  {
+   "rule": "ballots",
+   "from": "public",
+   "to": "secret",
+   "day": 6,
+   "proposal": 5
+  },
+  {
+   "rule": "ballots",
+   "from": "secret",
+   "to": "public",
+   "day": 8,
+   "proposal": 7
+  }
+ ],
+ "laws": [
+  {
+   "id": 1,
+   "title": "Hands off the bridge",
+   "text": "Nobody parks on the middle bridge until day 6.",
+   "by": {
+    "pid": 103,
+    "name": "Koal",
+    "co": "Koal"
+   },
+   "day": 2,
+   "status": "expired",
+   "ended_day": 7,
+   "proposal": 1,
+   "followed": "checked",
+   "lever": {
+    "do": "avoid",
+    "area": "center",
+    "property": null,
+    "until_day": 6,
+    "seat": null
+   },
+   "breaks": [
+    {
+     "day": 5,
+     "seat": {
+      "pid": 104,
+      "name": "Jugger",
+      "co": "Jugger"
+     },
+     "betrayal": true
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "title": "Say it first",
+   "text": "Tell a neighbor a full day before you drop a pact.",
+   "by": {
+    "pid": 101,
+    "name": "Andy",
+    "co": "Andy"
+   },
+   "day": 3,
+   "status": "in_force",
+   "ended_day": null,
+   "proposal": 2,
+   "followed": "talk_only",
+   "lever": null,
+   "breaks": []
+  },
+  {
+   "id": 3,
+   "title": "Lash keeps the north Port",
+   "text": "No one takes a property from Lash while Lash holds the north.",
+   "by": {
+    "pid": 105,
+    "name": "Lash",
+    "co": "Lash"
+   },
+   "day": 5,
+   "status": "in_force",
+   "ended_day": null,
+   "proposal": 4,
+   "followed": "checked",
+   "lever": {
+    "do": "no_capture",
+    "area": null,
+    "property": null,
+    "until_day": null,
+    "seat": {
+     "pid": 105,
+     "name": "Lash",
+     "co": "Lash"
+    }
+   },
+   "breaks": [
+    {
+     "day": 6,
+     "seat": {
+      "pid": 104,
+      "name": "Jugger",
+      "co": "Jugger"
+     },
+     "betrayal": true
+    },
+    {
+     "day": 7,
+     "seat": {
+      "pid": 106,
+      "name": "Sami",
+      "co": "Sami"
+     },
+     "betrayal": false
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "title": "Press person_one",
+   "text": "Whoever can reach person_one attacks there first.",
+   "by": {
+    "pid": 102,
+    "name": "Nell",
+    "co": "Nell"
+   },
+   "day": 7,
+   "status": "in_force",
+   "ended_day": null,
+   "proposal": 6,
+   "followed": "leaning",
+   "lever": {
+    "do": "hunt",
+    "area": null,
+    "property": null,
+    "until_day": null,
+    "seat": {
+     "pid": 901,
+     "name": "person_one",
+     "co": null
+    }
+   },
+   "breaks": []
+  },
+  {
+   "id": 5,
+   "title": "Hands off Nell until day 12",
+   "text": "Nobody attacks Nell before day 12.",
+   "by": {
+    "pid": 102,
+    "name": "Nell",
+    "co": "Nell"
+   },
+   "day": 10,
+   "status": "in_force",
+   "ended_day": null,
+   "proposal": 10,
+   "followed": "checked",
+   "lever": {
+    "do": "no_attack",
+    "area": null,
+    "property": null,
+    "until_day": 12,
+    "seat": {
+     "pid": 102,
+     "name": "Nell",
+     "co": "Nell"
+    }
+   },
+   "breaks": [
+    {
+     "day": 10,
+     "seat": {
+      "pid": 101,
+      "name": "Andy",
+      "co": "Andy"
+     },
+     "betrayal": true,
+     "seq": 20
+    }
+   ]
+  }
+ ],
+ "proposals": [
+  {
+   "id": 1,
+   "kind": "law",
+   "title": "Hands off the bridge",
+   "text": "Nobody parks on the middle bridge until day 6.",
+   "by": {
+    "pid": 103,
+    "name": "Koal",
+    "co": "Koal"
+   },
+   "day": 2,
+   "status": "passed",
+   "closed_day": 2,
+   "yes": 3,
+   "no": 1,
+   "votes": [
+    {
+     "pid": 103,
+     "name": "Koal",
+     "co": "Koal",
+     "yes": true,
+     "weight": 1
+    },
+    {
+     "pid": 101,
+     "name": "Andy",
+     "co": "Andy",
+     "yes": true,
+     "weight": 1
+    },
+    {
+     "pid": 102,
+     "name": "Nell",
+     "co": "Nell",
+     "yes": true,
+     "weight": 1
+    },
+    {
+     "pid": 104,
+     "name": "Jugger",
+     "co": "Jugger",
+     "yes": false,
+     "weight": 1
+    }
+   ],
+   "repeals": null,
+   "rule": null,
+   "followed": "checked",
+   "lever": {
+    "do": "avoid",
+    "area": "center",
+    "property": null,
+    "until_day": 6,
+    "seat": null
+   },
+   "basis": "living",
+   "ballots": "public",
+   "final": true,
+   "could_vote": 6,
+   "heads": {
+    "yes": 3,
+    "no": 1,
+    "could_vote": 6
+   }
+  },
+  {
+   "id": 2,
+   "kind": "law",
+   "title": "Say it first",
+   "text": "Tell a neighbor a full day before you drop a pact.",
+   "by": {
+    "pid": 101,
+    "name": "Andy",
+    "co": "Andy"
+   },
+   "day": 3,
+   "status": "passed",
+   "closed_day": 3,
+   "yes": 3,
+   "no": 0,
+   "votes": [
+    {
+     "pid": 101,
+     "name": "Andy",
+     "co": "Andy",
+     "yes": true,
+     "weight": 1
+    },
+    {
+     "pid": 102,
+     "name": "Nell",
+     "co": "Nell",
+     "yes": true,
+     "weight": 1
+    },
+    {
+     "pid": 103,
+     "name": "Koal",
+     "co": "Koal",
+     "yes": true,
+     "weight": 1
+    }
+   ],
+   "repeals": null,
+   "rule": null,
+   "followed": "talk_only",
+   "lever": null,
+   "basis": "living",
+   "ballots": "public",
+   "final": true,
+   "could_vote": 6,
+   "heads": {
+    "yes": 3,
+    "no": 0,
+    "could_vote": 6
+   }
+  },
+  {
+   "id": 3,
+   "kind": "rule",
+   "title": "Votes by income",
+   "text": "Those who hold more should count for more.",
+   "by": {
+    "pid": 104,
+    "name": "Jugger",
+    "co": "Jugger"
+   },
+   "day": 4,
+   "status": "passed",
+   "closed_day": 4,
+   "yes": 3,
+   "no": 1,
+   "votes": [
+    {
+     "pid": 104,
+     "name": "Jugger",
+     "co": "Jugger",
+     "yes": true,
+     "weight": 1
+    },
+    {
+     "pid": 101,
+     "name": "Andy",
+     "co": "Andy",
+     "yes": true,
+     "weight": 1
+    },
+    {
+     "pid": 103,
+     "name": "Koal",
+     "co": "Koal",
+     "yes": true,
+     "weight": 1
+    },
+    {
+     "pid": 106,
+     "name": "Sami",
+     "co": "Sami",
+     "yes": false,
+     "weight": 1
+    }
+   ],
+   "repeals": null,
+   "rule": {
+    "name": "voters",
+    "value": "income"
+   },
+   "followed": "talk_only",
+   "lever": null,
+   "basis": "living",
+   "ballots": "public",
+   "final": true,
+   "could_vote": 6,
+   "heads": {
+    "yes": 3,
+    "no": 1,
+    "could_vote": 6
+   }
+  },
+  {
+   "id": 4,
+   "kind": "law",
+   "title": "Lash keeps the north Port",
+   "text": "No one takes a property from Lash while Lash holds the north.",
+   "by": {
+    "pid": 105,
+    "name": "Lash",
+    "co": "Lash"
+   },
+   "day": 5,
+   "status": "passed",
+   "closed_day": 5,
+   "yes": 51000,
+   "no": 34000,
+   "votes": [
+    {
+     "pid": 105,
+     "name": "Lash",
+     "co": "Lash",
+     "yes": true,
+     "weight": 9000
+    },
+    {
+     "pid": 101,
+     "name": "Andy",
+     "co": "Andy",
+     "yes": true,
+     "weight": 18000
+    },
+    {
+     "pid": 102,
+     "name": "Nell",
+     "co": "Nell",
+     "yes": true,
+     "weight": 12000
+    },
+    {
+     "pid": 106,
+     "name": "Sami",
+     "co": "Sami",
+     "yes": true,
+     "weight": 12000
+    },
+    {
+     "pid": 104,
+     "name": "Jugger",
+     "co": "Jugger",
+     "yes": false,
+     "weight": 34000
+    }
+   ],
+   "repeals": null,
+   "rule": null,
+   "followed": "checked",
+   "lever": {
+    "do": "no_capture",
+    "area": null,
+    "property": null,
+    "until_day": null,
+    "seat": {
+     "pid": 105,
+     "name": "Lash",
+     "co": "Lash"
+    }
+   },
+   "basis": "income",
+   "ballots": "public",
+   "final": true,
+   "could_vote": 115000,
+   "heads": {
+    "yes": 4,
+    "no": 1,
+    "could_vote": 6
+   }
+  },
+  {
+   "id": 5,
+   "kind": "rule",
+   "title": "Closed ballots",
+   "text": "Nobody should pay for an honest vote.",
+   "by": {
+    "pid": 104,
+    "name": "Jugger",
+    "co": "Jugger"
+   },
+   "day": 6,
+   "status": "passed",
+   "closed_day": 6,
+   "yes": 46000,
+   "no": 18000,
+   "votes": [
+    {
+     "pid": 104,
+     "name": "Jugger",
+     "co": "Jugger",
+     "yes": true,
+     "weight": 34000
+    },
+    {
+     "pid": 106,
+     "name": "Sami",
+     "co": "Sami",
+     "yes": true,
+     "weight": 12000
+    },
+    {
+     "pid": 101,
+     "name": "Andy",
+     "co": "Andy",
+     "yes": false,
+     "weight": 18000
+    }
+   ],
+   "repeals": null,
+   "rule": {
+    "name": "ballots",
+    "value": "secret"
+   },
+   "followed": "talk_only",
+   "lever": null,
+   "basis": "income",
+   "ballots": "public",
+   "final": true,
+   "could_vote": 115000,
+   "heads": {
+    "yes": 2,
+    "no": 1,
+    "could_vote": 6
+   }
+  },
+  {
+   "id": 6,
+   "kind": "law",
+   "title": "Press person_one",
+   "text": "Whoever can reach person_one attacks there first.",
+   "by": {
+    "pid": 102,
+    "name": "Nell",
+    "co": "Nell"
+   },
+   "day": 7,
+   "status": "passed",
+   "closed_day": 7,
+   "yes": 60000,
+   "no": 34000,
+   "votes": null,
+   "repeals": null,
+   "rule": null,
+   "followed": "leaning",
+   "lever": {
+    "do": "hunt",
+    "area": null,
+    "property": null,
+    "until_day": null,
+    "seat": {
+     "pid": 901,
+     "name": "person_one",
+     "co": null
+    }
+   },
+   "basis": "income",
+   "ballots": "secret",
+   "final": true,
+   "could_vote": 115000,
+   "heads": {
+    "yes": 3,
+    "no": 1,
+    "could_vote": 6
+   }
+  },
+  {
+   "id": 7,
+   "kind": "rule",
+   "title": "Open hands",
+   "text": "Say it to my face.",
+   "by": {
+    "pid": 104,
+    "name": "Jugger",
+    "co": "Jugger"
+   },
+   "day": 8,
+   "status": "passed",
+   "closed_day": 8,
+   "yes": 82000,
+   "no": 12000,
+   "votes": null,
+   "repeals": null,
+   "rule": {
+    "name": "ballots",
+    "value": "public"
+   },
+   "followed": "talk_only",
+   "lever": null,
+   "basis": "income",
+   "ballots": "secret",
+   "final": true,
+   "could_vote": 115000,
+   "heads": {
+    "yes": 3,
+    "no": 1,
+    "could_vote": 6
+   }
+  },
+  {
+   "id": 8,
+   "kind": "law",
+   "title": "Leave the island City alone",
+   "text": "Nobody captures the City on the island.",
+   "by": {
+    "pid": 106,
+    "name": "Sami",
+    "co": "Sami"
+   },
+   "day": 9,
+   "status": "failed",
+   "closed_day": 9,
+   "seq": 1,
+   "basis": "income",
+   "ballots": "public",
+   "final": true,
+   "yes": 30000,
+   "no": 45000,
+   "could_vote": 96000,
+   "heads": {
+    "yes": 2,
+    "no": 2,
+    "could_vote": 6
+   },
+   "votes": [
+    {
+     "pid": 104,
+     "name": "Jugger",
+     "co": "Jugger",
+     "yes": false,
+     "weight": 34000
+    },
+    {
+     "pid": 106,
+     "name": "Sami",
+     "co": "Sami",
+     "yes": true,
+     "weight": 12000
+    },
+    {
+     "pid": 101,
+     "name": "Andy",
+     "co": "Andy",
+     "yes": true,
+     "weight": 18000
+    },
+    {
+     "pid": 103,
+     "name": "Koal",
+     "co": "Koal",
+     "yes": false,
+     "weight": 11000
+    }
+   ],
+   "repeals": null,
+   "rule": null,
+   "followed": "checked",
+   "lever": {
+    "do": "leave",
+    "area": null,
+    "property": [
+     4,
+     17
+    ],
+    "until_day": null,
+    "seat": null
+   },
+   "session": {
+    "stage": "closed",
+    "ended": "vote",
+    "chair": {
+     "pid": 103,
+     "name": "Koal",
+     "co": "Koal"
+    },
+    "seconded_by": {
+     "pid": 101,
+     "name": "Andy",
+     "co": "Andy"
+    },
+    "debate": [
+     {
+      "pid": 101,
+      "name": "Andy",
+      "co": "Andy",
+      "side": "for",
+      "day": 9,
+      "seq": 2,
+      "text": "I can't reach it, so I'd rather nobody did."
+     },
+     {
+      "pid": 104,
+      "name": "Jugger",
+      "co": "Jugger",
+      "side": "against",
+      "day": 9,
+      "seq": 3,
+      "text": "I am two days from that City. You all noticed at the same time."
+     },
+     {
+      "pid": 104,
+      "name": "Jugger",
+      "co": "Jugger",
+      "side": null,
+      "day": 9,
+      "seq": 5,
+      "text": "Start it on day 11 and you have my vote."
+     },
+     {
+      "pid": 106,
+      "name": "Sami",
+      "co": "Sami",
+      "side": null,
+      "day": 9,
+      "seq": 6,
+      "text": "By day 11 it would be yours. No."
+     }
+    ],
+    "amendment": {
+     "by": {
+      "pid": 104,
+      "name": "Jugger",
+      "co": "Jugger"
+     },
+     "accepted": false,
+     "seq": 4,
+     "title": "Leave the island City alone, later",
+     "text": "Nobody captures the City on the island after day 11.",
+     "followed": "checked",
+     "lever": {
+      "do": "leave",
+      "area": null,
+      "property": [
+       4,
+       17
+      ],
+      "until_day": null,
+      "seat": null
+     }
+    },
+    "original": null
+   },
+   "closed_seq": 7
+  },
+  {
+   "id": 9,
+   "kind": "law",
+   "title": "Tolls on the bridge",
+   "text": "Whoever crosses the middle bridge owes its owner a day of quiet.",
+   "by": {
+    "pid": 104,
+    "name": "Jugger",
+    "co": "Jugger"
+   },
+   "day": 10,
+   "status": "failed",
+   "closed_day": 10,
+   "seq": 9,
+   "basis": "income",
+   "ballots": "public",
+   "final": true,
+   "yes": 0,
+   "no": 0,
+   "could_vote": 0,
+   "heads": {
+    "yes": 0,
+    "no": 0,
+    "could_vote": 0
+   },
+   "votes": [],
+   "repeals": null,
+   "rule": null,
+   "followed": "talk_only",
+   "lever": null,
+   "session": {
+    "stage": "closed",
+    "ended": "no_second",
+    "chair": {
+     "pid": 102,
+     "name": "Nell",
+     "co": "Nell"
+    },
+    "seconded_by": null,
+    "debate": [],
+    "amendment": null,
+    "original": null
+   },
+   "closed_seq": 10
+  },
+  {
+   "id": 10,
+   "kind": "law",
+   "title": "Hands off Nell until day 12",
+   "text": "Nobody attacks Nell before day 12.",
+   "by": {
+    "pid": 102,
+    "name": "Nell",
+    "co": "Nell"
+   },
+   "day": 10,
+   "status": "passed",
+   "closed_day": 10,
+   "seq": 11,
+   "basis": "income",
+   "ballots": "public",
+   "final": true,
+   "yes": 66000,
+   "no": 18000,
+   "could_vote": 96000,
+   "heads": {
+    "yes": 4,
+    "no": 1,
+    "could_vote": 6
+   },
+   "votes": [
+    {
+     "pid": 105,
+     "name": "Lash",
+     "co": "Lash",
+     "yes": true,
+     "weight": 9000
+    },
+    {
+     "pid": 103,
+     "name": "Koal",
+     "co": "Koal",
+     "yes": true,
+     "weight": 11000
+    },
+    {
+     "pid": 104,
+     "name": "Jugger",
+     "co": "Jugger",
+     "yes": true,
+     "weight": 34000
+    },
+    {
+     "pid": 102,
+     "name": "Nell",
+     "co": "Nell",
+     "yes": true,
+     "weight": 12000
+    },
+    {
+     "pid": 101,
+     "name": "Andy",
+     "co": "Andy",
+     "yes": false,
+     "weight": 18000
+    }
+   ],
+   "repeals": null,
+   "rule": null,
+   "followed": "checked",
+   "lever": {
+    "do": "no_attack",
+    "area": null,
+    "property": null,
+    "until_day": 12,
+    "seat": {
+     "pid": 102,
+     "name": "Nell",
+     "co": "Nell"
+    }
+   },
+   "session": {
+    "stage": "closed",
+    "ended": "vote",
+    "chair": {
+     "pid": 106,
+     "name": "Sami",
+     "co": "Sami"
+    },
+    "seconded_by": {
+     "pid": 105,
+     "name": "Lash",
+     "co": "Lash"
+    },
+    "debate": [
+     {
+      "pid": 105,
+      "name": "Lash",
+      "co": "Lash",
+      "side": "for",
+      "day": 10,
+      "seq": 12,
+      "text": "Nell's Ports are the only thing between me and person_one."
+     },
+     {
+      "pid": 103,
+      "name": "Koal",
+      "co": "Koal",
+      "side": "against",
+      "day": 10,
+      "seq": 13,
+      "text": "Five days of quiet is five days she spends building."
+     },
+     {
+      "pid": 103,
+      "name": "Koal",
+      "co": "Koal",
+      "side": null,
+      "day": 10,
+      "seq": 15,
+      "text": "Make it two days and I'll look the other way."
+     },
+     {
+      "pid": 102,
+      "name": "Nell",
+      "co": "Nell",
+      "side": null,
+      "day": 10,
+      "seq": 16,
+      "text": "Two days in writing beat five I don't have."
+     },
+     {
+      "pid": 104,
+      "name": "Jugger",
+      "co": "Jugger",
+      "side": "for",
+      "day": 10,
+      "seq": 17,
+      "text": "My road runs east anyway."
+     }
+    ],
+    "amendment": {
+     "by": {
+      "pid": 103,
+      "name": "Koal",
+      "co": "Koal"
+     },
+     "accepted": true,
+     "seq": 14,
+     "title": "Hands off Nell until day 12",
+     "text": "Nobody attacks Nell before day 12.",
+     "followed": "checked",
+     "lever": {
+      "do": "no_attack",
+      "area": null,
+      "property": null,
+      "until_day": 12,
+      "seat": {
+       "pid": 102,
+       "name": "Nell",
+       "co": "Nell"
+      }
+     }
+    },
+    "original": {
+     "title": "Hands off Nell",
+     "text": "Nobody attacks Nell before day 15.",
+     "followed": "checked",
+     "lever": {
+      "do": "no_attack",
+      "area": null,
+      "property": null,
+      "until_day": 15,
+      "seat": {
+       "pid": 102,
+       "name": "Nell",
+       "co": "Nell"
+      }
+     }
+    }
+   },
+   "closed_seq": 18
+  },
+  {
+   "id": 11,
+   "kind": "law",
+   "title": "Empty center",
+   "text": "No army ends its march in the center before day 14.",
+   "by": {
+    "pid": 103,
+    "name": "Koal",
+    "co": "Koal"
+   },
+   "day": 11,
+   "status": "open",
+   "closed_day": null,
+   "seq": 22,
+   "basis": "income",
+   "ballots": "public",
+   "final": false,
+   "yes": 0,
+   "no": 0,
+   "could_vote": 96000,
+   "heads": {
+    "yes": 0,
+    "no": 0,
+    "could_vote": 6
+   },
+   "votes": [],
+   "repeals": null,
+   "rule": null,
+   "followed": "checked",
+   "lever": {
+    "do": "avoid",
+    "area": "center",
+    "property": null,
+    "until_day": 14,
+    "seat": null
+   },
+   "session": {
+    "stage": "debate",
+    "ended": null,
+    "chair": {
+     "pid": 101,
+     "name": "Andy",
+     "co": "Andy"
+    },
+    "seconded_by": {
+     "pid": 104,
+     "name": "Jugger",
+     "co": "Jugger"
+    },
+    "debate": [
+     {
+      "pid": 104,
+      "name": "Jugger",
+      "co": "Jugger",
+      "side": "for",
+      "day": 11,
+      "seq": 23,
+      "text": "The center is where all of us bleed for nothing."
+     },
+     {
+      "pid": 102,
+      "name": "Nell",
+      "co": "Nell",
+      "side": "against",
+      "day": 11,
+      "seq": 24,
+      "text": "Koal wants the center empty because Koal is next to it."
+     },
+     {
+      "pid": 106,
+      "name": "Sami",
+      "co": "Sami",
+      "side": null,
+      "day": 11,
+      "seq": 26,
+      "text": "One day, then we look again."
+     }
+    ],
+    "amendment": {
+     "by": {
+      "pid": 106,
+      "name": "Sami",
+      "co": "Sami"
+     },
+     "accepted": null,
+     "seq": 25,
+     "title": "Empty center",
+     "text": "No army ends its march in the center before day 12.",
+     "followed": "checked",
+     "lever": {
+      "do": "avoid",
+      "area": "center",
+      "property": null,
+      "until_day": 12,
+      "seat": null
+     }
+    },
+    "original": null
+   }
+  }
+ ],
+ "groups": [
+  {
+   "id": 1,
+   "name": "The Harbor League",
+   "purpose": "Keep the north Ports in friendly hands.",
+   "by": {
+    "pid": 102,
+    "name": "Nell",
+    "co": "Nell"
+   },
+   "day": 4,
+   "members": [
+    {
+     "pid": 102,
+     "name": "Nell",
+     "co": "Nell"
+    },
+    {
+     "pid": 103,
+     "name": "Koal",
+     "co": "Koal"
+    },
+    {
+     "pid": 105,
+     "name": "Lash",
+     "co": "Lash"
+    },
+    {
+     "pid": 106,
+     "name": "Sami",
+     "co": "Sami"
+    }
+   ],
+   "left": [
+    {
+     "pid": 101,
+     "name": "Andy",
+     "co": "Andy"
+    }
+   ],
+   "history": [
+    {
+     "seat": {
+      "pid": 101,
+      "name": "Andy",
+      "co": "Andy"
+     },
+     "what": "left",
+     "day": 9,
+     "seq": 8
+    },
+    {
+     "seat": {
+      "pid": 106,
+      "name": "Sami",
+      "co": "Sami"
+     },
+     "what": "joined",
+     "day": 10,
+     "seq": 19
+    }
+   ]
+  }
+ ],
+ "documents": [
+  {
+   "id": 1,
+   "title": "Harbor League charter",
+   "owner": {
+    "kind": "group",
+    "group": {
+     "id": 1,
+     "name": "The Harbor League"
+    },
+    "seat": null
+   },
+   "versions": [
+    {
+     "n": 1,
+     "by": {
+      "pid": 102,
+      "name": "Nell",
+      "co": "Nell"
+     },
+     "day": 4,
+     "text": "1. Members share the north Ports.\n2. A member under attack is answered within a day."
+    },
+    {
+     "n": 2,
+     "by": {
+      "pid": 103,
+      "name": "Koal",
+      "co": "Koal"
+     },
+     "day": 6,
+     "text": "1. Members share the north Ports.\n2. A member under attack is answered within a day.\n3. No member signs for another."
+    },
+    {
+     "n": 3,
+     "by": {
+      "pid": 102,
+      "name": "Nell",
+      "co": "Nell"
+     },
+     "day": 8,
+     "text": "We hold the north together because none of us holds it alone.\n\n1. Members share the north Ports.\n2. A member under attack is answered within a day.\n3. No member signs for another.\n4. A member who breaks a law of the council answers to the League first and the council second.\n\nSigned on day 8, with Lash watching."
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "title": "Table manners",
+   "owner": {
+    "kind": "council",
+    "group": null,
+    "seat": null
+   },
+   "versions": [
+    {
+     "n": 1,
+     "by": {
+      "pid": 101,
+      "name": "Andy",
+      "co": "Andy"
+     },
+     "day": 7,
+     "text": "Speak plainly.\nSettle debts before the day limit."
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "title": "On odds",
+   "owner": {
+    "kind": "seat",
+    "group": null,
+    "seat": {
+     "pid": 104,
+     "name": "Jugger",
+     "co": "Jugger"
+    }
+   },
+   "versions": [
+    {
+     "n": 1,
+     "by": {
+      "pid": 104,
+      "name": "Jugger",
+      "co": "Jugger"
+     },
+     "day": 6,
+     "text": "I publish my reasoning so that nobody can call it a surprise."
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "title": "Why I did it",
+   "owner": {
+    "kind": "seat",
+    "group": null,
+    "seat": {
+     "pid": 101,
+     "name": "Andy",
+     "co": "Andy"
+    }
+   },
+   "versions": [
+    {
+     "n": 1,
+     "by": {
+      "pid": 101,
+      "name": "Andy",
+      "co": "Andy"
+     },
+     "day": 10,
+     "text": "I voted no. I meant it.",
+     "seq": 21
+    }
+   ]
+  }
+ ],
+ "models": [
+  "Model A",
+  "Model B",
+  "Model C"
+ ],
+ "queue": [
+  {
+   "title": "A chair with teeth",
+   "by": {
+    "pid": 101,
+    "name": "Andy",
+    "co": "Andy"
+   },
+   "day": 11
+  },
+  {
+   "title": "",
+   "by": {
+    "pid": 105,
+    "name": "Lash",
+    "co": "Lash"
+   },
+   "day": 11
+  }
+ ]
+}

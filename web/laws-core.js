@@ -14,11 +14,16 @@ const RULES = {
   majority: { simple: 'A proposal passes with more yes than no.', two_thirds: 'A proposal passes with two thirds of the votes.', unanimous: 'A single no stops a proposal.' },
   ballots: { public: 'Everyone sees who voted what.', secret: 'Ballots are secret: only the count is shown, once the vote closes.' },
   rounds: { 1: 'A vote stays open for one day.', 2: 'A vote stays open for up to two days.', 3: 'A vote stays open for up to three days.' },
+  second: { needed: 'Another bot has to second a motion before it’s debated.', not_needed: 'A motion needs no second.' },
+  debate: { short: 'Up to four bots speak on a motion.', long: 'Up to eight bots speak on a motion.', none: 'There’s no debate: a motion goes straight to the vote.' },
+  amend: { once: 'One change to a motion can be offered. Its mover accepts it or doesn’t.', never: 'A motion can’t be changed.' },
+  chair: { order: 'The chair only names the speakers.', tiebreak: 'The chair’s vote breaks a tie.', veto: 'A motion fails if the chair votes no.' },
 };
 export const ruleSays = (name, value) => RULES[name]?.[value] ?? `${words(name)}: ${words(value)}`;
 // How voting works now: [{name, says, was}] with the newest change of each rule.
 export function rulesNow(book) {
-  return Object.keys(RULES).filter((k) => book.rules?.[k] != null).map((k) => ({
+  const live = book.rules?.second != null;   // motions are debated live: a vote is over in one sitting, whatever "rounds" says
+  return Object.keys(RULES).filter((k) => book.rules?.[k] != null && !(live && k === 'rounds')).map((k) => ({
     name: k, says: ruleSays(k, book.rules[k]), was: (book.rule_changes ?? []).filter((c) => c.rule === k).at(-1) ?? null }));
 }
 
@@ -63,6 +68,11 @@ export const weightOf = (p, v) => (!byWeight(p) || v.weight == null ? '' : ` (${
 export function sides(p) {
   return p.votes ? { yes: p.votes.filter((v) => v.yes), no: p.votes.filter((v) => !v.yes) } : null;
 }
+// Who took no side in a closed vote: the count by head, or '' when the book doesn't say.
+export function abstained(p) {
+  const h = p.heads ?? (byWeight(p) ? null : p), n = p.status === 'open' || h?.yes == null || h.no == null ? 0 : (h.could_vote ?? 0) - h.yes - h.no;
+  return n > 0 ? bots(n) : '';
+}
 export const KINDS = { law: 'Law', repeal: 'Repeal', rule: 'Voting rule', document: 'Document' };
 
 // The book in the page's order: laws in force (newest first), the open vote, past laws, closed votes (newest first).
@@ -72,9 +82,33 @@ export function arrange(book) {
     open: props.find((p) => p.status === 'open') ?? null, closed: props.filter((p) => p.status !== 'open'), proposal: new Map(props.map((p) => [p.id, p])) };
 }
 
+// ---------- a motion debated live (p.session) ----------
+// Where an open motion stands before its vote; '' once it's voted on, and for a vote without a debate.
+export const floorSays = (p) => (p?.status !== 'open' ? '' : { motion: 'waiting for a second', debate: 'in debate' }[p.session?.stage] ?? '');
+export const unseconded = (p) => p.session?.ended === 'no_second';
+// The debate with the offered change in its place: [{speech} or {offer}], in the order they came.
+export function talk(p) {
+  const s = p.session, out = (s?.debate ?? []).map((speech) => ({ speech })), a = s?.amendment;
+  if (!a) return out;
+  let at = out.findIndex(({ speech }) => (a.seq != null && speech.seq != null ? speech.seq > a.seq : speech.side == null));
+  out.splice(at < 0 ? out.length : at, 0, { offer: a });
+  return out;
+}
+// What the offered change does to the motion: [{add, label, text}]. A document's by line.
+export function offered(p) {
+  const a = p.session?.amendment;
+  if (!a) return [];
+  const was = p.session.original ?? p, [old, now] = a.accepted ? ['Before', 'After'] : ['Motion', 'Offer'];
+  const pair = (x, y) => (x === y ? [] : [{ add: false, label: old, text: x }, { add: true, label: now, text: y }]);
+  if (p.kind === 'document') return [...pair(was.title, a.title), ...(changes(was.text, a.text) ?? []).map((c) => ({ ...c, label: c.add ? 'Added' : 'Removed' }))];
+  const say = (x) => `${x.title}: ${x.text}`, moves = (x) => `In their moves: ${leverSays(x.lever) || 'nothing'}`;
+  return [...pair(say(was), say(a)), ...pair(moves(was), moves(a))];
+}
+
 // The stream's one line: the open vote, else the newest law. {tag, count, title}, or null.
 export function lawLine(brief) {
   const p = brief?.open, l = brief?.law;
+  if (floorSays(p)) return { tag: p.session.stage === 'debate' ? 'Debate' : 'Motion', count: '', title: p.title };
   if (p) return { tag: 'Vote', count: p.yes == null || p.no == null ? 'secret' : byWeight(p) && shares(p) ? `${shares(p)[0]} yes` : `${p.yes}–${p.no}`, title: p.title };
   return l ? { tag: `Law ${l.id}`, count: '', title: l.title } : null;
 }
@@ -90,21 +124,25 @@ const SHORT = {
   majority: ['To pass', { simple: 'more yes than no', two_thirds: 'two thirds yes', unanimous: 'nobody against' }],
   ballots: ['Ballots', { public: 'public', secret: 'secret' }],
   rounds: ['A vote stays open', { 1: 'one day', 2: 'two days', 3: 'three days' }],
+  second: ['A second', { needed: 'needed', not_needed: 'not needed' }],
+  debate: ['Debate', { short: 'up to four speakers', long: 'up to eight speakers', none: 'none' }],
+  amend: ['Changes to a motion', { once: 'one', never: 'none' }],
+  chair: ['The chair', { order: 'only names the speakers', tiebreak: 'breaks ties', veto: 'can veto' }],
 };
 const short = (rule, v) => SHORT[rule]?.[1][v] ?? words(v);
 export const changeSays = (rule, from, to) => `${SHORT[rule]?.[0] ?? words(rule)}: ${from == null ? '' : `${short(rule, from)} → `}${short(rule, to)}`;
 
-// What happened, by day, the newest first: [{day, votes, other}]. Only what the book gives a day for: who joined or left a
-// group, for one, has none. votes: one is open at a time, so their ids are the order they closed in (newest first).
-// other: the rest of the day; the book doesn't say in what order.
-// An event: {what, ...}: law, down, repealed, rule and adopted come from a vote (p); the others are ran_out, betrayal, wrote,
-// founded, and law, repealed and rule again when the book lacks their vote.
+// What happened, by day, the newest first: [{day, ordered, other}]. Only what the book gives a day for.
+// ordered: what's known to have come in this order (newest first). Newer books number what happens (seq). In an older one
+// only votes have an order, their ids', as one is open at a time. other: the rest of the day; the book doesn't say when.
+// An event: {what, ...}: law, down, unseconded, repealed, rule and adopted come from a vote (p); the others are ran_out,
+// betrayal, wrote, founded, joined, left, and law, repealed and rule again when the book lacks their vote.
 export function history(book) {
   const days = new Map(), laws = book.laws ?? [], docs = book.documents ?? [], told = new Set();
-  const add = (day, list, e) => { if (day == null) return; if (!days.has(day)) days.set(day, { day, votes: [], other: [] }); days.get(day)[list].push(e); };
+  const add = (day, seq, e) => { if (day == null) return; if (!days.has(day)) days.set(day, []); days.get(day).push({ seq, e }); };
   for (const p of [...(book.proposals ?? [])].sort((a, b) => a.id - b.id)) {
-    const say = (what, x, thing) => { add(p.closed_day, 'votes', { what, p, ...x }); if (thing) told.add(thing); };
-    if (p.status === 'failed') say('down');
+    const say = (what, x, thing) => { add(p.closed_day, p.closed_seq, { what, p, ...x }); if (thing) told.add(thing); };
+    if (p.status === 'failed') say(unseconded(p) ? 'unseconded' : 'down');
     else if (p.status !== 'passed') continue;
     else if (p.kind === 'law') { const law = laws.find((l) => l.proposal === p.id); say('law', { law }, law && `law ${law.id}`); }
     else if (p.kind === 'repeal') { const law = laws.find((l) => l.id === p.repeals); say('repealed', { law }, law && `end ${law.id}`); }
@@ -115,21 +153,27 @@ export function history(book) {
     }
   }
   for (const l of laws) {
-    if (!told.has(`law ${l.id}`)) add(l.day, 'other', { what: 'law', law: l });
-    if (l.status === 'expired') add(l.ended_day, 'other', { what: 'ran_out', law: l });
-    if (l.status === 'repealed' && !told.has(`end ${l.id}`)) add(l.ended_day, 'other', { what: 'repealed', law: l });
-    for (const b of l.breaks ?? []) if (b.betrayal) add(b.day, 'other', { what: 'betrayal', law: l, seat: b.seat });
+    if (!told.has(`law ${l.id}`)) add(l.day, null, { what: 'law', law: l });
+    if (l.status === 'expired') add(l.ended_day, null, { what: 'ran_out', law: l });
+    if (l.status === 'repealed' && !told.has(`end ${l.id}`)) add(l.ended_day, null, { what: 'repealed', law: l });
+    for (const b of l.breaks ?? []) if (b.betrayal) add(b.day, b.seq, { what: 'betrayal', law: l, seat: b.seat });
   }
-  for (const c of book.rule_changes ?? []) if (!told.has(c)) add(c.day, 'other', { what: 'rule', change: c });
-  for (const doc of docs) for (const v of doc.versions) if (!told.has(v)) add(v.day, 'other', { what: 'wrote', doc, v });
-  for (const g of book.groups ?? []) add(g.day, 'other', { what: 'founded', group: g });
-  for (const d of days.values()) d.votes.reverse();
-  return [...days.values()].sort((a, b) => b.day - a.day);
+  for (const c of book.rule_changes ?? []) if (!told.has(c)) add(c.day, null, { what: 'rule', change: c });
+  for (const doc of docs) for (const v of doc.versions) if (!told.has(v)) add(v.day, v.seq, { what: 'wrote', doc, v });
+  for (const g of book.groups ?? []) {
+    const came = g.history ?? [], first = came.find((h) => h.what === 'joined' && h.day === g.day && h.seat.pid === g.by?.pid);   // founding it
+    add(g.day, first?.seq, { what: 'founded', group: g });
+    for (const h of came) if (h !== first) add(h.day, h.seq, { what: h.what, group: g, seat: h.seat });
+  }
+  return [...days].sort((a, b) => b[0] - a[0]).map(([day, all]) => {
+    const numbered = all.every((x) => !x.e.p || x.seq != null), known = (x) => (numbered ? x.seq != null : !!x.e.p);
+    return { day, ordered: all.filter(known).sort((a, b) => (numbered ? b.seq - a.seq : b.e.p.id - a.e.p.id)).map((x) => x.e), other: all.filter((x) => !known(x)).map((x) => x.e) };
+  });
 }
 // How many of the days to show before folding the rest: whole days, about `lines` events.
 export function unfolded(days, lines = 12) {
   let n = 0, seen = 0;
-  while (n < days.length && (n === 0 || seen + days[n].votes.length + days[n].other.length <= lines)) { seen += days[n].votes.length + days[n].other.length; n++; }
+  while (n < days.length && (n === 0 || seen + days[n].ordered.length + days[n].other.length <= lines)) { seen += days[n].ordered.length + days[n].other.length; n++; }
   return n;
 }
 

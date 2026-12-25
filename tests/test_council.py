@@ -13,6 +13,7 @@ import council  # noqa: E402
 import diplomacy  # noqa: E402
 
 BOOK = json.loads((ROOT / "tests/fixtures/council-book.json").read_text())
+LIVE = json.loads((ROOT / "tests/fixtures/council-sessions.json").read_text())   # motions debated live
 AUTH = {"Authorization": "Bearer s3cret"}
 
 
@@ -23,6 +24,7 @@ def push(d):
 def test_a_whole_book_passes_unchanged():
     assert council.clean(BOOK) == BOOK
     assert council.clean({**BOOK, "game": "7"}) == BOOK
+    assert council.clean(LIVE) == LIVE
 
 
 def test_unknown_fields_are_dropped_everywhere():
@@ -100,6 +102,34 @@ def test_the_lineup_never_says_which_bot_uses_which_model():
                                  "result": {"cooperation": 0.5, "winners": [seat]}}))
         assert e and "SECRET-7B" not in json.dumps(e), event
     assert diplomacy.entry({"kind": "diplomacy", "event": "pacts", "game": 7, "text": "x", "pacts": [{**seat, "terms": "both"}]})["pacts"] == [{**seat, "terms": "both"}]
+
+
+def test_a_debate_lets_nothing_else_out():
+    def spoil(x):
+        if isinstance(x, dict):
+            return {**{k: spoil(v) for k, v in x.items()}, "leak": "LEAK", "votes_so_far": {"text": "LEAK"}}
+        return [spoil(v) for v in x] + ["LEAK", {"leak": "LEAK"}, None, 5] if isinstance(x, list) else x
+    got = council.clean(spoil(LIVE))
+    assert "LEAK" not in json.dumps(got) and "LEAK" not in json.dumps(council.brief(got))
+    assert [p.get("session") and p["session"]["debate"] for p in got["proposals"]] == [p.get("session") and p["session"]["debate"] for p in LIVE["proposals"]]
+    assert got["queue"] == LIVE["queue"] and got["groups"] == LIVE["groups"]
+    for path in (("stage",), ("ended",), ("chair",), ("seconded_by",), ("debate",), ("debate", 0, "side"), ("debate", 0, "text"), ("debate", 0, "seq"),
+                 ("amendment",), ("amendment", "accepted"), ("amendment", "by"), ("amendment", "seq"), ("amendment", "lever"), ("original",)):
+        for bad in ({"x": "LEAK"}, ["LEAK"], "LEAK LEAK" if path[-1] != "text" else {"LEAK": 1}):
+            d = copy.deepcopy(LIVE)
+            at = d["proposals"][-2]["session"]
+            for k in path[:-1]:
+                at = at[k]
+            at[path[-1]] = bad
+            assert "LEAK" not in json.dumps(council.clean(d)), (path, bad)
+    d = copy.deepcopy(LIVE)
+    d["proposals"][-1]["session"]["debate"] = [{"pid": 1, "name": "A", "side": "for", "day": 1, "seq": i, "text": "x" * 900} for i in range(99)]
+    d["queue"] = d["queue"] * 40
+    d["proposals"][-2]["ballots"] = d["proposals"][-1]["ballots"] = "secret"     # a secret ballot has no roll call, open or closed
+    got = council.clean(d)
+    assert len(got["proposals"][-1]["session"]["debate"]) == council.SPEECHES and len(got["proposals"][-1]["session"]["debate"][0]["text"]) == council.SPEECH and len(got["queue"]) == council.QUEUE
+    assert got["proposals"][-2]["votes"] is None and got["proposals"][-2]["yes"] == LIVE["proposals"][-2]["yes"]
+    assert got["proposals"][-1]["votes"] is None and got["proposals"][-1]["yes"] is None and '"weight"' not in json.dumps(council.brief(got))
 
 
 def test_event_and_size():

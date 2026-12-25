@@ -3,7 +3,9 @@ shared documents; this keeps the whole book of each game and serves it to the la
 
 It comes on the Arena feed (POST /exhibition/ingest), always whole:
     {"type": "council", "doc": {"format": 1, "game", "day", "rev", "rules", "rule_changes", "laws", "proposals",
-                                "groups", "documents", "models"?}}
+                                "groups", "documents", "models"?, "queue"?}}
+A motion debated live has a "session": its stage, chair, second, debate, one amendment and first wording; "queue" is the
+motions waiting. "seq" (on votes, breaks, versions, joining and leaving) only goes up: the order things happened in.
 "models" (optional) is the AI models playing: display names only, sorted here. Which bot uses which stays out until the
 game is over: no other model field passes, on a bot, a law or anywhere else (an end-of-game reveal would be a new field here).
 A book replaces the one kept only when its "rev" is higher. clean() copies the fields named here, each checked
@@ -16,9 +18,10 @@ import threading
 
 from diplomacy import Saver
 
-MAX_BYTES = 300_000    # one book, as sent
+MAX_BYTES = 1_000_000  # one book, as sent: a long game with its debates
 VERSIONS = 10          # of a document
 TITLE, LAW, DOC = 120, 1000, 20_000
+SPEECH, SPEECHES, QUEUE = 300, 20, 10   # a debate's, and the motions waiting
 GAMES_KEPT = 200       # in the index; each game's own file stays
 SLUG = re.compile(r"[a-z0-9_-]{1,30}")
 # Control characters and the marks that reorder text; a line break and a tab stay in a document.
@@ -72,9 +75,14 @@ def _head(x):
     return {"id": x["id"], "title": _line(x["title"])}
 
 
+def _seq(x, *keys):
+    """The order numbers it has; an older book has none."""
+    return {k: x[k] for k in keys or ("seq",) if _int(x.get(k)) is not None}
+
+
 def _break(x):
     s = _seat(x.get("seat")) if isinstance(x, dict) else None
-    return s and {"day": _int(x.get("day")), "seat": s, "betrayal": x.get("betrayal") is True}
+    return s and {"day": _int(x.get("day")), "seat": s, "betrayal": x.get("betrayal") is True, **_seq(x)}
 
 
 def _law(x):
@@ -97,6 +105,34 @@ def _rule(x):
     return {"name": x["name"], "value": v} if v is not None and _slug(x.get("name")) and (_int(v) is not None or _slug(v)) else None
 
 
+def _speech(x):
+    s = _seat(x)
+    text = _line(x.get("text"), SPEECH) if s else ""
+    return {**s, "side": x.get("side") if x.get("side") in ("for", "against") else None, "day": _int(x.get("day")), **_seq(x), "text": text} if text else None
+
+
+def _wording(x):
+    """A motion's title and text, as first moved or as someone would change it."""
+    return {"title": _line(x["title"]), "text": _page(x.get("text")), **_follow(x)} if isinstance(x, dict) and _line(x.get("title")) else None
+
+
+def _session(x):
+    """How a motion went on the floor. Who voted what isn't here: that's only ever in the vote itself."""
+    if not isinstance(x, dict) or x.get("stage") not in ("motion", "debate", "vote", "closed"):
+        return None
+    a = _wording(x.get("amendment"))
+    if a:
+        said = x["amendment"].get("accepted")
+        a = {"by": _seat(x["amendment"].get("by")), "accepted": said if isinstance(said, bool) else None, **_seq(x["amendment"]), **a}
+    return {"stage": x["stage"], "ended": x.get("ended") if x.get("ended") in ("vote", "no_second") else None, "chair": _seat(x.get("chair")),
+            "seconded_by": _seat(x.get("seconded_by")), "debate": _items(x.get("debate"), _speech)[:SPEECHES], "amendment": a, "original": _wording(x.get("original"))}
+
+
+def _waiting(x):
+    s = _seat(x.get("by")) if isinstance(x, dict) else None
+    return s and {"title": _line(x.get("title")), "by": s, "day": _int(x.get("day"))}
+
+
 def _proposal(x, secret):
     """A vote, its totals by weight ("basis" says of what) and by head. A secret one never passes who voted, or what a
     vote weighed, and no count at all while it's open. secret: the rule now, for a vote that doesn't say."""
@@ -104,11 +140,14 @@ def _proposal(x, secret):
     if not h:
         return None
     p = {**h, "kind": _slug(x.get("kind")), "text": _page(x.get("text")), "by": _seat(x.get("by")), "day": _int(x.get("day")),
-         "status": _slug(x.get("status")), "closed_day": _int(x.get("closed_day")),
+         "status": _slug(x.get("status")), "closed_day": _int(x.get("closed_day")), **_seq(x, "seq", "closed_seq"),
          "basis": _slug(x.get("basis")), "ballots": _slug(x.get("ballots")), "final": x.get("final") is True,
          "yes": _int(x.get("yes")), "no": _int(x.get("no")), "could_vote": _int(x.get("could_vote")), "heads": _heads(x.get("heads")),
          "votes": _items(x["votes"], _vote) if isinstance(x.get("votes"), list) else None,
          "repeals": _int(x.get("repeals")), "rule": _rule(x.get("rule")), **_follow(x)}
+    session = _session(x.get("session"))
+    if session:
+        p["session"] = session
     if p["ballots"] == "secret" or (p["ballots"] is None and secret):
         p["votes"] = None
         if p["status"] not in ("passed", "failed"):
@@ -116,11 +155,17 @@ def _proposal(x, secret):
     return p
 
 
+def _came(x):
+    s = _seat(x.get("seat")) if isinstance(x, dict) else None
+    return s and x.get("what") in ("joined", "left") and {"seat": s, "what": x["what"], "day": _int(x.get("day")), **_seq(x)} or None
+
+
 def _group(x):
     if not isinstance(x, dict) or _int(x.get("id")) is None or not _line(x.get("name")):
         return None
     return {"id": x["id"], "name": _line(x["name"]), "purpose": _line(x.get("purpose"), LAW), "by": _seat(x.get("by")), "day": _int(x.get("day")),
-            "members": _items(x.get("members"), _seat), "left": _items(x.get("left"), _seat)}
+            "members": _items(x.get("members"), _seat), "left": _items(x.get("left"), _seat),
+            **({"history": _items(x["history"], _came)} if isinstance(x.get("history"), list) else {})}
 
 
 def _owner(x):
@@ -133,7 +178,7 @@ def _owner(x):
 def _version(x):
     if not isinstance(x, dict) or _int(x.get("n")) is None:
         return None
-    return {"n": x["n"], "by": _seat(x.get("by")), "day": _int(x.get("day")), "text": _page(x.get("text"))}
+    return {"n": x["n"], "by": _seat(x.get("by")), "day": _int(x.get("day")), "text": _page(x.get("text")), **_seq(x)}
 
 
 def _document(x):
@@ -170,12 +215,13 @@ def clean(d):
         return None
     r = d.get("rules") if isinstance(d.get("rules"), dict) else {}
     secret = r.get("ballots") == "secret"
-    models = _models(d.get("models"))
+    models, queue = _models(d.get("models")), _items(d.get("queue"), _waiting)[:QUEUE]
     return {"format": 1, "game": game, "day": _int(d.get("day")), "rev": d["rev"],
-            "rules": {"voters": _slug(r.get("voters")), "majority": _slug(r.get("majority")), "ballots": _slug(r.get("ballots")), "rounds": _int(r.get("rounds"))},
+            "rules": {"voters": _slug(r.get("voters")), "majority": _slug(r.get("majority")), "ballots": _slug(r.get("ballots")), "rounds": _int(r.get("rounds")),
+                      **{k: r[k] for k in ("second", "debate", "amend", "chair") if _slug(r.get(k))}},
             "rule_changes": _items(d.get("rule_changes"), _change), "laws": _items(d.get("laws"), _law),
             "proposals": _items(d.get("proposals"), lambda x: _proposal(x, secret)), "groups": _items(d.get("groups"), _group),
-            "documents": _items(d.get("documents"), _document), **({"models": models} if models else {})}
+            "documents": _items(d.get("documents"), _document), **({"models": models} if models else {}), **({"queue": queue} if queue else {})}
 
 
 def event(data):
