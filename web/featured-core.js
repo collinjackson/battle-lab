@@ -18,23 +18,50 @@ export const waited = (ms) => {
   return m < 1 ? 'less than a minute' : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
 };
 
-// The seats at the turn's start, in turn order, those out last. A seat named for its CO is a bot. A power used this turn counts.
+// The seats at the turn's start, in turn order (those out keep their place, so the pacts' rows and columns never move). A seat named for its CO is a bot. A power used this turn counts.
 export function seats(doc) {
   const st = doc?.start ?? {}, units = Object.values(st.units ?? {}), props = (st.buildings ?? []).map((b) => b[2]);   // buildings: [x, y, {owner}]
   const n = (list, pid) => list.filter((x) => String(x?.owner) === String(pid)).length;
   const used = Object.fromEntries((doc?.steps ?? []).filter((s) => s.type === 'power').map((s) => [String(s.player), s]));
   const on = (p) => (used[String(p.id)] ? (used[String(p.id)].super ? 'S' : 'Y') : p.power);
-  return [...(st.players ?? [])].sort((a, b) => !!a.eliminated - !!b.eliminated || a.order - b.order).map((p) => ({
+  return [...(st.players ?? [])].sort((a, b) => a.order - b.order).map((p) => ({
     pid: String(p.id), name: doc.names?.[p.id] ?? String(p.id), co: p.co ?? '', army: doc.countries?.[p.id], out: !!p.eliminated,
     funds: p.funds, power: { coPower: p.meter, coMaxPower: p.cop_cost, coMaxSpower: p.scop_cost, coPowerOn: on(p) }, units: n(units, p.id), props: n(props, p.id), bot: (doc.names?.[p.id] ?? '') === p.co,
     team: st.players.filter((q) => q.team === p.team).length > 1 ? p.team : null }));
 }
 
-// Who each seat has a pact with now, by the newest word from each: pid -> [pid].
-export function alliances(entries) {
-  const by = {};
-  for (const e of entries) if (e.event === 'pacts' && e.pid != null) by[String(e.pid)] = (e.pacts ?? []).map((p) => String(p.pid));
-  return by;
+// The pacts: a pact is one bot's own promise and binds only that bot; its newest `pacts` entry is its whole list.
+// tally(state, entries) folds new entries (oldest first) into the state, so no pact depends on how much of the log is kept.
+// pacts: pid -> [pid] promised. broke: "from>to" -> when (s) from broke its pact with to. The bot's list drops a broken pact
+// (or weakens it) before the break is reported, so a break never changes the list.
+export function tally(state, entries) {
+  const pacts = { ...state?.pacts }, broke = { ...state?.broke };
+  for (const e of entries) {
+    if (e.pid == null) continue;
+    if (e.event === 'pacts') pacts[String(e.pid)] = [...new Set((e.pacts ?? []).map((p) => String(p.pid)))];
+    else if (e.event === 'betrayal') for (const v of e.victims ?? []) broke[`${e.pid}>${v.pid}`] = e.at ?? 0;
+  }
+  return { pacts, broke };
+}
+
+// The grid of pacts among the bots of seats(): rows and columns in the seats' order. A cell: 'self', 'out' (either is out),
+// 'both' (each promised the other), 'broke' (the row's bot broke its pact with the column's in the last BROKE_S), 'to' (only the
+// row's bot promised), 'from' (only the column's) or ''. more: pid -> how many of its pacts are with someone who has no column.
+export const BROKE_S = 1800;
+export function pactGrid(list, state, now = Date.now() / 1000) {
+  const bots = list.filter((p) => p.bot), cells = {}, more = {};
+  const has = (a, b) => (state?.pacts?.[a.pid] ?? []).includes(b.pid);
+  const cell = (r, c) => {
+    if (r === c) return 'self';
+    if (r.out || c.out) return 'out';
+    if (has(r, c)) return has(c, r) ? 'both' : 'to';
+    return now - (state?.broke?.[`${r.pid}>${c.pid}`] ?? -Infinity) < BROKE_S ? 'broke' : has(c, r) ? 'from' : '';
+  };
+  for (const r of bots) {
+    cells[r.pid] = bots.map((c) => cell(r, c));
+    more[r.pid] = r.out ? 0 : (state?.pacts?.[r.pid] ?? []).filter((q) => !bots.some((c) => c.pid === q)).length;
+  }
+  return { bots, cells, more };
 }
 
 // The last round's turns worth replaying: those with something to see.
