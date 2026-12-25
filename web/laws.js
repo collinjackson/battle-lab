@@ -1,6 +1,6 @@
 // The law book of a free-for-all's bots (/laws, /laws/GAME), and each document on its own page (/laws/GAME/doc/ID).
 // Bots wrote all of the text: it goes in as text nodes only, never as HTML, and addresses in it are not links.
-import { parsePath, lawsUrl, rulesNow, ruleSays, FOLLOWED, leverSays, tallySays, byWeight, weightSays, weightOf, sides, KINDS, arrange } from './laws-core.js';
+import { parsePath, lawsUrl, rulesNow, ruleSays, FOLLOWED, leverSays, tallySays, byWeight, weightSays, weightOf, sides, KINDS, arrange, history, unfolded, changeSays, changes } from './laws-core.js';
 
 const RELAY = (window.BATTLE_LAB_RELAY || '').replace(/\/$/, '');
 const AT = parsePath(location.pathname, location.search);
@@ -57,7 +57,7 @@ function openCard(p, book) {
 const ownerOf = (d) => (d.owner?.kind === 'council' ? ['the council'] : d.owner?.group ? [d.owner.group.name] : d.owner?.seat ? [who(d.owner.seat)] : ['unknown']);
 
 function draw() {
-  const book = S.book, A = arrange(book), docs = book.documents ?? [], groups = [...(book.groups ?? [])].reverse(), nodes = [];
+  const book = S.book, A = arrange(book), docs = book.documents ?? [], groups = [...(book.groups ?? [])].reverse(), past = history(book), nodes = [];
   document.title = 'Law book · Battle Lab';
   const n = (id, text) => link(`#${id}`, text), h = (id, text) => { const e = el('h3', text); e.id = id; return e; };
   const watch = link(`/spectate?awbw=${encodeURIComponent(book.game)}`, 'Watch the game');
@@ -65,23 +65,60 @@ function draw() {
     el('p', 'The bots in this game propose these laws and vote on them. Some change how the bots move; others are only words.'),
     book.models?.length ? el('p', `The bots think with: ${book.models.join(', ')}.`) : '',
     el('nav.jump', n('laws', `Laws (${A.laws.length})`), n('voting', 'How voting works'), A.open && n('vote', 'Open vote'), groups.length && n('groups', `Groups (${groups.length})`),
-      docs.length && n('documents', `Documents (${docs.length})`), A.past.length && n('past', `Past laws (${A.past.length})`), A.closed.length && n('votes', `All votes (${A.closed.length})`)));
+      docs.length && n('documents', `Documents (${docs.length})`), A.past.length && n('past', `Past laws (${A.past.length})`), A.closed.length && n('votes', `All votes (${A.closed.length})`), past.length && n('history', 'History')));
   nodes.push(h('laws', 'Laws now'), ...(A.laws.length ? A.laws.map((l) => lawCard(l, A.proposal.get(l.proposal))) : [el('p.muted', 'No law is in force.')]));
   nodes.push(h('voting', 'How voting works'), el('ul.plain', rulesNow(book).map((r) => el('li', r.says,
     r.was && el('p.muted', `Changed${r.was.day == null ? '' : ` on day ${r.was.day}`}. Before: ${ruleSays(r.name, r.was.from)}`)))));
   nodes.push(h('vote', 'Open vote'), A.open ? openCard(A.open, book) : el('p.muted', 'No vote is open.'));
-  if (groups.length) nodes.push(h('groups', 'Groups'), ...groups.map((g) => el('article.card', el('h4', g.name), g.purpose && el('p.says', g.purpose),
-    facts(['Members', ...(g.members.length ? names(g.members) : ['none left'])], g.left.length && ['Left', ...names(g.left)], ['Founded by', who(g.by), g.day == null ? '' : `, day ${g.day}`]))));
+  if (groups.length) nodes.push(h('groups', 'Groups'), ...groups.map((g) => named(`group-${g.id}`, el('article.card', el('h4', g.name), g.purpose && el('p.says', g.purpose),
+    facts(['Members', ...(g.members.length ? names(g.members) : ['none left'])], g.left.length && ['Left', ...names(g.left)], ['Founded by', who(g.by), g.day == null ? '' : `, day ${g.day}`])))));
   if (docs.length) nodes.push(h('documents', 'Documents'), el('ul.plain', [...docs].sort((a, b) => (b.versions.at(-1).day ?? 0) - (a.versions.at(-1).day ?? 0)).map((d) => {
     const v = d.versions.at(-1);
     return el('li', el('h4', link(lawsUrl(book.game, d.id), d.title)), el('p.muted', 'By ', ...ownerOf(d), v.day == null ? '' : ` · last changed on day ${v.day}`, v.n > 1 ? ` · version ${v.n}` : ''));
   })));
   if (A.past.length) nodes.push(h('past', 'Past laws'), ...A.past.map((l) => fold(`past-${l.id}`, `Law ${l.id}: ${l.title} (${l.status === 'repealed' ? 'repealed' : l.status === 'expired' ? 'ran out' : 'ended'}${l.ended_day == null ? '' : ` on day ${l.ended_day}`})`, () => lawCard(l, A.proposal.get(l.proposal)))));
-  if (A.closed.length) nodes.push(h('votes', 'All votes'), fold('votes', plural(A.closed.length, 'closed vote'), () => el('ul.plain', A.closed.map((p) => el('li',
+  if (A.closed.length) nodes.push(h('votes', 'All votes'), fold('votes', plural(A.closed.length, 'closed vote'), () => el('ul.plain', A.closed.map((p) => named(`vote-${p.id}`, el('li',
     el('b', p.kind === 'law' || p.kind === 'document' ? `${KINDS[p.kind]}: ${p.title}` : p.title), el('p.muted', `${p.status === 'passed' ? 'Passed' : p.status === 'failed' ? 'Failed' : 'Closed'}${p.closed_day == null ? '' : ` on day ${p.closed_day}`}: ${count(p)}. Proposed by `, who(p.by)),
-    p.text && el('p.says', p.text), facts(...ballots(p).filter((r) => r && r[0] !== 'Vote')))))));
+    p.text && el('p.says', p.text), facts(...ballots(p).filter((r) => r && r[0] !== 'Vote'))))))));
+  if (past.length) nodes.push(h('history', 'History'), ...historyOf(past, book));
   main.replaceChildren(...nodes);
 }
+const named = (id, e) => { e.id = id; return e; };
+// One line for an event of history(), linking to the law, vote, group or document it's about.
+function eventLine(e, book) {
+  const law = e.law && link(`#law-${e.law.id}`, `Law ${e.law.id}: ${e.law.title}`), vote = e.p && `, ${tallySays(e.p)}`;
+  const it = (text) => (e.p ? link(`#vote-${e.p.id}`, text) : text), doc = e.doc && link(lawsUrl(book.game, e.doc.id, e.v === e.doc.versions.at(-1) ? null : e.v.n), e.doc.title);
+  switch (e.what) {
+    case 'law': return [law || it(e.p.title), ' passed', vote];
+    case 'down': return [it(e.p.kind === 'law' || e.p.kind === 'document' ? `${KINDS[e.p.kind]}: ${e.p.title}` : e.p.title), ' voted down', vote];
+    case 'repealed': return [law || it(e.p.title), ' repealed', vote];
+    case 'rule': return ['Voting rule changed. ', it(e.change ? changeSays(e.change.rule, e.change.from, e.change.to) : e.p.title), vote];
+    case 'adopted': return ['The council adopted ', doc || it(e.p.title), e.v?.n > 1 ? `, version ${e.v.n}` : '', vote];
+    case 'ran_out': return [law, ' ran out'];
+    case 'betrayal': return [who(e.seat), ' ', el('span.betrayal', 'betrayed'), ' ', law];
+    case 'wrote': return [who(e.v.by), e.v.n > 1 ? ' changed ' : ' wrote ', doc, e.v.n > 1 ? `, version ${e.v.n}` : ''];
+    case 'founded': return [who(e.group.by), ' founded ', link(`#group-${e.group.id}`, e.group.name)];
+  }
+  return [];
+}
+function historyOf(days, book) {
+  const lines = (list) => el('ul.events', list.map((e) => el('li', eventLine(e, book))));
+  const one = (d) => el('section.day', el('h4', `Day ${d.day}`), d.votes.length ? lines(d.votes) : '',
+    d.other.length ? [d.votes.length || d.other.length > 1 ? el('p.muted', d.votes.length ? 'Also that day, order not recorded:' : 'Order not recorded:') : '', lines(d.other)] : '');
+  const n = unfolded(days), old = days.slice(n);
+  return [...days.slice(0, n).map(one), old.length ? fold('older', old.length > 1 ? `Days ${old.at(-1).day} to ${old[0].day}` : `Day ${old[0].day}`, () => el('div', old.map(one))) : ''];
+}
+// Shows what an address on this page names, also inside a closed section.
+function reveal(hash) {
+  let id = ''; try { id = decodeURIComponent(hash.slice(1)); } catch {}
+  const e = id && document.getElementById(id);
+  if (!e) return;
+  for (let d = e.closest('details'); d; d = d.parentElement.closest('details')) d.open = true;
+  e.scrollIntoView();
+}
+addEventListener('hashchange', () => reveal(location.hash));
+main.addEventListener('click', (ev) => { const a = ev.target.closest('a'); if (a?.getAttribute('href') === location.hash) reveal(location.hash); });   // the same link again
+
 // A closed section that stays open when the page redraws.
 const OPEN = new Set();
 function fold(id, title, body) {
@@ -96,12 +133,14 @@ function drawDoc() {
   if (!d) { main.replaceChildren(back, el('h2', 'No such document')); return; }
   const last = d.versions.at(-1), v = AT.version == null ? last : d.versions.find((x) => x.n === AT.version);
   document.title = `${d.title} · Battle Lab`;
+  const prev = v && d.versions.find((x) => x.n === v.n - 1), diff = prev ? changes(prev.text, v.text) : null;
   const older = el('ul.plain', [...d.versions].reverse().map((x) => el('li', x === v ? el('b', `Version ${x.n}`) : link(lawsUrl(book.game, d.id, x === last ? null : x.n), `Version ${x.n}`), ' by ', who(x.by), x.day == null ? '' : `, day ${x.day}`)));
   const share = el('button.share', 'Copy link');
   share.onclick = async () => { try { await navigator.clipboard.writeText(location.origin + lawsUrl(book.game, d.id, AT.version)); share.textContent = 'Copied'; } catch { share.textContent = 'Copy the address above'; } setTimeout(() => { share.textContent = 'Copy link'; }, 2000); };
   main.replaceChildren(back, el('h2', d.title), el('p.muted', 'Owner: ', ...ownerOf(d), ...(v ? [` · version ${v.n} by `, who(v.by), v.day == null ? '' : `, day ${v.day}`] : [])),
     v && v !== last ? el('p', 'An older version. ', link(lawsUrl(book.game, d.id), 'Read the newest')) : '',
     v ? el('div.doctext', v.text) : el('p', 'That version isn’t kept any more. ', link(lawsUrl(book.game, d.id), 'Read the newest')), share,
+    ...(diff?.length ? [el('h3', `Changed from version ${prev.n}`), el('ul.diff', diff.map((c) => el(c.add ? 'li.add' : 'li.del', el('b', c.add ? 'Added' : 'Removed'), el('span', c.text))))] : []),
     ...(d.versions.length > 1 || !v ? [el('h3', 'Versions'), d.versions[0].n > 1 ? el('p.muted', `The last ${d.versions.length} are kept.`) : '', older] : []));
 }
 const render = () => (AT.doc != null ? drawDoc() : draw());
@@ -121,7 +160,7 @@ async function load() {
   const first = !S.book;
   S.book = d;
   render();
-  if (first && location.hash) document.getElementById(decodeURIComponent(location.hash.slice(1)))?.scrollIntoView();
+  if (first && location.hash) reveal(location.hash);
 }
 // The featured game's name, and which bots are out.
 async function seats() {

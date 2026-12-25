@@ -83,3 +83,71 @@ export function voteText(p, max = 210) {
   const kind = p.kind === 'law' || p.kind === 'document' ? `${KINDS[p.kind]}: ` : '', t = `${kind}${p.title}. ${p.text ?? ''}`.replace(/\s+/g, ' ').trim();
   return t.length <= max ? t : `${t.slice(0, max).replace(/[\s.,;:]+\S*$/, '')}…`;
 }
+
+// ---------- the book's history ----------
+const SHORT = {
+  voters: ['Votes count', { income: 'by income', property: 'by properties held', living: 'one each', everyone: 'one each, the eliminated too' }],
+  majority: ['To pass', { simple: 'more yes than no', two_thirds: 'two thirds yes', unanimous: 'nobody against' }],
+  ballots: ['Ballots', { public: 'public', secret: 'secret' }],
+  rounds: ['A vote stays open', { 1: 'one day', 2: 'two days', 3: 'three days' }],
+};
+const short = (rule, v) => SHORT[rule]?.[1][v] ?? words(v);
+export const changeSays = (rule, from, to) => `${SHORT[rule]?.[0] ?? words(rule)}: ${from == null ? '' : `${short(rule, from)} → `}${short(rule, to)}`;
+
+// What happened, by day, the newest first: [{day, votes, other}]. Only what the book gives a day for: who joined or left a
+// group, for one, has none. votes: one is open at a time, so their ids are the order they closed in (newest first).
+// other: the rest of the day; the book doesn't say in what order.
+// An event: {what, ...}: law, down, repealed, rule and adopted come from a vote (p); the others are ran_out, betrayal, wrote,
+// founded, and law, repealed and rule again when the book lacks their vote.
+export function history(book) {
+  const days = new Map(), laws = book.laws ?? [], docs = book.documents ?? [], told = new Set();
+  const add = (day, list, e) => { if (day == null) return; if (!days.has(day)) days.set(day, { day, votes: [], other: [] }); days.get(day)[list].push(e); };
+  for (const p of [...(book.proposals ?? [])].sort((a, b) => a.id - b.id)) {
+    const say = (what, x, thing) => { add(p.closed_day, 'votes', { what, p, ...x }); if (thing) told.add(thing); };
+    if (p.status === 'failed') say('down');
+    else if (p.status !== 'passed') continue;
+    else if (p.kind === 'law') { const law = laws.find((l) => l.proposal === p.id); say('law', { law }, law && `law ${law.id}`); }
+    else if (p.kind === 'repeal') { const law = laws.find((l) => l.id === p.repeals); say('repealed', { law }, law && `end ${law.id}`); }
+    else if (p.kind === 'rule') { const c = (book.rule_changes ?? []).find((x) => x.proposal === p.id); say('rule', { change: c ?? (p.rule && { rule: p.rule.name, to: p.rule.value }) }, c); }
+    else if (p.kind === 'document') {
+      const doc = docs.find((d) => d.owner?.kind === 'council' && d.title === p.title), v = doc?.versions.find((x) => x.day === p.closed_day && !told.has(x));
+      say('adopted', { doc: v && doc, v }, v);
+    }
+  }
+  for (const l of laws) {
+    if (!told.has(`law ${l.id}`)) add(l.day, 'other', { what: 'law', law: l });
+    if (l.status === 'expired') add(l.ended_day, 'other', { what: 'ran_out', law: l });
+    if (l.status === 'repealed' && !told.has(`end ${l.id}`)) add(l.ended_day, 'other', { what: 'repealed', law: l });
+    for (const b of l.breaks ?? []) if (b.betrayal) add(b.day, 'other', { what: 'betrayal', law: l, seat: b.seat });
+  }
+  for (const c of book.rule_changes ?? []) if (!told.has(c)) add(c.day, 'other', { what: 'rule', change: c });
+  for (const doc of docs) for (const v of doc.versions) if (!told.has(v)) add(v.day, 'other', { what: 'wrote', doc, v });
+  for (const g of book.groups ?? []) add(g.day, 'other', { what: 'founded', group: g });
+  for (const d of days.values()) d.votes.reverse();
+  return [...days.values()].sort((a, b) => b.day - a.day);
+}
+// How many of the days to show before folding the rest: whole days, about `lines` events.
+export function unfolded(days, lines = 12) {
+  let n = 0, seen = 0;
+  while (n < days.length && (n === 0 || seen + days[n].votes.length + days[n].other.length <= lines)) { seen += days[n].votes.length + days[n].other.length; n++; }
+  return n;
+}
+
+// The lines a new version adds and removes, in the text's order: [{add, text}]. null when it's too much to compare.
+export function changes(before, after, max = 1e6) {
+  const lines = (t) => String(t ?? '').split('\n').map((l) => l.trimEnd()).filter(Boolean);
+  let a = lines(before), b = lines(after);
+  let s = 0, e = 0;
+  while (s < Math.min(a.length, b.length) && a[s] === b[s]) s++;
+  while (e < Math.min(a.length, b.length) - s && a.at(-1 - e) === b.at(-1 - e)) e++;
+  a = a.slice(s, a.length - e); b = b.slice(s, b.length - e);
+  if (a.length * b.length > max) return null;
+  const n = Array.from({ length: a.length + 1 }, () => new Uint32Array(b.length + 1)), out = [];   // the longest run of lines in both, from each place on
+  for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--) n[i][j] = a[i] === b[j] ? n[i + 1][j + 1] + 1 : Math.max(n[i + 1][j], n[i][j + 1]);
+  for (let i = 0, j = 0; i < a.length || j < b.length;) {
+    if (i < a.length && j < b.length && a[i] === b[j]) { i++; j++; }
+    else if (j >= b.length || (i < a.length && n[i + 1][j] >= n[i][j + 1])) out.push({ add: false, text: a[i++] });
+    else out.push({ add: true, text: b[j++] });
+  }
+  return out;
+}

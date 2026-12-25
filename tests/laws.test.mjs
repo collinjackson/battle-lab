@@ -1,7 +1,7 @@
 // node tests/laws.test.mjs: the law book's pure parts (the made-up book of fixtures/council-book.json).
 import assert from 'assert/strict';
 import fs from 'fs';
-import { parsePath, lawsUrl, rulesNow, ruleSays, leverSays, tallySays, byWeight, shares, weightSays, weightOf, sides, arrange, lawLine, voteText } from '../web/laws-core.js';
+import { parsePath, lawsUrl, rulesNow, ruleSays, leverSays, tallySays, byWeight, shares, weightSays, weightOf, sides, arrange, lawLine, voteText, history, unfolded, changeSays, changes } from '../web/laws-core.js';
 import { EVENT_TAG } from '../web/featured-core.js';
 const book = JSON.parse(fs.readFileSync(new URL('./fixtures/council-book.json', import.meta.url)));
 assert.deepEqual(parsePath('/laws'), { game: null, doc: null, version: null });
@@ -34,4 +34,23 @@ assert.equal(lawLine(null), null); assert.equal(lawLine({ open: null, law: null 
 assert.ok(voteText({ kind: 'document', title: 'T', text: 'word\n'.repeat(400) }).length <= 211);
 assert.equal(voteText({ kind: 'rule', title: 'Two thirds', text: '' }), 'Two thirds.');
 assert.deepEqual(['vote', 'group', 'doc', 'other'].map((e) => EVENT_TAG[e]), ['vote', 'group', 'document', undefined]);
+// History: what has a day, once each, the newest first; votes in the order they closed.
+const what = (days) => days.map((d) => [d.day, d.votes.map((e) => `${e.what} ${e.p.id}`), d.other.map((e) => e.what).sort()]);
+assert.deepEqual(what(history(book)), [[8, ['rule 7'], ['wrote']], [7, ['law 6'], ['ran_out', 'wrote']], [6, ['rule 5'], ['betrayal', 'wrote', 'wrote']],
+  [5, ['law 4'], ['betrayal']], [4, ['rule 3'], ['founded', 'wrote']], [3, ['law 2'], []], [2, ['law 1'], []]]);
+const more = structuredClone(book), P = (id, kind, status, x) => ({ id, kind, status, title: `T${id}`, closed_day: 9, yes: 2, no: 1, ...x });
+more.proposals = [P(11, 'document', 'passed', { title: 'Table manners', closed_day: 7 }), P(10, 'repeal', 'passed', { repeals: 2 }), P(9, 'law', 'failed'), P(12, 'law', 'failed', { closed_day: null }), P(13, 'law', 'open', { closed_day: null }), ...more.proposals];
+Object.assign(more.laws[1], { status: 'repealed', ended_day: 9 }); more.laws[2].breaks.push({ day: null, seat: null, betrayal: true }, { day: 9, seat: null, betrayal: false });
+const H = history(more);
+assert.deepEqual(what(H).slice(0, 3), [[9, ['repealed 10', 'down 9'], []], [8, ['rule 7'], ['wrote']], [7, ['adopted 11', 'law 6'], ['ran_out']]]);   // told once; no day, no event
+assert.equal(H[2].votes[0].v.n, 1);
+assert.deepEqual(what(history({ ...book, proposals: [], documents: [], groups: [] })).map((d) => d[2]), [['rule'], ['law', 'ran_out'], ['betrayal', 'rule'], ['betrayal', 'law'], ['rule'], ['law'], ['law']]);   // the votes are missing
+assert.deepEqual(history({}), []);
+const dn = (n) => ({ votes: Array(n).fill({}), other: [] });
+assert.deepEqual([unfolded([]), unfolded([dn(50), dn(1)]), unfolded([dn(6), dn(6), dn(1)]), unfolded([dn(3)])], [0, 1, 2, 1]);
+assert.equal(changeSays('voters', 'living', 'income'), 'Votes count: one each → by income'); assert.equal(changeSays('rounds', 1, 3), 'A vote stays open: one day → three days');
+assert.equal(changeSays('mood', null, 'very_good'), 'mood: very good');
+const df = (a, b) => changes(a, b)?.map((c) => (c.add ? '+' : '-') + c.text);
+assert.deepEqual(df('a\nb\nc', 'a\nx\nc\nd'), ['-b', '+x', '+d']); assert.deepEqual(df('a\n\nb', 'a\nb  '), []); assert.deepEqual(df('', '<b>x</b>'), ['+<b>x</b>']);
+assert.deepEqual(df('a\na', 'a\na\na'), ['+a']); assert.deepEqual(df('b\na', 'a\nb'), ['-b', '+b']); assert.equal(changes('a\n'.repeat(2000), 'b\n'.repeat(2000)), null);
 console.log('laws: ok');
