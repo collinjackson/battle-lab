@@ -207,7 +207,7 @@ function eta(me) {
     // Only for big runs: the balance, and a wait when the month's compute is used up.
     const text = [credits || wait ? `${(credits + wait).replace(/^; /, '')}.`.replace(/^./, (c) => c.toUpperCase()) : '',
       // The bot VM's sets (a map of more than two armies, a FlakBot against another bot) take long, one game at a time.
-      ARMIES > 2 && MAP_SIZE && h?.team_minutes ? `About ${dur(roundMin(teamMinutes(h) * n))} for ${n} games once it starts.`
+      ARMIES > 2 && MAP_SIZE && h?.team_minutes ? `About ${dur(roundMin(teamMinutes(h) * n))} for ${n} games once it starts${me.set_minutes && teamMinutes(h) * n > me.set_minutes ? `, over the ${dur(me.set_minutes)} limit` : ''}.`
         : ARMIES <= 2 && MAP_SIZE && vm ? `About ${dur(roundMin(vm * Math.max(0.4, (MAP_SIZE[0] * MAP_SIZE[1]) / 400) * n))} for ${n} games once it starts.` : ''];
     const os = $('onstream');   // only a 1v1 between FlakBot 53 and itself is ever shown
     if (os) os.hidden = ARMIES > 2 || new Set(pickedBots()).size > 1 || pickedBots()[0] !== 'flakbot';

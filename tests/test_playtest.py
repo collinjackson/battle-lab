@@ -1076,3 +1076,13 @@ def test_long_games_leave_a_lane_and_take_turns(tmp_path):
         assert (await p.result(b["id"], 0, game("1")))[0]
         assert (await claim())["id"] == a["id"]
     asyncio.run(go())
+
+
+def test_a_set_too_long_for_the_worker_is_refused_with_what_fits(tmp_path):
+    async def go():
+        p, t = team_make(tmp_path, {**FOUR, "width": 50, "height": 50})
+        await p.claim("offline", rules=pt.ALL_RULES, bots=OPEN)
+        ask = lambda g, b: p.create(U, "1.1.1.1", {"map": "9", "games": g, "bots": [b, b]})
+        assert (await ask(8, "flakbot"))[1] == (400, "8 games here would take about 7 hours; the limit is 4. Pick 4 games or a faster bot.")
+        assert (await ask(8, "greedy"))[1] is None
+    asyncio.run(go())

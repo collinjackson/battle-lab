@@ -142,6 +142,7 @@ TEAM_MAX_AREA = int(os.environ.get("PLAYTEST_TEAM_MAX_AREA", "2500"))
 # The VM worker plays LONG_LANES long games at a time (LONG_MINUTES or more by long_game's guess), whoever's they are, so
 # quick ones always have a lane; long sets take turns, a game each, after any quick set waiting.
 LONG_LANES, LONG_MINUTES = 1, 8
+SET_MINUTES = int(os.environ.get("PLAYTEST_SET_MINUTES", "240"))   # a set on more than two armies takes at most this long, by team_minutes
 CLAIM_TTL = {"offline": 200 * 60, "cloudrun": 200 * 60, "stream": 3 * 3600, "hosted": 200 * 60}   # offline: past the worker's 180-min game timeout
 TRIES = 3
 BACKEND = os.environ.get("PLAYTEST_BACKEND", "vm")
@@ -673,13 +674,17 @@ def suggest_teams(m, armies, terrain):
     return ["1" if v == best[1][0] else "2" for v in best[1]] if best else alternate
 
 
+def team_minutes(variants, players, area):
+    """About how long a game on more than two armies takes the VM's worker (the form shows the same estimate)."""
+    return max([HOUSE_BOTS[v].get("team_minutes", 0) for v in variants] or [0]) * players / 4 * max(0.5, area / 400)
+
+
 def long_game(rec):
     """Whether a game of this set is a long one for the VM worker: a FlakBot plays, or the open bots on a big enough team map."""
     vs = [v for v in map(variant_of, lineup_of(rec)) if v]
     if not rec.get("teams") or {"search", "learned"} & set(vs):
         return bool({"search", "learned"} & set(vs))
-    area = (rec["map"].get("width") or 20) * (rec["map"].get("height") or 20)
-    return max([HOUSE_BOTS[v].get("team_minutes", 0) for v in vs] or [0]) * len(rec["teams"]) / 4 * max(0.5, area / 400) >= LONG_MINUTES
+    return team_minutes(vs, len(rec["teams"]), (rec["map"].get("width") or 20) * (rec["map"].get("height") or 20)) >= LONG_MINUTES
 
 
 def ghosts(m, armies, kinds):
@@ -1438,6 +1443,12 @@ class Playtests:
                                 ghosts(m, check["armies"], self.kinds), named[h], trial=op)
             if why:
                 return None, (400, why)
+        if teams and not op:
+            each = team_minutes(houses, players, check["width"] * check["height"])
+            if each * games > SET_MINUTES:
+                fit = [g for g in GAMES if g * each <= SET_MINUTES]
+                return None, (400, f"{games} games here would take about {each * games / 60:.0f} hours; the limit is {SET_MINUTES // 60}. "
+                              + (f"Pick {fit[-1]} games or a faster bot." if fit else "Pick a faster bot."))
         entries = [self.bots.get(o) for o in outs]
         for entry in entries:
             why = playtest_bots.refusal(entry, {"funds": funds, "fog": fog}, (check["width"], check["height"]), cos)
@@ -1995,7 +2006,7 @@ def routes(app, pt, session, worker_token=None, signin_ready=lambda: False):
         u = session(r)
         return _json({"signin_ready": signin_ready(), "user": {"login": u["login"]} if u else None,
                       "left_today": pt.left_today(u["id"]) if u else None, "daily": DAILY,
-                      "waiting": pt.waiting(), "cap": QUEUE_CAP, "cos": pt.cos, "games": list(GAMES), "game_minutes": GAME_MINUTES, "lanes": LANES, "funds": list(FUNDS),
+                      "waiting": pt.waiting(), "cap": QUEUE_CAP, "cos": pt.cos, "games": list(GAMES), "set_minutes": SET_MINUTES, "game_minutes": GAME_MINUTES, "lanes": LANES, "funds": list(FUNDS),
                       "units": list(UNITS), "default_bans": DEFAULT_BANS, "default_lab": DEFAULT_LAB,
                       "caveat": CAVEAT, "bots": house_bots(plays=pt.plays()), "two_outside": pt.plays(OUTSIDE, OUTSIDE2), "teams": pt.plays("teams"), "default_bot": DEFAULT_BOT,
                       **({"credits": pt.credits.balance(u["login"]) if u else None, "big_games": list(BIG_GAMES), "free_games": FREE_GAMES}
