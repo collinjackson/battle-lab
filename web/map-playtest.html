@@ -38,6 +38,7 @@
   header .acct-out:hover { color: var(--ink); }
   form.req .ask-big { align-self: flex-end; padding-bottom: 10px; font-size: .85rem; }
   form.req .bot-note, .bot-credit { font-size: .85rem; margin: 6px 0 0; }
+  .bot-credit:has(+ :not(.bot-credit)), .bot-credit:last-child { margin-bottom: 10px; }
   form.req .row .bot-note { margin: 0; align-self: flex-end; padding-bottom: 10px; }   /* beside the Bot select: its source and license */
   form.req .player { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
   form.req .player .p-label { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; min-width: 140px; padding-bottom: 10px; }
