@@ -164,13 +164,12 @@ FLAKBOT = "flakbot"
 DEFAULT_BOT = FLAKBOT
 # ghosts False: not on a map with ghost units (below): the ported bots bring libaw's engine from before it knew
 # them, count builds there as legal, and so name the wrong action. True again once they are rebuilt.
-# trial: what only the operator may ask of it so far, to measure it.
 # team_minutes: a game of four players on 400 tiles, on the bot VM (the form scales it by armies and tiles);
 # vm_minutes: a 1v1 game there. Both measured 2026-12-24 beside the Arena.
 HOUSE_BOTS = {
     "search": {"team_minutes": 8, "vm_minutes": 24, "label": "Search AI", "rules": (*ALL_RULES, FFA), "minutes": None, "lanes": None,
                "note": "Plans each whole turn with a search over move sequences."},
-    "learned": {"label": "Learned AI", "rules": ("funds", "teams"), "trial": (FFA,), "team_minutes": 14, "vm_minutes": 10, "minutes": int(os.environ.get("PLAYTEST_LEARNED_MINUTES", "40")), "lanes": 2,
+    "learned": {"label": "Learned AI", "rules": ("funds", "teams", FFA), "team_minutes": 28, "vm_minutes": 10, "minutes": int(os.environ.get("PLAYTEST_LEARNED_MINUTES", "40")), "lanes": 2,
                 "note": "A neural network trained on bot self-play and human games, with a short search each turn. No fog or unit changes."},
     # The open bots (libaw-arena's bots.json, named as there but "greedy"; the worker checks each module's
     # pinned sha256): anyone may pick them, while the bot VM's worker says it plays them (Playtests.plays).
@@ -697,10 +696,10 @@ def ghosts(m, armies, kinds):
                for u in m.get("Predeployed Units") or [])
 
 
-def house_refusal(variant, rules, size=None, players=2, sides=2, ghost=False, name=None, trial=False):
+def house_refusal(variant, rules, size=None, players=2, sides=2, ghost=False, name=None):
     """Why this in-house or open bot can't play these rules or this map size (a sentence), or None."""
     hb = HOUSE_BOTS[variant]
-    nm, can = name or hb["label"], (*hb["rules"], *(hb.get("trial", ()) if trial else ()))
+    nm, can = name or hb["label"], hb["rules"]
     if players > 2 and "teams" not in can:
         return f"{nm} plays 1v1 only; this map has {players} players."
     if sides > 2 and FFA not in can:
@@ -1440,7 +1439,7 @@ class Playtests:
         lab = unit_list(lab) if lab is not None and has_lab(m, self.kinds) else []   # only on a map with a Lab
         for h in houses:
             why = house_refusal(h, {"funds": funds, "fog": fog, "banned": banned, "lab_units": lab}, (check["width"], check["height"]), players, len(set(teams or "12")),
-                                ghosts(m, check["armies"], self.kinds), named[h], trial=op)
+                                ghosts(m, check["armies"], self.kinds), named[h])
             if why:
                 return None, (400, why)
         if teams and not op:
