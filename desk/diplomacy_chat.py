@@ -8,9 +8,17 @@ seat's name as the stream shows it (open press: a private message shows its reci
     [Pact] Honorbot pledges Copterbot (no captures)
     [Betrayal] Copterbot broke its pact with Honorbot
 
+and a debate of the council, whose entries have a "tag":
+
+    [Motion · Copterbot] "Leave the island alone." Nobody lands there until day 9.
+    [Against · Honorbot] You only say that because you can't reach it.
+    [Council] "Leave the island alone" fails: 22% yes, 78% no, by income.
+
 Paced for Twitch: at most one line every PACE seconds (shared with anything else sent through the
-same `say`, such as the model desk's picks); in a burst pact lines go first, then the oldest; an
-entry older than STALE seconds (a backlog after a restart) is skipped. Lines stay under 400 chars.
+same `say`, such as the model desk's picks). A debate goes before other chat. When too many lines
+wait, pact lines are dropped first, then the oldest chat, then the oldest speeches; a motion or its
+result only when it is stale. An entry older than STALE seconds (a backlog after a restart, or a
+line that waited) is skipped. Lines stay under 400 chars.
 
   start(say, relay, state_path)    a background thread (the desk's process: desk_vm.py --diplomacy-chat)
   python3 desk/diplomacy_chat.py RELAY_URL [--dry]   follow from the terminal (--dry: print, don't post)
@@ -26,7 +34,18 @@ from pathlib import Path
 PACE = 2.5          # seconds between lines
 POLL = 3.0
 STALE = 180.0       # seconds: older entries are not posted
-QUEUE_MAX = 10      # past this, pact lines are dropped, then the oldest
+QUEUE_MAX = 10      # past this, lines are dropped (RANK)
+TAGS = {"motion": "Motion", "second": "Second", "for": "For", "against": "Against", "change": "Change", "taken": "Change accepted",
+        "kept": "Change refused", "call": "Vote"}
+KEEP = 4
+
+
+def rank(e):
+    """What goes first when lines must be dropped: the lowest."""
+    tag = e.get("tag")
+    return KEEP if tag in ("motion", "result") else 3 if tag else {"pacts": 0, "message": 1}.get(e.get("event"), 2)
+
+
 MAX_LEN = 400
 
 
@@ -40,7 +59,8 @@ def line(e):
     if ev == "message":
         to = e.get("to")
         to = "all" if to in (None, "all") else ", ".join(to)
-        out = f"[{name} → {to}] {text}"
+        tag = e.get("tag")
+        out = f"[Council] {text}" if tag == "result" else f"[{TAGS[tag]} · {name}] {text}" if tag in TAGS else f"[{name} → {to}] {text}"
     elif ev == "pacts":
         out = f"[Pact] {text}"
     elif ev == "betrayal":
@@ -101,10 +121,12 @@ class Follower:
                 continue
             t = line(e)
             if t:
-                self.q.append((e.get("event"), t))
+                self.q.append((rank(e), e.get("at") or now, t))
         while len(self.q) > QUEUE_MAX:
-            i = next((k for k, (ev, _) in enumerate(self.q) if ev == "pacts"), 0)
-            del self.q[i]
+            low = min(r for r, _, _ in self.q)
+            if low == KEEP:
+                break
+            del self.q[next(k for k, x in enumerate(self.q) if x[0] == low)]
         self._save()
 
     def send_one(self):
@@ -113,7 +135,11 @@ class Follower:
         wait = self.last_sent + PACE - self.clock()
         if wait > 0:
             self.sleep(wait)
-        _, t = self.q.popleft()
+        k = next((k for k, x in enumerate(self.q) if x[0] >= 3), 0)      # a debate goes before other chat, in its own order
+        _, at, t = self.q[k]
+        del self.q[k]
+        if self.clock() - at > STALE:
+            return True
         try:
             self.say(t)
             self.sent += 1

@@ -48,7 +48,7 @@ def test_follow_pace_and_new_game(tmp_path):
     assert not g.q
     docs.append({"game": 6, "entries": [e(1, at=clock.t)]})
     f.poll()
-    assert [t for _, t in f.q] == ["[Copterbot → all] text 1"]
+    assert [t for *_, t in f.q] == ["[Copterbot → all] text 1"]
 
 
 def test_a_burst_drops_pact_lines_first():
@@ -56,7 +56,7 @@ def test_a_burst_drops_pact_lines_first():
     ents = [e(i, "pacts" if i % 2 else "message") for i in range(1, 17)]
     f = dc.Follower("http://relay", lambda t: None, None, clock, clock.sleep, fetch=lambda: {"game": 1, "entries": ents})
     f.poll()
-    assert len(f.q) == dc.QUEUE_MAX and sum(1 for ev, _ in f.q if ev == "message") == 8
+    assert len(f.q) == dc.QUEUE_MAX and sum(1 for r, *_ in f.q if r == 1) == 8
 
 
 def test_paced_spaces_every_caller():
@@ -93,3 +93,36 @@ def test_a_burst_is_saved_in_few_writes_and_a_failed_save_is_retried():
     log.save()
     assert len(json.loads(st.d["diplomacy/5.json"])) == 400 and json.loads(st.d["diplomacy/index.json"])[0]["entries"] == 400
     assert st.n < 20
+
+
+def test_a_debate_reads_by_itself_and_outlives_the_chatter():
+    clock, sent = Clock(), []
+    chat = [e(i, at=1000.0) for i in range(1, 12)]
+    talk = [e(20, tag="motion", name="Copterbot", text='"Leave the island alone." Nobody lands there until day 9.'), e(21, tag="second", name="Roadbot"),
+            e(22, tag="against", name="Honorbot"), e(23, tag="result", name="The council", text='"Leave the island alone" fails: 22% yes, 78% no, by income.')]
+    f = dc.Follower("http://relay", sent.append, None, clock, clock.sleep, fetch=lambda: {"game": 1, "entries": chat + talk}, log=lambda *a: None)
+    f.poll()
+    while f.send_one():
+        pass
+    assert sent[:4] == ['[Motion · Copterbot] "Leave the island alone." Nobody lands there until day 9.', "[Second · Roadbot] text 21", "[Against · Honorbot] text 22",
+                        '[Council] "Leave the island alone" fails: 22% yes, 78% no, by income.']
+    assert len(sent) == dc.QUEUE_MAX
+
+
+def test_motions_and_results_are_never_dropped_for_room_but_nothing_is_posted_late():
+    clock, sent = Clock(), []
+    ents = [e(i, tag=("motion", "for", "result")[i % 3]) for i in range(1, 31)]
+    f = dc.Follower("http://relay", sent.append, None, clock, clock.sleep, fetch=lambda: {"game": 1, "entries": ents}, log=lambda *a: None)
+    f.poll()
+    assert len(f.q) == 20
+    clock.t += dc.STALE + 1
+    while f.send_one():
+        pass
+    assert not sent
+
+
+def test_the_relay_keeps_only_known_tags():
+    import diplomacy
+    m = {"kind": "diplomacy", "event": "message", "game": 1, "text": "x"}
+    assert diplomacy.entry({**m, "tag": "motion"})["tag"] == "motion"
+    assert "tag" not in diplomacy.entry({**m, "tag": "secret plan"}) and "tag" not in diplomacy.entry({**m, "event": "vote", "tag": "for"})
