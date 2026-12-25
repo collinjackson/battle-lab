@@ -502,7 +502,8 @@ def start_turn(m, armies, cos, funds, terrain, units, co_table):
             if b:
                 kinds[(x, y)] = b
                 owner = next((pid[code] for country, code in by_name if str(info.get("name", "")).startswith(country)), None)
-                bc.append({"buildings_x": x, "buildings_y": y, "terrain_id": tid, "buildings_players_id": owner, "buildings_capture": 20})
+                bc.append({"buildings_x": x, "buildings_y": y, "terrain_id": tid, "buildings_players_id": owner,
+                           "buildings_capture": 99 if b == "PipeSeam" else 20})   # a Pipe Seam's HP on AWBW
                 if owner and b in INCOME:
                     income[owner] += funds
         t_cols.append(tc)
@@ -863,7 +864,7 @@ class HostedRunner:
             shown = entry.get("awbw") or entry.get("label") or entry["name"]   # the replay's seat names: the bot's AWBW username
             a, b = f"{shown} (A)", f"{shown} (B)"
             seats = [f"{url}#{b}", f"{url}#{a}"] if job.get("swap") else [f"{url}#{a}", f"{url}#{b}"]
-            env = {**os.environ, "MATCH_POWERS": "1", "MATCH_DIVES": "1", "MATCH_BANS": ",".join(job.get("banned") or []),
+            env = {**os.environ, "MATCH_POWERS": "1", "MATCH_DIVES": "1", "MATCH_SEAMS": "1", "MATCH_BANS": ",".join(job.get("banned") or []),
                    "MATCH_LAB_UNITS": ",".join(job.get("lab_units") or []), "MATCH_STORYBOARD": sb, "MATCH_STRIKES": strikes,
                    "MATCH_HTTP_TIMEOUT": str(int(entry["think_ms"] / 1000 + GRACE_S + 10)),
                    # The referee's luck from the luck seed alone (keyed: playtest.luck_secret), so the same

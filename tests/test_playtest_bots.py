@@ -293,6 +293,64 @@ def test_a_hosted_bot_plays_a_playtest_end_to_end(tmp_path, monkeypatch):
     run(go())
 
 
+@pytest.mark.skipif(not (_bin() and _libaw_data() and b"MATCH_SEAMS" in Path(_bin()).read_bytes()), reason="needs awbw-replay with MATCH_SEAMS (libaw) and libaw's data")
+def test_a_hosted_bot_may_attack_a_pipe_seam(tmp_path, monkeypatch):
+    """AWBW lets units attack Pipe Seams, so the referee does (99 HP), and that costs no strike."""
+    data = _libaw_data()
+    terrain, units, co_table = (json.loads((data / f).read_text()) for f in ("terrain.json", "units.json", "cos.json"))
+    # Each army's Tank starts beside the middle seam (113), its HQ behind it.
+    m = {"Name": "Seam Field", "Author": "tests", "Terrain Map": [[42, 39, 1], [1, 1, 1], [1, 113, 1], [1, 1, 1], [47, 44, 1]],
+         "Predeployed Units": [{"Unit ID": 4, "Unit X": 1, "Unit Y": 1, "Unit HP": 10, "Country Code": "os"},
+                               {"Unit ID": 4, "Unit X": 3, "Unit Y": 1, "Unit HP": 10, "Country Code": "bm"}]}
+    monkeypatch.setenv("PLAYTEST_BOT_TOKEN_STUB", BOT_TOKEN)
+    monkeypatch.setattr(pt, "MAX_DAYS", 3)
+    hits = []
+
+    async def act(r):
+        gs = (await r.json())["state"]["gameState"]
+        flat = lambda v: [x for c in (v.values() if isinstance(v, dict) else v) for x in (c.values() if isinstance(c, dict) and "terrain_id" not in c else c if isinstance(c, list) else [c])]
+        seam = [b for b in flat(gs["buildings"]) if int(b["terrain_id"]) == 113]
+        us = [u for u in (gs["units"].values() if isinstance(gs["units"], dict) else gs["units"]) if u["units_players_id"] == gs["currentTurnPId"]]
+        if seam and us and not int(us[0].get("units_moved") or 0):
+            u = us[0]
+            hits.append(int(seam[0]["buildings_capture"]))
+            return web.json_response({"type": "move", "unit_id": u["units_id"], "path": [[u["units_x"], u["units_y"]]],
+                                      "then": {"type": "attack_seam", "target": [2, 1]}})
+        return web.json_response({"type": "end_turn"})
+
+    async def go():
+        async def fetch(mid):
+            return m
+        p = pt.Playtests(appmod.LocalStore(tmp_path), _bin(), fetch_map=fetch, terrain=terrain, cos=list(co_table), log=lambda *a: None)
+        reg = pb.Registry(p.store, pt.FUNDS, p.cos, pt.MAX_SIDE, pt.MAX_AREA, log=lambda *a: None, allow_http=True)
+        p.bots, p.credits, p.budget = reg, pb.Credits(p.store), pb.Budget(p.store)
+        bot = web.Application()
+        bot.router.add_post("/act", act)
+        bot.router.add_get("/health", lambda r: _ok())
+        async with TestServer(bot) as stub:
+            reg.upsert({**ENTRY, "endpoint": str(stub.make_url("")).rstrip("/")})
+            rec, err = await p.create({"id": "operator", "login": "battle-lab-test"}, "127.0.0.1", {"map": "7", "bot": "stub", "games": 2, "cos": ["Andy", "Sami"]})
+            assert err is None, err
+            runner = pb.HostedRunner(p, reg, _bin(), 0, None, pb.Tokens(), terrain, units, co_table, log=lambda *a: None)
+            relay = web.Application()
+            relay.router.add_post("/playtest/hosted/{key}/act", runner.act)
+            async with TestServer(relay, host="127.0.0.1") as rs:
+                async with __import__("aiohttp").ClientSession() as http:
+                    runner.http, runner.port = http, rs.port
+                    await asyncio.wait_for(asyncio.gather(*await runner.tick()), 120)
+        assert p.get(rec["id"])["status"] == "done"
+        assert p.strikes_of(rec["id"]) == []
+        assert hits[0] == 99 and min(hits) < 99   # AWBW's seam HP, and a hit takes some of it
+        g = json.loads(gzip.decompress(p.store.read_bytes(f"playtest/g/{rec['id']}-0.json.gz")))
+        assert g["turns"][0]["start"]["seams"] is True
+        assert any(st.get("action") == "AttackSeam" for t in g["turns"] for st in t.get("steps") or [])
+    run(go())
+
+
+async def _ok():
+    return web.json_response({"ok": True})
+
+
 @pytest.mark.skipif(not (_bin() and _libaw_data()), reason="needs awbw-replay with MATCH_STORYBOARD (libaw) and libaw's data")
 def test_a_connect_mode_bot_plays_through_the_worker_end_to_end(tmp_path, monkeypatch):
     """The stand-in bot on stdin/stdout behind tools/playtest-bot-worker.py (a real subprocess, polling
