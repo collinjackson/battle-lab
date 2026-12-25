@@ -68,14 +68,19 @@ Signed in (the session cookie, server/twitch_session.py):
   GET  /playtest/api/me             {"signin_ready", "user", "left_today", "waiting", "cap", "games",
                                      "game_minutes", "lanes"} (the page's expected duration)
   GET  /playtest/api/map?m=LINK     {"id", "name", "author", "lab"}: the map, fetched once (the form's Lab units)
+                                    &rerun=ID adds "rerun": {"changed", "original": the same facts of the version
+                                    that playtest had, or null when it isn't kept} if the map was edited since
   GET  /playtest/api/mine           {"playtests": [...]}: all of the user's, any visibility, newest first
   POST /playtest/api/new            {"map": link or id, "cos": [co, co], "games": 2|4|6|8, "feature": bool,
                                      "funds": 1000|2000|3000|5000|9000, "fog": bool, "banned": [unit],
                                      "lab_units": [unit] (used only on a map with a Lab),
                                      "visibility": "public"|"unlisted"|"private",
                                      "seeds": [luck, bot] (game n: + n) or [[luck, bot], ...] a game} -> {"id"}
-                                    {"rerun": ID, "visibility"?}: the finished playtest ID again (map, rules,
+                                    {"rerun": ID, "visibility"?, "map_version"?}: the finished playtest ID again (map, rules,
                                     lineup, each game's seeds), so its games replay move for move.
+                                    "map_version": "original" (default: the map as that playtest had it, when
+                                    it's still kept) or "latest" (as it is on AWBW now). A full body may name
+                                    the playtest it repeats as "rerun_of": ID, with the same choice.
                                     Seeds: luck rolls the damage, bot picks among near-equal moves; a
                                     game's pair is in its public slot ("seeds") from the start, or only once
                                     it's done when a seat's bot is run by its author (self_run); never
@@ -944,6 +949,11 @@ def report(rec, terrain_names=None):
 
 # ---------- the queue ----------
 
+def same_board(a, b):
+    """Whether two map_infos are the same board: their tiles and units (a new name or date alone is no edit)."""
+    return all((a.get(k) or []) == (b.get(k) or []) for k in ("Terrain Map", "Predeployed Units"))
+
+
 class Playtests:
     def __init__(self, store, bin_path, fetch_map=None, terrain=None, cos=None, clock=time.time, log=print, backend=None, units=None):
         self.terrain = {str(k): v for k, v in (terrain or {}).items()}
@@ -1254,6 +1264,38 @@ class Playtests:
         raw = (v and self.store.read(f"playtest/maps/{mid}/{v}.json")) or self.store.read(f"awbw/maps/{mid}.json")
         return json.loads(raw) if raw else None
 
+    def original_map(self, src):
+        """(map_info, version) playtest src was asked on; the map_info is None when that version isn't kept. Blocking."""
+        mid, v = src["map"]["id"], src["map"].get("v")
+        raw = v and self.store.read(f"playtest/maps/{mid}/{v}.json")
+        if raw:
+            return json.loads(raw), v
+        raw = self.store.read(f"awbw/maps/{mid}.json")   # what a record without a version played (map_of)
+        m = json.loads(raw) if raw else None
+        have = self.map_version(m) if m else None
+        return (m, have) if m and v in (None, have) else (None, v)
+
+    def keep_version(self, mid, m, v):
+        if not self.store.read(f"playtest/maps/{mid}/{v}.json"):
+            self.store.write(f"playtest/maps/{mid}/{v}.json", json.dumps(m))
+
+    def repeats(self, user, pid, mid):
+        """The playtest `pid` a request for map mid repeats, if this user may see it. Blocking."""
+        src = self.get(pid) if isinstance(pid, str) and ID.match(pid) else None
+        ok = src and not src.get("arena") and may_see(src, user, operator=(user or {}).get("id") == "operator")
+        return src if ok and src["map"].get("id") == mid else None
+
+    def rerun_note(self, rec):
+        """{"id"?} when a rerun played another version of the map than the playtest it repeats, else None.
+        The id only of a public playtest: an unlisted one's is its link. Blocking."""
+        src = self.get(rec["rerun_of"]) if rec.get("rerun_of") else None
+        if not src or src["map"].get("id") != rec["map"].get("id"):
+            return None
+        (a, va), (b, vb) = self.original_map(src), self.original_map(rec)
+        if same_board(a, b) if a and b else va == vb:
+            return None
+        return {"id": src["id"]} if visibility_of(src) == "public" else {}
+
     async def map_info(self, mid):
         """(map_info, version) of AWBW map mid, current to within MAP_FRESH: a copy that old is
         reused, an older one is fetched again (once; the copy stands in if AWBW doesn't answer)."""
@@ -1281,8 +1323,7 @@ class Playtests:
                 raise ValueError(msg)
             v = self.map_version(m)
             def keep():
-                if not self.store.read(f"playtest/maps/{mid}/{v}.json"):
-                    self.store.write(f"playtest/maps/{mid}/{v}.json", json.dumps(m))
+                self.keep_version(mid, m, v)
                 if not self.store.read(f"awbw/maps/{mid}.json"):   # the replay page's copy: never replaced
                     self.store.write(f"awbw/maps/{mid}.json", json.dumps(m))
                 self.store.write(f"playtest/maps/{mid}.json", json.dumps({"v": v, "at": self.clock()}))
@@ -1322,6 +1363,10 @@ class Playtests:
         mid = map_id_of(body.get("map"))
         if not mid:
             return None, (400, "Paste an AWBW map link (prevmaps.php?maps_id=…) or a map number.")
+        version = body.get("map_version") or "original"
+        if version not in ("original", "latest"):
+            return None, (400, 'map_version: "original" or "latest".')
+        src = await asyncio.get_running_loop().run_in_executor(None, self.repeats, user, body.get("rerun") or body.get("rerun_of"), mid)
         # The two bots: "bots": [A, B] (each a HOUSE_BOTS id or a registered bot's name), or "bot": X
         # for X on both seats, or nothing: the search AI on both.
         pick = body.get("bots")
@@ -1412,10 +1457,16 @@ class Playtests:
                 return None, (429, "Too many playtests from this address today. Come back tomorrow (UTC).")
             if self.waiting() >= QUEUE_CAP:
                 return None, (503, f"The queue is full ({QUEUE_CAP}). Try again later.")
-        try:
-            m, mv = await self.map_info(mid)
-        except ValueError as e:
-            return None, (502, str(e))
+        m = None
+        if src and version == "original":   # the same map, whatever its author has done to it since
+            m, mv = await asyncio.get_running_loop().run_in_executor(None, self.original_map, src)
+            if m:
+                await asyncio.get_running_loop().run_in_executor(None, self.keep_version, mid, m, mv)
+        if not m:
+            try:
+                m, mv = await self.map_info(mid)
+            except ValueError as e:
+                return None, (502, str(e))
         check = await self.checked(mid, m, mv)
         why = policy(check, teams=op or self.plays("teams"))
         if why:
@@ -1480,8 +1531,8 @@ class Playtests:
             if teams:
                 rec["teams"] = teams
             rec["lineup"] = lineup
-            if body.get("rerun"):
-                rec["rerun_of"] = body["rerun"]
+            if src:
+                rec["rerun_of"] = src["id"]
             for k, entry in zip(("bot",) if bot else ("outside", "outside2"), entries):
                 rec[k] = playtest_bots.credit_of(entry)
             if no_train_of(rec):
@@ -1517,7 +1568,7 @@ class Playtests:
         r = rules_of(src)
         return {"map": src["map"]["id"], "games": len(src["slots"]), "cos": src["cos"], "bots": pick, **({"teams": src["teams"]} if src.get("teams") else {}),
                 "funds": r["funds"], "fog": r["fog"], "banned": r["banned"], "lab_units": r["lab_units"],
-                "visibility": body.get("visibility") or visibility_of(src), "rerun": src["id"],
+                "visibility": body.get("visibility") or visibility_of(src), "rerun": src["id"], "map_version": body.get("map_version"),
                 "seeds": [list(slot_seeds(s)) for s in src["slots"]]}, None
 
     def _expire(self, now):
@@ -2046,15 +2097,24 @@ def routes(app, pt, session, worker_token=None, signin_ready=lambda: False):
             m, mv = await pt.map_info(mid)
         except ValueError as e:
             return _json({"error": str(e)}, 502)
+        src = await asyncio.get_running_loop().run_in_executor(None, pt.repeats, u or ({"id": "operator"} if worker_ok(r) else None), r.query.get("rerun"), mid)
+        out = await facts(mid, m, mv)
+        if src:
+            om, ov = await asyncio.get_running_loop().run_in_executor(None, pt.original_map, src)
+            if not (same_board(om, m) if om else ov == mv):
+                out["rerun"] = {"changed": True, "original": await facts(mid, om, ov) if om else None}
+        return _json(out)
+
+    async def facts(mid, m, mv):
         # armies: the seats in order (code, country); problem: why the request route would refuse it, or None.
         check = await pt.checked(mid, m, mv)
-        return _json({"id": mid, "name": str(m.get("Name") or "")[:80], "author": str(m.get("Author") or "")[:40] or None,
+        return {"id": mid, "name": str(m.get("Name") or "")[:80], "author": str(m.get("Author") or "")[:40] or None,
                       "lab": has_lab(m, pt.kinds), "width": len(m.get("Terrain Map") or []),
                       "height": max((len(c) for c in m.get("Terrain Map") or []), default=0),
                       "armies": [{"code": a.get("code"), "country": a.get("country")} for a in (check or {}).get("armies") or []],
                       **({"teams": suggest_teams(m, check["armies"], pt.terrain)} if check and len(check.get("armies") or []) > 2 else {}),
                       **({"ghosts": True} if check and ghosts(m, check.get("armies") or [], pt.kinds) else {}),
-                      "problem": policy(check, teams=pt.plays("teams"))})
+                      "problem": policy(check, teams=pt.plays("teams"))}
 
     async def recent(r):
         return _json({"playtests": pt.recent()})
@@ -2067,7 +2127,8 @@ def routes(app, pt, session, worker_token=None, signin_ready=lambda: False):
         if pt.stale(rec):   # kept from before army value and specific end reasons: made again, once, in the background
             pt.restating.add(rec["id"])
             asyncio.get_running_loop().run_in_executor(None, pt.restat, rec)
-        return _json(pt.public(rec))
+        note = await asyncio.get_running_loop().run_in_executor(None, pt.rerun_note, rec)
+        return _json({**pt.public(rec), **({"rerun_map_changed": note} if note is not None else {})})
 
     async def game(r):
         pid, n = r.match_info["pid"], r.match_info["n"]

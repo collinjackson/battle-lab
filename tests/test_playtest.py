@@ -1086,3 +1086,105 @@ def test_a_set_too_long_for_the_worker_is_refused_with_what_fits(tmp_path):
         assert (await ask(8, "flakbot"))[1] == (400, "8 games here would take about 7 hours; the limit is 4. Pick 4 games or a faster bot.")
         assert (await ask(8, "greedy"))[1] is None
     asyncio.run(go())
+
+
+def edited(m, **kw):
+    t = [list(c) for c in m["Terrain Map"]]
+    t[0][0] = 2 if t[0][0] != 2 else 3
+    return {**m, "Terrain Map": t, **kw}
+
+
+async def finish(p, rec):
+    for _ in rec["slots"]:
+        j = await p.claim("offline")
+        assert (await p.result(rec["id"], j["n"], game("1")))[0]
+
+
+def test_a_rerun_plays_the_original_map_unless_the_latest_is_asked_for(tmp_path):
+    async def go():
+        p, t = make(tmp_path)
+        now, asks = [MAP], []
+
+        async def fetch(mid):
+            asks.append(mid)
+            return now[0]
+        p.fetch_map = fetch
+        u = {"id": "42", "login": "ada"}
+        rec, err = await p.create(u, "ip", {"map": "7", "games": 2, "visibility": "unlisted"})
+        assert err is None
+        await finish(p, rec)
+        now[0], n = edited(MAP), len(asks)
+        t[0] += pt.MAP_FRESH + 1
+        # The original, without asking AWBW at all.
+        same, err = await p.create(u, "ip", {"rerun": rec["id"]})
+        assert err is None and same["map"]["v"] == rec["map"]["v"] and p.map_of(same) == MAP and len(asks) == n
+        assert p.rerun_note(same) is None and p.rerun_note(rec) is None
+        # The latest, by choice; the page then says so. An unlisted playtest's id (its link) stays out of it.
+        new, err = await p.create(u, "ip", {"rerun": rec["id"], "map_version": "latest"})
+        assert err is None and p.map_of(new) == now[0] and len(asks) == n + 1 and p.rerun_note(new) == {}
+        p.get(rec["id"])["visibility"] = "public"
+        assert p.rerun_note(new) == {"id": rec["id"]}
+        assert (await p.create(u, "ip", {"rerun": rec["id"], "map_version": "x"}))[1][0] == 400
+        # The form sends the whole request and names what it repeats; another map isn't a rerun.
+        for x in (same, new):
+            await p.cancel(x["id"])
+        form, err = await p.create(u, "ip", {"map": "7", "games": 2, "rerun_of": rec["id"]})
+        assert err is None and form["rerun_of"] == rec["id"] and p.map_of(form) == MAP
+        other, err = await p.create(u, "ip", {"map": "9", "games": 2, "rerun_of": rec["id"]})
+        assert err is None and "rerun_of" not in other
+    asyncio.run(go())
+
+
+def test_a_rerun_whose_original_map_is_gone_plays_the_latest_and_says_so(tmp_path):
+    async def go():
+        p, t = make(tmp_path)
+        u = {"id": "42", "login": "ada"}
+        rec, _ = await p.create(u, "ip", {"map": "7", "games": 2, "visibility": "unlisted"})
+        await finish(p, rec)
+        p.get(rec["id"])["visibility"] = "public"
+        new = edited(MAP)
+
+        async def fetch(mid):
+            return new
+        p.fetch_map = fetch
+        for f in (f"playtest/maps/7/{rec['map']['v']}.json", "awbw/maps/7.json"):
+            (tmp_path / f).unlink()
+        t[0] += pt.MAP_FRESH + 1
+        assert p.original_map(rec) == (None, rec["map"]["v"])
+        again, err = await p.create(u, "ip", {"rerun": rec["id"]})
+        assert err is None and p.map_of(again) == new and p.rerun_note(again) == {"id": rec["id"]}
+    asyncio.run(go())
+
+
+def test_a_new_name_or_date_is_no_edit():
+    assert pt.same_board(MAP, {**MAP, "Name": "x", "Published Date": "y"}) and not pt.same_board(MAP, edited(MAP))
+
+
+def test_the_map_lookup_and_the_page_say_the_map_changed(tmp_path):
+    from aiohttp.test_utils import TestClient, TestServer
+
+    async def go():
+        p, t = make(tmp_path)
+        u = {"id": "42", "login": "ada"}
+        rec, _ = await p.create(u, "ip", {"map": "7", "games": 2, "visibility": "unlisted"})
+        await finish(p, rec)
+        p.get(rec["id"])["visibility"] = "public"
+        from aiohttp import web
+        app = web.Application()
+        pt.routes(app, p, lambda r: u, worker_token="w" * 20)
+        async with TestClient(TestServer(app)) as c:
+            async def look():
+                return await (await c.get(f"/playtest/api/map?m=7&rerun={rec['id']}")).json()
+            assert "rerun" not in await look()
+            new = edited(MAP)
+
+            async def fetch(mid):
+                return new
+            p.fetch_map = fetch
+            t[0] += pt.MAP_FRESH + 1
+            d = await look()
+            assert d["rerun"]["changed"] and d["rerun"]["original"]["id"] == 7 and "rerun" not in d["rerun"]["original"]
+            x, _ = await p.create(u, "ip", {"rerun": rec["id"], "map_version": "latest"})
+            assert (await (await c.get(f"/playtest/api/p/{x['id']}.json")).json())["rerun_map_changed"] == {"id": rec["id"]}
+            assert "rerun_map_changed" not in await (await c.get(f"/playtest/api/p/{rec['id']}.json")).json()
+    asyncio.run(go())

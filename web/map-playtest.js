@@ -84,6 +84,7 @@ async function requestPage() {
       body: JSON.stringify({ map: f.get('map'), cos: ROWS.slice(0, ARMIES).map((r) => r.co.value), ...(sides.teams ? { teams: sides.teams } : {}), games: Number(f.get('games')), visibility: f.get('visibility') || 'public',
         funds: Number(f.get('funds')), fog: f.get('fog') === 'on', banned: f.getAll('ban'), bots: sides.bots,
         ...(picked ? { seeds: picked } : {}),
+        ...(q.get('rerun') ? { rerun_of: q.get('rerun'), map_version: document.querySelector('input[name=map_version]:checked')?.value ?? 'original' } : {}),
         ...($('labs').hidden ? {} : { lab_units: f.getAll('lab') }) }) });
     if (ok && d.id) { location.href = `/maps/playtest?id=${d.id}&new=1`; return; }
     $('formerr').textContent = d.error || 'Something went wrong. Try again.';
@@ -476,12 +477,17 @@ function units(me) {
     last = m;
     if (!MAP_ID.test(m)) {
       MAP_GHOSTS = false; MAP_SIZE = null;
+      mapVersion(null);
       mapFacts(m ? { error: 'Not an AWBW map link or number.' } : null);
       document.dispatchEvent(new Event('playtest-map'));
       return;
     }
-    const { ok, status, d } = await getJSON(`${API}/map?m=${encodeURIComponent(m)}`);
+    const { ok, status, d } = await getJSON(`${API}/map?m=${encodeURIComponent(m)}${q.get('rerun') ? `&rerun=${encodeURIComponent(q.get('rerun'))}` : ''}`);
     if (m !== last) return;
+    mapVersion(ok ? d.rerun : null, (v) => show(ok, status, v === 'original' ? d.rerun.original : d));
+    show(ok, status, ok && d.rerun?.original ? d.rerun.original : d);
+  };
+  const show = (ok, status, d) => {
     // The lookup is advice: when it's unavailable (signed out, relay down) the form still submits.
     mapFacts(ok ? d : status === 401 ? null : { error: d.error || 'Couldn’t look up this map; the request checks it again.' });
     MAP_GHOSTS = ok && !!d.ghosts;
@@ -492,6 +498,16 @@ function units(me) {
     $('lab-note').textContent = ok ? `${d.name || 'This map'} has no Lab.` : 'Enter a map to set them.';
   };
   document.querySelector('input[name=map]').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(look, 400); });
+}
+// A rerun whose map was edited since: which version to play, the original first. When the original isn't
+// kept, only a note. r: the map lookup's "rerun"; pick(version) shows that version's facts.
+function mapVersion(r, pick) {
+  const box = $('map-version');
+  box.hidden = !r?.changed;
+  if (box.hidden) return box.replaceChildren();
+  const choice = (value, text) => el('label', {}, el('input', { type: 'radio', name: 'map_version', value, checked: value === 'original', onchange: () => pick(value) }), text);
+  box.replaceChildren(el('legend', { textContent: `The map has changed since that playtest.${r.original ? '' : ' This plays the latest version.'}` }),
+    ...(r.original ? [choice('original', 'Original version'), choice('latest', 'Latest version')] : []));
 }
 // The map field's id (as server/playtest.py's MAP_ID: …maps_id=N or a bare number).
 const MAP_ID = /(?:maps_id=|^)(\d{1,7})(?:\D|$)/;
@@ -864,6 +880,8 @@ function render(p) {
       p.map?.id ? el('a', { href: `https://awbw.amarriner.com/prevmaps.php?maps_id=${p.map.id}`, target: '_blank', rel: 'noopener', textContent: `AWBW map ${p.map.id} ↗` }) : null,
       ` · ${p.map?.width}x${p.map?.height} · ${p.games} games · ${rulesText(p.rules)} · `
       + (p.idle ? 'shown on stream between games' : `requested by ${p.by ?? 'someone'}`) + ` · ${when(p.created)}`),
+    ...(p.rerun_map_changed ? [el('p', { className: 'muted', id: 'map-changed' }, 'Rerun of ', p.rerun_map_changed.id
+      ? el('a', { href: `/maps/playtest?id=${encodeURIComponent(p.rerun_map_changed.id)}`, textContent: 'an earlier playtest' }) : 'an earlier playtest', ', on a different version of the map.')] : []),
     playersHead(p),
     ...[...new Map((p.lineup ?? []).filter((b) => b.author && (b.link || b.awbw)).map((b) => [b.label, b])).values()]
       .map((b) => el('p', { className: 'muted bot-credit' }, ...botCredit(b))),

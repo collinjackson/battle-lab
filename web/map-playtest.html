@@ -72,6 +72,10 @@
     #players .side-head select[name^=botstyle] { grid-column: 2; }
   }
   form.req .map-facts { font-size: .85rem; margin-top: 6px; }
+  form.req .map-version { border: 0; margin: 8px 0 0; padding: 0; font-size: .85rem; }
+  form.req .map-version legend { padding: 0; font-weight: 600; }
+  form.req .map-version label { display: inline-flex; align-items: center; gap: 6px; margin: 4px 16px 0 0; font-weight: 400; }
+  form.req .map-version input { width: auto; margin: 0; }
   form.req .map-facts.bad { color: var(--bad, #c0392b); font-weight: 600; margin-top: 6px; padding: 8px 12px; line-height: 1.45; border: 1px solid color-mix(in srgb, var(--bad, #c0392b) 45%, transparent); border-radius: 6px; background: color-mix(in srgb, var(--bad, #c0392b) 8%, transparent); }
   form.req .map-facts.bad > div { margin-top: 4px; }
   form.req .co-face { width: 48px; height: 48px; image-rendering: pixelated; border-radius: 6px; background: var(--card2, rgba(127,127,127,.12)); }
@@ -206,6 +210,7 @@
         <fieldset id="fs">
           <label>AWBW map link or number<input name="map" required placeholder="https://awbw.amarriner.com/prevmaps.php?maps_id=12345" autocomplete="off"></label>
           <div id="map-facts" class="map-facts muted" aria-live="polite" hidden></div>
+          <fieldset id="map-version" class="map-version" hidden></fieldset>
           <fieldset class="format">
             <legend>Format</legend>
             <div class="seg">
