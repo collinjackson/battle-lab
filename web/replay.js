@@ -369,8 +369,13 @@ function card(r) {
   const links = [];
   if (r.url) links.push(el('a', { href: r.url, target: '_blank', rel: 'noopener', textContent: 'Recap Short ↗' }));
   if (!arena && r.game) links.push(el('a', { href: r.link ?? `https://awbw.amarriner.com/game.php?games_id=${r.game}`, target: '_blank', rel: 'noopener', textContent: 'Game on AWBW ↗', title: aw && r.title ? r.title : '' }));
-  $('r-links').replaceChildren(...links.flatMap((a, i) => (i ? [' · ', a] : [a])));
+  const put = () => $('r-links').replaceChildren(...links.flatMap((a, i) => (i ? [' · ', a] : [a])));
+  put();
+  if (aw && r.game) lawBook(r.game).then((has) => { if (has) { links.push(el('a', { href: `/laws/${r.game}`, textContent: 'Law book', title: 'The laws the bots in this game vote on' })); put(); } });
 }
+// Whether the game's bots keep a law book (web/laws.html): asked once a game.
+const LAWS = {};
+const lawBook = (g) => (LAWS[g] ??= fetch(`${RELAY}/exhibition-council.json?game=${encodeURIComponent(g)}&brief=1`).then((x) => (x.ok ? x.json() : null)).then((d) => !!d && !d.none, () => false));
 const mapSpan = (name, credit, id) => {
   const s = document.createElement('span'); s.dataset.map = name; s.textContent = name;
   if (id) s.dataset.mapId = id;

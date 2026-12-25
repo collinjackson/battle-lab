@@ -1,0 +1,30 @@
+// node tests/laws.test.mjs: the law book's pure parts (the made-up book of fixtures/council-book.json).
+import assert from 'assert/strict';
+import fs from 'fs';
+import { parsePath, lawsUrl, rulesNow, ruleSays, leverSays, tallySays, byWeight, sides, arrange, lawLine, voteText } from '../web/laws-core.js';
+import { EVENT_TAG } from '../web/featured-core.js';
+const book = JSON.parse(fs.readFileSync(new URL('./fixtures/council-book.json', import.meta.url)));
+assert.deepEqual(parsePath('/laws'), { game: null, doc: null, version: null });
+assert.deepEqual(parsePath('/laws/7/doc/2', '?v=1'), { game: '7', doc: 2, version: 1 });
+assert.deepEqual(parsePath('/laws/7/doc/x', '?v=<b>'), { game: null, doc: null, version: null });
+assert.equal(lawsUrl(7, 2, 1), '/laws/7/doc/2?v=1'); assert.equal(lawsUrl(7), '/laws/7'); assert.equal(lawsUrl(7, 2, null), '/laws/7/doc/2');
+const A = arrange(book);
+assert.deepEqual([A.laws.map((l) => l.id), A.past.map((l) => l.id), A.open.id, A.closed.length], [[4, 3, 2], [1], 8, 7]);
+assert.deepEqual(arrange({}).laws, []);
+const R = rulesNow(book);
+assert.equal(R.length, 4); assert.equal(R[1].was.from, 'simple'); assert.equal(R[0].was, null);
+assert.equal(ruleSays('voters', 'coin_flip'), 'voters: coin flip');   // a rule this page doesn't know
+assert.equal(leverSays(book.laws[0].lever), 'don’t end a move in the center, through day 6');
+assert.equal(leverSays(A.open.lever), 'leave the property at (4, 17) alone');
+assert.equal(leverSays({ do: 'sing_songs' }), 'sing songs'); assert.equal(leverSays(null), '');
+assert.equal(tallySays(A.open), '2 yes, 1 no'); assert.match(tallySays({ status: 'open', yes: null, no: null }), /^Secret/);
+assert.equal(byWeight(A.open), false); assert.equal(byWeight({ votes: [1, 2], yes: 9, no: 3 }), true);
+assert.deepEqual(sides(A.open).no.map((v) => v.name), ['Jugger']); assert.equal(sides({ votes: null }), null);
+assert.deepEqual(lawLine({ open: A.open }), { tag: 'Vote', count: '2–1', title: 'Leave the island City alone' });
+assert.equal(lawLine({ open: { ...A.open, yes: null } }).count, 'secret');
+assert.deepEqual(lawLine({ open: null, law: A.laws[0] }), { tag: 'Law 4', count: '', title: 'Press person_one' });
+assert.equal(lawLine(null), null); assert.equal(lawLine({ open: null, law: null }), null);
+assert.ok(voteText({ kind: 'document', title: 'T', text: 'word\n'.repeat(400) }).length <= 211);
+assert.equal(voteText({ kind: 'rule', title: 'Two thirds', text: '' }), 'Two thirds.');
+assert.deepEqual(['vote', 'group', 'doc', 'other'].map((e) => EVENT_TAG[e]), ['vote', 'group', 'document', undefined]);
+console.log('laws: ok');

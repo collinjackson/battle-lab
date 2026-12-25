@@ -12,6 +12,7 @@
   GET  /exhibition.json  the exhibition game's board ({"none": true} without one): an external
                       game feed (EXHIBITION_FEED), e.g. bot vs bot games played off AWBW
   GET  /exhibition-chat.json  that game's team chat so far ({"game", "lines": [...]})
+  GET  /exhibition-council.json  a free-for-all's law book: its bots' laws, votes, groups and documents (server/council.py)
   GET  /exhibition-reels.json  that game's turn reels' cards so far ({"game", "cards": [...]}, newest last)
   GET  /exhibition-reel.json?turn=N  one turn's reel: its storyboard with the picked moments and captions
   GET  /exhibition-leaderboard.json  the exhibition bots' leaderboard
@@ -124,6 +125,7 @@ import lease  # noqa: E402
 import playtest_bots  # noqa: E402
 import arena_schedule  # noqa: E402
 import idle_playtests  # noqa: E402
+import council  # noqa: E402
 import diplomacy  # noqa: E402
 import featured  # noqa: E402
 
@@ -475,6 +477,7 @@ class Hub:
         self.exhibition_at = 0.0
         self.exhibition_chat = []          # the exhibition game's team chat so far
         self.diplomacy = diplomacy.Log(store)   # free-for-all bots' messages and pacts (server/diplomacy.py)
+        self.council = council.Books(store, log=log)   # their laws, votes, groups and documents (server/council.py)
         self.feature_clients = set()       # the stream page while it shows the featured game (/ws?feature=1)
         self.featured = featured.Featured(storyboard, self.send_feature)   # a live AWBW game for the stream (server/featured.py)
         self.exhibition_reels = {}         # that game's newest turn reels: turn -> (card, reel)
@@ -751,6 +754,13 @@ class Hub:
                 del self.exhibition_reels[t]
             if fresh:
                 await self.send(json.dumps({"type": "exhibition_reel", "card": card}))
+            return True
+        book = council.event(data)
+        if book is not None:
+            if book is False:
+                log("council: a book refused: over the size limit, or not a book")
+                return False
+            await asyncio.get_running_loop().run_in_executor(None, self.council.put, book)
             return True
         dl = exhibition_diplomacy(data)
         if dl:
@@ -1117,7 +1127,8 @@ async def start_leader(app):
 
 async def stop_leader(app):
     await app["leader"].stop()
-    await asyncio.get_running_loop().run_in_executor(None, app["hub"].diplomacy.save)
+    for log_ in (app["hub"].diplomacy, app["hub"].council):
+        await asyncio.get_running_loop().run_in_executor(None, log_.save)
 
 
 RECONNECT = json.dumps({"type": "reconnect", "message": "This server is shutting down; reconnect for the current one."})
@@ -1861,6 +1872,27 @@ async def exhibition_diplomacy_json(r):
     return json_resp(doc, headers={"Access-Control-Allow-Origin": "*"})
 
 
+async def exhibition_council_json(r):
+    """/exhibition-council.json[?game=G][&brief=1][&have=REV]: a game's law book (server/council.py), {"none": true} without
+    one. No game: the featured one's, else the newest. brief: the open vote and the newest law only. have: the rev the page
+    already shows; the same one answers {"same": true}."""
+    books, game, run = r.app["hub"].council, r.query.get("game") or None, asyncio.get_running_loop().run_in_executor
+    if game is not None and not re.fullmatch(r"[0-9]{1,12}", game):
+        raise web.HTTPBadRequest()
+    game = int(game) if game else r.app["hub"].featured.on()
+    d = await run(None, books.doc, game)
+    if d.get("none") and "game" not in r.query:
+        d = await run(None, books.doc, None)
+    if not d.get("none"):
+        if r.query.get("have") == str(d["rev"]):
+            d = {"game": d["game"], "rev": d["rev"], "same": True}
+        elif r.query.get("brief"):
+            d = council.brief(d)
+    resp = json_resp(d)
+    resp.enable_compression()
+    return resp
+
+
 async def exhibition_chat_json(r):
     hub = r.app["hub"]
     return json_resp({"game": hub.exhibition.get("game"), "lines": hub.exhibition_chat})
@@ -2070,6 +2102,7 @@ def make_app(store=None, background=True):
     app.router.add_get("/exhibition.json", exhibition_json)
     app.router.add_get("/exhibition-chat.json", exhibition_chat_json)
     app.router.add_get("/exhibition-diplomacy.json", exhibition_diplomacy_json)
+    app.router.add_get("/exhibition-council.json", exhibition_council_json)
     app.router.add_get("/exhibition-game.json", exhibition_game_json)
     app.router.add_get("/exhibition-leaderboard.json", exhibition_lb_json)
     app.router.add_get("/exhibition-reels.json", exhibition_reels_json)
@@ -2255,6 +2288,10 @@ def make_app(store=None, background=True):
     app.router.add_get("/plan-button.js", page_file("plan-button.js"))
     app.router.add_get("/replay.html", page_file("replay.html"))
     app.router.add_get("/arena", page_file("exhibition.html"))
+    for path in ("/laws", r"/laws/{game:\d+}", r"/laws/{game:\d+}/doc/{doc:\d+}"):   # the law book, and each document's own address
+        app.router.add_get(path, page_file("laws.html"))
+    for name in ("laws.js", "laws-core.js"):
+        app.router.add_get(f"/{name}", page_file(name))
     app.router.add_get("/featured-stream", page_file("featured-stream.html"))
     for name in ("featured-stream.js", "featured-core.js", "seat-card.js", "stream-layout.js"):
         app.router.add_get(f"/{name}", page_file(name))

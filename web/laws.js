@@ -1,0 +1,138 @@
+// The law book of a free-for-all's bots (/laws, /laws/GAME), and each document on its own page (/laws/GAME/doc/ID).
+// Bots wrote all of the text: it goes in as text nodes only, never as HTML, and addresses in it are not links.
+import { parsePath, lawsUrl, rulesNow, ruleSays, FOLLOWED, leverSays, tallySays, byWeight, sides, KINDS, arrange } from './laws-core.js';
+
+const RELAY = (window.BATTLE_LAB_RELAY || '').replace(/\/$/, '');
+const AT = parsePath(location.pathname, location.search);
+const main = document.getElementById('book');
+const S = { book: null, out: new Set(), title: '' };
+
+// el('p.muted', ...children): strings become text nodes.
+function el(what, ...kids) {
+  const [tag, ...cls] = what.split('.'), e = document.createElement(tag);
+  if (cls.length) e.className = cls.join(' ');
+  e.append(...kids.flat().filter((k) => k != null && k !== '' && k !== false && k !== 0));
+  return e;
+}
+const link = (href, text) => { const a = el('a', text); a.href = href; return a; };
+const day = (d) => (d == null ? '' : `day ${d}`);
+const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
+const who = (s) => {
+  if (!s) return el('span', 'unknown');
+  return el('span', el('b', s.name), S.out.has(String(s.pid)) ? ' (eliminated)' : '');
+};
+const names = (list) => list.flatMap((s, i) => (i ? [', ', who(s)] : [who(s)]));
+const facts = (...rows) => el('dl.facts', rows.filter(Boolean).flatMap(([k, ...v]) => [el('dt', k), el('dd', ...v)]));
+
+const count = (p) => tallySays(p) + (byWeight(p) ? ', counted by properties held' : '') + (!p.votes && p.yes != null ? ' (secret ballot)' : '');
+// Who voted what; the count too when the names don't already say it.
+function ballots(p) {
+  const s = sides(p), plain = s && s.yes.length === p.yes && s.no.length === p.no;
+  return [!plain && ['Vote', count(p) || 'not known'], s?.yes.length && [plain ? `Yes (${p.yes})` : 'Yes', ...names(s.yes)], s?.no.length && [plain ? `No (${p.no})` : 'No', ...names(s.no)]];
+}
+function effect(x, past, before = '') {
+  const f = FOLLOWED[x.followed];
+  if (!f) return null;
+  const does = leverSays(x.lever);
+  return el('p.eff', before, el(`span.badge.${f[0]}`, past && f[0] !== 'talk' ? f[1].replace(/^Bots (\w+?)( |$)/, (_, v) => `Bots ${v}ed `) : f[1]), past ? '' : f[2], does ? ` In their moves: ${does}.` : '');
+}
+
+function lawCard(l, p) {
+  const breaks = (l.breaks ?? []).map((b) => el('li', who(b.seat), b.day == null ? '' : `, ${day(b.day)}: `, b.betrayal ? el('span.betrayal', 'betrayal') : 'by accident'));
+  const c = el('article.card', el('h4', `Law ${l.id}: ${l.title}`), el('p.says', l.text), effect(l, l.status !== 'in_force'),
+    facts(['Proposed by', who(l.by), l.day == null ? '' : `, in force from day ${l.day}`], ...(p ? ballots(p) : []),
+      l.status !== 'in_force' && [l.status === 'repealed' ? 'Repealed' : l.status === 'expired' ? 'Ran out' : 'Ended', day(l.ended_day) || 'yes'],
+      l.followed === 'checked' && ['Broken by', breaks.length ? el('ul.breaks', breaks) : 'nobody']));
+  c.id = `law-${l.id}`;
+  return c;
+}
+function openCard(p, book) {
+  const what = p.kind === 'repeal' ? (book.laws ?? []).find((l) => l.id === p.repeals)?.text : p.rule ? ruleSays(p.rule.name, p.rule.value) : '';
+  return el('article.card.open', el('h4', p.kind === 'law' || p.kind === 'document' ? `${KINDS[p.kind]}: ${p.title}` : p.title), p.text && el('p.says', p.text),
+    what && el('p', p.kind === 'repeal' ? `The law says: ${what}` : `New rule: ${what}`), p.kind === 'law' && effect(p, false, 'If it passes: '),
+    facts(['Proposed by', who(p.by), p.day == null ? '' : `, day ${p.day}`], ...ballots(p)));
+}
+const ownerOf = (d) => (d.owner?.kind === 'council' ? ['the council'] : d.owner?.group ? [d.owner.group.name] : d.owner?.seat ? [who(d.owner.seat)] : ['unknown']);
+
+function draw() {
+  const book = S.book, A = arrange(book), docs = book.documents ?? [], groups = [...(book.groups ?? [])].reverse(), nodes = [];
+  document.title = 'Law book · Battle Lab';
+  const n = (id, text) => link(`#${id}`, text), h = (id, text) => { const e = el('h3', text); e.id = id; return e; };
+  const watch = link(`/spectate?awbw=${encodeURIComponent(book.game)}`, 'Watch the game');
+  nodes.push(el('h2', 'Law book'), el('p.muted', [S.title, book.day != null && `Day ${book.day}`].filter(Boolean).join(' · '), S.title || book.day != null ? ' · ' : '', watch),
+    el('p', 'The bots in this game propose these laws and vote on them. Some change how the bots move; others are only words.'),
+    book.models?.length ? el('p', `The bots think with: ${book.models.join(', ')}.`) : '',
+    el('nav.jump', n('laws', `Laws (${A.laws.length})`), n('voting', 'How voting works'), A.open && n('vote', 'Open vote'), groups.length && n('groups', `Groups (${groups.length})`),
+      docs.length && n('documents', `Documents (${docs.length})`), A.past.length && n('past', `Past laws (${A.past.length})`), A.closed.length && n('votes', `All votes (${A.closed.length})`)));
+  nodes.push(h('laws', 'Laws now'), ...(A.laws.length ? A.laws.map((l) => lawCard(l, A.proposal.get(l.proposal))) : [el('p.muted', 'No law is in force.')]));
+  nodes.push(h('voting', 'How voting works'), el('ul.plain', rulesNow(book).map((r) => el('li', r.says,
+    r.was && el('p.muted', `Changed${r.was.day == null ? '' : ` on day ${r.was.day}`}. Before: ${ruleSays(r.name, r.was.from)}`)))));
+  nodes.push(h('vote', 'Open vote'), A.open ? openCard(A.open, book) : el('p.muted', 'No vote is open.'));
+  if (groups.length) nodes.push(h('groups', 'Groups'), ...groups.map((g) => el('article.card', el('h4', g.name), g.purpose && el('p.says', g.purpose),
+    facts(['Members', ...(g.members.length ? names(g.members) : ['none left'])], g.left.length && ['Left', ...names(g.left)], ['Founded by', who(g.by), g.day == null ? '' : `, day ${g.day}`]))));
+  if (docs.length) nodes.push(h('documents', 'Documents'), el('ul.plain', [...docs].sort((a, b) => (b.versions.at(-1).day ?? 0) - (a.versions.at(-1).day ?? 0)).map((d) => {
+    const v = d.versions.at(-1);
+    return el('li', el('h4', link(lawsUrl(book.game, d.id), d.title)), el('p.muted', 'By ', ...ownerOf(d), v.day == null ? '' : ` · last changed on day ${v.day}`, v.n > 1 ? ` · version ${v.n}` : ''));
+  })));
+  if (A.past.length) nodes.push(h('past', 'Past laws'), ...A.past.map((l) => fold(`past-${l.id}`, `Law ${l.id}: ${l.title} (${l.status === 'repealed' ? 'repealed' : l.status === 'expired' ? 'ran out' : 'ended'}${l.ended_day == null ? '' : ` on day ${l.ended_day}`})`, () => lawCard(l, A.proposal.get(l.proposal)))));
+  if (A.closed.length) nodes.push(h('votes', 'All votes'), fold('votes', plural(A.closed.length, 'closed vote'), () => el('ul.plain', A.closed.map((p) => el('li',
+    el('b', p.kind === 'law' || p.kind === 'document' ? `${KINDS[p.kind]}: ${p.title}` : p.title), el('p.muted', `${p.status === 'passed' ? 'Passed' : p.status === 'failed' ? 'Failed' : 'Closed'}${p.closed_day == null ? '' : ` on day ${p.closed_day}`}: ${count(p)}. Proposed by `, who(p.by)),
+    p.text && el('p.says', p.text), facts(...ballots(p).filter((r) => r && r[0] !== 'Vote')))))));
+  main.replaceChildren(...nodes);
+}
+// A closed section that stays open when the page redraws.
+const OPEN = new Set();
+function fold(id, title, body) {
+  const d = el('details', el('summary', title), body());
+  d.open = OPEN.has(id);
+  d.addEventListener('toggle', () => (d.open ? OPEN.add(id) : OPEN.delete(id)));
+  return d;
+}
+
+function drawDoc() {
+  const book = S.book, d = (book.documents ?? []).find((x) => x.id === AT.doc), back = el('p', link(`${lawsUrl(book.game)}#documents`, '← Law book'));
+  if (!d) { main.replaceChildren(back, el('h2', 'No such document')); return; }
+  const last = d.versions.at(-1), v = AT.version == null ? last : d.versions.find((x) => x.n === AT.version);
+  document.title = `${d.title} · Battle Lab`;
+  const older = el('ul.plain', [...d.versions].reverse().map((x) => el('li', x === v ? el('b', `Version ${x.n}`) : link(lawsUrl(book.game, d.id, x === last ? null : x.n), `Version ${x.n}`), ' by ', who(x.by), x.day == null ? '' : `, day ${x.day}`)));
+  const share = el('button.share', 'Copy link');
+  share.onclick = async () => { try { await navigator.clipboard.writeText(location.origin + lawsUrl(book.game, d.id, AT.version)); share.textContent = 'Copied'; } catch { share.textContent = 'Copy the address above'; } setTimeout(() => { share.textContent = 'Copy link'; }, 2000); };
+  main.replaceChildren(back, el('h2', d.title), el('p.muted', 'Owner: ', ...ownerOf(d), ...(v ? [` · version ${v.n} by `, who(v.by), v.day == null ? '' : `, day ${v.day}`] : [])),
+    v && v !== last ? el('p', 'An older version. ', link(lawsUrl(book.game, d.id), 'Read the newest')) : '',
+    v ? el('div.doctext', v.text) : el('p', 'That version isn’t kept any more. ', link(lawsUrl(book.game, d.id), 'Read the newest')), share,
+    ...(d.versions.length > 1 || !v ? [el('h3', 'Versions'), d.versions[0].n > 1 ? el('p.muted', `The last ${d.versions.length} are kept.`) : '', older] : []));
+}
+const render = () => (AT.doc != null ? drawDoc() : draw());
+
+async function load() {
+  let d;
+  try {
+    const q = new URLSearchParams();
+    if (AT.game) q.set('game', AT.game);
+    if (S.book) { q.set('game', S.book.game); q.set('have', S.book.rev); }
+    const r = await fetch(`${RELAY}/exhibition-council.json?${q}`, { cache: 'no-store' });
+    if (!r.ok) throw new Error(r.status);
+    d = await r.json();
+  } catch { if (!S.book) main.replaceChildren(el('h2', 'Law book'), el('p', 'Couldn’t load it. Trying again in a few seconds.')); return; }
+  if (d.same) return;
+  if (d.none) { if (!S.book) main.replaceChildren(el('h2', 'Law book'), el('p', 'No laws yet.')); return; }
+  const first = !S.book;
+  S.book = d;
+  render();
+  if (first && location.hash) document.getElementById(decodeURIComponent(location.hash.slice(1)))?.scrollIntoView();
+}
+// The featured game's name, and which bots are out.
+async function seats() {
+  try {
+    const d = await (await fetch(`${RELAY}/featured.json`, { cache: 'no-store' })).json();
+    if (!S.book || String(d.game) !== String(S.book.game)) return;
+    const out = new Set((d.start?.players ?? []).filter((p) => p.eliminated).map((p) => String(p.id))), title = d.exhibition?.awbw?.title ?? '';
+    if (title === S.title && [...out].join() === [...S.out].join()) return;
+    S.out = out; S.title = title;
+    render();
+  } catch {}
+}
+load().then(seats);
+setInterval(() => { if (!document.hidden) load(); }, 15000);
+setInterval(() => { if (!document.hidden) seats(); }, 120000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });

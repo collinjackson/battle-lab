@@ -6,7 +6,8 @@ import { arenaUrl } from './stream-rotation.js';
 import { portrait } from './co-portrait.js';
 import { portraitCache, kGold, esc, meterHtml } from './seat-card.js';
 import { streamMapLine } from './map-credit.js';
-import { enqueue, stale, keyOf, waited, seats, tally, pactGrid, replayable, shares, waiting, readMs } from './featured-core.js';
+import { lawLine, tallySays, voteText } from './laws-core.js';
+import { EVENT_TAG, enqueue, stale, keyOf, waited, seats, tally, pactGrid, replayable, shares, waiting, readMs } from './featured-core.js';
 
 const RELAY = (window.BATTLE_LAB_RELAY || '').replace(/\/$/, '');
 const $ = (id) => document.getElementById(id);
@@ -16,7 +17,7 @@ const AGAIN_MS = (Number(Q.get('again')) || 300) * 1000;    // and again this lo
 const ARMY = { os: '#e8582c', bm: '#3a73e0', ge: '#38a84a', yc: '#d9b21c', bh: '#7a5aa6', rf: '#c02f32', gs: '#7f8996', bd: '#a5794a',
   ab: '#f09a3a', js: '#5fbf7a', ci: '#3f93c6', pc: '#e06fb2', tg: '#33b9ad', pl: '#8d52d6', ar: '#9cc93a', wn: '#e4e6ee', aa: '#4b9be6',
   ne: '#4a4a5c', sc: '#aab3bd', uw: '#7d5c3c' };   // lab.js's
-const F = { live: null, shown: null, queue: [], replay: null, done: false, moved: Date.now(), replayed: 0, chat: [], pacts: null, seq: 0, off: 0, left: false, heard: Date.now() };
+const F = { live: null, shown: null, queue: [], replay: null, done: false, moved: Date.now(), replayed: 0, chat: [], pacts: null, seq: 0, council: null, off: 0, left: false, heard: Date.now() };
 const army = (doc, pid) => ARMY[doc?.countries?.[pid]] ?? 'var(--muted)';
 const DATA = { stars: {}, cost: {}, pays: () => true };   // libaw's tables: a CO's stars, unit prices, which properties pay
 Promise.all(['cos', 'units', 'terrain'].map((f) => fetch(`/libaw/data/${f}.json`).then((r) => r.json()))).then(([cos, units, terrain]) => {
@@ -31,7 +32,7 @@ const pic = portraitCache(portrait, () => draw());
 const B = { frame: null, pos: 0, raf: 0, blob: null, loading: 0 };
 function take(doc) {
   if (!doc || doc.none) return;
-  if (F.live && String(F.live.game) !== String(doc.game)) { F.live = F.shown = null; F.queue = []; F.replay = null; F.chat = []; F.pacts = null; F.seq = 0; loadChat(); }
+  if (F.live && String(F.live.game) !== String(doc.game)) { F.live = F.shown = null; F.queue = []; F.replay = null; F.chat = []; F.pacts = null; F.seq = 0; F.council = null; loadChat(); loadCouncil(); }
   if (stale(F.live, doc)) return;
   const grew = !F.live || keyOf(F.live) !== keyOf(doc) || (doc.steps?.length ?? 0) !== (F.live.steps?.length ?? 0) || (!!doc.over && !F.live.over);
   F.live = doc;
@@ -154,11 +155,16 @@ function draw() {
     now.innerHTML = `<b>${esc(doc.names?.[doc.player])}</b>`;
   } else {
     now.style.setProperty('--c', army(live, on));
-    now.innerHTML = `<b>${esc(live.names?.[on])}</b><span>to move</span><span>${wait ? waited(since(wait)) : ''}</span>`;
+    now.innerHTML = `<b>${esc(live.names?.[on])}</b><span>to move</span>${lawHtml()}<span>${wait ? waited(since(wait)) : ''}</span>`;
   }
   const res = $('result'), over = live.over && F.done && F.shown && keyOf(F.shown) === keyOf(live);
   res.hidden = !over;
   if (over) { const w = (live.over.winners ?? []).map((p) => live.names?.[p]).filter(Boolean); res.textContent = w.length ? `${w.join(' + ')} win${w.length > 1 ? '' : 's'}` : 'Game over'; }
+}
+// The open vote, or the newest law, in the room between who's to move and for how long.
+function lawHtml() {
+  const l = lawLine(F.council);
+  return l ? `<div class="law"><b>${esc(l.tag)}</b>${l.count ? `<i>${esc(l.count)}</i>` : ''}<em>${esc(l.title)}</em></div>` : '';
 }
 // How long the player to move has had: AWBW's time for the turn's start when the feed has it, else when this page saw it.
 function since(wait) {
@@ -176,8 +182,10 @@ function sayNext() {
   if (now < SAY.until) return;
   let e = SAY.wait.shift();
   if (!e) {
-    const last = F.chat.filter((x) => x.event === 'message').slice(-4);
-    if (!last.length || (last.length === 1 && SAY.shown === last[0])) return;
+    const last = F.chat.filter((x) => x.event === 'message').slice(-4), v = F.council?.open;
+    if (v) last.unshift({ event: 'open', pid: v.by?.pid, name: v.by?.name, day: v.day,   // the open vote's text, once a round
+      text: voteText(v), tail: v.yes == null ? 'secret ballot' : tallySays(v) });
+    if (!last.length || (last.length === 1 && SAY.shown?.event === last[0].event && SAY.shown.text === last[0].text && SAY.shown.tail === last[0].tail)) return;
     e = last[SAY.again++ % last.length];
     SAY.until = now + readMs(e.text) + 4000;
   } else { SAY.again = 0; SAY.until = now + readMs(e.text); }
@@ -187,7 +195,8 @@ function sayNext() {
   setTimeout(() => {
     const to = e.event !== 'message' ? '' : ` to <b>${e.to && e.to !== 'all' ? esc(e.to.join(', ')) : 'everyone'}</b>`;
     box.style.setProperty('--c', army(F.live, e.pid));
-    box.innerHTML = `<div class="who"><b>${esc(e.name)}</b>${to} · day ${esc(e.day)}${e.event === 'pacts' ? ' · pact' : e.event === 'betrayal' ? ' · broken pact' : ''}</div>` +
+    const tag = EVENT_TAG[e.event];
+    box.innerHTML = `<div class="who"><b>${esc(e.name || 'The council')}</b>${to}${e.day == null ? '' : ` · day ${esc(e.day)}`}${tag ? ` · ${tag}` : ''}${e.tail ? ` · ${esc(e.tail)}` : ''}</div>` +
       `<div class="txt${e.event === 'pacts' ? ' p' : e.event === 'betrayal' ? ' x' : ''}">${esc(e.text)}</div>`;
     const t = box.lastChild;
     for (let px = 16; px > 11 && t.scrollHeight > t.clientHeight; px -= 0.5) t.style.fontSize = `${px}px`;   // a long one: smaller, never cut
@@ -204,6 +213,18 @@ function loadChat() {
     if (!news.length) return;
     SAY.wait = F.seq ? waiting(SAY.wait, news) : [];   // the page just opened: the last few, not the whole log
     F.pacts = tally(F.pacts, news); F.chat = [...F.chat, ...news].slice(-600); F.seq = news[news.length - 1].seq;
+    draw();
+  }).catch(() => {});
+}
+
+// The bots' council: the open vote and the newest law, and the whole book's address. A relay without it answers 404.
+function loadCouncil() {
+  const g = F.live?.game;
+  if (!g) return;
+  fetch(`${RELAY}/exhibition-council.json?game=${encodeURIComponent(g)}&brief=1${F.council ? `&have=${F.council.rev}` : ''}`, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((d) => {
+    if (!d || d.same || String(d.game) !== String(F.live?.game)) return;
+    F.council = d;
+    $('site').textContent = 'battlelab.tv/laws';
     draw();
   }).catch(() => {});
 }
@@ -234,6 +255,7 @@ async function check() {
 connect(); check();
 setInterval(check, 20000);
 setInterval(loadChat, 10000); setTimeout(loadChat, 1500);
+setInterval(loadCouncil, 10000); setTimeout(loadCouncil, 1500);
 setInterval(() => {
   draw(); maybeReplay();
   if (B.loading && Date.now() - B.loading > 60000) { console.warn('battle-lab: the board never loaded: reloading'); location.reload(); }
@@ -242,7 +264,7 @@ setInterval(() => {
 let version = null;
 setInterval(async () => {
   try {
-    const now = (await Promise.all(['/featured-stream', '/featured-stream.js', '/featured-core.js', '/seat-card.js'].map((u) => fetch(u, { cache: 'no-store' }).then((r) => (r.ok ? r.text() : Promise.reject()))))).join('');
+    const now = (await Promise.all(['/featured-stream', '/featured-stream.js', '/featured-core.js', '/laws-core.js', '/seat-card.js'].map((u) => fetch(u, { cache: 'no-store' }).then((r) => (r.ok ? r.text() : Promise.reject()))))).join('');
     if (version != null && now !== version && F.done && !F.queue.length) { console.info('battle-lab: a new version of the page: reloading'); location.reload(); return; }
     version ??= now;
   } catch {}

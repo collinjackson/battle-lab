@@ -26,6 +26,7 @@ cp $HERE/web/predict.html $HERE/web/predict.js $OUT/   # /predict (unlisted, noi
 mkdir -p $OUT/maps && cp $HERE/web/map-playtest.html $OUT/maps/playtest.html && cp $HERE/web/map-playtest.js $HERE/web/playtest-format.js $OUT/   # /maps/playtest (unlisted, noindex): bots playtest an AWBW map
 cp $HERE/web/playtest.html $OUT/campaign/playtest.html   # /campaign/playtest (unlisted, noindex): every mission, for playtesting
 cp $HERE/web/tournament.html $HERE/web/tournament.js $OUT/   # /t/SLUG (unlisted, noindex): a tournament's page (server/tournament.py)
+cp $HERE/web/laws.html $HERE/web/laws.js $HERE/web/laws-core.js $OUT/   # /laws[/GAME[/doc/ID]] (noindex): the law book of a free-for-all's bots (server/council.py)
 cp $HERE/web/stats.html $HERE/web/stats.js $HERE/web/stats.json $HERE/web/co-portrait.js $OUT/   # /stats (unlisted, noindex): replay archive statistics, aggregates only
 mkdir -p $OUT/stats/data && cp $HERE/web/stats/data/*.csv $HERE/web/stats/data/index.html $OUT/stats/data/   # /stats/data/<chart>.csv: each chart's numbers (stable URLs for spreadsheets)
 cp $HERE/web/replay.html $OUT/spectate.html    # /spectate: the replay page with its Load AWBW game box (/custom redirects here)
@@ -50,7 +51,7 @@ for pair in ${=HB}; do
 done
 # Map playtests' API and Twitch sign-in go to the relay on this site's own address, so the session
 # cookie is battlelab.tv's (server/twitch_session.py; the Twitch app's callback is https://battlelab.tv/auth/twitch/callback).
-OWN_REWRITES="{ \"source\": \"/t/:slug\", \"destination\": \"/tournament\" }, { \"source\": \"/playtest/api/:path*\", \"destination\": \"$RELAY/playtest/api/:path*\" }, { \"source\": \"/predict/api/:path*\", \"destination\": \"$RELAY/predict/api/:path*\" }, { \"source\": \"/auth/twitch/:path*\", \"destination\": \"$RELAY/auth/twitch/:path*\" }, { \"source\": \"/auth/logout\", \"destination\": \"$RELAY/auth/logout\" }"
+OWN_REWRITES="{ \"source\": \"/t/:slug\", \"destination\": \"/tournament\" }, { \"source\": \"/laws/:path*\", \"destination\": \"/laws\" }, { \"source\": \"/playtest/api/:path*\", \"destination\": \"$RELAY/playtest/api/:path*\" }, { \"source\": \"/predict/api/:path*\", \"destination\": \"$RELAY/predict/api/:path*\" }, { \"source\": \"/auth/twitch/:path*\", \"destination\": \"$RELAY/auth/twitch/:path*\" }, { \"source\": \"/auth/logout\", \"destination\": \"$RELAY/auth/logout\" }"
 [[ -n $REWRITES ]] || echo "web.sh: no hosted bots (HOSTED_BOTS or deploy/hosted-bots.env): /bots/* won't be served" >&2
 cat > $OUT/vercel.json <<JSON
 { "cleanUrls": true,
@@ -61,7 +62,8 @@ cat > $OUT/vercel.json <<JSON
     { "source": "/custom", "destination": "/spectate", "permanent": true }],
   "headers": [
   { "source": "/(index.html|arena|arena.html|battleground|battleground.html|exhibition|exhibition.html|lab.js|lab.css|theme-classic.css|exhibition.js|arena-market.js|recaps.js|map-credit.js|recap-text.js|registry.js|replay|replay.html|spectate|spectate.html|replay.js|campaign|campaign.html|campaign.js|practice-frame.js|board.js|campaign/leaderboard|campaign/leaderboard.html|campaign/playtest|campaign/playtest.html|plan|plan.html|plan.js|plan-core.js|plan-button.js|controls.js|boardbar.js|arena-game.js|season.js|sound.js|tab-memory.js|visit.js|nav.js|site-foot.js|page-sound.js|stats/traffic|stats/traffic.html|commentary.js|battleground.js|bg-stream.js|stream-rotation.js|stream-layout.js|seat-card.js|config.js)?", "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }] }
-  ,{ "source": "/(maps/playtest|maps/playtest.html|map-playtest.js|playtest-format.js|editor|editor.html|editor.js|map-core.js|map-image.js|map-check.js|map-png.js|stats|stats.html|stats.js|stats.json|co-portrait.js|predict|predict.html|predict.js|tournament|tournament.html|tournament.js|featured-stream|featured-stream.html|featured-stream.js|featured-core.js)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }] }
+  ,{ "source": "/(maps/playtest|maps/playtest.html|map-playtest.js|playtest-format.js|editor|editor.html|editor.js|map-core.js|map-image.js|map-check.js|map-png.js|stats|stats.html|stats.js|stats.json|co-portrait.js|predict|predict.html|predict.js|tournament|tournament.html|tournament.js|featured-stream|featured-stream.html|featured-stream.js|featured-core.js|laws|laws.html|laws.js|laws-core.js)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }] }
+ ,{ "source": "/laws/:path*", "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }, { "key": "X-Robots-Tag", "value": "noindex, nofollow" }] }
  ,{ "source": "/t/:slug", "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }, { "key": "X-Robots-Tag", "value": "noindex, nofollow" }] }
 ] }
 JSON

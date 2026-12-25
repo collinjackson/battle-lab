@@ -84,4 +84,6 @@ export function waiting(list, news) {
   while (out.length > WAIT_MAX) { const i = out.findIndex((e) => e.event === 'pacts'); out.splice(Math.max(i, 0), 1); }
   return out;
 }
+// What an entry is, after its day. An event this page doesn't know shows its text alone.
+export const EVENT_TAG = { pacts: 'pact', betrayal: 'broken pact', vote: 'vote', group: 'group', doc: 'document', open: 'open vote' };
 export const readMs = (text) => Math.min(20000, 4000 + 65 * String(text ?? '').length);   // about 15 characters a second, and time to look
