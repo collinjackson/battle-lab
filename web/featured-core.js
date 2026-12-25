@@ -86,4 +86,7 @@ export function waiting(list, news) {
 }
 // What an entry is, after its day. An event this page doesn't know shows its text alone.
 export const EVENT_TAG = { pacts: 'pact', betrayal: 'broken pact', vote: 'vote', group: 'group', doc: 'document', open: 'open vote' };
+// A message said in a debate on a motion (its "tag"). One this page doesn't know shows none.
+const FLOOR_TAG = { motion: 'motion', second: 'seconds it', for: 'for', against: 'against', change: 'offers a change', taken: 'accepts the change', kept: 'turns the change down', call: 'calls the vote', result: 'result' };
+export const tagOf = (e) => (Object.hasOwn(FLOOR_TAG, e.tag ?? '') ? FLOOR_TAG[e.tag] : EVENT_TAG[e.event]);
 export const readMs = (text) => Math.min(20000, 4000 + 65 * String(text ?? '').length);   // about 15 characters a second, and time to look

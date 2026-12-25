@@ -7,7 +7,7 @@ import { portrait } from './co-portrait.js';
 import { portraitCache, kGold, esc, meterHtml } from './seat-card.js';
 import { streamMapLine } from './map-credit.js';
 import { lawLine, tallySays, weightSays, voteText, floorSays } from './laws-core.js';
-import { EVENT_TAG, enqueue, stale, keyOf, waited, seats, tally, pactGrid, replayable, shares, waiting, readMs } from './featured-core.js';
+import { tagOf, enqueue, stale, keyOf, waited, seats, tally, pactGrid, replayable, shares, waiting, readMs } from './featured-core.js';
 
 const RELAY = (window.BATTLE_LAB_RELAY || '').replace(/\/$/, '');
 const $ = (id) => document.getElementById(id);
@@ -195,7 +195,7 @@ function sayNext() {
   setTimeout(() => {
     const to = e.event !== 'message' ? '' : ` to <b>${e.to && e.to !== 'all' ? esc(e.to.join(', ')) : 'everyone'}</b>`;
     box.style.setProperty('--c', army(F.live, e.pid));
-    const tag = e.tag || EVENT_TAG[e.event];
+    const tag = tagOf(e);
     box.innerHTML = `<div class="who"><b>${esc(e.name || 'The council')}</b>${to}${e.day == null ? '' : ` · day ${esc(e.day)}`}${tag ? ` · ${tag}` : ''}${e.tail ? ` · ${esc(e.tail)}` : ''}</div>` +
       `<div class="txt${e.event === 'pacts' ? ' p' : e.event === 'betrayal' ? ' x' : ''}">${esc(e.text)}</div>`;
     const t = box.lastChild;

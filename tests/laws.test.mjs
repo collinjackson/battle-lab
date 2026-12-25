@@ -2,7 +2,7 @@
 import assert from 'assert/strict';
 import fs from 'fs';
 import { parsePath, lawsUrl, rulesNow, ruleSays, leverSays, tallySays, byWeight, shares, weightSays, weightOf, sides, arrange, lawLine, voteText, history, unfolded, changeSays, changes, abstained, floorSays, unseconded, talk, offered } from '../web/laws-core.js';
-import { EVENT_TAG } from '../web/featured-core.js';
+import { EVENT_TAG, tagOf } from '../web/featured-core.js';
 const book = JSON.parse(fs.readFileSync(new URL('./fixtures/council-book.json', import.meta.url)));
 assert.deepEqual(parsePath('/laws'), { game: null, doc: null, version: null });
 assert.deepEqual(parsePath('/laws/7/doc/2', '?v=1'), { game: '7', doc: 2, version: 1 });
@@ -34,6 +34,7 @@ assert.equal(lawLine(null), null); assert.equal(lawLine({ open: null, law: null 
 assert.ok(voteText({ kind: 'document', title: 'T', text: 'word\n'.repeat(400) }).length <= 211);
 assert.equal(voteText({ kind: 'rule', title: 'Two thirds', text: '' }), 'Two thirds.');
 assert.deepEqual(['vote', 'group', 'doc', 'other'].map((e) => EVENT_TAG[e]), ['vote', 'group', 'document', undefined]);
+assert.deepEqual([{ event: 'message', tag: 'taken' }, { event: 'message', tag: 'toString' }, { event: 'message' }, { event: 'vote' }, { event: 'open', tag: 'motion' }].map(tagOf), ['accepts the change', undefined, undefined, 'vote', 'motion']);
 // History: what has a day, once each, the newest first; votes in the order they closed.
 const what = (days) => days.map((d) => [d.day, d.ordered.map((e) => `${e.what} ${e.p.id}`), d.other.map((e) => e.what).sort()]);
 assert.deepEqual(what(history(book)), [[8, ['rule 7'], ['wrote']], [7, ['law 6'], ['ran_out', 'wrote']], [6, ['rule 5'], ['betrayal', 'wrote', 'wrote']],
