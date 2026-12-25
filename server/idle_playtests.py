@@ -80,8 +80,9 @@ def house_spec(name):
     h = HOUSE.get(name)
     if not h:
         return None
-    if h["house"] == P.FLAKBOT and "variant" not in h:
-        return {"house": P.FLAKBOT, "variant": P.FLAKBOT_VARIANT}
+    if h["house"] == P.FLAKBOT:   # "learned" is FlakBot 13's variant, the others FlakBot 53's
+        v = h.get("variant") or P.FLAKBOT_VARIANT
+        return {"house": P.FLAKBOT, "variant": v, "name": next((f["name"] for f in P.FLAKBOTS.values() if f["variant"] == v), P.FLAKBOT_LABEL)}
     return dict(h)
 
 
