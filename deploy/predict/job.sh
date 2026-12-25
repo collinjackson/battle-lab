@@ -34,7 +34,7 @@ rm -rf $CTX
 SA=predict-score@$P.iam.gserviceaccount.com
 gcloud iam service-accounts describe $SA --project $P >/dev/null 2>&1 ||
   gcloud iam service-accounts create predict-score --project $P --display-name "predict leaderboard scoring" >/dev/null
-gcloud storage buckets add-iam-policy-binding gs://$BUCKET --member serviceAccount:$SA --role roles/storage.objectAdmin >/dev/null
+gcloud storage buckets add-iam-policy-binding gs://$BUCKET --member serviceAccount:$SA --role roles/storage.objectAdmin --condition=None >/dev/null
 gcloud storage buckets add-iam-policy-binding ${REPLAYS%%/replays*}  --member serviceAccount:$SA --role roles/storage.objectViewer >/dev/null
 gcloud secrets add-iam-policy-binding battle-lab-exhibition-token --project $P --member serviceAccount:$SA --role roles/secretmanager.secretAccessor >/dev/null
 RELAY=$(gcloud run services describe battle-lab --project $P --region $R --format 'value(status.url)')
