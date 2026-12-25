@@ -75,7 +75,8 @@ wait      # and the lookups
 has_secret() { grep -qx -- "$1" $CTX/secrets.txt }
 service_url() { awk -v s="$1" '$1 == s { print $2 }' $CTX/services.txt }
 
-bg gcloud storage buckets add-iam-policy-binding gs://$BUCKET --member serviceAccount:$SA --role roles/storage.objectAdmin
+# --condition=None: the bucket's policy has a conditional binding (another account's), and without it gcloud refuses.
+bg gcloud storage buckets add-iam-policy-binding gs://$BUCKET --member serviceAccount:$SA --role roles/storage.objectAdmin --condition=None
 # The exhibition's push token (POST /exhibition/ingest), if its secret exists. The runner's copy
 # lives on its own host, root-only; it is never in a repo.
 TOKEN_SECRET=battle-lab-exhibition-token SECRETS=()
