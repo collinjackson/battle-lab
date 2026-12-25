@@ -1,0 +1,20 @@
+// node tests/featured-stream.test.mjs: the featured game's page (made-up players).
+import assert from 'assert/strict';
+import { enqueue, stale, waited, seats, alliances, replayable } from '../web/featured-core.js';
+import { featuredUrl } from '../web/stream-rotation.js';
+const d = (turn, n = 0, x = {}) => ({ game: 7, turn, steps: Array(n).fill({}), live: true, ...x });
+let q = [];
+for (const x of [d(1), d(2), d(2, 3), d(3)]) q = enqueue(q, x);
+assert.deepEqual(q.map((x) => [x.turn, x.steps.length]), [[1, 0], [2, 3], [3, 0]]);
+assert.deepEqual(enqueue(q, d(4)).map((x) => x.turn), [2, 3, 4]);
+assert.equal(stale(d(3, 5), d(2, 9)), true);
+assert.equal(stale(d(3, 5), d(3, 4)), true);
+assert.equal(stale(d(3, 5), d(3, 5, { over: {}, live: false })), false);
+assert.equal(stale(null, d(1)), false);
+assert.equal(waited(30e3), 'less than a minute'); assert.equal(waited(125 * 60e3), '2 h 5 min');
+const s = seats({ names: { 1: 'alpha', 2: 'Nell' }, countries: { 1: 'os', 2: 'bm' }, start: { players: [{ id: 2, order: 2, co: 'Nell', team: '2', funds: 5 }, { id: 1, order: 1, co: 'Max', team: 'A' }, { id: 3, order: 3, team: 'A' }], units: { 9: { owner: 2 } }, buildings: [[0, 1, { owner: 1 }], [0, 2, { owner: null }]] } });
+assert.deepEqual(s.map((p) => [p.pid, p.bot, p.team, p.units, p.props]), [['1', false, 'A', 0, 1], ['2', true, null, 1, 0], ['3', false, 'A', 0, 0]]);
+assert.deepEqual(alliances([{ event: 'pacts', pid: 1, pacts: [{ pid: 2 }] }, { event: 'message', pid: 1 }, { event: 'pacts', pid: 1, pacts: [] }, { event: 'pacts', pid: 2, pacts: [{ pid: 1 }] }]), { 1: [], 2: ['1'] });
+assert.equal(replayable([d(1), d(2, 1)]).length, 1);
+assert.equal(featuredUrl('?stream=1&seg=4'), '/featured-stream?stream=1');
+console.log('featured-stream: ok');

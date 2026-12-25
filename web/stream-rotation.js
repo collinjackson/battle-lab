@@ -111,6 +111,9 @@ export function segmentEnd(s, now, segMs = SEGMENT_MIN * 60000, idleMs = IDLE_MI
 // segments, share and markets are separate and unchanged: the tournament page never beacons /stream-mode.
 export const HOLD_MS = 4 * 60000;      // a game stays on screen at least this long, unless it ends
 export const RESULT_HOLD_MS = 25000;   // a finished game's result card, once
+// The featured game (web/featured-stream.js, server/featured.py): while stream-config.json's "feature" names one live
+// AWBW game, the stream shows that instead of the Arena, for as long as it runs.
+export const featuredUrl = (search) => '/featured-stream?' + carry(search, {});
 export const tourneyUrl = (search) => '/tourney-stream?' + carry(search, {});
 // Whether the stream should be on the tournament page: the relay's /tournament-stream.json doc.
 export const tourneyLive = (doc) => !!(doc?.on && !doc.fog && (doc.games || []).some((g) => !g.over));

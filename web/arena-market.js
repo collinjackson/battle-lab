@@ -11,7 +11,7 @@
 import { esc, gold, RELAY, COS, meter, portrait } from './lab.js';
 import { seatCard, statsLine, kGold, portraitCache } from './seat-card.js';
 import { streamMapLine } from './map-credit.js';
-import { params as rotation, bgLive, bgUrl, switchedOff, RESULT_MS, tourneyLive, tourneyUrl } from './stream-rotation.js';
+import { params as rotation, bgLive, bgUrl, switchedOff, RESULT_MS, tourneyLive, tourneyUrl, featuredUrl } from './stream-rotation.js';
 
 // The stream's kiosk view (?stream=1). Declared first: the polling below reads it at load.
 const STREAM = document.documentElement.classList.contains('stream');
@@ -813,8 +813,9 @@ function rotate() {
   });
   // The tournament mode: while stream-config.json names a tournament with a game being played, the stream
   // shows it (web/tourney-stream.js) instead of the Arena, straight away. Battleground's rotation is separate.
-  const tourney = () => fetch(RELAY + '/stream-config.json', { cache: 'no-store' }).then((r) => r.json()).then((cfg) => !cfg?.tournament ? null :
+  const tourney = () => fetch(RELAY + '/stream-config.json', { cache: 'no-store' }).then((r) => r.json()).then((cfg) => cfg?.feature ? { feature: cfg.feature } : !cfg?.tournament ? null :
     fetch(RELAY + '/tournament-stream.json', { cache: 'no-store' }).then((r) => r.json())).then((d) => {
+    if (d?.feature) { console.info('battle-lab: stream: the featured game', d.feature); location.replace(featuredUrl(location.search)); return; }
     if (d && tourneyLive(d)) { console.info('battle-lab: stream: tournament game live'); location.replace(tourneyUrl(location.search)); }
   }).catch(() => {});
   if (!/[?&]layout=vertical(&|$)/.test(location.search)) { setTimeout(tourney, 5000); setInterval(tourney, 30000); }   // the phone view stays on the Arena (the tournament page is 1280x720 only)

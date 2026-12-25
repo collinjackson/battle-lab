@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en" class="stream" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=1280, initial-scale=1">
+<title>Battle Lab · live on AWBW</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<style>
+  :root { --bg: #0f1218; --panel: #171b23; --line: #2a303c; --ink: #e8ebf1; --muted: #8b93a3; --gold: #e3b341; }
+  * { box-sizing: border-box; cursor: none !important; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font: 14px/1.3 system-ui, -apple-system, "Segoe UI", sans-serif; overflow: hidden; }
+  #wrap { display: grid; grid-template-columns: minmax(0, 1fr) 520px; grid-template-rows: auto minmax(0, 1fr); width: 1280px; height: 720px; }
+  #top { grid-column: 1 / 3; display: flex; align-items: baseline; gap: 14px; padding: 8px 14px 7px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  #title { font-weight: 750; font-size: 20px; }
+  #map { margin: 0; color: var(--muted); font-size: 14px; } #map a { color: inherit; text-decoration: none; } #map .sx-map-by { margin-left: .3em; }
+  #day { margin-left: auto; font-weight: 700; font-size: 18px; }
+  #site { color: var(--muted); font-weight: 600; }
+  #left { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  #board { position: relative; flex: 1; min-height: 0; background: #0b0e13; }
+  #board iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; transition: opacity .3s; }
+  #msg { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: 18px; }
+  #now { display: flex; align-items: center; gap: 9px; padding: 8px 14px; font-size: 17px; border-top: 3px solid var(--c, var(--line)); background: var(--panel); white-space: nowrap; }
+  #now b { font-weight: 750; } #now span { color: var(--muted); } #now span:last-child { margin-left: auto; font-variant-numeric: tabular-nums; }
+  #side { border-left: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; min-height: 0; }
+  #seats { padding: 5px 8px 4px; border-bottom: 1px solid var(--line); flex: none; }
+  .seat { display: grid; grid-template-columns: 22px minmax(0, 1fr) 90px 60px 48px 48px; gap: 6px; align-items: center; height: 22px; border-left: 4px solid var(--c); padding-left: 5px; font-size: 14px; font-variant-numeric: tabular-nums; }
+  .seat img, .seat .nopic { width: 20px; height: 20px; object-fit: cover; object-position: top; image-rendering: pixelated; border-radius: 3px; background: color-mix(in srgb, var(--c) 40%, transparent); display: block; }
+  .seat .n { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .seat .n small { color: var(--muted); margin-left: 5px; }
+  .seat .r { text-align: right; color: var(--muted); } .seat .f { text-align: right; }
+  .seat .al { display: flex; gap: 3px; overflow: hidden; justify-content: flex-end; } .seat .al i { width: 9px; height: 9px; border-radius: 2px; flex: none; }
+  .seat.on { background: color-mix(in srgb, var(--c) 28%, transparent); } .seat.on .n { font-weight: 750; }
+  .seat.out { opacity: .4; } .seat.out .n b { text-decoration: line-through; }
+  .seat b { font-weight: 650; }
+  .seat.hd { border-color: transparent; height: 17px; color: var(--muted); font-size: 11px; }
+  #chat { flex: 1; min-height: 0; overflow: hidden; padding: 7px 10px; display: flex; flex-direction: column; gap: 6px; }
+  #chat { mask-image: linear-gradient(#000 calc(100% - 28px), transparent); }
+  .m { border-left: 3px solid var(--c); padding-left: 8px; font-size: 15px; flex: none; }
+  .m small { display: block; color: var(--muted); font-size: 12px; } .m small b { color: var(--ink); }
+  .m.p { color: var(--muted); font-size: 13px; } .m.x { color: #ff8d7a; font-size: 13px; }
+  #result { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); background: rgba(15,18,24,.93); border: 2px solid var(--gold); border-radius: 10px; padding: 20px 32px; text-align: center; font-size: 26px; font-weight: 700; }
+  #result[hidden], #msg[hidden] { display: none; }
+</style>
+<script src="/config.js"></script>
+</head>
+<body data-page="featured-stream">
+<div id="wrap">
+  <div id="top"><span id="title"></span><p id="map" hidden></p><span id="day"></span><span id="site">battlelab.tv</span></div>
+  <div id="left">
+    <div id="board"><div id="msg">Loading the game…</div><div id="result" hidden></div></div>
+    <div id="now"></div>
+  </div>
+  <aside id="side"><div id="seats"></div><div id="chat"></div></aside>
+</div>
+<script type="module" src="/featured-stream.js"></script>
+</body>
+</html>

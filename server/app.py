@@ -125,6 +125,7 @@ import playtest_bots  # noqa: E402
 import arena_schedule  # noqa: E402
 import idle_playtests  # noqa: E402
 import diplomacy  # noqa: E402
+import featured  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / "web"
@@ -470,6 +471,8 @@ class Hub:
         self.exhibition_at = 0.0
         self.exhibition_chat = []          # the exhibition game's team chat so far
         self.diplomacy = diplomacy.Log(store)   # free-for-all bots' messages and pacts (server/diplomacy.py)
+        self.feature_clients = set()       # the stream page while it shows the featured game (/ws?feature=1)
+        self.featured = featured.Featured(storyboard, self.send_feature)   # a live AWBW game for the stream (server/featured.py)
         self.exhibition_reels = {}         # that game's newest turn reels: turn -> (card, reel)
         self.exhibition_lb = None          # the exhibition bots' leaderboard (kept across restarts)
         try:
@@ -528,6 +531,13 @@ class Hub:
                 dead.append(ws)
         for ws in dead:
             self.clients.discard(ws)
+
+    async def send_feature(self, msg):
+        for ws in list(self.feature_clients):
+            try:
+                await ws.send_str(msg)
+            except Exception:
+                self.feature_clients.discard(ws)
 
     async def on_state(self, state):
         self.heard = time.time()
@@ -957,6 +967,15 @@ async def ws_handler(req):
     if not req.app["leader"].may_write():
         await say_reconnect(ws)
         return ws
+    if req.query.get("feature") == "1":   # the stream on the featured game: that game only
+        await ws.send_str(json.dumps({"type": "featured", "board": hub.featured.doc()}))
+        hub.feature_clients.add(ws)
+        try:
+            async for _ in ws:
+                pass
+        finally:
+            hub.feature_clients.discard(ws)
+        return ws
     await ws.send_str(json.dumps({"type": "board", "board": hub.shown, "age": hub.board_age()}))
     if exhibition_on():
         await ws.send_str(json.dumps({"type": "exhibition", "board": hub.exhibition, "age": hub.exhibition_age()}))
@@ -1178,6 +1197,8 @@ def bg_fog(hub, game):
 def stream_mode_now(now=None, hub=None):
     m = STREAM_MODE
     now = time.time() if now is None else now
+    if hub and hub.featured.on():
+        return {"mode": "featured", "game": str(hub.featured.on())}
     if m.get("mode") != "battleground" or now - m.get("at", 0) > STREAM_MODE_TTL or bg_fog(hub, m.get("game")):
         return {"mode": "arena"}
     return {k: m[k] for k in ("mode", "game", "market", "delay", "since", "at") if k in m}
@@ -1370,7 +1391,8 @@ async def stream_config_json(r):
     return json_resp({"battleground": cfg["battleground"], "game": ((st.get("game") or {}).get("game_id")),
                       "skip": skipped(st, cfg["skip"]), "notable": bool(why), "why": why,
                       "share": round(used / BG_WINDOW, 4), "cap": BG_CAP,
-                      "room": used + BG_SEGMENT_S <= BG_CAP * BG_WINDOW, "tournament": cfg["tournament"]})
+                      "room": used + BG_SEGMENT_S <= BG_CAP * BG_WINDOW, "tournament": cfg["tournament"],
+                      "feature": hub.featured.on()})
 
 
 async def tournament_stream_json(r):
@@ -1706,6 +1728,35 @@ async def exhibition_ingest(r):
     return json_resp({"ok": True, "events": n, "used": used})
 
 
+async def featured_ingest(r):
+    """The featured game's feed (server/featured.py), one event a line, with the exhibition feed's token."""
+    if not EXHIBITION_TOKEN:
+        raise web.HTTPNotFound()
+    if not hmac.compare_digest(r.headers.get("Authorization", "").encode(), f"Bearer {EXHIBITION_TOKEN}".encode()):
+        return web.json_response({"ok": False, "error": "unauthorized"}, status=401)
+    f, loop, used, errors = r.app["hub"].featured, asyncio.get_running_loop(), 0, []
+    body = await r.text()
+    async with r.app["featured_lock"]:
+        for line in body.splitlines():
+            if not line.strip():
+                continue
+            try:
+                m = json.loads(line)
+                used += bool(isinstance(m, dict) and await f.take(m, lambda fn, *a: loop.run_in_executor(None, fn, *a)))
+            except Exception as e:   # a turn libaw can't draw: the last board stands
+                log("featured:", type(e).__name__, str(e)[:200])
+                errors.append(str(e)[:200])
+    return json_resp({"ok": not errors, "used": used, "errors": errors, "on": f.on() is not None, "have": f.have()})
+
+
+async def featured_json(r):
+    return json_resp(r.app["hub"].featured.doc())
+
+
+async def featured_turns_json(r):
+    return json_resp({"turns": r.app["hub"].featured.last_round()})
+
+
 def exhibition_game(hub):
     """The exhibition game so far: every turn's last board the relay kept, as a libaw game storyboard."""
     ex = hub.exhibition or {}
@@ -1763,6 +1814,8 @@ async def exhibition_diplomacy_json(r):
     game = r.query.get("game") or None
     if game is not None and not re.fullmatch(r"\d{1,20}", game):
         raise web.HTTPBadRequest()
+    if game is None:   # the stream's chat follows the game the stream shows
+        game = r.app["hub"].featured.on()
     doc = await asyncio.get_running_loop().run_in_executor(None, log_.doc, game, after)
     return json_resp(doc, headers={"Access-Control-Allow-Origin": "*"})
 
@@ -1969,6 +2022,10 @@ def make_app(store=None, background=True):
     app.router.add_get("/exhibition-reels.json", exhibition_reels_json)
     app.router.add_get("/exhibition-reel.json", exhibition_reel_json)
     app.router.add_post("/exhibition/ingest", exhibition_ingest)
+    app["featured_lock"] = asyncio.Lock()
+    app.router.add_post("/featured/ingest", featured_ingest)
+    app.router.add_get("/featured.json", featured_json)
+    app.router.add_get("/featured-turns.json", featured_turns_json)
     app.router.add_post("/recaps/backfill", recaps_backfill)
     app.router.add_get("/arena-season/{season}/{name:.+}", arena_season)
     # The Arena Market (server/market.py): play-money bets on the Arena game, Battleground's API under /market.
@@ -2145,6 +2202,9 @@ def make_app(store=None, background=True):
     app.router.add_get("/plan-button.js", page_file("plan-button.js"))
     app.router.add_get("/replay.html", page_file("replay.html"))
     app.router.add_get("/arena", page_file("exhibition.html"))
+    app.router.add_get("/featured-stream", page_file("featured-stream.html"))
+    for name in ("featured-stream.js", "featured-core.js", "seat-card.js", "stream-layout.js"):
+        app.router.add_get(f"/{name}", page_file(name))
     app.router.add_get("/exhibition", arena_redirect)   # the page's first address, kept for shared links
     app.router.add_get("/exhibition.html", page_file("exhibition.html"))
     if LIBAW_WEB.exists():
