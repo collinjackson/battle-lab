@@ -26,7 +26,7 @@ AWBW_REPLAY = "https://awbw.amarriner.com/api/game/load_replay.php"
 AWBW_LIVE = "wss://awbw.amarriner.com/node/game/{gid}"   # the game page's own live feed, as a spectator
 AWBW_HEADERS = {"Content-Type": "application/json;charset=UTF-8", "User-Agent": UA,
                 "Origin": "https://awbw.amarriner.com", "Referer": "https://awbw.amarriner.com"}
-PAUSE = 1.0          # seconds between AWBW requests in a walk
+PAUSE = 3.0          # seconds between AWBW requests in a walk
 MIN_GAP = 20.0       # seconds between walks of the same game
 MAX_TURNS = 400      # safety valve for one walk
 

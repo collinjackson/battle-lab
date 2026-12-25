@@ -213,3 +213,50 @@ def test_arena_recaps_keep_a_generated_maps_credit():
     boards = [{"exhibition": {"map": "Mountain Pass Road"}}, {"exhibition": {"map": "Mountain Pass Road", "map_credit": c}}]
     assert recaps.map_credit(boards) == c
     assert recaps.map_credit([{"exhibition": {"map": "Amber Valley"}}]) is None
+
+
+def results(*games):
+    return {"games": [{"game_id": str(g), "status": "resolved", "resolved_at": "2026-12-25T08:00:00Z"} for g in games]}
+
+
+def test_a_recap_given_up_is_not_queued_again_from_the_results():
+    async def go():
+        async def post(body):
+            return {"error": "not over"}
+        store, now = Mem(), [recaps.parse_time("2026-12-25T08:10:00Z")]
+        r = recaps.Recaps(store, clock=lambda: now[0], post=post)
+        assert r.battleground_results(results(7)) == 1
+        while r.queue:
+            await r.one(r.queue[0])
+        assert r.battleground_results(results(7)) == 0 and not r.queue
+        again = recaps.Recaps(store, clock=lambda: now[0], post=post)   # nor after a restart
+        assert again.battleground_results(results(7, 8)) == 1 and again.queue[0]["game"] == 8
+        assert r.problem() is None   # a game that never ends is no failure
+    asyncio.run(go())
+
+
+def test_while_awbw_hangs_one_recap_asks_and_health_says_so():
+    """2026-12-25: AWBW's replay API hung; every queued recap asked it every 10 minutes, for ever."""
+    async def go():
+        up, asked = [False], []
+
+        async def post(body):
+            asked.append((now[0], body["gameId"]))
+            return {"url": "https://x/y.mp4", "game": body["gameId"]} if up[0] else {"error": "TimeoutError"}
+        now = [recaps.parse_time("2026-12-25T08:10:00Z")]
+        r = recaps.Recaps(Mem(), clock=lambda: now[0], post=post)
+        r.battleground_results(results(1, 2, 3, 4))
+
+        async def pass_s(s):
+            for _ in range(int(s // 60)):
+                now[0] += 60
+                while due := [j for j in r.queue if j["due"] <= now[0]]:
+                    await r.one(min(due, key=lambda j: j["due"]))
+        await pass_s(1800)
+        assert len(asked) == 1 and r.problem() is None
+        await pass_s(3600)
+        assert len(asked) == 3 and "failed 3 times" in r.problem()
+        up[0] = True
+        await pass_s(1860)
+        assert not r.queue and len(r.index) == 4 and r.problem() is None
+    asyncio.run(go())

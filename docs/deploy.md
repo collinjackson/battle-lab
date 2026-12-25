@@ -25,7 +25,9 @@ connected.
   instances within a revision; then the one getting the requests takes the lease the same way, once
   the holder has had none for 45 s.
 - `GET /health` shows the instance's lease state under `leader`. It answers 503 with `"ok": false`
-  and a `problem` when the instance serving traffic hasn't held the lease for over 2 minutes.
+  and a `problem` when the instance serving traffic hasn't held the lease for over 2 minutes,
+  when Battleground's game moved over 15 minutes ago and the board hasn't followed, or when three
+  recaps in a row have failed. A game that isn't moving, or no game, is no problem.
 - `deploy/web.sh` publishes the static pages to Vercel, with `config.js` naming the relay.
   `RELAY=https://...` overrides the relay's URL.
 - Both scripts vendor libaw's viewer from `LIBAW`. Set it to a current libaw checkout: a stale one

@@ -455,6 +455,10 @@ def delay_of(r):
         return 0.0
 
 
+BOARD_ALARM = 900.0      # /health fails when the board is this far behind a game that moved
+WALK_RETRY_MAX = 300.0   # the longest wait before a failed walk is tried again
+
+
 class Hub:
     def __init__(self, store):
         self.season = relay.Season(store, os.environ.get("SEASON", "season-1"), int(os.environ.get("SEASON_START", "14508")))
@@ -498,6 +502,8 @@ class Hub:
         self.board_at = 0.0
         self.walk_now = False         # the live feed saw a turn end: walk without the usual wait
         self.live_up = False
+        self.walk_fails, self.walk_down_at = 0, None   # AWBW's replay API: failed walks in a row, and since when
+        self.moved_at = None       # when the stream's game first moved past the board (None: the board has it all)
         self.awbw_down_at = None   # when AWBW's live feed stopped answering (maintenance, outage), or None
         # When the player to move last changed, so viewers can count down their turn clock
         # (Battleground's turnClock is their time left as of their turn's start).
@@ -555,7 +561,21 @@ class Hub:
         g = relay.stream_game(state)
         if g and g != self.target:
             self.target = g
+            self.moved()
             self.want.set()
+
+    def moved(self):
+        """The stream's game moved: the board is behind until show_walker has shown it."""
+        self.moved_at = self.moved_at or time.time()
+
+    def board_problem(self):
+        """For /health: the board hasn't followed the stream's game for BOARD_ALARM s, or None. A game
+        that isn't moving, or no game at all, is no problem."""
+        late = time.time() - self.moved_at if self.moved_at and self.target else 0
+        if late <= BOARD_ALARM:
+            return None
+        why = f"; AWBW's replay API has failed {self.walk_fails} time(s) in a row" if self.walk_fails else ""
+        return f"Battleground game {self.target[0]} moved {late / 60:.0f} min ago and the board hasn't followed{why}"
 
     async def set_board(self, doc):
         self.board = doc; self.board_at = time.time()
@@ -605,8 +625,9 @@ class Hub:
         await self.send(json.dumps({"type": "awbw", "awbw": self.awbw()}))
 
     def awbw(self):
-        """{down: seconds AWBW's live feed has been refusing us, or None}."""
-        return {"down": None if self.awbw_down_at is None else round(time.time() - self.awbw_down_at)}
+        """{down: seconds AWBW's live feed has been refusing us or its replay API failing (twice or more), or None}."""
+        at = self.awbw_down_at or (self.walk_down_at if self.walk_fails > 1 else None)
+        return {"down": None if at is None else round(time.time() - at)}
 
     def clock(self):
         """{game, pid, elapsed, left}: who is to move, for how many seconds (None if unknown), and
@@ -806,8 +827,8 @@ class Hub:
                             raise RuntimeError(f"AWBW {r.status}")
                         r.raise_for_status()
                         return await r.json(content_type=None)
-                except Exception:
-                    if attempt == 3:
+                except Exception as e:
+                    if attempt == 3 or isinstance(e, asyncio.TimeoutError):   # hanging: asking again at once only adds to it
                         raise
                     await asyncio.sleep(min(8, 2 ** attempt))
         while True:
@@ -822,6 +843,8 @@ class Hub:
             # With the live feed up, Battleground's turn count only confirms what the feed said:
             # skip the request when the walker is already on that turn.
             if self.live_up and not self.walk_now and self.walker.current and self.walker.current[0] >= turns - 1:
+                if (self.board.get("game"), self.board.get("turn")) == (gid, self.walker.current[0]):
+                    self.moved_at = None
                 continue
             gap = (3.0 if self.walk_now else relay.MIN_GAP) - (time.time() - self.walker.last_walk)
             self.walk_now = False
@@ -835,9 +858,20 @@ class Hub:
                     c = relay.turn_clock(self.walker.current[1])
                     if c:
                         await self.set_turn((gid, c[0]), c[1], c[2])
+                if self.walk_fails:
+                    self.walk_fails, self.walk_down_at = 0, None
+                    log("awbw: the replay API answers again")
+                    await self.send(json.dumps({"type": "awbw", "awbw": self.awbw()}))
                 await self.show_walker()
             except Exception as e:
-                log("awbw: walk failed:", e)
+                # Try again by ourselves (the game may not move again), ever more slowly: AWBW is struggling.
+                self.walk_fails += 1
+                self.walk_down_at = self.walk_down_at or time.time()
+                wait = min(WALK_RETRY_MAX, 30 * 2 ** min(self.walk_fails - 1, 10))
+                log(f"awbw: walk failed ({type(e).__name__}: {e}), {self.walk_fails} in a row; again in {wait:.0f} s")
+                await self.send(json.dumps({"type": "awbw", "awbw": self.awbw()}))
+                await asyncio.sleep(wait)
+                self.want.set()
 
     def walker_turns(self, gid):
         """The AWBW turns the walker fetched of game gid ({index: data}), if it followed that game."""
@@ -866,6 +900,9 @@ class Hub:
         t = self.target
         if last is not None and t and str(t[0]) == str(w.gid):
             k = min(max(int(t[1] or 0), 0), last)
+            # Battleground's count goes back to 0 once the game is settled: never back past the board we show.
+            if str(self.board.get("game")) == str(w.gid):
+                k = min(max(k, int(self.board.get("turn") or 0)), last)
             if k in w.turns:
                 pick = (k, w.turns[k])
         n, data = pick
@@ -897,8 +934,10 @@ class Hub:
                 sb = fogged(sb)   # a fog game still being played: only what a spectator sees
         b = self.board
         if (b.get("game"), b.get("turn"), len(b.get("steps") or []), bool(b.get("over"))) == (sb["game"], n, len(sb.get("steps") or []), bool(sb.get("over"))):
+            self.moved_at = None
             return
         await self.set_board(sb)
+        self.moved_at = None
         log("awbw: board for game", w.gid, "turn", n, "day", sb.get("day"), "steps", len(sb.get("steps") or []), "(live)" if sb.get("live") else "")
 
     # AWBW's live feed --------------------------------------------------------------------------
@@ -931,6 +970,7 @@ class Hub:
                         acts = relay.live_actions(json.loads(m.data))
                         if not acts:
                             continue
+                        self.moved()
                         w = self.walker
                         if w and w.gid == gid and w.current:
                             w.current[1].setdefault("actions", []).extend(acts)
@@ -1853,11 +1893,14 @@ async def healthz(r):
     ld = r.app["leader"]
     # Whoever answers here is the instance that gets the traffic: it must also be the one doing the background work.
     leads = ld.not_leading_s() <= lease.ALARM
-    r_ = json_resp({"ok": leads and all(not t.done() for t in ld.tasks.values()),
-                      **({} if leads else {"problem": f"the instance serving traffic hasn't held the lease for {ld.not_leading_s():.0f} s"}), "leader": ld.doc(), "heard_s": round(time.time() - hub.heard) if hub.heard else None,
+    problems = [] if leads else [f"the instance serving traffic hasn't held the lease for {ld.not_leading_s():.0f} s"]
+    if ld.leading():
+        problems += [p for p in (hub.board_problem(), hub.recaps.problem()) if p]
+    r_ = json_resp({"ok": not problems and all(not t.done() for t in ld.tasks.values()),
+                      **({"problem": "; ".join(problems)} if problems else {}), "leader": ld.doc(), "heard_s": round(time.time() - hub.heard) if hub.heard else None,
                       "board_s": round(time.time() - hub.board_at) if hub.board_at else None, "viewers": len(hub.clients),
                       "season_markets": len(hub.season.ids), "live": r.app["live"].doc()})
-    if not leads:
+    if problems:
         r_.set_status(503)
     return r_
 

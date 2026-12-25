@@ -39,7 +39,10 @@ NARRATOR = os.environ.get("SHORT_NARRATOR", "").strip() or None
 BACKFILL_H = float(os.environ.get("RECAP_BACKFILL_H", "3"))
 KEPT = 300            # entries in the index
 WAIT = 90.0           # seconds after a game ends before its Short is asked for (the last turn lands)
-TRIES = {"not over": (900, 12), "busy": (300, 12), "daily limit": (6 * 3600, 3)}   # error: (retry after s, tries)
+TRIES = {"not over": (900, 12), "busy": (300, 12), "daily limit": (6 * 3600, 3),
+         "TimeoutError": (1800, 12)}   # the service couldn't read the game from AWBW   # error: (retry after s, tries)
+WAITING = ("not over", "no finished turn found", "busy", "daily limit")   # answers, not failures
+FAILS = 3
 METADATA = "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/identity"
 
 
@@ -147,6 +150,8 @@ class Recaps:
         self.index = self._load("recaps.json", [])
         self.plays = self._load("recap-plays.json", {})
         self.queue = self._load("recaps-queue.json", [])
+        self.given_up = self._load("recaps-given-up.json", {})   # job id -> when: never queued again from the results
+        self.failed = []             # when each failure since the last working answer was (memory only)
         self.payloads = {}           # job id -> callable giving its turns/boards (memory only)
         self.seen_ip = {}            # (hash of address + video, hour) -> True, memory only
         self.wake = asyncio.Event()
@@ -200,6 +205,8 @@ class Recaps:
             if t is None or t < self.started - BACKFILL_H * 3600:
                 continue
             gid = int(g["game_id"])
+            if f"battleground-{gid}" in self.given_up:
+                continue
             n += self.enqueue("battleground", gid, (lambda gid=gid: turns_for(gid)) if turns_for else None)
         return n
 
@@ -312,7 +319,7 @@ class Recaps:
         try:
             res = await self.post(body)
         except Exception as e:
-            res = {"error": f"{type(e).__name__}"}
+            res = {"error": f"no answer ({type(e).__name__})"}   # not AWBW's: the service itself
             log(job["id"], "failed:", type(e).__name__, e)
         err = (res or {}).get("error")
         if res and res.get("url"):
@@ -333,19 +340,39 @@ class Recaps:
             if job["kind"] == "battleground":
                 entry["replay"] = None
                 await self.replay_of(entry)
+            self.failed = []
+            for j in self.queue:   # AWBW answers again: no need to wait
+                if j.get("error") == "TimeoutError":
+                    j["due"] = min(j["due"], self.clock())
             self._drop(job)
             log(job["id"], f"made in {self.clock() - t0:.0f} s:", res.get("url"), "usd", (res.get("usd") or {}).get("total"))
             await self.list_entry(entry)
             return
         after, most = TRIES.get(err, (600, 4))
+        if err in WAITING:
+            self.failed = []
+        else:
+            self.failed.append(self.clock())
+        if err == "TimeoutError" and job["kind"] == "battleground":
+            for j in self.queue:   # AWBW isn't answering: one game at a time finds out when it does
+                if j is not job and j["kind"] == "battleground":
+                    j["due"] = max(j["due"], self.clock() + after + 1)
         job["tries"] += 1
         if job["tries"] >= most:
             log(job["id"], "given up:", err)
+            self.given_up = dict(list({**self.given_up, job["id"]: round(self.clock())}.items())[-KEPT:])
+            self._save("recaps-given-up.json", self.given_up)
             self._drop(job)
         else:
-            job["due"] = self.clock() + after
+            job["due"], job["error"] = self.clock() + after, err
             log(job["id"], f"{err}: again in {after // 60:.0f} min (try {job['tries']} of {most})")
         self._save("recaps-queue.json", self.queue)
+
+    def problem(self):
+        """For /health: FAILS recaps in a row failed, the last one lately, or None. A game that isn't over yet is no failure."""
+        if len(self.failed) < FAILS or self.clock() - self.failed[-1] > 2 * 3600:
+            return None
+        return f"recaps have failed {len(self.failed)} times in a row since {time.strftime('%H:%M', time.gmtime(self.failed[0]))} UTC"
 
     on_new = None   # async fn(entry): tell the pages
 
