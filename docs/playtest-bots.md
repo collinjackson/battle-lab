@@ -10,13 +10,17 @@ slots (`n` = 0, 2, ...) and player 2 in odd ones (the job's `"swap": true`), so 
 sides. The default is the search AI on both seats, so a request that names no bot is mirrored as
 before.
 
-**In-house and open bots.** The page offers **FlakBot** (`"flakbot"`, the default), our best bot. Which
-variant plays it is one relay setting, `PLAYTEST_FLAKBOT` (default `search`), so switching it is a
-config change; records keep the variant that played (`{"house": "flakbot", "variant": "search"}`).
+**In-house and open bots.** The page offers **FlakBot 53** (`"flakbot"`, the default) and, while the VM's worker
+plays it, **FlakBot 13** (`"flakbot-13"`). `FLAKBOTS` maps each to the variant that plays it now
+(`PLAYTEST_FLAKBOT`, default `search`, for the first); the names stay as the bots improve. Records keep the
+name and the variant (`{"house": "flakbot", "variant": "search", "name": "FlakBot 53"}`); one from before the
+names says "FlakBot". A worker sends which build of each played a game (`builds` on the result: an id and a
+date). The id stays in the record's slot; the report shows the date (`report.built`) and counts only the newest
+build's games (`one_build`, `report.other_build`: how many it left out).
 The variants (`HOUSE_BOTS` in `server/playtest.py`) can be named directly only by the operator (the
 worker token), to compare our own bots. Anyone may also pick the **open bots** (`OPEN_BOTS`), the WASM
 modules of [libaw-arena's bots.json](https://github.com/collinjackson/libaw-arena/blob/main/bots.json);
-the worker checks each module's pinned sha256 before it plays it. `GET /playtest/api/me` lists FlakBot
+the worker checks each module's pinned sha256 before it plays it. `GET /playtest/api/me` lists the FlakBots
 and the open bots the VM's worker plays now (`"bots"`, each with its rules, author, link and license).
 The relay learns that from the worker's claims (`Playtests.plays`, kept in `playtest/worker.json`): a
 worker quiet for 15 minutes, or an older one, takes them off the form, and a request for one gets a 503.
@@ -24,7 +28,7 @@ worker quiet for 15 minutes, or an older one, takes them off the form, and a req
 | variant | label (operator runs) | options it plays | where it runs |
 |---|---|---|---|
 | `search` | Search AI | funds, fog, units, teams, ffa | Cloud Run (`PLAYTEST_CLOUD_BOTS`, default `search`) or the bot VM's worker |
-| `learned` | Learned AI | funds | the bot VM's worker |
+| `learned` | Learned AI | funds, teams | the bot VM's worker |
 | `greedy` | Greedy (by hevol-awbw, MIT) | funds, fog, units, teams, ffa | the bot VM's worker |
 | `jakeman` | JakeMan (DefendPeace, MIT) | funds, fog, units, teams, ffa | the bot VM's worker |
 | `commanderwars-normal` | Commander Wars Normal (LGPL-3.0) | funds, fog, units, teams, ffa | the bot VM's worker |
@@ -39,8 +43,8 @@ nobody plays): they bring libaw's engine from before it knew those tiles build n
 
 "Options" are the playtest rules a bot may be asked to play (`needs()`: `funds` = High Funds,
 `fog`, `units` = changed bans or Lab units, `teams` = more than two armies, `ffa` = more than two sides); a lineup must fit both bots' options and, for an outside
-bot, its registry rules (`refusal`). Each entry also has `game_minutes` and `lanes` for the form's
-estimate.
+bot, its registry rules (`refusal`). Each entry also has `team_minutes`, `vm_minutes`, `game_minutes`
+and `lanes` for the form's estimate.
 
 **Request** (`POST /playtest/api/new`): `"bots": [A, B]`, each `"flakbot"`, a registered bot's name,
 an open bot's id, or (operator only) another variant. `"bot": X` still means `[X, X]`. Two different
@@ -82,8 +86,8 @@ and games as player 1 and as player 2. A stronger bot shows in a bot's total, a 
 the seats' totals. The page shows that table instead of the seats' balance verdict.
 
 **Job** (claim's answer): as before (`id`, `n`, `map`, `cos`, `seed`, `swap`, rules), plus
-`"lineup": [A, B]`, each `{"kind": "house", "id": VARIANT, "label", "note"}` (FlakBot's label is
-"FlakBot", its id the variant to play) or `{"kind": "outside", "name",
+`"lineup": [A, B]`, each `{"kind": "house", "id": VARIANT, "label", "note"}` (a FlakBot's label is
+its name, its id the variant to play) or `{"kind": "outside", "name",
 "label"}`, and `"bot"` (the variant) when one variant plays both seats. In a game, player 1's
 bot is `lineup[1 if swap else 0]`.
 
