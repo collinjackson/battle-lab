@@ -73,7 +73,7 @@ def test_newer_revision_takes_over_and_older_stops():
         assert old.leading() and "awbw" in old.tasks
         await asyncio.sleep(0.03)
         assert polls.get("old", 0) > 0 and "new" not in polls
-        # The new revision starts: it takes the lease but waits a renewal before working.
+        # The new revision starts: it takes the lease but waits for the old one to stop.
         clock.t += 5
         await new.tick()
         assert json.loads(store.d[lease.NAME])["instance"] == "new"
@@ -84,7 +84,7 @@ def test_newer_revision_takes_over_and_older_stops():
         assert old.state == "deposed" and not old.tasks and not old.may_write()
         assert any("lost lease, stopping background work" in m for i, m in polls["log"] if i == "old")
         n_old = polls["old"]
-        clock.t += lease.TAKEOVER_WAIT
+        clock.t += lease.WAIT_POLL   # it said so: no need to wait for its lease's end
         await new.tick()
         assert new.leading()
         await asyncio.sleep(0.03)
@@ -129,9 +129,9 @@ def test_crashed_leader_expires_and_another_takes_over():
         clock.t += 2
         await b.tick()
         assert b.leading()
-        # a comes back: someone else holds the lease, so it doesn't lead (and isn't deposed: same revision).
+        # a comes back: someone else holds the lease and has the newer state, so a is done.
         await a.tick()
-        assert a.state == "follower" and not a.tasks and a.may_write()
+        assert a.state == "deposed" and not a.tasks and not a.may_write()
         await b.stop()
     asyncio.run(run())
 
@@ -166,7 +166,7 @@ def test_two_instances_running_only_newer_polls():
     async def run():
         store, polls = FakeStore(), {}
         mk = lambda rev, inst: lease.Leader(store, revision=f"battle-lab-{rev:05d}-x", instance=inst, executor=False,
-                                            ttl=0.6, renew=0.1, takeover_wait=0.15, log=lambda *a: None)
+                                            ttl=0.6, renew=0.1, wait_poll=0.03, log=lambda *a: None)
         old, new = mk(200, "old"), mk(201, "new")
         for ld, inst in ((old, "old"), (new, "new")):
             async def poll(inst=inst):
@@ -240,4 +240,128 @@ def test_deposed_relay_sends_viewers_away_and_refuses_writes(tmp_path):
                 await a["awbw"].pacer.run("awbw.amarriner.com", lambda: None)
             h = await (await c.get("/health")).json()
             assert h["leader"]["state"] == "deposed"
+    asyncio.run(run())
+
+
+def working(ld):
+    return [t for t in list(ld.tasks.values()) + ld.ending if not t.done()]
+
+
+def test_the_instance_with_the_traffic_takes_over_within_one_revision():
+    """2026-12-25: Cloud Run started a second instance of the revision and sent it every request; the
+    first kept the lease, so for half an hour the instance serving the site did no background work."""
+    async def run():
+        store, clock, polls = FakeStore(), Clock(), {}
+        a, b = leader(store, 156, "a", clock, polls), leader(store, 156, "b", clock, polls)
+        a.started = b.started = True
+        await a.tick()
+        a.saw_request()
+        took = None
+        for s in range(1, 200):   # a second at a time: every request goes to b
+            clock.t += 1
+            b.saw_request()
+            if s % 15 == 0:
+                await a.tick()
+            if s % 3 == 0:
+                await b.tick()
+            await asyncio.sleep(0)
+            assert not (working(a) and working(b)), s
+            if b.leading():
+                took = s
+                break
+        assert took and took <= 90
+        assert a.state == "deposed" and not a.may_write()
+        # Requests coming back to the old one, for good: it asks to be started afresh, once.
+        calls = []
+        a.on_stranded.append(lambda: calls.append(1))
+        for _ in range(100):
+            clock.t += 1
+            a.saw_request()
+        assert calls == [1]
+        await b.stop()
+    asyncio.run(run())
+
+
+def test_no_takeover_while_the_holder_still_serves_or_nobody_does():
+    async def run():
+        store, clock, polls = FakeStore(), Clock(), {}
+        a, b = leader(store, 156, "a", clock, polls), leader(store, 156, "b", clock, polls)
+        a.started = b.started = True
+        await a.tick()
+        for s in range(1, 300):   # both get requests; then neither does
+            clock.t += 1
+            if s < 150:
+                a.saw_request(); b.saw_request()
+            if s % 15 == 0:
+                await a.tick(); await b.tick()
+        assert a.leading() and b.state == "follower" and b.may_write()
+        await a.stop()
+    asyncio.run(run())
+
+
+def test_a_holder_whose_store_hangs_is_waited_out():
+    """The old holder never sees that it lost the lease: the new one starts only after its lease would have
+    ended, and the old one's own timer has stopped it by then."""
+    async def run():
+        store, clock, polls = FakeStore(), Clock(), {}
+        for rev in (156, 157):   # the same revision (with the traffic), or a newer one
+            store.d.clear(); store.gen.clear()
+            a, b = leader(store, 156, "a", clock, polls), leader(store, rev, "b", clock, polls)
+            a.started = b.started = True
+            await a.tick()
+            end = a.held_until
+            b.served, b.serving_since = clock.t, clock.t - 100
+            store.d[lease.NAME] = json.dumps({**json.loads(store.d[lease.NAME]), "served": clock.t - 100})
+            await b.tick()
+            assert json.loads(store.d[lease.NAME])["from"] == "a" and not b.leading()
+            while not b.leading():
+                clock.t += 1
+                a._settle(clock())   # its timer (_watch); its ticks are stuck
+                await asyncio.sleep(0)
+                await b.tick()
+                assert not (working(a) and working(b))
+            assert end <= clock.t <= end + 1
+            await b.stop()
+    asyncio.run(run())
+
+
+def test_a_third_instance_waits_for_the_first_even_when_the_second_never_started():
+    async def run():
+        store, clock, polls = FakeStore(), Clock(), {}
+        a, b, c = (leader(store, r, i, clock, polls) for r, i in ((1, "a"), (2, "b"), (3, "c")))
+        a.started = b.started = c.started = True
+        await a.tick()
+        end = a.held_until
+        clock.t += 1
+        await b.tick(); await c.tick(); await b.tick()   # b, still waiting for a, is deposed by c
+        assert b.state == "deposed" and "stopped" not in json.loads(store.d[lease.NAME])
+        while not c.leading():
+            clock.t += 1
+            a._settle(clock())
+            await asyncio.sleep(0)
+            await c.tick()
+            assert not (working(a) and working(c))
+        assert clock.t >= end
+        await c.stop()
+    asyncio.run(run())
+
+
+def test_health_fails_when_the_serving_instance_does_not_lead(tmp_path):
+    from aiohttp.test_utils import TestClient, TestServer
+
+    async def run():
+        a = appmod.make_app(store=appmod.LocalStore(tmp_path), background=False)
+        async with TestClient(TestServer(a)) as c:
+            assert (await c.get("/health")).status == 200
+            ld = a["leader"]
+            assert ld.served is None   # /health isn't traffic
+            ld.state, ld.not_leading_since = "follower", ld.clock() - 100
+            assert (await c.get("/health")).status == 200   # a deploy's hand-over
+            ld.not_leading_since -= 30
+            r = await c.get("/health")
+            doc = await r.json()
+            assert r.status == 503 and doc["ok"] is False and "lease" in doc["problem"]
+            await c.get("/season.json")
+            assert ld.served is not None
+            ld.state = "leader"
     asyncio.run(run())

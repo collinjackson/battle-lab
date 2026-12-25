@@ -13,6 +13,8 @@ import json
 import threading
 import time
 
+from lease import Fenced
+
 KEYS = ("kind", "event", "game", "turn", "day", "pid", "name", "co", "text", "to", "to_pids", "pacts", "dropped", "victims", "result")
 EVENTS = ("message", "pacts", "betrayal", "result")
 GAMES_KEPT = 200   # in the index; each game's own file stays
@@ -38,9 +40,15 @@ def entry(m):
     return e
 
 
+SAVE_S = 2.0   # GCS takes about one write a second per object, and a turn's chat comes in a burst
+
+
 class Log:
-    def __init__(self, store):
-        self.store = store
+    def __init__(self, store, save_s=SAVE_S, log=print):
+        self.store, self.save_s, self.log = store, save_s, log
+        self.dirty = set()   # object names to save
+        self.saving = threading.Lock()   # one save at a time, so an older list never lands last
+        self.timer = None
         self.games = {}   # str(game) -> [entries, each with "seq"]
         self.lock = threading.Lock()
         self.index = None
@@ -53,20 +61,19 @@ class Log:
             except Exception:
                 self.games[g] = []
             for k in list(self.games)[:-4]:   # memory: the newest few games
-                if k != g:
+                if k != g and f"diplomacy/{k}.json" not in self.dirty:
                     del self.games[k]
         return self.games[g]
 
     def add(self, e):
         """Adds an entry (not one already kept: the runner resends a game's chat on reconnecting).
-        The entry with its seq, or None. Saves the game's list (call off the event loop)."""
+        The entry with its seq, or None. It's saved within save_s (call off the event loop: it may read)."""
         with self.lock:
             lst = self._load(e["game"])
-            if any({k: v for k, v in x.items() if k not in ("seq", "at")} == e for x in lst[-300:]):
+            if any({k: v for k, v in x.items() if k not in ("seq", "at")} == e for x in lst):
                 return None
             e = {**e, "seq": (lst[-1]["seq"] if lst else 0) + 1, "at": round(time.time(), 1)}
             lst.append(e)
-            self.store.write(f"diplomacy/{e['game']}.json", json.dumps(lst))
             idx = self._index()
             row = next((r for r in idx if str(r["game"]) == str(e["game"])), None)
             if row is None:
@@ -76,8 +83,38 @@ class Log:
             if e.get("event") == "result" and e.get("result"):
                 row["result"] = e["result"]   # the cooperation knob and the outcome, for tuning
             del idx[:-GAMES_KEPT]
-            self.store.write("diplomacy/index.json", json.dumps(idx))
+            self.dirty |= {f"diplomacy/{e['game']}.json", "diplomacy/index.json"}
+            self._later(self.save_s)
             return e
+
+    def _later(self, s):
+        if self.timer is None:
+            self.timer = threading.Timer(s, self.save)
+            self.timer.daemon = True
+            self.timer.start()
+
+    def save(self):
+        """Write what changed since the last save; what fails is tried again. Blocking."""
+        with self.saving:
+            self._save()
+
+    def _save(self):
+        with self.lock:
+            if self.timer:
+                self.timer.cancel()
+            self.timer = None
+            docs = {n: json.dumps(self.index if n == "diplomacy/index.json" else self.games[n[10:-5]]) for n in self.dirty}
+            self.dirty = set()
+        for n, text in docs.items():
+            try:
+                self.store.write(n, text)
+            except Fenced:
+                return   # deposed: the current instance keeps the log
+            except Exception as ex:
+                self.log(f"diplomacy: {n} not saved ({type(ex).__name__}); again soon")
+                with self.lock:
+                    self.dirty.add(n)
+                    self._later(5 * self.save_s)
 
     def _index(self):
         if self.index is None:

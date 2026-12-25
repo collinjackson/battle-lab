@@ -660,3 +660,46 @@ def test_a_request_whose_poll_answer_was_lost_comes_again_to_the_same_slot(tmp_p
         assert await runner.poll(entry, 0.05, slot="a-0") is None           # answered: not handed out again
         assert await runner.poll(entry, 0.05) is None                       # no slot: as before
     run(go())
+
+
+def test_a_bots_token_is_read_without_the_runners_session(monkeypatch):
+    """An instance that isn't the lease holder has no runner session, and must still know the bots' tokens."""
+    import base64
+    status, calls = [200], []
+
+    class Res:
+        def __init__(self, doc, st):
+            self.doc, self.status = doc, st
+
+        async def json(self):
+            return self.doc
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+    class Http:
+        def __init__(self, **k):
+            pass
+
+        def get(self, url, headers=None):
+            calls.append(url)
+            if "metadata" in url:
+                return Res({"access_token": "x"}, 200)
+            return Res({"payload": {"data": base64.b64encode(b"t" * 20).decode()}}, status[0])
+
+        async def close(self):
+            calls.append("closed")
+    monkeypatch.setattr(pb, "ClientSession", Http)
+    t = [0.0]
+    toks, e = pb.Tokens(env={}, clock=lambda: t[0]), {"name": "stub", "token_secret": "s"}
+
+    async def go():
+        assert await toks.get(e) == "t" * 20 and calls[-1] == "closed"
+        t[0], status[0] = 10_000, 503
+        assert await toks.get(e) == "t" * 20    # a hiccup keeps the last good token
+        status[0] = 403
+        assert await toks.get(e) is None        # a refusal doesn't
+    run(go())

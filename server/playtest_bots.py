@@ -340,20 +340,25 @@ class Tokens:
         hit = self.cache.get(entry["token_secret"])
         if hit and self.clock() - hit[0] < self.TTL:
             return hit[1]
-        if not self.http:
-            return None
+        # Only the lease holder's runner loop sets http; any other instance may be asked too (server/lease.py).
+        own = None if self.http else ClientSession(timeout=ClientTimeout(total=20))
+        http = self.http or own
+        old = hit[1] if hit else None   # a failed request (not a refusal) keeps the last good token
         try:
-            async with self.http.get("http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token",
+            async with http.get("http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token",
                                      headers={"Metadata-Flavor": "Google"}) as r:
                 access = (await r.json())["access_token"]
             url = f"https://secretmanager.googleapis.com/v1/projects/{self.project}/secrets/{entry['token_secret']}/versions/latest:access"
-            async with self.http.get(url, headers={"Authorization": f"Bearer {access}"}) as r:
+            async with http.get(url, headers={"Authorization": f"Bearer {access}"}) as r:
                 if r.status != 200:
-                    return None
+                    return old if r.status == 429 or r.status >= 500 else None
                 import base64
                 tok = base64.b64decode((await r.json())["payload"]["data"]).decode().strip()
         except Exception:
-            return None
+            return old
+        finally:
+            if own:
+                await own.close()
         if len(tok) < 16:
             return None
         self.cache[entry["token_secret"]] = (self.clock(), tok)

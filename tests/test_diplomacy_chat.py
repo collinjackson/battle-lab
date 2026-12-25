@@ -65,3 +65,31 @@ def test_paced_spaces_every_caller():
     s = dc.paced(lambda t: got.append(time.time()), gap=0.05)
     s("a"); s("b")
     assert got[1] - got[0] >= 0.045
+
+
+def test_a_burst_is_saved_in_few_writes_and_a_failed_save_is_retried():
+    import diplomacy, json, time
+
+    class Store:
+        d, n, fail = {}, 0, 1
+
+        def read(self, name):
+            return self.d.get(name)
+
+        def write(self, name, text):
+            self.n += 1
+            if self.fail:
+                self.fail -= 1
+                raise OSError("429")
+            self.d[name] = text
+    st = Store()
+    log = diplomacy.Log(st, save_s=0.02, log=lambda *a: None)
+    lines = [{"kind": "diplomacy", "event": "message", "game": 5, "turn": i, "text": "hi"} for i in range(400)]
+    assert all(log.add(e) for e in lines)          # the store failing doesn't fail the feed
+    assert not any(log.add(e) for e in lines)      # resent from the start: none kept twice
+    end = time.time() + 5
+    while time.time() < end and len(st.d) < 2:
+        time.sleep(0.02)
+    log.save()
+    assert len(json.loads(st.d["diplomacy/5.json"])) == 400 and json.loads(st.d["diplomacy/index.json"])[0]["entries"] == 400
+    assert st.n < 20

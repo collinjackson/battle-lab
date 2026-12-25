@@ -92,7 +92,7 @@ commentary on the stream game; boards then go out BOARD_DELAY (15) s late, so ea
 before the board reaches its move. Never for a fog game.
 Run one instance only: it is the one poller AWBW sees.
 """
-import asyncio, collections, hmac, json, os, re, subprocess, sys, tempfile, time
+import asyncio, collections, hmac, json, os, re, signal, subprocess, sys, tempfile, time
 from pathlib import Path
 
 from aiohttp import ClientSession, ClientTimeout, WSMsgType, web
@@ -1077,6 +1077,7 @@ async def start_leader(app):
 
 async def stop_leader(app):
     await app["leader"].stop()
+    await asyncio.get_running_loop().run_in_executor(None, app["hub"].diplomacy.save)
 
 
 RECONNECT = json.dumps({"type": "reconnect", "message": "This server is shutting down; reconnect for the current one."})
@@ -1850,9 +1851,15 @@ async def season_json(r):
 async def healthz(r):
     hub = r.app["hub"]
     ld = r.app["leader"]
-    return json_resp({"ok": all(not t.done() for t in ld.tasks.values()), "leader": ld.doc(), "heard_s": round(time.time() - hub.heard) if hub.heard else None,
+    # Whoever answers here is the instance that gets the traffic: it must also be the one doing the background work.
+    leads = ld.not_leading_s() <= lease.ALARM
+    r_ = json_resp({"ok": leads and all(not t.done() for t in ld.tasks.values()),
+                      **({} if leads else {"problem": f"the instance serving traffic hasn't held the lease for {ld.not_leading_s():.0f} s"}), "leader": ld.doc(), "heard_s": round(time.time() - hub.heard) if hub.heard else None,
                       "board_s": round(time.time() - hub.board_at) if hub.board_at else None, "viewers": len(hub.clients),
                       "season_markets": len(hub.season.ids), "live": r.app["live"].doc()})
+    if not leads:
+        r_.set_status(503)
+    return r_
 
 
 async def water_json(r):
@@ -1886,6 +1893,8 @@ async def config_js(r):
 @web.middleware
 async def cors(request, handler):
     """The page is served from elsewhere (Vercel): let it read the board and the season."""
+    if request.path != "/health":
+        request.app["leader"].saw_request()   # which instance has the traffic (server/lease.py)
     resp = await handler(request)
     if request.path.endswith(".json") or request.path == "/health" or request.path.startswith(("/practice/bot/", "/practice/count", "/stream-mode", "/stream-picks", "/campaign/run", "/analytics/", "/music/vote", "/market/v1/", "/market/preview/v1/", "/market/agent/", "/tournament/")):
         resp.headers["Access-Control-Allow-Origin"] = "*"
@@ -1994,6 +2003,7 @@ def make_app(store=None, background=True):
     rev = os.environ.get("K_REVISION") if background and os.environ.get("LEASE", "1") != "0" else None
     app["leader"] = lease.Leader(raw, revision=rev, log=log)
     app["leader"].on_deposed.append(lambda: on_deposed(app))
+    app["leader"].on_stranded.append(lambda: os.kill(os.getpid(), signal.SIGTERM))   # aiohttp closes down; Cloud Run starts another
     app["hub"] = Hub(lease.FencedStore(raw, app["leader"].may_write))
     app["awbw"] = awbw_games.AwbwGames(app["hub"].store, BIN, replays=app["hub"].replays)
     app["maps"] = map_credit.MapCredit(app["hub"].store, app["awbw"].fetch_map_info)

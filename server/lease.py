@@ -8,14 +8,25 @@ lease, and an instance that sees a NEWER revision holding it is deposed: it stop
 refuses store writes and AWBW requests, and closes its WebSockets so viewers reconnect to the
 current revision (and the old instance, with no requests left, goes away).
 
-The lease is {"revision", "rev", "instance", "expires"}, written only with a generation
+Cloud Run also swaps instances within one revision: it starts a second one, sends it every request,
+and leaves the first alive with no traffic. The one with the traffic must then do the work.
+
+The lease is {"revision", "rev", "instance", "expires", "served"}, written only with a generation
 precondition (store.read_gen / store.write_if), so two instances can never both win a round:
-  - the holder renews it every RENEW s, for TTL s;
-  - a newer revision takes it at once, but starts its jobs only TAKEOVER_WAIT s later (by then the
-    older holder has renewed, seen it and stopped);
+  - the holder renews it every RENEW s, for TTL s, with the time it last served a request ("served");
+  - a newer revision takes it at once;
+  - an instance of the same revision takes it once the holder has served nothing for QUIET s while
+    this one has been serving for that long and still is;
   - an expired lease (a crashed holder) goes to whoever asks next, at once;
-  - a holder that can't renew for TTL - 1.5 RENEW s stops its jobs before anyone else may take over.
-Deposition is final: an older revision never takes the lease back.
+  - a holder that can't renew for TTL - 1.5 RENEW s stops its jobs before its lease expires, by a
+    timer of its own (a store request that hangs can't delay it).
+Whoever takes a lease that hasn't expired writes "from" (the old holder) and starts its jobs only
+when the old holder has written "stopped" (its jobs have ended), or when the old holder's lease
+would have expired, by when it has stopped by itself. So two instances never work at once.
+
+Deposition is final: the old instance's state in memory is stale, so it never takes the lease back.
+If requests do come back to an instance deposed by its own revision, it calls on_stranded (the relay
+exits, and Cloud Run starts a fresh instance).
 
 With no K_REVISION (a local run), there is no lease: the one process always leads.
 """
@@ -26,7 +37,10 @@ import time
 import uuid
 
 NAME = "leader.json"
-TTL, RENEW, TAKEOVER_WAIT = 60.0, 15.0, 20.0
+TTL, RENEW, WAIT_POLL = 60.0, 15.0, 3.0   # WAIT_POLL: how often a new holder looks for "stopped"
+QUIET = 45.0          # a holder without a request for this long, while we get them, has lost its traffic
+IO_TIMEOUT = 10.0     # one store request of the lease's
+ALARM = 120.0         # /health fails when the instance answering hasn't led for this long
 
 
 def revision_number(rev):
@@ -64,22 +78,29 @@ class FencedStore:
 class Leader:
     """The lease, and the background jobs that run only while this instance holds it."""
     def __init__(self, store, revision=None, instance=None, log=print, clock=time.time, sleep=asyncio.sleep,
-                 ttl=TTL, renew=RENEW, takeover_wait=TAKEOVER_WAIT, executor=True):
+                 ttl=TTL, renew=RENEW, wait_poll=WAIT_POLL, quiet=QUIET, executor=True):
         self.store, self.revision = store, revision
         self.rev = revision_number(revision)
         self.instance = instance or uuid.uuid4().hex[:12]
         self.log, self.clock, self.sleep = log, clock, sleep
-        self.ttl, self.renew, self.takeover_wait = ttl, renew, takeover_wait
+        self.ttl, self.renew, self.wait_poll, self.quiet = ttl, renew, wait_poll, quiet
         self.step_down = 1.5 * renew   # with no renewal for ttl - step_down s, stop leading (before anyone may take over)
         self.executor = executor
         self.enabled = bool(revision)
         self.state = "starting"      # starting | follower | leader | deposed (final)
         self.held_until = 0.0        # the expiry of our last successful write of the lease
         self.lead_at = 0.0           # when a takeover may start its jobs
+        self.waiting_for = None      # the old holder, until it has stopped or its lease is over
+        self.born = self.not_leading_since = clock()
+        self.served = None           # when we last got a request
+        self.serving_since = None    # ... and since when they have come without a gap of `quiet` s
+        self.deposed_by = None
         self.jobs = []               # (name, make, supervised)
         self.tasks = {}
+        self.ending = []             # cancelled jobs that may not have ended yet
         self.on_deposed = []         # callbacks (sync or async), run once
-        self.task = None
+        self.on_stranded = []        # callbacks (sync), once: deposed by our own revision, yet still getting requests
+        self.task = self.watch = None
         self.started = False
 
     # -- what the rest of the relay asks ------------------------------------------------------
@@ -89,6 +110,22 @@ class Leader:
     def leading(self):
         return self.state == "leader"
 
+    def saw_request(self):
+        """A request reached this instance (every one but /health)."""
+        now = self.clock()
+        if self.served is None or now - self.served > self.quiet:
+            self.serving_since = now
+        self.served = now
+        if self.state == "deposed" and self.on_stranded and self.deposed_by == self.rev and now - self.serving_since > self.quiet:
+            cbs, self.on_stranded = self.on_stranded, []
+            self.log("lease: deposed, but requests still come here: starting afresh")
+            for cb in cbs:
+                cb()
+
+    def not_leading_s(self):
+        """Seconds since this instance last led (0 while leading)."""
+        return 0 if self.leading() else self.clock() - self.not_leading_since
+
     def job(self, name, make, supervised=True):
         """A background job: started while leading, cancelled otherwise. make() -> coroutine."""
         self.jobs.append((name, make, supervised))
@@ -97,7 +134,7 @@ class Leader:
 
     def doc(self):
         return {"state": self.state, "revision": self.revision, "instance": self.instance,
-                "jobs": sorted(self.tasks)}
+                "jobs": sorted(self.tasks), "not_leading_s": round(self.not_leading_s())}
 
     # -- jobs -----------------------------------------------------------------------------------
     def _start_job(self, name, make, supervised):
@@ -113,7 +150,17 @@ class Leader:
     def _stop_jobs(self):
         for t in self.tasks.values():
             t.cancel()
+        self.ending = [t for t in self.ending + list(self.tasks.values()) if not t.done()]
         self.tasks = {}
+
+    async def _ended(self, timeout):
+        """Wait for cancelled jobs to end; whether they all have."""
+        if self.ending:
+            _, left = await asyncio.wait(self.ending, timeout=timeout)
+            if left:
+                self.log(f"lease: {len(left)} job(s) still ending")
+            return not left
+        return True
 
     async def start(self):
         """Begin: with no lease, lead at once; otherwise run the lease loop."""
@@ -124,12 +171,21 @@ class Leader:
             return
         self.log(f"lease: {self.revision} instance {self.instance} asking for the lease")
         self.task = asyncio.ensure_future(self.run())
+        self.watch = asyncio.ensure_future(self._watch())
+
+    async def _watch(self):
+        """Stop the jobs in time whatever the store does: a tick may be stuck in a request."""
+        while self.state != "deposed":
+            await asyncio.sleep(min(1.0, self.renew / 4))
+            if self.state == "leader":
+                self._settle(self.clock())
 
     async def stop(self):
-        if self.task:
-            self.task.cancel()
+        for t in (self.task, self.watch):
+            if t:
+                t.cancel()
         self._stop_jobs()
-        if self.enabled and self.state == "leader":
+        if self.enabled and self.state == "leader" and await self._ended(5):
             # Let the next instance take over at once rather than wait out the TTL.
             try:
                 await self._io(self._release)
@@ -140,16 +196,31 @@ class Leader:
     async def _io(self, fn, *a):
         if not self.executor:
             return fn(*a)
-        return await asyncio.get_running_loop().run_in_executor(None, fn, *a)
+        return await asyncio.wait_for(asyncio.get_running_loop().run_in_executor(None, fn, *a), IO_TIMEOUT)
 
     def _release(self):
         doc, gen = self.store.read_gen(NAME)
         if doc and json.loads(doc).get("instance") == self.instance:
             self.store.write_if(NAME, json.dumps({**json.loads(doc), "expires": 0}), gen)
 
-    def _mine(self, now):
+    def _mine(self, now, **more):
         return json.dumps({"revision": self.revision, "rev": self.rev, "instance": self.instance,
-                           "expires": now + self.ttl})
+                           "expires": now + self.ttl, "served": self.served or self.born, **more})
+
+    def _has_traffic(self, cur, now):
+        """Requests come to us and no longer to the holder (of our own revision)."""
+        return (self.served is not None and now - self.served < self.quiet / 2 and now - self.serving_since > self.quiet
+                and isinstance(cur.get("served"), (int, float)) and now - cur["served"] > self.quiet)
+
+    def _say_stopped(self):
+        """Tell the new holder that our jobs have ended."""
+        for _ in range(5):   # it may be renewing at the same moment
+            raw, gen = self.store.read_gen(NAME)
+            cur = json.loads(raw) if raw else {}
+            if cur.get("from") != self.instance or cur.get("stopped"):
+                return
+            if self.store.write_if(NAME, json.dumps({**cur, "stopped": True}), gen):
+                return
 
     async def run(self):
         while self.state != "deposed":
@@ -164,7 +235,7 @@ class Leader:
                 return
             wait = self.renew
             if self.lead_at > self.clock():
-                wait = min(wait, max(0.5, self.lead_at - self.clock()))
+                wait = min(wait, self.wait_poll)
             await self.sleep(wait)
 
     async def tick(self):
@@ -180,20 +251,28 @@ class Leader:
         if not isinstance(cur, dict):
             cur = None
         held = cur is not None and cur.get("expires", 0) > now
+        newer = int((cur or {}).get("rev") or 0) - self.rev
         if cur and cur.get("instance") == self.instance:
-            if await self._io(self.store.write_if, NAME, self._mine(now), gen):
+            if cur.get("stopped") and self.waiting_for:
+                self.lead_at, self.waiting_for = now, None
+            more = {"from": self.waiting_for} if self.waiting_for and now < self.lead_at else {}
+            if await self._io(self.store.write_if, NAME, self._mine(now, **more), gen):
                 self.held_until = now + self.ttl
-        elif cur and int(cur.get("rev") or 0) > self.rev:
+        elif cur and newer > 0:
             return await self._depose(cur)
-        elif cur is None or not held or int(cur.get("rev") or 0) < self.rev:
-            if await self._io(self.store.write_if, NAME, self._mine(now), gen):
+        elif cur and held and cur.get("from") == self.instance:
+            return await self._depose(cur)   # our own revision's new instance, which has the traffic
+        elif not held or newer < 0 or self._has_traffic(cur, now):
+            old = cur.get("instance") if held else None
+            # Before the write: it may succeed even if we never hear back.
+            self.lead_at, self.waiting_for = (cur["expires"], old) if held else (now, None)
+            if await self._io(self.store.write_if, NAME, self._mine(now, **({"from": old} if held else {})), gen):
                 self.held_until = now + self.ttl
-                # An older revision still holding it gets one renewal to see us and stop.
-                self.lead_at = now + self.takeover_wait if held else now
-                self.log(f"lease: taken from {cur.get('revision')} ({cur.get('instance')})" if held and cur
-                         else "lease: taken", "" if not held else f"; leading in {self.takeover_wait:.0f} s")
+                self.log(f"lease: taken from {cur.get('revision')} ({old})"
+                         f"{', which has lost its traffic' if newer == 0 else ''}; leading when it has stopped" if held else "lease: taken")
         else:
-            self.held_until = 0.0   # another instance of our revision (or an equal one) holds it
+            if self.held_until:   # it was ours and another instance has it now: its state is newer than ours
+                return await self._depose(cur)
         self._settle(now)
 
     def _settle(self, now):
@@ -205,6 +284,7 @@ class Leader:
             self._start_jobs()
         elif not want and self.state == "leader":
             self.state = "follower"
+            self.not_leading_since = self.clock()
             self.log("lost lease, stopping background work")
             self._stop_jobs()
         elif not want and self.state == "starting":
@@ -212,10 +292,21 @@ class Leader:
 
     async def _depose(self, cur):
         was = self.state
-        self.state = "deposed"
+        if was == "leader":
+            self.not_leading_since = self.clock()
+        self.state, self.deposed_by = "deposed", int(cur.get("rev") or 0)
+        self.serving_since = self.served = None
         self._stop_jobs()
         self.log(f"lost lease, stopping background work: {cur.get('revision')} ({cur.get('instance')}) holds it"
                  f"{' (was leading)' if was == 'leader' else ''}; store writes and AWBW requests refused")
+        # While we were still waiting for the holder before us, it may be working: then say nothing,
+        # and whoever took the lease waits for our expiry, which is later than that holder's.
+        clear = self.waiting_for is None or self.clock() >= self.lead_at
+        if await self._ended(self.step_down) and clear:
+            try:
+                await self._io(self._say_stopped)
+            except Exception as e:   # the new holder waits for our lease's end instead
+                self.log("lease: could not say we stopped:", type(e).__name__, e)
         for cb in self.on_deposed:
             try:
                 r = cb()

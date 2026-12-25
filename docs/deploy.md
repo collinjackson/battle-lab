@@ -18,10 +18,14 @@ connected.
 - A deleted revision's instance can linger while a WebSocket is open (up to the 3600 s request
   timeout). So the relay holds a lease in the store (`leader.json`, `server/lease.py`): only its
   holder runs the background loops (AWBW, Battleground, tournaments, the market's saves). A newer
-  revision takes the lease at once and starts working 20 s later; an older instance that sees it
+  revision takes the lease at once and starts working when the old holder says it has stopped (at
+  most 60 s later); an older instance that sees it
   logs `lost lease, stopping background work`, refuses store writes and AWBW requests, and closes
-  its sockets with a `reconnect` frame so viewers move to the new revision. `GET /health` shows
-  the instance's lease state under `leader`.
+  its sockets with a `reconnect` frame so viewers move to the new revision. Cloud Run can also swap
+  instances within a revision; then the one getting the requests takes the lease the same way, once
+  the holder has had none for 45 s.
+- `GET /health` shows the instance's lease state under `leader`. It answers 503 with `"ok": false`
+  and a `problem` when the instance serving traffic hasn't held the lease for over 2 minutes.
 - `deploy/web.sh` publishes the static pages to Vercel, with `config.js` naming the relay.
   `RELAY=https://...` overrides the relay's URL.
 - Both scripts vendor libaw's viewer from `LIBAW`. Set it to a current libaw checkout: a stale one
