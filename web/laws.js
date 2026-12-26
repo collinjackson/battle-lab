@@ -83,13 +83,13 @@ function draw() {
   nodes.push(el('h2', 'Law book'), el('p.muted', [S.title, book.day != null && `Day ${book.day}`].filter(Boolean).join(' · '), S.title || book.day != null ? ' · ' : '', watch),
     el('p', 'The bots in this game propose these laws and vote on them. Some change how the bots move; others are only words.'),
     book.models?.length ? el('p', `The bots think with: ${book.models.join(', ')}.`) : '',
-    el('nav.jump', n('laws', `Laws (${A.laws.length})`), n('voting', 'How voting works'), (A.open || waiting.length > 0) && n('open-vote', voting), groups.length && n('groups', `Groups (${groups.length})`),
+    el('nav.jump', (A.open || waiting.length > 0) && n('open-vote', voting), n('laws', `Laws (${A.laws.length})`), n('voting', 'How voting works'), groups.length && n('groups', `Groups (${groups.length})`),
       docs.length && n('documents', `Documents (${docs.length})`), A.past.length && n('past', `Past laws (${A.past.length})`), A.closed.length && n('votes', `All votes (${A.closed.length})`), past.length && n('history', 'History')));
+  nodes.push(h('open-vote', voting), A.open ? openCard(A.open, book) : el('p.muted', 'No vote is open.'));
+  if (waiting.length) nodes.push(el('p.muted', 'Next in line:'), el('ol.queue', waiting.map((q) => el('li', q.title ? `${q.title}, by ` : 'A motion by ', who(q.by)))));
   nodes.push(h('laws', 'Laws now'), ...(A.laws.length ? A.laws.map((l) => lawCard(l, A.proposal.get(l.proposal))) : [el('p.muted', 'No law is in force.')]));
   nodes.push(h('voting', 'How voting works'), el('ul.plain', rulesNow(book).map((r) => el('li', r.says,
     r.was && el('p.muted', `Changed${r.was.day == null ? '' : ` on day ${r.was.day}`}. Before: ${ruleSays(r.name, r.was.from)}`)))));
-  nodes.push(h('open-vote', voting), A.open ? openCard(A.open, book) : el('p.muted', 'No vote is open.'));
-  if (waiting.length) nodes.push(el('p.muted', 'Next in line:'), el('ol.queue', waiting.map((q) => el('li', q.title ? `${q.title}, by ` : 'A motion by ', who(q.by)))));
   if (groups.length) nodes.push(h('groups', 'Groups'), ...groups.map((g) => named(`group-${g.id}`, el('article.card', el('h4', g.name), g.purpose && el('p.says', g.purpose),
     facts(['Members', ...(g.members.length ? names(g.members) : ['none left'])], g.left.length && ['Left', ...names(g.left)], ['Founded by', who(g.by), g.day == null ? '' : `, day ${g.day}`])))));
   if (docs.length) nodes.push(h('documents', 'Documents'), el('ul.plain', [...docs].sort((a, b) => (b.versions.at(-1).day ?? 0) - (a.versions.at(-1).day ?? 0)).map((d) => {
@@ -165,7 +165,13 @@ function drawDoc() {
     ...(diff?.length ? [el('h3', `Changed from version ${prev.n}`), diffList(diff)] : []),
     ...(d.versions.length > 1 || !v ? [el('h3', 'Versions'), d.versions[0].n > 1 ? el('p.muted', `The last ${d.versions.length} are kept.`) : '', older] : []));
 }
-const render = () => (AT.doc != null ? drawDoc() : draw());
+// A debate at the top grows while someone reads further down: what they're reading stays where it is.
+function render() {
+  const read = scrollY > 0 && [...main.querySelectorAll('[id]')].findLast((e) => e.getClientRects().length && e.getBoundingClientRect().top <= 80), id = read && read.id, top = id && read.getBoundingClientRect().top;
+  if (AT.doc != null) drawDoc(); else draw();
+  const now = id ? document.getElementById(id) : null;
+  if (now?.getClientRects().length) scrollBy({ top: now.getBoundingClientRect().top - top, behavior: 'instant' });
+}
 
 async function load() {
   S.at = Date.now();
