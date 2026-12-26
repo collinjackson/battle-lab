@@ -129,6 +129,7 @@ def test_the_relay_keeps_only_known_tags():
 
 
 def test_a_debate_names_its_motion_by_number():
+    import diplomacy
     m = {"kind": "diplomacy", "event": "message", "game": 7, "pid": 3, "name": "Andy", "co": "Andy", "text": "No.", "to": "all"}
     keep = lambda **k: diplomacy.entry({**m, **k})
     assert dc.line(keep(tag="motion", motion=3)) == "[Motion 3 · Andy] No." and dc.line(keep(tag="against", motion=3)) == "[Against motion 3 · Andy] No."
