@@ -1413,6 +1413,7 @@ async def stream_config(hub):
             "skip": {str(n).strip().lower() for n in d.get("skip") or [] if str(n).strip()},
             "notable": d["notable"] if isinstance(d.get("notable"), list) else NOTABLE,
             "min_rating": mr if isinstance(mr, (int, float)) else None,
+            "look": "classic" if d.get("look") == "classic" else None,   # the featured game's page as it was before the council look
             # The stream's tournament mode (server/tournament_stream.py): a tournament's slug, or None.
             "tournament": d["tournament"] if isinstance(d.get("tournament"), str) and tournament.SLUG.match(d["tournament"]) else None}
 
@@ -1444,7 +1445,7 @@ async def stream_config_json(r):
                       "skip": skipped(st, cfg["skip"]), "notable": bool(why), "why": why,
                       "share": round(used / BG_WINDOW, 4), "cap": BG_CAP,
                       "room": used + BG_SEGMENT_S <= BG_CAP * BG_WINDOW, "tournament": cfg["tournament"],
-                      "feature": hub.featured.on()})
+                      "feature": hub.featured.on(), "look": cfg["look"]})
 
 
 async def tournament_stream_json(r):

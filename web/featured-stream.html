@@ -59,17 +59,51 @@
   .seat.hd { align-items: end; border-color: transparent; color: var(--muted); } .seat.hd span { font-size: 11px; text-align: right; }
   #result { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); background: rgba(15,18,24,.93); border: 2px solid var(--gold); border-radius: 10px; padding: 20px 32px; text-align: center; font-size: 26px; font-weight: 700; }
   #result[hidden], #msg[hidden] { display: none; }
+  #floor, #ban, #bug { display: none; }
+  /* The council look (html.tv): a banner under the map, and the whole screen while the council debates and nothing moves (html.tv.floor). Without .tv: the look before it. */
+  .tv { --navy: #0f2148; --blue: linear-gradient(#3f86cf, #1f5da8); --yellow: linear-gradient(#ffd65a, #f0b41e); --yes: #1f7a45; --no: #b8322a; font-family: "Helvetica Neue", Arial, system-ui, sans-serif; }
+  .tv #wrap { grid-template-columns: 590px 690px; } .tv #left { grid-column: 1; grid-row: 1 / 3; } .tv #top { grid-column: 2; grid-row: 1; padding: 0 0 0 12px; border-left: 1px solid var(--line); } .tv #side { grid-column: 2; grid-row: 2; }
+  .tv #title, .tv #map, .tv #day, .tv #site, .tv #said, .tv #now { display: none; } .tv #share { margin: 0; gap: 12px; } .tv #share i { width: 48px; }
+  .tv #bug { display: flex; margin-left: auto; align-self: stretch; font-weight: 800; font-size: 17px; border-top: 3px solid #ffcf47; } #bug b, .fbug b { background: #12264f; letter-spacing: .12em; } #bug b { padding: 7px 10px 0 12px; } #bug span { background: #eef2fa; color: #101a33; padding: 7px 12px 0; } #bug b:empty, .fbug b:empty { display: none; }
+  .tv #ban { display: block; flex: none; height: 159px; color: #fff; }   /* leaves the board 561px, as before: a 51-row map keeps its 11px tiles */
+  .lt-h { display: flex; font-weight: 800; text-transform: uppercase; } .lt-h > b { flex: none; background: var(--blue); white-space: nowrap; font-weight: 800; } .lt-h > i { flex: 1; min-width: 0; font-style: normal; background: var(--yellow); color: #101a33; display: flex; align-items: center; overflow: hidden; } .lt-h > i > span { width: 100%; }
+  .lt-t { overflow-wrap: anywhere; } .lt-t b { font-weight: 800; }
+  #ban .lt-h { height: 34px; font-size: 20px; line-height: 34px; } #ban .lt-h > b { padding: 0 11px; } #ban .lt-h > i { padding: 0 11px; }
+  #ban .in { height: 101px; padding: 5px 12px 5px 10px; display: flex; gap: 12px; background: linear-gradient(#1c3468, #0f2148); transition: opacity .25s; } #ban .in.off { opacity: 0; } #ban .lt-t { flex: 1; min-width: 0; height: 91px; overflow: hidden; font-weight: 600; line-height: 1.24; }
+  #strip { height: 24px; display: flex; align-items: center; gap: 7px; padding: 0 12px; background: #0a1734; font-size: 15px; white-space: nowrap; overflow: hidden; } #strip > i { width: 12px; height: 12px; flex: none; background: var(--c, #56606f); } #strip > b { font-weight: 800; } #strip > span { color: #b9c6e4; }
+  #strip .end { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; } #strip .end b { color: #fff; } #strip #tvmap { margin: 0 0 0 auto; color: #b9c6e4; font-size: 14px; min-width: 0; overflow: hidden; text-overflow: ellipsis; } #tvmap .sx-map-by { margin-left: .3em; } #tvmap a { color: inherit; text-decoration: none; } #strip.credit .end, #strip:not(.credit) #tvmap { display: none; }
+  .face { flex: none; display: grid; place-items: center; overflow: hidden; background: color-mix(in srgb, var(--c) 60%, #0b1020); color: #fff; } .face img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top; image-rendering: pixelated; } .face b { font-weight: 800; line-height: 1; } .face svg { width: 62%; }
+  .face.m { width: 91px; height: 91px; font-size: 58px; } .face.s { width: calc(var(--h) - 13px); height: calc(var(--h) - 13px); max-width: 44px; max-height: 44px; font-size: 20px; } .face.t { width: 54px; height: 54px; font-size: 30px; } .face.xl { width: 432px; height: 432px; font-size: 260px; border: 5px solid rgba(255,255,255,.15); }
+  .tv.floor #floor { display: block; position: absolute; inset: 0; z-index: 10; background: rgba(6,11,26,.66); color: #fff; animation: in .35s; } @keyframes in { from { opacity: 0; } }
+  .tv.floor #board { z-index: 5; transform: translate(345px, 88px) scale(3); } .tv.floor #board iframe { image-rendering: pixelated; }
+  #fl > .face { position: absolute; left: 150px; top: 62px; }
+  .fbug { position: absolute; right: 48px; top: 28px; width: 170px; text-align: center; font-weight: 800; border-top: 3px solid #ffcf47; } .fbug b, .fbug span { display: block; } .fbug b { font-size: 22px; line-height: 30px; } .fbug span { background: #eef2fa; color: #101a33; font-size: 18px; line-height: 24px; }
+  #fr { position: absolute; right: 48px; top: 112px; width: 450px; background: rgba(15,33,72,.94); } #floor h3 { margin: 0; font-size: 17px; line-height: 22px; background: #1f5da8; padding: 7px 14px; text-transform: uppercase; }
+  .rows > div { display: flex; align-items: center; gap: 12px; height: var(--h); padding: 0 14px; border-top: 1px solid rgba(255,255,255,.11); font-size: 20px; } .rows .on { background: rgba(255,207,71,.17); } .rows b { font-weight: 700; } .rows em { margin-left: auto; font-style: normal; font-size: 16px; font-weight: 700; color: #b9c6e4; }
+  .rows em.for, .rows em.against { color: #fff; padding: 2px 9px; } em.for, strong.for { background: var(--yes); } em.against, strong.against { background: var(--no); }
+  .roll { position: absolute; left: 48px; top: 28px; width: 706px; padding-bottom: 16px; background: rgba(15,33,72,.94); } .roll .sums { display: flex; justify-content: space-between; align-items: baseline; padding: 10px 18px 4px; font-size: 26px; font-weight: 700; } .roll .sums b { font-size: 52px; line-height: 1; font-weight: 800; font-variant-numeric: tabular-nums; } .sums .y { color: #6fdc9b; } .sums .n { color: #ff9a8e; }
+  .roll .bar { height: 20px; margin: 0 18px; background: var(--no); } .roll .bar i { display: block; height: 100%; background: #2a9d5b; transition: width .6s; border-right: 3px solid #fff; } .roll .bar:has(.none) { background: #3a4a70; } .roll .bar .none { background: none; border: 0; }
+  .roll p { margin: 7px 18px 8px; font-size: 17px; color: #cfd9f0; font-weight: 600; } .roll > strong { position: absolute; left: 50%; top: 46px; transform: translateX(-50%); font-size: 34px; line-height: 46px; padding: 0 22px; text-transform: uppercase; letter-spacing: .04em; }
+  .roll.sec { top: 150px; } .roll .secret { height: 210px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; } .roll .secret b { font-size: 44px; } .roll .secret span { font-size: 22px; color: #cfd9f0; }
+  .tiles { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 8px; padding: 2px 18px; } .tiles > div { position: relative; display: grid; grid-template-columns: 54px minmax(0, 1fr); grid-template-rows: auto auto; column-gap: 9px; align-items: center; align-content: center; height: calc(306px / var(--r) - 8px); max-height: 94px; padding: 6px 6px 6px 9px; border: 2px solid transparent; background: rgba(255,255,255,.07); }
+  .tiles .face { grid-row: 1 / 3; } .tiles b { font-size: 18px; line-height: 26px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .tiles .face b { font-size: 30px; line-height: 1; } .tiles em { font-style: normal; font-weight: 800; font-size: 18px; line-height: 26px; } .tiles .y { background: rgba(31,122,69,.75); } .tiles .n { background: rgba(184,50,42,.75); } .tiles .w .face, .tiles .w > b { opacity: .5; } .tiles .w em { font-size: 15px; color: #b9c6e4; }
+  #flt { position: absolute; left: 0; right: 0; bottom: 0; } #flt .lt-h { height: 46px; font-size: 30px; line-height: 46px; } #flt .lt-h > b { padding: 0 16px 0 48px; } #flt .lt-h > i { padding: 0 48px 0 16px; }
+  #flt .in { height: 134px; padding: 11px 48px 11px; display: flex; gap: 24px; background: linear-gradient(#1c3468, #0f2148); } #flt .lt-t { flex: 1; min-width: 0; height: 112px; overflow: hidden; font-weight: 600; line-height: 1.26; }
+  .brand { flex: none; align-self: end; text-align: right; font-weight: 800; font-size: 24px; line-height: 1.05; } .brand small { display: block; font-weight: 600; font-size: 16px; opacity: .85; margin-top: 3px; }
 </style>
 <script src="/config.js"></script>
 </head>
 <body data-page="featured-stream">
 <div id="wrap">
-  <div id="top"><span id="title"></span><p id="map" hidden></p><span id="share"></span><span id="day"></span><span id="site">battlelab.tv</span></div>
+  <div id="top"><span id="title"></span><p id="map" hidden></p><span id="share"></span><span id="day"></span><span id="site">battlelab.tv</span><span id="bug"><b></b><span></span></span></div>
   <div id="left">
     <div id="board"><div id="msg">Loading the game…</div><div id="result" hidden></div></div>
     <div id="said" class="off"></div>
     <div id="now"></div>
+    <div id="ban"><div class="lt-h"><b></b><i><span></span></i></div><div class="in"></div><div id="strip"></div></div>
   </div>
+  <div id="floor"><div id="fl"></div><div class="fbug"><b></b><span></span></div><div id="fr"></div>
+    <div id="flt"><div class="lt-h"><b>Bot Council</b><i><span></span></i></div><div class="in"><div class="lt-t"></div><div class="brand">BATTLE LAB<small>battlelab.tv/laws</small></div></div></div></div>
   <aside id="side"><div id="seats"></div></aside>
 </div>
 <script type="module" src="/featured-stream.js"></script>

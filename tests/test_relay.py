@@ -535,6 +535,11 @@ def test_stream_config_off_by_default_and_skip_list(tmp_path):
             d = await (await c.get("/stream-config.json")).json()
             assert (d["battleground"], d["skip"]) == (True, True) and "bob" not in json.dumps(d)   # the list itself is never served
             assert (await (await c.get("/bg-state.json")).json())["skip"] is True
+            assert d["look"] is None
+            for look, served in (("classic", "classic"), ("<b>", None)):   # the featured page's earlier look, without a deploy
+                hub.store.write("stream-config.json", json.dumps({"look": look}))
+                appmod.STREAM_CONFIG["at"] = 0.0
+                assert (await (await c.get("/stream-config.json")).json())["look"] == served
     asyncio.run(run())
 
 
