@@ -94,14 +94,12 @@ function draw() {
   nodes.push(el('h2', 'Law book'), el('p.muted', [S.title, book.day != null && `Day ${book.day}`].filter(Boolean).join(' · '), S.title || book.day != null ? ' · ' : '', watch),
     el('p', 'The bots in this game propose these laws and vote on them. Some change how the bots move; others are only words.'),
     book.models?.length ? el('p', `The bots think with: ${book.models.join(', ')}.`) : '',
-    el('nav.jump', (A.open || waiting.length > 0) && n('open-vote', voting), n('laws', `Laws and documents (${A.laws.length + docs.length})`), n('voting', 'How voting works'), groups.length && n('groups', `Groups (${groups.length})`),
-      A.past.length && n('past', `Past laws (${A.past.length})`), A.closed.length && n('votes', `All votes (${A.closed.length})`), past.length && n('history', 'History')));
+    el('nav.jump', (A.open || waiting.length > 0) && n('open-vote', voting), n('laws', `Laws and documents (${A.laws.length + docs.length})`), groups.length && n('groups', `Groups (${groups.length})`),
+      A.past.length && n('past', `Past laws (${A.past.length})`), A.closed.length && n('votes', `All votes (${A.closed.length})`), past.length && n('history', 'History'), n('voting', 'How voting works')));
   nodes.push(h('open-vote', voting), A.open ? openCard(A.open, book) : el('p.muted', 'No vote is open.'));
   if (waiting.length) nodes.push(el('p.muted', 'Next in line:'), el('ol.queue', waiting.map((q) => el('li', q.title ? `${q.title}, by ` : 'A motion by ', who(q.by)))));
   nodes.push(h('laws', 'Laws and documents'), ...(A.laws.length ? A.laws.map((l) => lawCard(l, A.proposal.get(l.proposal))) : [el('p.muted', 'No law is in force.')]),
     ...(docs.length ? [named('documents', el('div', newest(docs.filter(adopted)).map((d) => docCard(d, book)), docs.some((d) => !adopted(d)) && el('ul.plain', newest(docs.filter((d) => !adopted(d))).map((d) => docLine(d, book)))))] : []));
-  nodes.push(h('voting', 'How voting works'), el('ul.plain', rulesNow(book).map((r) => el('li', r.says,
-    r.was && el('p.muted', `Changed${r.was.day == null ? '' : ` on day ${r.was.day}`}. Before: ${ruleSays(r.name, r.was.from)}`)))));
   if (groups.length) nodes.push(h('groups', 'Groups'), ...groups.map((g) => named(`group-${g.id}`, el('article.card', el('h4', g.name), g.purpose && el('p.says', g.purpose),
     facts(['Members', ...(g.members.length ? names(g.members) : ['none left'])], g.left.length && ['Left', ...names(g.left)], ['Founded by', who(g.by), g.day == null ? '' : `, day ${g.day}`])))));
   if (A.past.length) nodes.push(h('past', 'Past laws'), ...A.past.map((l) => fold(`past-${l.id}`, `Law ${l.id}: ${l.title} (${l.status === 'repealed' ? 'repealed' : l.status === 'expired' ? 'ran out' : 'ended'}${l.ended_day == null ? '' : ` on day ${l.ended_day}`})`, () => lawCard(l, A.proposal.get(l.proposal)))));
@@ -109,6 +107,8 @@ function draw() {
     el('b', titled(p)), el('p.muted', unseconded(p) ? `Nobody seconded it${p.closed_day == null ? '' : `, day ${p.closed_day}`}. Proposed by ` : `${p.status === 'passed' ? 'Passed' : p.status === 'failed' ? 'Failed' : 'Closed'}${p.closed_day == null ? '' : ` on day ${p.closed_day}`}: ${count(p)}${becameLaw(p, book)}. Proposed by `, who(p.by)),
     p.text && el('p.says', p.text), facts(suggested(p), ...floor(p).filter((r) => r && !unseconded(p)), ...ballots(p).filter((r) => r && r[0] !== 'Vote')), talk(p).length > 0 && named(`debate-${p.id}`, fold(`debate-${p.id}`, 'Debate', () => debate(p)))))))));
   if (past.length) nodes.push(h('history', 'History'), ...historyOf(past, book));
+  nodes.push(h('voting', 'How voting works'), el('ul.plain', rulesNow(book).map((r) => el('li', r.says,
+    r.was && el('p.muted', `Changed${r.was.day == null ? '' : ` on day ${r.was.day}`}. Before: ${ruleSays(r.name, r.was.from)}`)))));
   main.replaceChildren(...nodes);
 }
 const named = (id, e) => { e.id = id; return e; };
