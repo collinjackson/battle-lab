@@ -175,8 +175,10 @@ const LBX = { view: 'bots', doc: null, sort: 'rating', dir: 1 };
 // 'rank' is the ladder's own order (rating, new entries after).
 const SORTS = { name: (x) => String(x.name ?? x.co ?? x.engine ?? '').toLowerCase(), brain: (x) => String(x.engine ?? '').toLowerCase(),
   games: (x) => x.games, won: (x) => (x.games ? x.wins / x.games : -1), rating: (x) => x.rating };
+// A brain with a verified row is listed by that row alone (its unverified games still count for its opponents).
+const unsealed = (list, e) => !e.registry && list.some((x) => x.registry && x.registry === brainRegistry(e.engine));
 function sorted(list) {
-  const rows = (list ?? []).map((x, i) => ({ ...x, rank: i + 1 }));
+  const rows = (list ?? []).map((x, i) => ({ ...x, rank: i + 1, place: x.provisional ? '–' : i + 1 }));   // new ones come last, without a place
   if (LBX.sort === 'rank') return LBX.dir > 0 ? rows : rows.reverse();
   const f = SORTS[LBX.sort], num = LBX.sort !== 'name' && LBX.sort !== 'brain';
   return rows.sort((a, b) => { const x = f(a), y = f(b); const c = x < y ? -1 : x > y ? 1 : 0; return (num ? -c : c) * LBX.dir || a.rank - b.rank; });
@@ -242,15 +244,17 @@ function lbxDraw() {
   const none = (cols) => `<tr><td colspan="${cols}" class="empty">No finished games yet.</td></tr>`;
   if (LBX.view === 'bots') {
     head.innerHTML = `<tr>${th('rank', '#', 'rank')}${th('name', 'Bot')}${th('brain', 'Brain', 'brain')}${nums}</tr>`;
-    body.innerHTML = sorted(d?.bots).map((b) => row([`<td class="rank">${b.rank}</td>`,
+    body.innerHTML = sorted(d?.bots).map((b) => row([`<td class="rank">${b.place}</td>`,
       `<td class="who"><b>${esc(b.name)}</b><small class="co">${esc(b.co ?? '')}</small></td>`,
       `<td class="brain">${brainCell(b)}</td>`, ...tail(b)])).join('') || none(6);
   } else if (LBX.view === 'cos') {
     head.innerHTML = `<tr>${th('rank', '#', 'rank')}${th('name', 'CO')}${nums}</tr>`;
-    body.innerHTML = sorted(d?.cos).map((c) => row([`<td class="rank">${c.rank}</td>`, `<td class="who">${esc(c.co)}${fresh(c)}</td>`, ...tail(c)])).join('') || none(5);
+    body.innerHTML = sorted(d?.cos).map((c) => row([`<td class="rank">${c.place}</td>`, `<td class="who">${esc(c.co)}${fresh(c)}</td>`, ...tail(c)])).join('') || none(5);
   } else {
     head.innerHTML = `<tr>${th('rank', '#', 'rank')}${th('brain', 'Brain')}${nums}</tr>`;
-    body.innerHTML = sorted(d?.brains).map((e) => row([`<td class="rank">${e.rank}</td>`,
+    const all = d?.brains ?? [], cut = all.filter((e) => unsealed(all, e));
+    if (cut.length) $('xlbh').textContent += ` · ${[...new Set(cut.map((e) => brainLabel(e.engine)))].join(', ')}: verified games only`;
+    body.innerHTML = sorted(all.filter((e) => !cut.includes(e))).map((e) => row([`<td class="rank">${e.place}</td>`,
       `<td class="who">${brainCell(e)}${fresh(e)}</td>`, ...tail(e)])).join('') || none(5);
   }
   unrankedDraw(d);
