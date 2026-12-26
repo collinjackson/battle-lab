@@ -45,3 +45,8 @@ console.log('recap-text ok');
   const { brainLabel } = await import('../web/recap-text.js');
   assert.deepEqual(['search AI', 'learned AI', 'greedy AI', 'FlakBot', 'hosted'].map(brainLabel), ['FlakBot 53', 'FlakBot 13', 'Greedy', 'FlakBot', 'Hosted AI']);
 }
+// The open ports go by short names; who made them is in the link and its tooltip.
+{ const R = await import('../web/recap-text.js');
+  for (const [raw, name, by] of [['JakeMan · DefendPeace port', 'JakeMan', 'ThislsAUsername'], ['Counterpoint · CW port', 'Counterpoint', 'TheMasterCreed'], ['Commander Wars AI · port', 'CW Normal', 'Robosturm']]) {
+    assert.equal(R.brainLabel(raw), name); const tag = R.brainTag(raw);
+    assert.ok(tag.includes(`>${name}</a>`) && tag.includes('href="https://github.com/collinjackson/') && tag.includes(by) && R.brainInfo(raw)); } }

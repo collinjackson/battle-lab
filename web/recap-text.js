@@ -64,7 +64,8 @@ export function brainTag(b, cls = 'tag') {
     : (cls ? `<span class="${cls}">${escH(label)}</span>` : escH(label));
 }
 // A generic engine kind ("search", "greedy") reads "FlakBot 53", "Greedy"; a named bot ("FlakBot", "JuggerMaster_BOT by Eurgg") stays as named.
-const BRAIN_NAMES = { 'search ai': 'FlakBot 53', search: 'FlakBot 53', 'learned ai': 'FlakBot 13', learned: 'FlakBot 13', 'greedy ai': 'Greedy', greedy: 'Greedy' };   // names shown for the feed's names
+const BRAIN_NAMES = { 'search ai': 'FlakBot 53', search: 'FlakBot 53', 'learned ai': 'FlakBot 13', learned: 'FlakBot 13', 'greedy ai': 'Greedy', greedy: 'Greedy',
+  'jakeman · defendpeace port': 'JakeMan', 'counterpoint · cw port': 'Counterpoint', 'commander wars ai · port': 'CW Normal' };   // names shown for the feed's names
 export const brainLabel = (b) => { const s = String(b).trim(); if (Object.hasOwn(BRAIN_NAMES, s.toLowerCase())) return BRAIN_NAMES[s.toLowerCase()]; const c = s.charAt(0).toUpperCase() + s.slice(1); return /\bAI$/i.test(c) || s !== s.toLowerCase() ? c : `${c} AI`; };
 export function brainTeamNames(ps, teams, key = 'brain') {
   const names = teams.map((t) => {
