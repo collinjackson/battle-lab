@@ -3,9 +3,9 @@ shared documents; this keeps the whole book of each game and serves it to the la
 
 It comes on the Arena feed (POST /exhibition/ingest), always whole:
     {"type": "council", "doc": {"format": 1, "game", "day", "rev", "rules", "rule_changes", "laws", "proposals",
-                                "groups", "documents", "models"?, "queue"?}}
+                                "groups", "documents", "models"?, "queue"?, "next_at"?}}
 A motion debated live has a "session": its stage, chair, second, debate, one amendment and first wording; "queue" is the
-motions waiting. "seq" (on votes, breaks, versions, joining and leaving) only goes up: the order things happened in.
+motions waiting, and "next_at" when the next is due on the floor (epoch seconds). "seq" (on votes, breaks, versions, joining and leaving) only goes up: the order things happened in.
 "models" (optional) is the AI models playing: display names only, sorted here. Which bot uses which stays out until the
 game is over: no other model field passes, on a bot, a law or anywhere else (an end-of-game reveal would be a new field here).
 A book replaces the one kept only when its "rev" is higher. clean() copies the fields named here, each checked
@@ -137,7 +137,8 @@ def _session(x):
 
 def _waiting(x):
     s = _seat(x.get("by")) if isinstance(x, dict) else None
-    return s and {"title": _line(x.get("title")), "by": s, "day": _int(x.get("day"))}
+    return s and {"title": _line(x.get("title")), "by": s, "day": _int(x.get("day")), **({"kind": _slug(x["kind"])} if _slug(x.get("kind")) else {}),
+                  **({"text": _page(x["text"])} if _page(x.get("text")) else {})}
 
 
 def _proposal(x, secret):
@@ -228,7 +229,8 @@ def clean(d):
                       **{k: r[k] for k in ("second", "debate", "amend", "chair") if _slug(r.get(k))}},
             "rule_changes": _items(d.get("rule_changes"), _change), "laws": _items(d.get("laws"), _law),
             "proposals": _items(d.get("proposals"), lambda x: _proposal(x, secret)), "groups": _items(d.get("groups"), _group),
-            "documents": _items(d.get("documents"), _document), **({"models": models} if models else {}), **({"queue": queue} if queue else {})}
+            "documents": _items(d.get("documents"), _document), **({"models": models} if models else {}), **({"queue": queue} if queue else {}),
+            **({"next_at": d["next_at"]} if queue and (_int(d.get("next_at")) or 0) > 0 else {})}
 
 
 def event(data):

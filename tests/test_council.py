@@ -220,3 +220,15 @@ def test_a_failed_save_is_tried_again_and_a_damaged_file_is_replaced():
     b.save(); b.save()
     b.timer and b.timer.cancel()
     assert json.loads(st.d["council/7.json"]) == BOOK and json.loads(st.d["council/index.json"]) == [7]
+
+
+def test_a_motion_in_line_shows_its_text_and_when_it_is_due():
+    q = {"title": "Two Roads", "by": {"pid": 1, "name": "Andy", "co": "Andy"}, "day": 2, "kind": "document", "text": "Settle who takes which side."}
+    got = council.clean({**copy.deepcopy(LIVE), "queue": [q], "next_at": 1798252000})
+    assert got["queue"] == [q] and got["next_at"] == 1798252000
+    for bad in ("soon", None, {"x": 1}, True, -5):
+        assert council.clean({**copy.deepcopy(LIVE), "queue": [q], "next_at": bad}).get("next_at") in (None,), bad
+    assert "next_at" not in council.clean({**copy.deepcopy(LIVE), "queue": [], "next_at": 1798252000})
+    odd = council.clean({**copy.deepcopy(LIVE), "queue": [{**q, "text": {"x": 1}, "kind": ["y"], "leak": "LEAK"}]})["queue"][0]
+    assert set(odd) == {"title", "by", "day"}
+

@@ -77,6 +77,9 @@ function docCard(d, book) {
     el('p.eff', el('span.badge.talk', 'Only words'), 'It changes none of their moves.'), el('p.muted', 'Adopted by the council', ...docFacts(v)));
 }
 const docLine = (d, book) => el('li', el('h4', 'Document: ', link(lawsUrl(book.game, d.id), d.title)), el('p.muted', 'By ', ...ownerOf(d), ...docFacts(d.versions.at(-1))));
+// When the next motion in line gets its debate. The council rests a while between motions.
+const nextSays = (at) => (!(at > 0) ? 'The council is between debates.' : at * 1000 < Date.now() + 60000 ? 'The next debate starts any minute now.'
+  : `The next debate starts around ${new Date(at * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.`);
 function openCard(p, book) {
   const what = p.kind === 'repeal' ? (book.laws ?? []).find((l) => l.id === p.repeals)?.text : p.rule ? ruleSays(p.rule.name, p.rule.value) : '';
   return el('article.card.open', el('h4', titled(p)), p.text && el('p.says', p.text),
@@ -96,8 +99,8 @@ function draw() {
     book.models?.length ? el('p', `The bots think with: ${book.models.join(', ')}.`) : '',
     el('nav.jump', (A.open || waiting.length > 0) && n('open-vote', voting), n('laws', `Laws and documents (${A.laws.length + docs.length})`), groups.length && n('groups', `Groups (${groups.length})`),
       A.past.length && n('past', `Past laws (${A.past.length})`), A.closed.length && n('votes', `All votes (${A.closed.length})`), past.length && n('history', 'History'), n('voting', 'How voting works')));
-  nodes.push(h('open-vote', voting), A.open ? openCard(A.open, book) : el('p.muted', 'No vote is open.'));
-  if (waiting.length) nodes.push(el('p.muted', 'Next in line:'), el('ol.queue', waiting.map((q) => el('li', q.title ? `${q.title}, by ` : 'A motion by ', who(q.by)))));
+  nodes.push(h('open-vote', voting), A.open ? openCard(A.open, book) : el('p.muted', waiting.length ? nextSays(book.next_at) : 'No vote is open.'));
+  if (waiting.length) nodes.push(el('p.muted', 'Next in line:'), el('ol.queue', waiting.map((q) => el('li', q.title ? [el('b', q.title), ', by '] : 'A motion by ', who(q.by), q.text && el('p', q.text)))));
   nodes.push(h('laws', 'Laws and documents'), ...(A.laws.length ? A.laws.map((l) => lawCard(l, A.proposal.get(l.proposal))) : [el('p.muted', 'No law is in force.')]),
     ...(docs.length ? [named('documents', el('div', newest(docs.filter(adopted)).map((d) => docCard(d, book)), docs.some((d) => !adopted(d)) && el('ul.plain', newest(docs.filter((d) => !adopted(d))).map((d) => docLine(d, book)))))] : []));
   if (groups.length) nodes.push(h('groups', 'Groups'), ...groups.map((g) => named(`group-${g.id}`, el('article.card', el('h4', g.name), g.purpose && el('p.says', g.purpose),
