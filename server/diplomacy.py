@@ -6,7 +6,8 @@ messages are public here, marked from A to B):
      "name", "co", "text", "to": "all" | [names], "to_pids", "pacts": [{"pid", "name", "terms"}], "dropped",
      "victims", "result": {"cooperation", "team_a_won", "winners", "survivors", "survivors_n", ...}}
 A vote, group or doc entry (the council's, server/council.py) is a line of text and who it's from, nothing else.
-A message may have a "tag" (TAGS): what it is in a debate of the council, such as the motion, a word against or the result.
+A message may have a "tag" (TAGS): what it is in a debate of the council, such as the motion, a word against or the result,
+and then "motion", the motion's number.
 A game's result entry also goes in the index row, so ?games=1 is the table for tuning the knob.
 They're kept apart from the team chat, numbered per game, saved to the store (diplomacy/GAME.json,
 and diplomacy/index.json listing the games), and served as /exhibition-diplomacy.json.
@@ -17,7 +18,7 @@ import time
 
 from lease import Fenced
 
-KEYS = ("kind", "event", "game", "turn", "day", "pid", "name", "co", "text", "to", "to_pids", "pacts", "dropped", "victims", "result", "tag")
+KEYS = ("kind", "event", "game", "turn", "day", "pid", "name", "co", "text", "to", "to_pids", "pacts", "dropped", "victims", "result", "tag", "motion")
 LINES = ("vote", "group", "doc")       # the council's news: one line of text each
 LINE_KEYS = ("kind", "event", "game", "turn", "day", "pid", "name", "co", "text")
 EVENTS = ("message", "pacts", "betrayal", "result") + LINES
@@ -55,6 +56,8 @@ def entry(m):
             del e[k]
     if e.get("tag") not in TAGS or e["event"] != "message":
         e.pop("tag", None)
+    if "tag" not in e or not isinstance(e.get("motion"), int) or isinstance(e["motion"], bool) or not 0 < e["motion"] < 10**6:
+        e.pop("motion", None)
     if "result" in e and not isinstance(e["result"], dict):
         del e["result"]
     return e

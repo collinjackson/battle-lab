@@ -10,9 +10,9 @@ seat's name as the stream shows it (open press: a private message shows its reci
 
 and a debate of the council, whose entries have a "tag":
 
-    [Motion · Copterbot] "Leave the island alone." Nobody lands there until day 9.
-    [Against · Honorbot] You only say that because you can't reach it.
-    [Council] "Leave the island alone" fails: 22% yes, 78% no, by income.
+    [Motion 3 · Copterbot] "Leave the island alone": Nobody lands there until day 9.
+    [Against motion 3 · Honorbot] You only say that because you can't reach it.
+    [Council] Motion 3, "Leave the island alone", fails: 22% yes, 78% no, by income.
 
 Paced for Twitch: at most one line every PACE seconds (shared with anything else sent through the
 same `say`, such as the model desk's picks). A debate goes before other chat. When too many lines
@@ -37,6 +37,8 @@ STALE = 180.0       # seconds: older entries are not posted
 QUEUE_MAX = 10      # past this, lines are dropped (RANK)
 TAGS = {"motion": "Motion", "second": "Second", "for": "For", "against": "Against", "change": "Change", "taken": "Change accepted",
         "kept": "Change refused", "call": "Vote"}
+NUMBERED = {"motion": "Motion {}", "second": "Second for motion {}", "for": "For motion {}", "against": "Against motion {}", "change": "Change to motion {}",
+            "taken": "Change to motion {} accepted", "kept": "Change to motion {} refused", "call": "Vote on motion {}"}
 KEEP = 4
 
 
@@ -60,7 +62,8 @@ def line(e):
         to = e.get("to")
         to = "all" if to in (None, "all") else ", ".join(to)
         tag = e.get("tag")
-        out = f"[Council] {text}" if tag == "result" else f"[{TAGS[tag]} · {name}] {text}" if tag in TAGS else f"[{name} → {to}] {text}"
+        what = TAGS.get(tag) if not isinstance(e.get("motion"), int) else NUMBERED.get(tag, "").format(e["motion"])
+        out = f"[Council] {text}" if tag == "result" else f"[{what} · {name}] {text}" if tag in TAGS else f"[{name} → {to}] {text}"
     elif ev == "pacts":
         out = f"[Pact] {text}"
     elif ev == "betrayal":

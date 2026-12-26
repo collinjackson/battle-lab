@@ -126,3 +126,11 @@ def test_the_relay_keeps_only_known_tags():
     m = {"kind": "diplomacy", "event": "message", "game": 1, "text": "x"}
     assert diplomacy.entry({**m, "tag": "motion"})["tag"] == "motion"
     assert "tag" not in diplomacy.entry({**m, "tag": "secret plan"}) and "tag" not in diplomacy.entry({**m, "event": "vote", "tag": "for"})
+
+
+def test_a_debate_names_its_motion_by_number():
+    m = {"kind": "diplomacy", "event": "message", "game": 7, "pid": 3, "name": "Andy", "co": "Andy", "text": "No.", "to": "all"}
+    keep = lambda **k: diplomacy.entry({**m, **k})
+    assert dc.line(keep(tag="motion", motion=3)) == "[Motion 3 · Andy] No." and dc.line(keep(tag="against", motion=3)) == "[Against motion 3 · Andy] No."
+    assert dc.line(keep(tag="taken", motion=3)) == "[Change to motion 3 accepted · Andy] No." and dc.line(keep(tag="for")) == "[For · Andy] No."
+    assert "motion" not in keep(motion=3) and all("motion" not in keep(tag="for", motion=x) for x in ("3", True, 0, -1, None))
