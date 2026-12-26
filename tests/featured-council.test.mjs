@@ -47,7 +47,7 @@ assert.equal(wordsOf(p10, S[7], 'Said.')[1], `Said. The law: ${p10.text}`); asse
 assert.deepEqual(wordsOf(p10, scenes(p10)[0]), ['Nell moves:', p10.text, false]);   // without the mover's words: the motion's
 
 // A law only once its result is up.
-assert.deepEqual([S[0], S[6], S[7]].map((x) => titled(p10, x)), ['Motion: ', 'Motion: ', 'Law: '].map((k) => k + p10.title)); assert.equal(titled({ ...p10, status: 'failed' }, S[7]), `Motion: ${p10.title}`);
+assert.deepEqual([S[0], S[6], S[7]].map((x) => titled(p10, x)), ['Motion 10: ', 'Motion 10: ', 'Law: '].map((k) => k + p10.title)); assert.equal(titled({ ...p10, status: 'failed' }, S[7]), `Motion 10: ${p10.title}`);
 
 // From the chat: the result and the mover's words, without the title that's already up.
 const chat = [{ tag: 'motion', pid: 102, text: '"Hands off Nell": Two days, no more.' }, { tag: 'result', text: `"${p10.title}" passes as law 5: 79% yes, 21% no, by income. https://battlelab.tv/laws` }];
@@ -58,8 +58,8 @@ assert.equal(bare('"A": b', 'A'), 'b'); assert.equal(bare('b', undefined), 'b');
 // The banner: the motion when there is one, else who speaks to whom, else whose turn it is.
 const B = (e, p = null, law) => { const b = banner(e, p, { name: 'person_one' }, law); return [b.label, b.title, b.lead, b.quoted]; }, say = { event: 'message', pid: 1, name: 'Max', text: 'Hi.' };
 assert.deepEqual(B({ ...say, to: ['Rook', 'Nell'] }), ['Bot talk', 'Max to Rook, Nell', '', true]);
-assert.deepEqual(B({ ...say, to: 'all' }, p11), ['Bot Council', 'Motion: Empty center', 'Max to everyone:', true]);
-assert.deepEqual(B({ ...say, tag: 'against' }, p11), ['Bot Council', 'Motion: Empty center', 'Max, against:', true]);
+assert.deepEqual(B({ ...say, to: 'all' }, p11), ['Bot Council', 'Motion 11: Empty center', 'Max to everyone:', true]);
+assert.deepEqual(B({ ...say, tag: 'against' }, p11), ['Bot Council', 'Motion 11: Empty center', 'Max, against:', true]);
 assert.deepEqual(B({ event: 'message', name: 'The council', text: 'x' }), ['Bot Council', 'The council', '', false]);
 assert.deepEqual(B({ event: 'pacts', pid: 1, name: 'Max', text: 'Max pledges' }), ['Pacts', 'Max', '', false]);
 assert.deepEqual([chat[1], { text: 'Nobody seconds "T": it falls.' }].map((x) => { const b = banner({ event: 'message', ...x, tag: 'result' }, null); return [b.title, b.text]; }), [[`Law: ${p10.title}`, 'Passes as law 5: 79% yes, 21% no, by income.'], ['The council', 'Nobody seconds "T": it falls.']]);

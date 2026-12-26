@@ -32,7 +32,7 @@ assert.equal(lawLine({ open: { ...A.open, yes: null } }).count, 'secret');
 assert.deepEqual(lawLine({ open: null, law: A.laws[0] }), { tag: 'Law 4', count: '', title: 'Press person_one' });
 assert.equal(lawLine(null), null); assert.equal(lawLine({ open: null, law: null }), null);
 assert.ok(voteText({ kind: 'document', title: 'T', text: 'word\n'.repeat(400) }).length <= 211);
-assert.equal(voteText({ kind: 'rule', title: 'Two thirds', text: '' }), 'Two thirds.');
+assert.equal(voteText({ kind: 'rule', title: 'Two thirds', text: '' }), 'Motion: Two thirds.');
 assert.deepEqual(['vote', 'group', 'doc', 'other'].map((e) => EVENT_TAG[e]), ['vote', 'group', 'document', undefined]);
 assert.deepEqual([{ event: 'message', tag: 'taken' }, { event: 'message', tag: 'toString' }, { event: 'message' }, { event: 'vote' }, { event: 'open', tag: 'motion' }].map(tagOf), ['accepts the change', undefined, undefined, 'vote', 'motion']);
 // History: what has a day, once each, the newest first; votes in the order they closed.

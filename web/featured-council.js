@@ -100,7 +100,7 @@ export function rollCall(p, scene, c) {
 }
 
 // What's on the yellow bar. It's a motion until its result is on the screen, whatever the book already says.
-export const titled = (p, scene) => `${kindOf(scene?.kind === 'result' ? p : { ...p, status: 'open' })}${p.title}`;
+export const titled = (p, scene) => `${kindOf(p, scene?.kind === 'result')}${p.title}`;
 // The lower third's words for a scene: [lead, text, quoted].
 export function wordsOf(p, scene, said) {
   if (scene.kind === 'speech') return scene.text ? [lead(scene.who?.name, scene.role), scene.text, true] : [`${scene.who?.name} moves:`, p.text, false];

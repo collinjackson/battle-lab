@@ -73,8 +73,9 @@ export function abstained(p) {
   const h = p.heads ?? (byWeight(p) ? null : p), n = p.status === 'open' || h?.yes == null || h.no == null ? 0 : (h.could_vote ?? 0) - h.yes - h.no;
   return n > 0 ? bots(n) : '';
 }
-// What goes before a proposal's title: a law is only a motion until it passes.
-export const kindOf = (p) => (p.kind === 'law' ? (p.status === 'passed' ? 'Law: ' : 'Motion: ') : p.kind === 'document' ? 'Document: ' : '');
+// What goes before a proposal's title: every proposal is a numbered motion, whatever comes of it. Only a
+// result just announced (`announced`) calls a law that passed a law.
+export const kindOf = (p, announced = false) => (announced && p.kind === 'law' && p.status === 'passed' ? 'Law: ' : `Motion${p.id == null ? '' : ` ${p.id}`}${p.kind === 'document' ? ', document' : ''}: `);
 
 // The book in the page's order: laws in force (newest first), the open vote, past laws, closed votes (newest first).
 export function arrange(book) {

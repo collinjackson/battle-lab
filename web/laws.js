@@ -25,6 +25,7 @@ const names = (list) => list.flatMap((s, i) => (i ? [', ', who(s)] : [who(s)]));
 const facts = (...rows) => el('dl.facts', rows.filter(Boolean).flatMap(([k, ...v]) => [el('dt', k), el('dd', ...v)]));
 
 const titled = (p) => `${kindOf(p)}${p.title}`;
+const becameLaw = (p, book) => { const l = p.status === 'passed' && (book.laws ?? []).find((x) => x.proposal === p.id); return l ? `. It became Law ${l.id}` : ''; };
 const secret = (p) => p.ballots === 'secret' || !p.votes;
 const count = (p) => [tallySays(p) + (p.status === 'open' && p.yes != null ? ' so far' : ''), weightSays(p), p.yes != null && secret(p) && 'secret ballot'].filter(Boolean).join(', ');
 const voters = (p, list) => list.flatMap((v, i) => [i ? ', ' : '', who(v), weightOf(p, v)]);
@@ -99,7 +100,7 @@ function draw() {
   })));
   if (A.past.length) nodes.push(h('past', 'Past laws'), ...A.past.map((l) => fold(`past-${l.id}`, `Law ${l.id}: ${l.title} (${l.status === 'repealed' ? 'repealed' : l.status === 'expired' ? 'ran out' : 'ended'}${l.ended_day == null ? '' : ` on day ${l.ended_day}`})`, () => lawCard(l, A.proposal.get(l.proposal)))));
   if (A.closed.length) nodes.push(h('votes', 'All votes'), fold('votes', plural(A.closed.length, 'closed vote'), () => el('ul.plain', A.closed.map((p) => named(`vote-${p.id}`, el('li',
-    el('b', titled(p)), el('p.muted', unseconded(p) ? `Nobody seconded it${p.closed_day == null ? '' : `, day ${p.closed_day}`}. Proposed by ` : `${p.status === 'passed' ? 'Passed' : p.status === 'failed' ? 'Failed' : 'Closed'}${p.closed_day == null ? '' : ` on day ${p.closed_day}`}: ${count(p)}. Proposed by `, who(p.by)),
+    el('b', titled(p)), el('p.muted', unseconded(p) ? `Nobody seconded it${p.closed_day == null ? '' : `, day ${p.closed_day}`}. Proposed by ` : `${p.status === 'passed' ? 'Passed' : p.status === 'failed' ? 'Failed' : 'Closed'}${p.closed_day == null ? '' : ` on day ${p.closed_day}`}: ${count(p)}${becameLaw(p, book)}. Proposed by `, who(p.by)),
     p.text && el('p.says', p.text), facts(suggested(p), ...floor(p).filter((r) => r && !unseconded(p)), ...ballots(p).filter((r) => r && r[0] !== 'Vote')), talk(p).length > 0 && named(`debate-${p.id}`, fold(`debate-${p.id}`, 'Debate', () => debate(p)))))))));
   if (past.length) nodes.push(h('history', 'History'), ...historyOf(past, book));
   main.replaceChildren(...nodes);
