@@ -65,4 +65,5 @@ assert.deepEqual(B({ event: 'pacts', pid: 1, name: 'Max', text: 'Max pledges' })
 assert.deepEqual([chat[1], { text: 'Nobody seconds "T": it falls.' }].map((x) => { const b = banner({ event: 'message', ...x, tag: 'result' }, null); return [b.title, b.text]; }), [[`Law: ${p10.title}`, 'Passes as law 5: 79% yes, 21% no, by income.'], ['The council', 'Nobody seconds "T": it falls.']]);
 assert.deepEqual(B({ event: 'open', pid: 1, name: 'Max', text: 'old' })[0], 'Now');
 assert.deepEqual(B(null), ['Now', 'person_one to move', '', false]); assert.deepEqual(B(null, null, { id: 3, text: 'x' }), ['Now', 'person_one to move', 'Law 3:', false]);
+assert.equal(titled({ ...p10, kind: 'document', lever: null, title: 'Two Roads' }, null), 'Motion 10: Two Roads');
 console.log('featured-council: ok');
