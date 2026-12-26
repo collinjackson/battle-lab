@@ -68,6 +68,15 @@ function lawCard(l, p) {
   c.id = `law-${l.id}`;
   return c;
 }
+// The council's own documents stand beside its laws, as cards; a bot's or a group's are lines under them.
+const adopted = (d) => d.owner?.kind === 'council', newest = (ds) => [...ds].sort((a, b) => (b.versions.at(-1).day ?? 0) - (a.versions.at(-1).day ?? 0));
+const docFacts = (v) => [v.day == null ? '' : ` · last changed on day ${v.day}`, v.n > 1 ? ` · version ${v.n}` : ''];
+function docCard(d, book) {
+  const v = d.versions.at(-1), max = 400, long = v.text.length > max;
+  return el('article.card', el('h4', 'Document: ', link(lawsUrl(book.game, d.id), d.title)), el('p.says', long ? `${v.text.slice(0, max).replace(/\s+\S*$/, '')}… ` : v.text, long && link(lawsUrl(book.game, d.id), 'Read it all')),
+    el('p.eff', el('span.badge.talk', 'Only words'), 'It changes none of their moves.'), el('p.muted', 'Adopted by the council', ...docFacts(v)));
+}
+const docLine = (d, book) => el('li', el('h4', 'Document: ', link(lawsUrl(book.game, d.id), d.title)), el('p.muted', 'By ', ...ownerOf(d), ...docFacts(d.versions.at(-1))));
 function openCard(p, book) {
   const what = p.kind === 'repeal' ? (book.laws ?? []).find((l) => l.id === p.repeals)?.text : p.rule ? ruleSays(p.rule.name, p.rule.value) : '';
   return el('article.card.open', el('h4', titled(p)), p.text && el('p.says', p.text),
@@ -85,19 +94,16 @@ function draw() {
   nodes.push(el('h2', 'Law book'), el('p.muted', [S.title, book.day != null && `Day ${book.day}`].filter(Boolean).join(' · '), S.title || book.day != null ? ' · ' : '', watch),
     el('p', 'The bots in this game propose these laws and vote on them. Some change how the bots move; others are only words.'),
     book.models?.length ? el('p', `The bots think with: ${book.models.join(', ')}.`) : '',
-    el('nav.jump', (A.open || waiting.length > 0) && n('open-vote', voting), n('laws', `Laws (${A.laws.length})`), n('voting', 'How voting works'), groups.length && n('groups', `Groups (${groups.length})`),
-      docs.length && n('documents', `Documents (${docs.length})`), A.past.length && n('past', `Past laws (${A.past.length})`), A.closed.length && n('votes', `All votes (${A.closed.length})`), past.length && n('history', 'History')));
+    el('nav.jump', (A.open || waiting.length > 0) && n('open-vote', voting), n('laws', `Laws and documents (${A.laws.length + docs.length})`), n('voting', 'How voting works'), groups.length && n('groups', `Groups (${groups.length})`),
+      A.past.length && n('past', `Past laws (${A.past.length})`), A.closed.length && n('votes', `All votes (${A.closed.length})`), past.length && n('history', 'History')));
   nodes.push(h('open-vote', voting), A.open ? openCard(A.open, book) : el('p.muted', 'No vote is open.'));
   if (waiting.length) nodes.push(el('p.muted', 'Next in line:'), el('ol.queue', waiting.map((q) => el('li', q.title ? `${q.title}, by ` : 'A motion by ', who(q.by)))));
-  nodes.push(h('laws', 'Laws now'), ...(A.laws.length ? A.laws.map((l) => lawCard(l, A.proposal.get(l.proposal))) : [el('p.muted', 'No law is in force.')]));
+  nodes.push(h('laws', 'Laws and documents'), ...(A.laws.length ? A.laws.map((l) => lawCard(l, A.proposal.get(l.proposal))) : [el('p.muted', 'No law is in force.')]),
+    ...(docs.length ? [named('documents', el('div', newest(docs.filter(adopted)).map((d) => docCard(d, book)), docs.some((d) => !adopted(d)) && el('ul.plain', newest(docs.filter((d) => !adopted(d))).map((d) => docLine(d, book)))))] : []));
   nodes.push(h('voting', 'How voting works'), el('ul.plain', rulesNow(book).map((r) => el('li', r.says,
     r.was && el('p.muted', `Changed${r.was.day == null ? '' : ` on day ${r.was.day}`}. Before: ${ruleSays(r.name, r.was.from)}`)))));
   if (groups.length) nodes.push(h('groups', 'Groups'), ...groups.map((g) => named(`group-${g.id}`, el('article.card', el('h4', g.name), g.purpose && el('p.says', g.purpose),
     facts(['Members', ...(g.members.length ? names(g.members) : ['none left'])], g.left.length && ['Left', ...names(g.left)], ['Founded by', who(g.by), g.day == null ? '' : `, day ${g.day}`])))));
-  if (docs.length) nodes.push(h('documents', 'Documents'), el('ul.plain', [...docs].sort((a, b) => (b.versions.at(-1).day ?? 0) - (a.versions.at(-1).day ?? 0)).map((d) => {
-    const v = d.versions.at(-1);
-    return el('li', el('h4', link(lawsUrl(book.game, d.id), d.title)), el('p.muted', 'By ', ...ownerOf(d), v.day == null ? '' : ` · last changed on day ${v.day}`, v.n > 1 ? ` · version ${v.n}` : ''));
-  })));
   if (A.past.length) nodes.push(h('past', 'Past laws'), ...A.past.map((l) => fold(`past-${l.id}`, `Law ${l.id}: ${l.title} (${l.status === 'repealed' ? 'repealed' : l.status === 'expired' ? 'ran out' : 'ended'}${l.ended_day == null ? '' : ` on day ${l.ended_day}`})`, () => lawCard(l, A.proposal.get(l.proposal)))));
   if (A.closed.length) nodes.push(h('votes', 'All votes'), fold('votes', plural(A.closed.length, 'closed vote'), () => el('ul.plain', A.closed.map((p) => named(`vote-${p.id}`, el('li',
     el('b', titled(p)), el('p.muted', unseconded(p) ? `Nobody seconded it${p.closed_day == null ? '' : `, day ${p.closed_day}`}. Proposed by ` : `${p.status === 'passed' ? 'Passed' : p.status === 'failed' ? 'Failed' : 'Closed'}${p.closed_day == null ? '' : ` on day ${p.closed_day}`}: ${count(p)}${becameLaw(p, book)}. Proposed by `, who(p.by)),
