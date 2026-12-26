@@ -57,10 +57,11 @@ function effect(x, past, before = '') {
   return el('p.eff', before, el(`span.badge.${f[0]}`, past && f[0] !== 'talk' ? f[1].replace(/^Bots (\w+?)( |$)/, (_, v) => `Bots ${v}ed `) : f[1]), past ? '' : f[2], does ? ` In their moves: ${does}.` : '');
 }
 
+const suggested = (x) => x.suggested_by && ['Suggested by', x.suggested_by.name];   // someone outside the game
 function lawCard(l, p) {
   const breaks = (l.breaks ?? []).map((b) => el('li', who(b.seat), b.day == null ? '' : `, ${day(b.day)}: `, b.betrayal ? el('span.betrayal', 'betrayal') : 'by accident'));
   const c = el('article.card', el('h4', `Law ${l.id}: ${l.title}`), el('p.says', l.text), effect(l, l.status !== 'in_force'),
-    facts(['Proposed by', who(l.by), l.day == null ? '' : `, in force from day ${l.day}`], ...(p ? ballots(p) : []), p && talk(p).length > 0 && ['Debate', link(`#debate-${p.id}`, 'Read it')],
+    facts(['Proposed by', who(l.by), l.day == null ? '' : `, in force from day ${l.day}`], suggested(l), ...(p ? ballots(p) : []), p && talk(p).length > 0 && ['Debate', link(`#debate-${p.id}`, 'Read it')],
       l.status !== 'in_force' && [l.status === 'repealed' ? 'Repealed' : l.status === 'expired' ? 'Ran out' : 'Ended', day(l.ended_day) || 'yes'],
       l.followed === 'checked' && ['Broken by', breaks.length ? el('ul.breaks', breaks) : 'nobody']));
   c.id = `law-${l.id}`;
@@ -70,7 +71,7 @@ function openCard(p, book) {
   const what = p.kind === 'repeal' ? (book.laws ?? []).find((l) => l.id === p.repeals)?.text : p.rule ? ruleSays(p.rule.name, p.rule.value) : '';
   return el('article.card.open', el('h4', titled(p)), p.text && el('p.says', p.text),
     what && el('p', p.kind === 'repeal' ? `The law says: ${what}` : `New rule: ${what}`), p.kind === 'law' && effect(p, false, 'If it passes: '),
-    facts(['Proposed by', who(p.by), p.day == null ? '' : `, day ${p.day}`], ...floor(p), floorSays(p) && ['Now', floorSays(p)], ...ballots(p)),
+    facts(['Proposed by', who(p.by), p.day == null ? '' : `, day ${p.day}`], suggested(p), ...floor(p), floorSays(p) && ['Now', floorSays(p)], ...ballots(p)),
     talk(p).length > 0 && [el('h5', 'Debate'), debate(p)]);
 }
 const ownerOf = (d) => (d.owner?.kind === 'council' ? ['the council'] : d.owner?.group ? [d.owner.group.name] : d.owner?.seat ? [who(d.owner.seat)] : ['unknown']);
@@ -99,7 +100,7 @@ function draw() {
   if (A.past.length) nodes.push(h('past', 'Past laws'), ...A.past.map((l) => fold(`past-${l.id}`, `Law ${l.id}: ${l.title} (${l.status === 'repealed' ? 'repealed' : l.status === 'expired' ? 'ran out' : 'ended'}${l.ended_day == null ? '' : ` on day ${l.ended_day}`})`, () => lawCard(l, A.proposal.get(l.proposal)))));
   if (A.closed.length) nodes.push(h('votes', 'All votes'), fold('votes', plural(A.closed.length, 'closed vote'), () => el('ul.plain', A.closed.map((p) => named(`vote-${p.id}`, el('li',
     el('b', titled(p)), el('p.muted', unseconded(p) ? `Nobody seconded it${p.closed_day == null ? '' : `, day ${p.closed_day}`}. Proposed by ` : `${p.status === 'passed' ? 'Passed' : p.status === 'failed' ? 'Failed' : 'Closed'}${p.closed_day == null ? '' : ` on day ${p.closed_day}`}: ${count(p)}. Proposed by `, who(p.by)),
-    p.text && el('p.says', p.text), facts(...floor(p).filter((r) => r && !unseconded(p)), ...ballots(p).filter((r) => r && r[0] !== 'Vote')), talk(p).length > 0 && named(`debate-${p.id}`, fold(`debate-${p.id}`, 'Debate', () => debate(p)))))))));
+    p.text && el('p.says', p.text), facts(suggested(p), ...floor(p).filter((r) => r && !unseconded(p)), ...ballots(p).filter((r) => r && r[0] !== 'Vote')), talk(p).length > 0 && named(`debate-${p.id}`, fold(`debate-${p.id}`, 'Debate', () => debate(p)))))))));
   if (past.length) nodes.push(h('history', 'History'), ...historyOf(past, book));
   main.replaceChildren(...nodes);
 }

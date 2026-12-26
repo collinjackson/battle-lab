@@ -80,6 +80,13 @@ def _seq(x, *keys):
     return {k: x[k] for k in keys or ("seq",) if _int(x.get(k)) is not None}
 
 
+def _suggested(x):
+    """The person outside the game whose suggestion it was, on the few that have one: a stranger's text, so short and plain."""
+    s = x.get("suggested_by")
+    name = _line(s.get("name"), 30).strip() if isinstance(s, dict) else ""
+    return {"suggested_by": {"name": name}} if name else {}
+
+
 def _break(x):
     s = _seat(x.get("seat")) if isinstance(x, dict) else None
     return s and {"day": _int(x.get("day")), "seat": s, "betrayal": x.get("betrayal") is True, **_seq(x)}
@@ -88,7 +95,7 @@ def _break(x):
 def _law(x):
     h = _head(x)
     return h and {**h, "text": _line(x.get("text"), LAW), "by": _seat(x.get("by")), "day": _int(x.get("day")), "status": _slug(x.get("status")),
-                  "ended_day": _int(x.get("ended_day")), "proposal": _int(x.get("proposal")), **_follow(x), "breaks": _items(x.get("breaks"), _break)}
+                  "ended_day": _int(x.get("ended_day")), "proposal": _int(x.get("proposal")), **_follow(x), **_suggested(x), "breaks": _items(x.get("breaks"), _break)}
 
 
 def _vote(x):
@@ -144,7 +151,7 @@ def _proposal(x, secret):
          "basis": _slug(x.get("basis")), "ballots": _slug(x.get("ballots")), "final": x.get("final") is True,
          "yes": _int(x.get("yes")), "no": _int(x.get("no")), "could_vote": _int(x.get("could_vote")), "heads": _heads(x.get("heads")),
          "votes": _items(x["votes"], _vote) if isinstance(x.get("votes"), list) else None,
-         "repeals": _int(x.get("repeals")), "rule": _rule(x.get("rule")), **_follow(x)}
+         "repeals": _int(x.get("repeals")), "rule": _rule(x.get("rule")), **_follow(x), **_suggested(x)}
     session = _session(x.get("session"))
     if session:
         p["session"] = session

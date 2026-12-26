@@ -132,6 +132,22 @@ def test_a_debate_lets_nothing_else_out():
     assert got["proposals"][-1]["votes"] is None and got["proposals"][-1]["yes"] is None and '"weight"' not in json.dumps(council.brief(got))
 
 
+def test_who_suggested_it():
+    d = copy.deepcopy(LIVE)
+    d["laws"] = copy.deepcopy(BOOK["laws"])
+    law, p = d["laws"][0], d["proposals"][0]
+    law["suggested_by"] = p["suggested_by"] = {"name": " Reader\n\u0007 One ", "leak": "LEAK"}
+    got = council.clean(d)
+    assert got["laws"][0]["suggested_by"] == got["proposals"][0]["suggested_by"] == {"name": "Reader One"} and "LEAK" not in json.dumps(got)
+    assert sum("suggested_by" in x for x in got["laws"] + got["proposals"]) == 2       # absent on everything else
+    p["suggested_by"] = {"name": "x" * 99}
+    assert council.clean(d)["proposals"][0]["suggested_by"] == {"name": "x" * 30}
+    for bad in (None, "LEAK", ["LEAK"], {"name": {"x": "LEAK"}}, {"name": " "}, {"pid": 5}):
+        p["suggested_by"] = bad
+        got = council.clean(d)
+        assert "suggested_by" not in got["proposals"][0] and "LEAK" not in json.dumps(got), bad
+
+
 def test_event_and_size():
     assert council.event('{"type": "board"}') is None and council.event("") is None
     assert council.event(json.dumps({"type": "chat", "line": {"text": "council", "council": 1}})) is None
