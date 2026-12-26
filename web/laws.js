@@ -1,6 +1,6 @@
 // The law book of a free-for-all's bots (/laws, /laws/GAME), and each document on its own page (/laws/GAME/doc/ID).
 // Bots wrote all of the text: it goes in as text nodes only, never as HTML, and addresses in it are not links.
-import { parsePath, lawsUrl, rulesNow, ruleSays, FOLLOWED, leverSays, tallySays, byWeight, weightSays, weightOf, sides, KINDS, arrange, history, unfolded, changeSays, changes, abstained, floorSays, unseconded, talk, offered } from './laws-core.js';
+import { parsePath, lawsUrl, rulesNow, ruleSays, FOLLOWED, leverSays, tallySays, byWeight, weightSays, weightOf, sides, kindOf, arrange, history, unfolded, changeSays, changes, abstained, floorSays, unseconded, talk, offered } from './laws-core.js';
 
 const RELAY = (window.BATTLE_LAB_RELAY || '').replace(/\/$/, '');
 const AT = parsePath(location.pathname, location.search);
@@ -24,7 +24,7 @@ const who = (s) => {
 const names = (list) => list.flatMap((s, i) => (i ? [', ', who(s)] : [who(s)]));
 const facts = (...rows) => el('dl.facts', rows.filter(Boolean).flatMap(([k, ...v]) => [el('dt', k), el('dd', ...v)]));
 
-const titled = (p) => (p.kind === 'law' || p.kind === 'document' ? `${KINDS[p.kind]}: ${p.title}` : p.title);
+const titled = (p) => `${kindOf(p)}${p.title}`;
 const secret = (p) => p.ballots === 'secret' || !p.votes;
 const count = (p) => [tallySays(p) + (p.status === 'open' && p.yes != null ? ' so far' : ''), weightSays(p), p.yes != null && secret(p) && 'secret ballot'].filter(Boolean).join(', ');
 const voters = (p, list) => list.flatMap((v, i) => [i ? ', ' : '', who(v), weightOf(p, v)]);

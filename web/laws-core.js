@@ -73,7 +73,8 @@ export function abstained(p) {
   const h = p.heads ?? (byWeight(p) ? null : p), n = p.status === 'open' || h?.yes == null || h.no == null ? 0 : (h.could_vote ?? 0) - h.yes - h.no;
   return n > 0 ? bots(n) : '';
 }
-export const KINDS = { law: 'Law', repeal: 'Repeal', rule: 'Voting rule', document: 'Document' };
+// What goes before a proposal's title: a law is only a motion until it passes.
+export const kindOf = (p) => (p.kind === 'law' ? (p.status === 'passed' ? 'Law: ' : 'Motion: ') : p.kind === 'document' ? 'Document: ' : '');
 
 // The book in the page's order: laws in force (newest first), the open vote, past laws, closed votes (newest first).
 export function arrange(book) {
@@ -114,7 +115,7 @@ export function lawLine(brief) {
 }
 // The open vote as the strip under the stream's board shows it: about three lines of text.
 export function voteText(p, max = 210) {
-  const kind = p.kind === 'law' || p.kind === 'document' ? `${KINDS[p.kind]}: ` : '', t = `${kind}${p.title}. ${p.text ?? ''}`.replace(/\s+/g, ' ').trim();
+  const kind = kindOf(p), t = `${kind}${p.title}. ${p.text ?? ''}`.replace(/\s+/g, ' ').trim();
   return t.length <= max ? t : `${t.slice(0, max).replace(/[\s.,;:]+\S*$/, '')}…`;
 }
 
