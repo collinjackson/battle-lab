@@ -84,6 +84,7 @@ class Follower:
         self.log = log or (lambda *a: print("diplomacy_chat:", *a, file=sys.stderr, flush=True))
         self.q = collections.deque()
         self.game, self.seq = None, None
+        self.seen = {}      # game -> the last entry handled: a relay that starts up may name another game for a moment
         if self.state_path and self.state_path.exists():
             try:
                 s = json.loads(self.state_path.read_text())
@@ -112,8 +113,9 @@ class Follower:
         if g is None:
             return
         if str(g) != str(self.game):
-            # A new game: from its start (entries already too old are skipped below).
-            self.game, self.seq = g, 0
+            # Another game: from where we were in it, a new one from its start (entries already too old are skipped below).
+            self.seen[str(self.game)] = self.seq
+            self.game, self.seq = g, self.seen.get(str(g), 0)
         if self.seq is None:
             self.seq = 0
         new = [e for e in d.get("entries") or [] if e.get("seq", 0) > self.seq]

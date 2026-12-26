@@ -49,6 +49,9 @@ def test_follow_pace_and_new_game(tmp_path):
     docs.append({"game": 6, "entries": [e(1, at=clock.t)]})
     f.poll()
     assert [t for *_, t in f.q] == ["[Copterbot → all] text 1"]
+    docs.append(docs[0])     # and back, as while the relay is replaced: nothing twice
+    f.poll()
+    assert len(f.q) == 1 and f.seq == 3
 
 
 def test_a_burst_drops_pact_lines_first():
