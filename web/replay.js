@@ -882,7 +882,10 @@ function seatsHtml(i, won, state, pic) {
   const teamGame = i.players.some((p) => p.team && i.players.filter((o) => o.team === p.team).length > 1);
   if (!teamGame) return i.players.map(row).join('');
   const named = brainTeamNames(i.players.map((p) => ({ ...p, brain: BRAIN.get(p.name) })), teams);
+  // AWBW gives a player on no team their own id as a team: those come last, under one line, without a team's name.
+  const solo = (t) => /^\d+$/.test(t) && i.players.filter((p) => String(p.team ?? '') === t).length === 1, alone = i.players.filter((p) => solo(String(p.team ?? '')));
   return teams.map((t, ti) => {
+    if (solo(String(t))) return '';
     const ps = i.players.filter((p) => (p.team ?? '') === t);
     const all = ps.map((p) => ({ ...seatStats(state, p.id), hidden: p.funds == null }));
     const sum = (k) => all.reduce((n, s) => n + (s[k] ?? 0), 0);
@@ -891,7 +894,7 @@ function seatsHtml(i, won, state, pic) {
       all.every((s) => s.properties != null) ? `${sum('properties')} props` : null].filter(Boolean).join(' · ');
     return `<div class="sx-team"><span>${ps.map((p) => `<i style="background:${esc(p.colour)}"></i>`).join('')}<b>${esc(named ? named[ti] : teamName(t, ti))}</b>` +
       `<small>${esc(line)}</small></span></div>` + ps.map(row).join('');
-  }).join('');
+  }).join('') + (alone.length ? `<div class="sx-team"><span><b>No team</b><small>${alone.length} player${alone.length === 1 ? '' : 's'}</small></span></div>` + alone.map(row).join('') : '');
 }
 
 
