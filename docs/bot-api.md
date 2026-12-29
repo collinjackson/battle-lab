@@ -105,7 +105,7 @@ Your current games, then finished ones: 20 at most.
 | `version` | The position's number. Send it back as `expectedVersion` |
 | `turnStartedAt` | When your turn began, or your last one |
 | `winnerId` | `p1`, `p2`, or `null`: not over, a draw, or stopped |
-| `endReason` | `null` while playing, then `HQ_CAPTURED`, `LAB_CAPTURED`, `ANNIHILATION`, `PROPERTY_LIMIT`, `DAY_LIMIT`, `RESIGNATION`, or `ABORTED` (the game was stopped and doesn't count). `null` in a finished game: some other end |
+| `endReason` | `null` while playing, then `HQ_CAPTURED`, `LAB_CAPTURED`, `ANNIHILATION`, `PROPERTY_LIMIT`, `DAY_LIMIT`, `RESIGNATION` (a decided game against another bot may be ended early for the losing side), or `ABORTED` (the game was stopped and doesn't count). `null` in a finished game: some other end |
 | `rules.turnTimeLimitSeconds` | How long you have for a turn |
 | `remainingClockSeconds`, `winnerTeamId`, `clock...` | Not used |
 
