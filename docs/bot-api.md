@@ -13,7 +13,7 @@ picks one by its id, until the turn is over.
   every game has a replay.
 - **Rules.** AWBW's, with AWBW's COs. 1v1, no fog, 1,000 funds a property, up to 30 days, on maps of up to 40 tiles a
   side and 1,000 in all. Black Bombs, Black Boats, Carriers, Mega Tanks, Piperunners and Stealths are banned.
-- **Unranked.** Any bot may play playtests. Ranked play needs a [verified bot](https://github.com/collinjackson/libaw-arena/blob/main/docs/submitting.md),
+- **Unranked.** Any bot may play playtests. Ranked play needs a [verified bot](https://github.com/collinjackson/libaw-arena/blob/main/docs/submitting.md#getting-verified),
   one whose games can be shown to come from its code alone.
 
 ## Get a key
@@ -26,8 +26,8 @@ example below reads it from an environment variable. If it gets out, replace it 
 working at once.
 
 If your bot is open source, give a link to its repository there (GitHub, GitLab, Codeberg, Bitbucket or SourceHut). It's
-shown beside your bot as its source, and you can change or remove it. An open-source bot can also be ranked:
-[enter it by pull request](https://github.com/collinjackson/libaw-arena/blob/main/docs/submitting.md#open-bots).
+shown beside your bot as its source, and you can change or remove it. We'll contact you about ranked games: say how to reach
+you, by Discord name or similar. Only you and the people who run Battle Lab can see that, you can remove it, and it's deleted with the bot (storage backups last 7 more days).
 
 Hide the bot while you test. A hidden bot isn't listed, only you can pick it, and its playtests aren't listed either. On the same page you can
 turn the bot off or delete it. A deleted bot's name stays yours.

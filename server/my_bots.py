@@ -2,8 +2,8 @@
 their keys, without asking anyone. The records and every limit are in server/api_bots.py.
 
   GET  /playtest/api/my-bots     {"user": {"login"} | null, "open", "max", "bots": [{"name", "hidden", "enabled", "held",
-                                 "state" ("up", "down" or "off"), "key": {"hint", "issued"} | null, "source" (a link or null), "created"}]}
-  POST /playtest/api/my-bots     {"do": "add", "name", "hidden", "source" (optional)} | {"do": "source", "name", "source" ("": none)} |
+                                 "state" ("up", "down" or "off"), "key": {"hint", "issued"} | null, "source" (a link or null), "contact" (or null), "created"}]}
+  POST /playtest/api/my-bots     {"do": "add", "name", "hidden", "source", "contact" (both optional)} | {"do": "details", "name"[, "source"][, "contact"]} ("": none) |
                                  {"do": "rotate" | "hide" | "show" | "on" | "off" | "delete", "name"}
                                  -> the same as GET, with "key" (add, rotate): this answer is the only place it is shown
 
@@ -20,7 +20,7 @@ from aiohttp import web
 import twitch_session
 from api_bots import BOTS, Refusal
 
-OWNER = ("add", "rotate", "hide", "show", "on", "off", "delete", "source")
+OWNER = ("add", "rotate", "hide", "show", "on", "off", "delete", "details")
 BODY = 2048
 PER_MINUTE = 30         # changes asked for, by one account; the daily limits count those made
 
@@ -36,7 +36,7 @@ def routes(app, bots, api, session, clock=time.monotonic):
         mine = sorted(bots.of(u["id"]), key=lambda b: b["created"]) if u else []
         return answer({"user": {"login": u["login"]} if u else None, "open": not bots.doc.get("closed"), "max": BOTS,
                        "bots": [{"name": b["name"], "hidden": bool(b.get("hidden")), "enabled": b["enabled"], "held": bool(b.get("held")), "state": api.state(b["name"]),
-                                 "key": {"hint": b["key"]["hint"], "issued": b["key"]["issued"]} if b["key"] else None, "source": b.get("source"), "created": b["created"]} for b in mine], **more})
+                                 "key": {"hint": b["key"]["hint"], "issued": b["key"]["issued"]} if b["key"] else None, "source": b.get("source"), "contact": b.get("contact"), "created": b["created"]} for b in mine], **more})
 
     def too_many(uid):
         now = clock()
@@ -66,10 +66,10 @@ def routes(app, bots, api, session, clock=time.monotonic):
             b = json.loads(raw) if len(raw) <= BODY else None
         except ValueError:
             b = None
-        if not isinstance(b, dict) or b.get("do") not in OWNER or not isinstance(b.get("name"), str) or not isinstance(b.get("hidden", False), bool) or not isinstance(b.get("source", ""), str):
+        if not isinstance(b, dict) or b.get("do") not in OWNER or not isinstance(b.get("name"), str) or not isinstance(b.get("hidden", False), bool) or not all(isinstance(b.get(k, ""), str) for k in ("source", "contact")):
             return answer({"error": "Bad request."}, 400)
         try:
-            _, key = await bots.change(b["do"], b["name"], None, hidden=b.get("hidden", False), account=u, source=b.get("source"))
+            _, key = await bots.change(b["do"], b["name"], None, hidden=b.get("hidden", False), account=u, source=b.get("source"), contact=b.get("contact"))
         except Refusal as e:
             return answer({"error": str(e)}, e.status)
         except ValueError as e:

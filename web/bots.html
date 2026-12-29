@@ -37,6 +37,7 @@
   .state.up { color: var(--up); }
   .f label { display: grid; gap: 4px; margin-top: 10px; font-size: .85rem; font-weight: 600; max-width: 420px; }
   .f input[type=text] { font: inherit; font-weight: 400; font-size: 16px; padding: 7px 9px; min-height: 40px; box-sizing: border-box; width: 100%; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: inherit; }
+  .f label .muted { font-weight: 400; font-size: .85rem; }
   .f label.opt { display: flex; align-items: center; gap: 8px; margin-top: 10px; min-height: 32px; font-weight: 400; font-size: .9rem; max-width: none; cursor: pointer; }
   .f label.opt input { flex: none; width: 18px; height: 18px; margin: 0; }
   .key { border: 2px solid var(--accent); border-radius: 8px; padding: 10px 12px; margin-top: 10px; }
@@ -64,7 +65,7 @@
   <div id="app"></div>
   <section>
     <h3>Is your bot open source?</h3>
-    <p>It can also be ranked. Build it as a WebAssembly module in a public GitHub repository and enter it by pull request: it's tested automatically, then plays the other ranked bots. <a href="https://github.com/collinjackson/libaw-arena/blob/main/docs/submitting.md#open-bots" target="_blank" rel="noopener">How to enter</a></p>
+    <p>Add a link to its code, and we'll contact you about ranked games.</p>
   </section>
 </main>
 <script src="/config.js"></script>

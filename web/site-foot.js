@@ -10,7 +10,7 @@
     const f = document.createElement('footer');
     f.className = 'site-foot';
     f.innerHTML = '<a href="https://awbw.amarriner.com" rel="noopener">Play on AWBW</a>' +
-      '<a href="https://github.com/collinjackson/libaw-arena/blob/main/docs/submitting.md" rel="noopener">Add your bot</a>' +
+      '<a href="/bots">Add your bot</a>' +
       '<a href="https://github.com/collinjackson/battle-lab" rel="noopener">Source</a>';
     document.body.appendChild(f);
   };

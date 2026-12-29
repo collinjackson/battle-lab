@@ -56,7 +56,9 @@ The page is web/bots.html, its routes server/my_bots.py, and every rule and limi
 - A source link is the owner's claim: we don't check or fetch it, and nothing calls the bot open source or verified because of it.
   `source_link` takes only a repository's page on five code hosts. Playtests keep no copy, so changing or clearing one changes
   old ones too. `tools/bot-api-admin.py source NAME` clears it, `block` clears all of an account's, and `list` shows them:
-  owners to invite to the ranked games.
+  owners to contact about ranked games.
+- A contact is private: `list` and its owner's own page are the only places that show it, no log has it, and deleting the bot
+  deletes it (the bucket's soft delete keeps older copies of the file for 7 days). `contact NAME` clears it.
 - A change needs the session cookie, this site's own `Origin` and a JSON body. The key is in that one answer, sent `no-store`.
 - `tools/bot-api-admin.py close` stops new bots at once, without a deploy; `open` allows them again.
 - `off` or `revoke` there also stops the owner from turning the bot on; `on` ends that. `block NAME` (or `--account TWITCH_ID`)

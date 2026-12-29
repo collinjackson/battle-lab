@@ -306,22 +306,22 @@ def test_a_source_link_is_its_owners_and_leaves_no_copy(tmp_path):
         assert s == 200 and d["bots"][0]["source"] == shown() == link and "verified" not in json.dumps(w.reg.public())
         credit = pb.credit_of(w.reg.get("my-bot"))
         assert credit["link"] is None and credit["session"] and old() == link       # a playtest keeps no copy
-        assert (await w.do("72", "source", source=other))[0] == 404 and (await w.do(None, "source", source=other))[0] == 401
-        assert (await w.do("71", "source", source=["x"]))[0] == (await w.do("71", "source", source="http://github.com/a/b"))[0] == 400 and shown() == link
-        assert (await w.do("71", "source", source=other))[0] == 200 and shown() == old() == other
+        assert (await w.do("72", "details", source=other))[0] == 404 and (await w.do(None, "details", source=other))[0] == 401
+        assert (await w.do("71", "details", source=["x"]))[0] == (await w.do("71", "details", source="http://github.com/a/b"))[0] == 400 and shown() == link
+        assert (await w.do("71", "details", source=other))[0] == 200 and shown() == old() == other
         await w.do("71", "hide"), await w.do("71", "show"), await w.do("71", "rotate")
         assert shown() == other
-        assert (await w.do("71", "source", source=""))[1]["bots"][0]["source"] is None and shown() is old() is None
+        assert (await w.do("71", "details", source=""))[1]["bots"][0]["source"] is None and shown() is old() is None
         # The operator sees and clears them; its "off" also keeps a new one away.
-        await w.do("71", "source", source=link)
+        await w.do("71", "details", source=link)
         d = (await w.call("GET", "/playtest/admin/api-bots", headers={"Authorization": f"Bearer {ADMIN}"}))[1]
         assert d["bots"][0]["source"] == link
         await w.admin(do="off", name="my-bot")
-        assert (await w.admin(do="source", name="my-bot"))[0] == 200 and old() is None and (await w.do("71", "source", source=link))[0] == 403
-        assert (await w.admin(do="on", name="my-bot"))[0] == 200 and (await w.do("71", "source", source=link))[0] == 200 and old() == link
+        assert (await w.admin(do="details", name="my-bot", source=""))[0] == 200 and old() is None and (await w.do("71", "details", source=link))[0] == 403
+        assert (await w.admin(do="on", name="my-bot"))[0] == 200 and (await w.do("71", "details", source=link))[0] == 200 and old() == link
         await w.admin(do="block", name="my-bot")
         assert old() is None and w.bots.named("my-bot").get("source") is None
-        await w.admin(do="unblock", name="my-bot"), await w.do("71", "on"), await w.do("71", "source", source=link)
+        await w.admin(do="unblock", name="my-bot"), await w.do("71", "on"), await w.do("71", "details", source=link)
         assert old() == link and (await w.do("71", "delete"))[0] == 200 and old() is None
         assert (await w.do("71", "add"))[1]["bots"][0]["source"] is None
         assert (await w.admin(do="add", name="by-hand", owner="x", source=other))[0] == 200 and w.reg.get("by-hand")["link"] == other
@@ -331,12 +331,44 @@ def test_a_source_link_is_its_owners_and_leaves_no_copy(tmp_path):
     world(test, tmp_path)
 
 
+def test_a_contact_is_private(tmp_path):
+    async def test(w):
+        me = "ann#1234 <b>"
+        s, d, _ = await w.do("71", "add", contact=me)
+        assert s == 200 and d["bots"][0]["contact"] == me and (await w.mine("71"))["bots"][0]["contact"] == me
+        key = d["key"]
+        everything = json.dumps([w.reg.doc, w.reg.public(["my-bot"]), pb.credit_of(w.reg.get("my-bot")), w.logs, w.bots.named("my-bot")["log"], await w.mine("72")])
+        for path in ("/playtest/api/bots", "/playtest/api/my-bots", "/playtest/api/bot/v1/me"):
+            for uid in (None, "72"):
+                everything += json.dumps((await w.call("GET", path, uid, headers={"Authorization": f"Bearer {key}"}))[1])
+        assert "ann#" not in everything
+        d = (await w.call("GET", "/playtest/admin/api-bots", headers={"Authorization": f"Bearer {ADMIN}"}))[1]
+        assert d["bots"][0]["contact"] == me
+        # Each detail changes alone; only by its owner.
+        assert (await w.do("72", "details", contact="x"))[0] == 404
+        b = (await w.do("71", "details", source="https://github.com/ann/bot"))[1]["bots"][0]
+        assert b["contact"] == me and b["source"]
+        b = (await w.do("71", "details", contact=""))[1]["bots"][0]
+        assert b["contact"] is None and b["source"] and "contact" not in w.bots.named("my-bot")
+        for bad in ("a" * 81, "a\nb", "a\u202eb"):
+            assert (await w.do("71", "details", contact=bad))[0] == 400
+        assert (await w.do("71", "details", contact=5))[0] == 400
+        # A bot we turned off: its owner may still take the contact back.
+        await w.do("71", "details", contact=me)
+        await w.admin(do="off", name="my-bot")
+        assert (await w.do("71", "details", contact="", source="https://github.com/ann/bot"))[0] == 200
+        await w.do("71", "details", contact=me)
+        await w.do("71", "delete")
+        assert "ann#" not in w.p.store.read(api_bots.NAME) and "contact" not in w.bots.named("my-bot")
+    world(test, tmp_path)
+
+
 def test_the_page():
     page, script = (WEB / "bots.html").read_text(), (WEB / "bots.js").read_text()
     inline = re.findall(r"<script>(.*?)</script>", page, re.S)
     policy = re.search(r'http-equiv="Content-Security-Policy" content="([^"]+)"', page).group(1)
     assert len(inline) == 1 and f"'sha256-{base64.b64encode(hashlib.sha256(inline[0].encode()).digest()).decode()}'" in policy and "unsafe" not in policy
     assert not re.search(r"\son[a-z]+=", page) and "innerHTML" not in script and "Storage" not in script and "console" not in script
-    assert "submitting.md#open-bots" in page.split("<main")[1] and all("nofollow ugc noopener" in f for f in (script, (WEB / "map-playtest.js").read_text()))
+    assert "ull request" not in page + script and all("nofollow ugc noopener" in f for f in (script, (WEB / "map-playtest.js").read_text()))
     vercel = (WEB.parent / "deploy/web.sh").read_text()
     assert "web/bots.html" in vercel and '"/(bots|bots.html)"' in vercel

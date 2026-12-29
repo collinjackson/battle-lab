@@ -7,8 +7,7 @@ const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.crea
 const when = (t) => new Date(t * 1000).toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' });
 const ERR = $('err');   // above the bots, or in the form that was refused
 let D = null, KEY = null, busy = false;   // the server's last answer; {name, key}, the key on show
-let EDIT = null, RANK = null;   // the bot whose source link is being changed; the one that just got one
-const ENTER = 'https://github.com/collinjackson/libaw-arena/blob/main/docs/submitting.md#open-bots';
+let EDIT = null, SAVED = null;   // the bot whose details are being changed; the one that just got a source link
 
 async function ask(body) {
   try {
@@ -27,7 +26,7 @@ async function change(body, sure) {
   $('app').before(ERR);
   ERR.textContent = d.error || '';
   if (d.signedOut) D = { ...D, user: null };
-  if (!d.error) { D = d; KEY = d.key ? { name: body.name, key: d.key } : null; delete D.key; EDIT = null; RANK = body.source && D.bots.find((b) => b.name === body.name)?.source ? body.name : null; }
+  if (!d.error) { D = d; KEY = d.key ? { name: body.name, key: d.key } : null; delete D.key; EDIT = null; SAVED = body.source ? body.name : null; }
   draw();
   if (KEY) document.querySelector('.key')?.scrollIntoView({ block: 'nearest' });
   return !d.error;
@@ -49,17 +48,20 @@ const sourceField = (value = '') => {
   x.setAttribute('autocapitalize', 'none');
   return x;
 };
+const contactField = (value = '') => el('input', { type: 'text', name: 'contact', maxLength: 80, autocomplete: 'off', value });
+const details = (source, contact) => [el('label', {}, 'Is your bot open source? Link to its code (optional)', source),
+  el('label', {}, 'How can we reach you? Your Discord name or similar (optional)', contact, el('span', { className: 'muted', textContent: 'Only you and the people who run Battle Lab can see this.' }))];
 
-function sourceForm(b) {
-  const x = sourceField(b.source ?? ''), no = el('button', { className: 'btn', type: 'button', textContent: 'Cancel' });
+function editForm(b) {
+  const x = sourceField(b.source ?? ''), c = contactField(b.contact ?? ''), no = el('button', { className: 'btn', type: 'button', textContent: 'Cancel' });
   no.onclick = () => { EDIT = null; draw(); };
-  const f = el('form', { className: 'f edit' }, el('label', {}, 'Link to its code (leave empty for none)', x), el('div', { className: 'row' }, el('button', { className: 'btn go', type: 'submit', textContent: 'Save' }), no));
+  const f = el('form', { className: 'f edit' }, ...details(x, c), el('div', { className: 'row' }, el('button', { className: 'btn go', type: 'submit', textContent: 'Save' }), no));
   f.onsubmit = async (e) => {
     e.preventDefault();
-    const v = x.value;
-    if (await change({ do: 'source', name: b.name, source: v })) return;
-    const again = document.querySelector('form.edit input');
-    if (again) { again.value = v; again.form.querySelector('.row').before(ERR); again.focus(); }
+    const v = { source: x.value, contact: c.value };
+    if (await change({ do: 'details', name: b.name, ...v })) return;
+    const g = document.querySelector('form.edit');
+    if (g) { g.elements.source.value = v.source; g.elements.contact.value = v.contact; g.querySelector('.row').before(ERR); g.elements.source.focus(); }
   };
   return f;
 }
@@ -73,18 +75,19 @@ function card(b) {
     el('p', { className: 'muted', textContent: [b.hidden ? 'Hidden: only you can pick it' : 'Listed: anyone can pick it', b.key ? `key ending ${b.key.hint}, made ${when(b.key.issued)}` : ''].filter(Boolean).join(' · ') }),
     b.source ? el('p', { className: 'src' }, el('a', { href: b.source, target: '_blank', rel: 'nofollow ugc noopener', title: b.source, textContent: 'Source ↗' })) : null,
     KEY?.name === b.name ? keyBox() : null,
-    RANK === b.name ? el('p', { role: 'status' }, 'Is it open source? It can also be ranked. ', el('a', { href: ENTER, target: '_blank', rel: 'noopener', textContent: 'How to enter' })) : null,
-    EDIT === b.name ? sourceForm(b) : null,
+    b.contact ? el('p', { className: 'muted', textContent: `We can reach you at: ${b.contact} (private)` }) : null,
+    SAVED === b.name && b.source ? el('p', { role: 'status', textContent: b.contact ? 'We’ll contact you about ranked games.' : 'Tell us how to reach you, and we’ll contact you about ranked games.' }) : null,
+    EDIT === b.name ? editForm(b) : null,
     el('div', { className: 'row' },
       b.held ? null : act('Replace key', { do: 'rotate' }, b.key ? `Replace ${b.name}’s key? The old one stops working at once.` : ''),
       act(b.hidden ? 'List it' : 'Hide it', { do: b.hidden ? 'show' : 'hide' }),
       b.held ? null : act(b.enabled ? 'Turn off' : 'Turn on', { do: b.enabled ? 'off' : 'on' }, b.enabled && b.state === 'up' ? `Turn ${b.name} off? A game it’s playing ends.` : ''),
-      EDIT === b.name || b.held && !b.source ? null : edit(b),
+      EDIT === b.name ? null : edit(b),
       act('Delete', { do: 'delete' }, `Delete ${b.name}? Its key stops working and a game it’s playing ends. Only you can use the name again.`, 'danger')));
 }
 
 function edit(b) {
-  const x = el('button', { className: 'btn', type: 'button', textContent: b.source ? 'Change source' : 'Add source' });
+  const x = el('button', { className: 'btn', type: 'button', textContent: 'Edit details' });
   x.setAttribute('aria-label', `${x.textContent}: ${b.name}`);
   x.onclick = () => { EDIT = b.name; draw(); document.querySelector('form.edit input')?.focus(); };
   return x;
@@ -96,19 +99,19 @@ function addForm() {
   const name = el('input', { type: 'text', name: 'bot', required: true, minLength: 2, maxLength: 31, pattern: '[a-z0-9][a-z0-9\\-]+', title: 'Lower-case letters, digits and dashes', autocomplete: 'off', spellcheck: false });
   name.setAttribute('autocapitalize', 'none');
   const hidden = el('input', { type: 'checkbox', name: 'hidden' });
-  const source = sourceField();
+  const source = sourceField(), contact = contactField();
   const f = el('form', { className: 'card f add' }, el('h3', { textContent: 'Add a bot' }),
     el('p', { className: 'muted', textContent: `Its author is shown as ${D.user.login}.` }),
     el('label', {}, 'Name (lower-case letters, digits and dashes)', name),
-    el('label', {}, 'Is your bot open source? Link to its code (optional)', source),
+    ...details(source, contact),
     el('label', { className: 'opt' }, hidden, 'Hidden: only you can pick it'),
     el('div', { className: 'row' }, el('button', { className: 'btn go', type: 'submit', textContent: 'Add and get its key' })));
   f.onsubmit = async (e) => {
     e.preventDefault();
-    const v = { name: name.value, hidden: hidden.checked, source: source.value };
+    const v = { name: name.value, hidden: hidden.checked, source: source.value, contact: contact.value };
     if (await change({ do: 'add', ...v })) return;
     const g = document.querySelector('form.add');   // refused: what was typed stays
-    if (g) { g.querySelector('.row').before(ERR); g.elements.bot.value = v.name; g.elements.hidden.checked = v.hidden; g.elements.source.value = v.source; g.elements.bot.focus(); }
+    if (g) { g.querySelector('.row').before(ERR); g.elements.bot.value = v.name; g.elements.hidden.checked = v.hidden; g.elements.source.value = v.source; g.elements.contact.value = v.contact; g.elements.bot.focus(); }
   };
   return f;
 }
