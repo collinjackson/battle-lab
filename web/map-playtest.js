@@ -124,12 +124,21 @@ function botCell(i, name) {
   bot.setAttribute('aria-label', `${name} bot`); style.setAttribute('aria-label', `${name} bot style`);
   return [bot, style];
 }
-function drawPlayers() {
-  const rows = ROWS.slice(0, ARMIES);
-  rows.forEach((r, i) => {
-    const country = MAP_ARMIES?.[i]?.country, who = country ? `Player ${i + 1} (${country})` : `Player ${i + 1}`;
+// A row's country, left out in a 1v1 of two different bots: they trade sides in even games, so a bot
+// beside a country would be true of odd games only.
+function drawLabels() {
+  const [a, b] = BOT_SELS ? pickedBots() : [], swaps = FORMAT === '1v1' && a !== b;
+  ROWS.slice(0, ARMIES).forEach((r, i) => {
+    const country = swaps ? null : MAP_ARMIES?.[i]?.country;
     r.label.replaceChildren(...(country ? [seatBadge({ map: { armies: MAP_ARMIES } }, i), country] : [`Player ${i + 1}`]));
     r.label.title = `Player ${i + 1}`;
+  });
+}
+function drawPlayers() {
+  const rows = ROWS.slice(0, ARMIES);
+  drawLabels();
+  rows.forEach((r, i) => {
+    const country = MAP_ARMIES?.[i]?.country, who = country ? `Player ${i + 1} (${country})` : `Player ${i + 1}`;
     r.co.setAttribute('aria-label', `${who} CO`);
     const to = `Move to Team ${r.team === '1' ? 2 : 1}`;
     r.move.textContent = to; r.move.setAttribute('aria-label', `${to}: ${who}`);
@@ -438,6 +447,8 @@ function bots(me) {
     const ab = pickedBots(), differ = ab[0] !== ab[1];
     $('bot-about').replaceChildren(...[...new Set(ab)].map((id) => [id, about(id)]).filter(([, t]) => t.length).map(([id, t]) => el('div', {}, el('b', { textContent: nameOf(id) }), ' ', ...t)));
     $('swap-note').hidden = !differ;
+    $('swap-note').textContent = FORMAT === '1v1' ? 'The bots trade COs and countries in even games.' : 'The bots swap sides in even games.';
+    drawLabels();
     const bad = [...new Set(ab)].map((id) => [id, why(id)]).filter(([, w]) => w).map(([id, w]) => `${labelOf(id)} can’t play this: ${w}.`);
     if (FORMAT === 'teams' && new Set(ROWS.slice(0, ARMIES).map((r) => r.team)).size < 2) bad.push('Put at least one player on each team.');
     if (!bad.length && differ && cant(ab[1], ab[0])) bad.push(`${labelOf(ab[1])} can’t play this: ${cant(ab[1], ab[0])}.`);
