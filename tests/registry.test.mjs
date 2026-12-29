@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
-import { parseLoaders, parseRegistry, loadRegistry, regBadge, regInfo, regTag } from '../web/registry.js';
+import { parseLoaders, parseRegistry, loadRegistry, regBadge, regButton, regInfo, regTag } from '../web/registry.js';
 
 const A = 'sha256:' + 'a'.repeat(64), B = 'sha256:' + 'b'.repeat(64), C = 'sha256:' + 'c'.repeat(64);
 const LOADERS = `# comment ${B}\n\n${A}  ${'1'.repeat(40)}  2026-12-08  First loader\n  # ${C}\nnot-a-digest x\n`;
@@ -39,8 +39,12 @@ test('badges: Verified links the entry and its transcripts; hosted is unranked',
   assert.match(regBadge(r.get('unlisted')), /class="unranked"/);
   assert.doesNotMatch(regBadge(r.get('unlisted')), /Verified/);
   assert.equal(regBadge(undefined), '');
-  assert.match(regInfo(r.get('ok')), /Plays &lt;well&gt;\. Closed source\. Sealed by its author/);
+  assert.match(regInfo(r.get('ok')), /Plays &lt;well&gt;\. Closed source\. Verified: sealed by its author/);
   assert.match(regTag(r.get('ok'), 'ok'), />OK<\/a>$/);
+  assert.match(regInfo(r.get('ok')), /anyone can <a href="https:\/\/github\.com\/collinjackson\/libaw-arena\/tree\/main\/sealed\/transcripts"[^>]*>check its games<\/a>\.$/);
+  assert.match(regButton(r.get('ok'), 't:"A"', true), /^ <button type="button" class="verified" data-k="t:&quot;A&quot;" aria-expanded="true" aria-label="Verified" title="[^"]+"><\/button>$/);
+  assert.match(regButton(r.get('unlisted'), 'k', false), /class="unranked".*aria-expanded="false"/);
+  assert.equal(regButton(undefined, 'k', false), '');
   assert.equal(regTag(null, '<x>'), '<span class="tag">&lt;x&gt;</span>');
 });
 
@@ -53,7 +57,7 @@ test('a public source links to the entry\'s commit, never a default branch', () 
     { ...entry('badsource'), source: 'javascript:alert(1)', commit: c },
   ] }), LOADERS);
   assert.equal(r.get('pinned').sourceHref, `${fork}/tree/${c}`);
-  assert.match(regInfo(r.get('pinned')), new RegExp(`<a href="${fork}/tree/${c}"[^>]*>Source</a>\\. Sealed by its author`));
+  assert.match(regInfo(r.get('pinned')), new RegExp(`<a href="${fork}/tree/${c}"[^>]*>Source</a>\\. Verified: sealed by its author`));
   assert.equal(r.get('repo').sourceHref, fork);
   assert.equal(r.get('badcommit').sourceHref, fork);
   assert.equal(r.get('badsource').sourceHref, null);

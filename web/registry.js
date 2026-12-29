@@ -72,12 +72,20 @@ export function regBadge(e, { transcripts = true } = {}) {
     (transcripts ? ` <a class="vtx" href="${esc(v.transcripts)}" target="_blank" rel="noopener" title="The signed transcripts of its verified games: anyone can check them with libaw-arena's verify">transcripts</a>` : '');
 }
 
-// What a registry bot is, for the Arena's ⓘ: its style, and how it plays.
+// The badge on a seat (a bare check mark if verified): a button (data-k) that opens and closes what it means. '' for a bot not in the registry.
+export function regButton(e, key, open) {
+  if (!e) return '';
+  const [cls, text, t] = e.verified ? ['verified', 'Verified', 'Verified: sealed by its author, and anyone can check its games']
+    : ['unranked', 'unranked', "Runs on its owner's server, so its games are unranked"];
+  return ` <button type="button" class="${cls}" data-k="${esc(key)}" aria-expanded="${!!open}" aria-label="${text}" title="${esc(t)}">${e.verified ? '' : text}</button>`;
+}
+
+// What a registry bot is, for the panel its badge opens: its style, and how it plays.
 export function regInfo(e) {
   if (!e) return '';
   const how = e.verified
-    ? `Sealed by its author and run by the Arena in a sandbox (no network, only the referee); anyone can check its games' signed transcripts.${regBadge(e)}`
-    : `A hosted bot, called on its owner's server: its games are unranked.${regBadge(e)}`;
+    ? `Verified: sealed by its author and run by the Arena with no outside help, and anyone can <a href="${esc(e.verified.transcripts)}" target="_blank" rel="noopener">check its games</a>.`
+    : "Runs on its owner's server, so its games are unranked.";
   const src = e.source === 'closed' ? 'Closed source. '
     : e.sourceHref ? `<a href="${esc(e.sourceHref)}" target="_blank" rel="noopener">Source</a>. ` : '';
   return `${esc(e.style)}${e.style ? ' ' : ''}${src}${how}`;

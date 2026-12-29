@@ -274,6 +274,12 @@ nav.site-nav a:focus-visible, nav.site-nav .nav-toggle:focus-visible { outline: 
 .seats .team:has(.binfo-text) { flex-wrap: wrap; }
 .seats .binfo-text { flex-basis: 100%; font-size: 12px; line-height: 1.4; color: var(--muted); padding: 4px 0 4px; }
 .seats .binfo-text b { font-size: 12px; }
+.seat .binfo-text { grid-column: 2 / -1; grid-row: 3; padding: 2px 0 0; }
+.seat:not(.solo) + .seat.solo { margin-top: 10px; }   /* a player on their own isn't in the team above */
+/* One line: the unit count shows only where there's room for all of it. */
+.seat .stats.one { white-space: normal; line-height: 18px; height: 18px; }
+.seat .stats .su { display: inline-block; }
+.seat .sby { font-size: 12px; color: var(--muted); }
 .seat { display: grid; grid-template-columns: 6px 16px minmax(0, auto) minmax(0, auto) 1fr; grid-template-areas: "sw no name tag co" "sw no stats stats stats"; column-gap: 6px; align-items: baseline;
   padding: 4px 6px; border-radius: 6px; }
 /* Two players: no seat numbers (they only help tell seats apart in bigger games). */
@@ -285,7 +291,10 @@ nav.site-nav a:focus-visible, nav.site-nav .nav-toggle:focus-visible { outline: 
 .seat.out .name, .seats .team.out > b { text-decoration: line-through; }
 .seat .sw { grid-area: sw; align-self: stretch; background: var(--army); border-radius: 3px; }
 .seat .no { grid-area: no; color: var(--muted); font-size: 11px; text-align: right; font-variant-numeric: tabular-nums; }
-.seat .name { grid-area: name; font-weight: 650; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.seat .who { grid-row: 1; grid-column: name-start / tag-end; display: flex; align-items: center; gap: 6px; min-width: 0; }
+.seat .who > button { flex: none; margin: 0; }
+.seat .who > .sbrain:empty { display: none; }
+.seat .name { min-width: 0; font-weight: 650; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .seat .co { grid-area: co; color: var(--muted); font-size: 12px; text-align: right; white-space: nowrap; }
 .seat .co .copic { width: 32px; height: 32px; object-fit: cover; object-position: top; image-rendering: pixelated; border-radius: 4px; vertical-align: middle; background: color-mix(in srgb, var(--army) 30%, transparent); }
 .seat:has(.copic) { grid-template-areas: "sw no name tag co" "sw no stats stats co"; align-items: center; }
@@ -332,11 +341,15 @@ a.tag, a.tag:visited, a.tag:hover { text-decoration: none; }   /* a linked chip:
 .verified, .unranked { font-size: 10px; font-weight: 700; letter-spacing: .02em; border-radius: 999px; padding: 0 6px; white-space: nowrap; text-decoration: none; }
 .verified { color: #0f7a3d; border: 1px solid color-mix(in srgb, #1a9e55 55%, transparent); background: color-mix(in srgb, #1a9e55 12%, transparent); }
 .verified::before { content: "✓ "; }
+button.verified, button.unranked { font-family: inherit; line-height: 1.5; cursor: pointer; }
+button.unranked { background: transparent; }
+button.verified { width: 18px; height: 18px; padding: 0; line-height: 1; }
+button.verified::before { content: "✓"; }
 :root[data-theme="dark"] .verified { color: #5fd68e; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .verified { color: #5fd68e; } }
 .unranked { color: var(--muted); border: 1px solid var(--line); }
 .vtx { font-size: 11px; color: var(--muted); }
-.seat .sbrain { grid-area: tag; white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.seat .sbrain { flex: 0 1 auto; white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 #xlb td.brain, #xlbut td.brain { overflow: hidden; text-overflow: ellipsis; }
 #xlb td.brain .verified, #xlb td.brain .unranked, #xlbut td.brain .verified, #xlbut td.brain .unranked { display: block; width: fit-content; margin-top: 1px; }
 @media (max-width: 900px) { #xpanes { flex: none; height: max(520px, 78vh); } .seats { max-height: 40vh; } }

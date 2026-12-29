@@ -7,7 +7,7 @@ import { portraitCache } from './seat-card.js';
 import { isDark } from './controls.js';
 import { commentary, linesFrom } from './commentary.js';
 import { brainTeamNames, brainTag, brainInfo, brainLabel, brainRegistry } from './recap-text.js';
-import { loadRegistry, regTag, regBadge, regInfo } from './registry.js';
+import { loadRegistry, regTag, regBadge, regInfo, regButton } from './registry.js';
 import { seasonFetch } from './season.js';
 
 const $ = (id) => document.getElementById(id);
@@ -17,22 +17,23 @@ const X = { seats: {}, at: { game: null, turn: 0, done: 0 } };
 let REG = new Map();
 loadRegistry().then((m) => { REG = m; if (lastPlayers) hooks.players(...lastPlayers); lbxDraw(); });
 // A registry seat or row is named for its entry's title; a brain that's also a registry entry (the
-// search AI) says so in its ⓘ, without a badge on its seats: the house plays it, not the sandbox.
+// search AI) has no badge on its seats: the house plays it, not the sandbox.
 const regOf = (x) => (x?.registry ? REG.get(x.registry) ?? null : null);
 const regName = (x) => regOf(x)?.title ?? x.registry;
 const brainCell = (x, cls = '') => (x.registry ? regTag(regOf(x), regName(x), cls) + regBadge(regOf(x), { transcripts: false }) : brainTag(x.engine, cls));
 // A seat's brain tag, unless it repeats the seat's name: a named bot (an idle playtest's
-// "JuggerMaster_BOT" seat, engine "JuggerMaster_BOT by Eurgg", or "FlakBot") gets no tag; the
-// game's label and its ⓘ carry the credit.
+// "JuggerMaster_BOT" seat, engine "JuggerMaster_BOT by Eurgg", or "FlakBot") keeps only its credit.
 const seatBrain = (p) => {
   const name = String(p.username ?? '').trim(), eng = String(p.engine ?? '').trim();
-  return !p.registry && name && eng.startsWith(name) ? '' : brainCell(p, 'tag');
+  if (p.registry) return regTag(regOf(p), regName(p), 'tag');
+  if (!name || !eng.startsWith(name)) return brainTag(p.engine, 'tag');
+  const by = /^\s+(by\s+.+)$/.exec(eng.slice(name.length));
+  return by ? `<span class="sby">${esc(by[1])}</span>` : '';
 };
-function aboutBrain(p) {
-  if (p.registry) return regInfo(regOf(p)) || brainInfo(p.brain) || '';
-  const e = REG.get(brainRegistry(p.engine));
-  return (brainInfo(p.engine) ?? '') + (e?.verified ? `<br>Its sealed build in the registry:${regBadge(e)}` : '');
-}
+const aboutBrain = (p) => (p.registry && regInfo(regOf(p))) || brainInfo(p.brain ?? p.engine) || '';
+// The button that opens what a bot is: its Verified badge if it has one, else a small "?".
+const aboutBtn = (p, key, open, label) => (p?.registry && regButton(regOf(p), key, open)) ||
+  ` <button class="binfo" data-k="${esc(key)}" aria-expanded="${open}" aria-label="About ${esc(label)}" title="About ${esc(label)}">?</button>`;
 
 // Seats --------------------------------------------------------------------------------------
 // A fixed-height scroll area that keeps the seat to move in view; scrolling it by hand pauses
@@ -56,7 +57,7 @@ let lastPlayers = null;
 const coPic = portraitCache(portrait, () => { if (lastPlayers) hooks.players(...lastPlayers); });
 const coCell = (co) => { if (!co) return ''; const src = coPic(co); return src ? `<img class="copic" src="${esc(src)}" alt="${esc(co)}" title="${esc(co)}">` : esc(co); };
 panel.addEventListener('click', (e) => {
-  const b = e.target.closest('.binfo'); if (!b) return;
+  const b = e.target.closest('button[data-k]'); if (!b) return;
   const k = b.dataset.k; if (infoOpen.has(k)) infoOpen.delete(k); else infoOpen.add(k);
   if (lastPlayers) hooks.players(...lastPlayers);
 });
@@ -79,24 +80,26 @@ hooks.players = (seats, stats) => {
   byTeam.clear();
   for (const [t, ps] of order) byTeam.set(t, ps);
   for (const [team, ps] of byTeam) {
-    const label = labels.get(team);
+    // One player on the side: one card with everything on it. A side of several gets a header with its
+    // totals, named for its brain when every side has its own; then its seats don't repeat the brain.
+    const solo = ps.length === 1, label = labels.get(team);
     const units = ps.reduce((n, p) => n + p.unitCount, 0), income = ps.reduce((n, p) => n + p.income, 0), armyV = ps.reduce((n, p) => n + (p.armyValue ?? 0), 0);
-    // Named for its brain: a small ⓘ opens what that brain is (kept open across updates).
     const about = new Map();
-    if (named) for (const p of ps) if (!about.has(p.engine)) { const t = aboutBrain(p); if (t) about.set(p.engine, t); }
+    if (named || solo) for (const p of ps) if (!about.has(p.engine)) { const t = aboutBrain(p); if (t) about.set(p.engine, t); }
     const kinds = [...about.keys()];
-    const key = `t:${team}`, open = infoOpen.has(key);
-    const btn = kinds.length ? ` <button class="binfo" data-k="${esc(key)}" aria-expanded="${open}" aria-label="About ${esc(label)}" title="About ${esc(label)}">?</button>` : '';
-    // The explanation sits inside the (sticky) team header, so it stays in view while the seats scroll.
+    const key = `t:${team}`, open = infoOpen.has(key);   // kept open across updates
+    const btn = kinds.length ? aboutBtn(kinds.length === 1 ? ps[0] : null, key, open, solo ? ps[0].username : label) : '';
     const info = open && kinds.length ? `<div class="binfo-text">${kinds.map((k) => (kinds.length > 1 ? `<b>${esc(brainLabel(k))}</b>: ` : '') + about.get(k)).join('<br>')}</div>` : '';
-    html.push(`<div class="team${teamOut(ps) ? ' out' : ''}"><b>${esc(label)}${btn}</b><span>${teamOut(ps) ? '' : `army ${gold(armyV)} · ${gold(income)} income · ${units} units`}</span>${info}</div>`);
+    // The explanation sits inside the (sticky) team header, so it stays in view while the seats scroll.
+    if (!solo) html.push(`<div class="team${teamOut(ps) ? ' out' : ''}"><b>${esc(label)}${btn}</b><span>${teamOut(ps) ? '' : `army ${gold(armyV)} · ${gold(income)} income · ${units} units`}</span>${info}</div>`);
+    const oneBrain = named && new Set(ps.map((p) => p.engine)).size === 1;
     for (const p of ps) {
       const on = p.pid === stats?.currentTurnPid;
       const army = ARMY[codeOf(p.pid, X.countries?.[p.pid])] ?? 'var(--muted)';
-      html.push(`<div class="seat${on ? ' on' : ''}${p.eliminated ? ' out' : ''}${seats.length > 2 ? '' : ' nono'}" style="--army:${army}">` +
+      html.push(`<div class="seat${on ? ' on' : ''}${p.eliminated ? ' out' : ''}${seats.length > 2 ? '' : ' nono'}${solo ? ' solo' : ''}" style="--army:${army}">` +
         `${barBtn(p.pid, 'sw')}${seats.length > 2 ? `<small class="no">${p.seat}</small>` : ''}` +
-        `<span class="name">${esc(p.username)}</span><span class="sbrain">${seatBrain(p)}</span><span class="co">${coCell(COS[p.coId])}</span>` +
-        `<span class="stats">${p.eliminated ? 'eliminated' : `army ${gold(p.armyValue ?? 0)} · funds ${gold(p.funds)} · ${gold(p.income)}/day`}</span></div>`);
+        `<span class="who"><span class="name">${esc(p.username)}</span><span class="sbrain">${oneBrain && !solo ? '' : seatBrain(p)}</span>${solo ? btn : ''}</span><span class="co">${coCell(COS[p.coId])}</span>` +
+        `<span class="stats${solo ? ' one' : ''}">${p.eliminated ? 'eliminated' : `army ${gold(p.armyValue ?? 0)} · funds ${gold(p.funds)} · ${gold(p.income)}/day${solo ? `<span class="su">&nbsp;· ${units} unit${units === 1 ? "" : "s"}</span>` : ''}`}</span>${solo ? info : ''}</div>`);
     }
   }
   panel.innerHTML = html.join('');
