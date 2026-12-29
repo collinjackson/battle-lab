@@ -146,13 +146,30 @@ A map of 3 to `PLAYTEST_MAX_ARMIES` (12) armies is played by two teams or as a f
   - After 300 actions in a turn, the turn ends.
   - 10 failed calls in a row stop the game, and it goes back in the queue (3 tries).
 - Reports name the bot, its author, link and version (`rec["bot"]`). The bot's total playtest games
-  are in the registry (`played`). Strikes are private (below).
+  are in the registry (`played`). What the public sees of strikes is below.
 
-## Strikes (operator only)
+## Strikes
 
-No strike count is in a report, a public record (`/playtest/api/p/ID.json`, `/recent`, `/mine`) or a
-stored game (the relay drops `meta.strikes` before storing and when serving older games). Each
-strike is a line of the store's `playtest/strikes/ID.jsonl`, for debugging rules differences
+**Public: which turns ended early, and why in plain words** (`server/turn_notes.py`). Anyone who may see the
+playtest sees:
+
+- on the replay's turn, `"cut": {"kind": "illegal" | "late" | "error", "why": "tried to unload a unit at sea, which
+  isn't allowed", "step": 8}` (`step`: the action's number in the turn, null when unknown). The words are always
+  turn_notes.py's own: never the referee's message, the bot's reply, an address or a turn file.
+- when the turn went on, `"swaps": [{"kind", "why", "step", "did", "at"}]` instead: `did` is `"waited"` (the unit
+  waited) or `"ignored"` (skipped: a build or a power, say), `at` how many steps the turn had by then (null when unknown).
+- on the record's slot, `"cuts": [{"turn", "day", "seat"}]` (`turn`: the storyboard's index); the playtest's page
+  links to each.
+
+In a fog game still being played, a refused action is only "sent an action that isn't allowed", and the replay
+page says nothing about units that didn't act. The finished game has the whole note.
+
+Notes are added as a game is stored, live ones too. A game from before notes gets them as it is served, from the
+log below; if a worker played it more than once, it gets none (the log doesn't say which try a strike was in).
+The replay page itself counts the units that didn't act (`web/turn-notes.js`).
+
+**Operator only: the log.** No strike count is in a report or a stored game (the relay drops `meta.strikes`
+before storing and when serving older games). Each strike is a line of the store's `playtest/strikes/ID.jsonl`, for debugging rules differences
 between engines:
 
 ```json
@@ -176,7 +193,8 @@ Sources: hosted games, libaw's referee writes each strike (`MATCH_STRIKES=FILE`)
 its reason for the failed calls; worker-played games (an outside bot against FlakBot, and Arena sets),
 the relay logs the outside seat's failed calls in `outside_act`, and the worker posts the illegal ones
 its referee refused (exhibit's strike lines on stderr, with the action the bot sent and its turn file)
-when the game ends, before its result.
+when the game ends, before its result. So a worker-played game being played shows late answers and errors at
+once, and refused actions only when it's over; hosted games show both at once.
 
 Routes (bearer `EXHIBITION_TOKEN`, as the other `/playtest/admin/*` routes):
 

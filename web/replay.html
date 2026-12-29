@@ -60,6 +60,19 @@
   .tl.pending input::-webkit-slider-thumb { opacity: 0; }
   .tl.pending input::-moz-range-thumb { opacity: 0; }
   .tl.pending .turns > div { opacity: 0; }
+  /* Above the bar: a playtest's turns that ended early (red), moves that were replaced and turns that did nearly nothing (grey). */
+  .tl .marks button { position: absolute; top: -5px; z-index: 1; width: 12px; height: 13px; margin-left: -6px; padding: 0; border: 0; background: none; cursor: pointer; }
+  .tl .marks button::before { content: ""; position: absolute; left: 1px; bottom: 1px; border: 5px solid transparent; border-top: 8px solid var(--muted); border-bottom: 0; }
+  .tl .marks button.swap { z-index: 2; }
+  .tl .marks button.cut { z-index: 3; }
+  .tl .marks button.cut::before { border-top-color: var(--down); }
+  .tl .marks button:focus-visible { outline: 2px solid var(--accent); }
+  /* What such a turn's end says: its own line between the board and the timeline (room kept once a game has one, so nothing jumps). */
+  .tnote { min-height: 20px; margin: 0 0 8px; font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
+  .tnote.cut { color: var(--down); font-weight: 600; }
+  .tnote[hidden] { display: none; }
+  .tnote i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; box-shadow: 0 0 0 1px var(--line); }
+  @media (max-width: 520px) { .tnote { min-height: 60px; } }
   .days { position: relative; height: 14px; font-size: 10px; color: var(--muted); }
   .days span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
   .ctl { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 6px; }
@@ -88,6 +101,10 @@
   #rcard .where:empty { display: none; }
   #rcard .gapnote { color: var(--down); font-size: 12px; font-weight: 600; margin: 4px 0 0; }
   #rcard .gapnote[hidden] { display: none; }
+  #rcard .turnnote { margin: 4px 0 0; font-size: 12px; color: var(--muted); }
+  #rcard .cuts { margin: 6px 0 0; font-size: 13px; }
+  #rcard .turnnote[hidden], #rcard .cuts[hidden] { display: none; }
+  #rcard .cuts button { font: inherit; color: var(--ink); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
   #rcard .links { font-size: 13px; margin: 6px 0 0; }
   #rcard .links:empty { display: none; }
   #r-seats { padding: 6px 8px; }
@@ -243,7 +260,8 @@
       <div class="unmute" id="unmute" hidden aria-live="polite"><svg width="56" height="56" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5z" fill="currentColor"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg><span>Click to unmute</span></div>
     </div>
     <div class="rbar" id="rbar" hidden>
-      <div class="tl"><div class="turns" id="r-turns"></div><input id="r-scrub" type="range" min="0" max="0" value="0" aria-label="Turn and action"></div>
+      <div class="tnote" id="r-note" role="status" hidden></div>
+      <div class="tl"><div class="turns" id="r-turns"></div><input id="r-scrub" type="range" min="0" max="0" value="0" aria-label="Turn and action"><div class="marks" id="r-marks"></div></div>
       <div class="days" id="r-days"></div>
       <div class="ctl">
         <button id="r-start" title="Game start (Home)" aria-label="Game start">⏮</button>
@@ -277,6 +295,8 @@
       <p class="res" id="r-result" hidden></p>
       <p class="where" id="r-where"></p>
       <p class="gapnote" id="r-gap" hidden></p>
+      <p class="turnnote" id="r-turnnote" hidden></p>
+      <p class="cuts" id="r-cuts" hidden></p>
       <p class="links" id="r-links"></p>
       <p class="livenote" id="r-livenote" role="status" hidden></p>
     </section>

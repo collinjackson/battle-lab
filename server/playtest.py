@@ -106,8 +106,8 @@ Limits: DAILY per Twitch account a UTC day (a set of more than 4 games counts as
 QUEUE_CAP playtests waiting to start. Records: playtest/p/ID.json, replays playtest/g/ID-N.json.gz,
 day counts playtest/limits/DAY.json. Only the requester's Twitch id and login are kept.
 
-Strikes (a bot's reply refused: illegal, late or an error) are private: never in a report, a public
-record or a stored game. Each is a line of playtest/strikes/ID.jsonl (strike_row), read only through
+Strikes (a bot's reply refused: illegal, late or an error) are private; a replay's turn and the slot's
+"cuts" say only which turns ended early and why, in plain words (turn_notes.py). Each is a line of playtest/strikes/ID.jsonl (strike_row), read only through
 GET /playtest/admin/strikes?id=ID (the worker token). docs/playtest-bots.md has the format.
 """
 import asyncio, gzip, hashlib, hmac, json, math, os, re, secrets, subprocess, tempfile, time
@@ -115,6 +115,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from aiohttp import web
+
+import turn_notes
 
 GAMES = (2, 4, 6, 8)
 # The page's expected duration: the worker's lanes (flakbot-playtest PLAYTEST_PARALLEL) play a set's games
@@ -1211,6 +1213,7 @@ class Playtests:
                          **({"arena_game": s["game"]} if background(rec) and s.get("game") else {}),
                          **({"live_day": s.get("live_day"), "live_odds": s.get("live_odds")} if s["state"] == "claimed" and s.get("live_day") else {}),
                          **({k: s["stats"].get(k) for k in ("winner", "day", "reason")} if s.get("stats") else {}),
+                         **({"cuts": s["cuts"]} if s.get("cuts") and s["state"] in ("claimed", "done", "fault") else {}),   # turns that ended early: [{turn, day, seat}]
                          **({"fault": {**s["fault"], "text": self.fault_text(rec, s)}} if s.get("fault") else {}),
                          # Only once the game is over: a bot in a game still playing could read its rolls ahead.
                          # From the start when every seat is a bot Battle Lab runs; with a bot its author runs
@@ -1698,6 +1701,8 @@ class Playtests:
                 return None
             rec, s = pick
             s.update(state="claimed", by=worker, at=now)
+            for k in ("cuts", "struck"):   # an earlier try's
+                s.pop(k, None)
             if worker != "hosted" and self.bots:
                 for o in outside_of(rec):   # an outside seat played by this worker: the bot's daily count
                     await asyncio.get_running_loop().run_in_executor(None, self.bots.count_game, o)
@@ -1816,6 +1821,9 @@ class Playtests:
         """Strikes onto playtest/strikes/ID.jsonl (private: GET /playtest/admin/strikes only)."""
         if not rows:
             return
+        rec = self.recs.get(pid)
+        if rec and 0 <= n < len(rec["slots"]):
+            rec["slots"][n]["struck"] = True   # progress reads the log only for these
         def add():
             old = self.store.read(f"playtest/strikes/{pid}.jsonl") or ""
             self.store.write(f"playtest/strikes/{pid}.jsonl", old + "".join(json.dumps(r, separators=(",", ":")) + "\n" for r in rows))
@@ -1836,6 +1844,46 @@ class Playtests:
                 pass
         return out
 
+    def struck_since(self, pid, n, since):
+        """Blocking: game n's strikes logged since then (its claim, so not an earlier try's)."""
+        return [x for x in self.strikes_of(pid) if x.get("game") == n and (x.get("at") or 0) >= int(since or 0)]
+
+    def _old_strikes(self, rec, s, rows):
+        """The strikes of a game that finished before replays had notes. The log doesn't say which try they're from:
+        a hosted game's were logged as it finished; a worker's are used only if it was played once."""
+        mine = [x for x in rows if x.get("game") == s["n"]]
+        return [x for x in mine if (x.get("at") or 0) >= (s.get("at") or 0)] if s.get("by") == "hosted" else mine if not s.get("tries") else []
+
+    async def old_cuts(self, rec):
+        """The turns cut short in games that finished before replays had notes, worked out once and kept on the
+        record. The stored games stay as they are: the route adds their notes (old_notes)."""
+        def todo():
+            return [s for s in rec["slots"] if s["state"] in ("done", "fault") and "cuts" not in s]
+        if not outside_of(rec) or not todo():
+            return
+        def work():
+            rows, out = self.strikes_of(rec["id"]), {}
+            for s in todo():
+                mine = self._old_strikes(rec, s, rows)
+                out[s["n"]] = turn_notes.noted(self.store.read_bytes(f"playtest/g/{rec['id']}-{s['n']}.json.gz") or b"", mine)[1]
+            return out
+        try:
+            found = await asyncio.get_running_loop().run_in_executor(None, work)
+            async with self.lock:
+                for s in todo():
+                    if s["n"] in found:
+                        s["cuts"] = found[s["n"]]
+                        s["cuts_from_log"] = True
+                await asyncio.get_running_loop().run_in_executor(None, self._save, rec)
+        except Exception as e:   # the page shows what it can
+            self.log(f"playtest {rec['id']}: turns cut short: {type(e).__name__}: {str(e)[:120]}")
+
+    def old_notes(self, rec, s, data):
+        """Blocking: such a game as served, with its notes."""
+        if not s or s["state"] not in ("done", "fault") or not outside_of(rec) or ("cuts" in s and not s.get("cuts_from_log")):
+            return data
+        return turn_notes.noted(data, self._old_strikes(rec, s, self.strikes_of(rec["id"])))[0]
+
     def _finish_if_done(self, rec):
         if all(s["state"] in ("done", "failed", "fault") for s in rec["slots"]):
             ok = [s for s in rec["slots"] if s["state"] == "done"]
@@ -1852,8 +1900,8 @@ class Playtests:
             return True
         return False
 
-    async def result(self, pid, n, data, builds=None):
-        """data: the game storyboard, gzipped. builds: builds_in's, which build of each in-house bot played it
+    async def result(self, pid, n, data, builds=None, strikes=None):
+        """data: the game storyboard, gzipped. strikes: the game's, when they aren't in the log yet (a hosted game). builds: builds_in's, which build of each in-house bot played it
         (private; the report shows their dates). (ok, message)."""
         try:
             doc = await asyncio.get_running_loop().run_in_executor(None, lambda: json.loads(gzip.decompress(data)))   # tens of MB for a big team game
@@ -1872,13 +1920,14 @@ class Playtests:
             if not s or s["state"] in ("done", "fault"):
                 return False, "no such game waiting"
             loop = asyncio.get_running_loop()
+            data, cuts = await loop.run_in_executor(None, self._noted, rec, s, data, strikes)
             await loop.run_in_executor(None, self.store.write_bytes, f"playtest/g/{pid}-{n}.json.gz", no_train_doc(rec, without_strikes(data)))
             if s.get("calls"):   # an outside seat through outside_act: its strikes, and a game played
                 stats["strikes"] = s.get("strikes", 0)
                 if self.bots:
                     for o in outside_of(rec):
                         self.bots.count_played(o)
-            s.update(state="done", stats=stats, at=int(self.clock()), **({"builds": builds} if builds else {}))
+            s.update(state="done", stats=stats, at=int(self.clock()), cuts=cuts, **({"builds": builds} if builds else {}))
             if n == 0 and rec["feature"]["state"] == "live":
                 rec["feature"]["state"] = "done"
             fin = self._finish_if_done(rec)
@@ -1904,9 +1953,11 @@ class Playtests:
             if not s or s["state"] != "claimed":
                 return False, "no such game waiting"
             loop = asyncio.get_running_loop()
+            cuts = []
             if data:
+                data, cuts = await loop.run_in_executor(None, self._noted, rec, s, data, None)
                 await loop.run_in_executor(None, self.store.write_bytes, f"playtest/g/{pid}-{n}.json.gz", no_train_doc(rec, without_strikes(data)))
-            s.update(state="fault", at=int(self.clock()), fault={"seat": seat, "kind": kind, "day": day if isinstance(day, int) else None}, **({"builds": builds} if builds else {}))
+            s.update(state="fault", at=int(self.clock()), cuts=cuts, fault={"seat": seat, "kind": kind, "day": day if isinstance(day, int) else None}, **({"builds": builds} if builds else {}))
             fin = self._finish_if_done(rec)
             text = self.fault_text(rec, s)
             await loop.run_in_executor(None, self._save, rec)
@@ -1916,9 +1967,19 @@ class Playtests:
         self.log(f"playtest {pid}: game {n} stopped: {text}")
         return True, None
 
-    async def progress(self, pid, n, data):
+    def _noted(self, rec, s, data, strikes, live=False):
+        """Blocking: (the game with a note on each turn cut short, those turns). strikes None: from the log."""
+        if strikes is None:
+            strikes = self.struck_since(rec["id"], s["n"], s.get("at")) if outside_of(rec) and (s.get("struck") or not live) else []
+        try:
+            return turn_notes.noted(data, strikes, live)
+        except Exception as e:   # never lose a game over its notes
+            self.log(f"playtest {rec['id']}: game {s['n']}: notes: {type(e).__name__}: {str(e)[:120]}")
+            return data, []
+
+    async def progress(self, pid, n, data, strikes=None):
         """A game still being played (gzipped storyboard, meta.live): kept at the game's replay path so
-        the page can follow it, until the result replaces it. (ok, message)."""
+        the page can follow it, until the result replaces it. strikes: as in result. (ok, message)."""
         try:
             doc = await asyncio.get_running_loop().run_in_executor(None, lambda: json.loads(gzip.decompress(data)))   # tens of MB for a big team game
         except (OSError, ValueError, EOFError):
@@ -1938,9 +1999,10 @@ class Playtests:
                 self.worker_seen()
             s["heard"] = int(self.clock())   # still played: a long game's claim lasts as long as its progress comes
             loop = asyncio.get_running_loop()
+            data, cuts = await loop.run_in_executor(None, self._noted, rec, s, data, strikes, True)
             await loop.run_in_executor(None, self.store.write_bytes, f"playtest/g/{pid}-{n}.json.gz", no_train_doc(rec, without_strikes(data)))
-            if s.get("live_day") != day or s.get("live_odds") != odds:
-                s.update(live_day=day, live_odds=odds)
+            if s.get("live_day") != day or s.get("live_odds") != odds or s.get("cuts", []) != cuts:
+                s.update(live_day=day, live_odds=odds, cuts=cuts)
                 await loop.run_in_executor(None, self._save, rec)
         return True, None
 
@@ -2127,6 +2189,7 @@ def routes(app, pt, session, worker_token=None, signin_ready=lambda: False):
         if pt.stale(rec):   # kept from before army value and specific end reasons: made again, once, in the background
             pt.restating.add(rec["id"])
             asyncio.get_running_loop().run_in_executor(None, pt.restat, rec)
+        await pt.old_cuts(rec)
         note = await asyncio.get_running_loop().run_in_executor(None, pt.rerun_note, rec)
         return _json({**pt.public(rec), **({"rerun_map_changed": note} if note is not None else {})})
 
@@ -2143,6 +2206,7 @@ def routes(app, pt, session, worker_token=None, signin_ready=lambda: False):
         data = await asyncio.get_running_loop().run_in_executor(None, pt.store.read_bytes, f"playtest/g/{pid}-{int(n)}.json.gz")
         if not data:
             raise web.HTTPNotFound()
+        data = await asyncio.get_running_loop().run_in_executor(None, pt.old_notes, rec, sl, data)   # a game stored before replays had notes
         data = no_train_doc(rec, without_strikes(data))   # a game stored before strikes went private, or before the no-train label
         return web.Response(body=data, content_type="application/json",
                             headers={"Content-Encoding": "gzip", **({"Cache-Control": "private, no-store"} if private else

@@ -17,6 +17,7 @@ import { hydrateMaps } from './map-credit.js';
 import { fetchArenaGame, withTurn, viewerParams, viewChoices } from './arena-game.js';
 import { seatCard, meterHtml, statsLine, kGold, esc, portraitCache } from './seat-card.js';
 import { portrait } from './co-portrait.js';
+import { turnNotes, botOf } from './turn-notes.js';
 import { AWBW_COUNTRY_NAMES, HIGH_CONTRAST, parseArmies, armiesFor, armiesParam } from '/libaw/web/js/art.js';
 
 const RELAY = (window.BATTLE_LAB_RELAY || '').replace(/\/$/, '');
@@ -759,10 +760,54 @@ function hook(f, w, r) {
   // The timeline: a segment per turn in its player's colour, as long as its actions; days marked.
   let built = '';
   function timeline() {
-    const key = `${$('r-days').clientWidth}|${G.game.total}|${G.game.turns.length}`;
+    const key = `${$('r-days').clientWidth}|${G.game.total}|${G.game.turns.length}|${G.game.turns.reduce((n, t) => n + (t.cut ? 1 : 0) + (t.swaps?.length ?? 0), 0)}|${hidden()}`;
     if (built === key) return;
     built = key;
     drawTimeline(G.timeline(), G.game.total);
+    if (r.playtest) drawNotes();
+  }
+
+  // A playtest's turns that ended early, moves that were replaced, and turns that did nearly nothing (turn-notes.js):
+  // marked on the timeline, the early ones listed on the card, and each said at its moment (k: the turn's actions by then).
+  const hidden = () => !!r.live && !LIVE.ended && !!G.info().fog;
+  const notesOf = (turn) => {
+    const t = G.game.turns[turn], size = t ? G.game.size(turn) : 0;
+    const place = (at) => { let k = 0; while (at != null && k < size && G.game.stepIndex(turn, k) < at) k++; return at == null ? size : k; };
+    return t && r.playtest ? turnNotes(t, botOf(t.names?.[t.player] ?? `Player ${t.player}`), hidden()).map((n) => ({ ...n, k: place(n.at) })) : [];
+  };
+  const show = (turn, k) => () => { G.go({ turn, k }); setTimeout(ui, 0); };
+  function drawNotes() {
+    const line = G.timeline(), total = line.reduce((a, t) => a + t.size, 0), marks = [], cuts = [];
+    let at = 0;
+    line.forEach((t, turn) => {
+      for (const n of notesOf(turn)) {
+        if (!n.loud) continue;
+        const text = `Day ${t.day}, ${t.name}: ${n.text}`, b = el('button', { type: 'button', className: n.kind, title: text, ariaLabel: text, onclick: show(turn, n.k) });
+        b.style.left = `${((at + (n.k >= G.game.size(turn) ? t.size : n.k)) / total) * 100}%`;
+        marks.push(b);
+        if (n.kind === 'cut') cuts.push(el('button', { type: 'button', textContent: `day ${t.day}`, title: text, onclick: show(turn, n.k) }));
+      }
+      at += t.size;
+    });
+    $('r-marks').replaceChildren(...marks);
+    $('r-cuts').hidden = !cuts.length;
+    $('r-cuts').replaceChildren(`${cuts.length} turn${cuts.length === 1 ? '' : 's'} ended early: `, ...cuts.flatMap((b, k) => [k ? ', ' : '', b]));
+  }
+  // Loud notes go under the board, and stay a few seconds more when playback goes on; a quiet one goes on the card.
+  let held = null;
+  function showNote(i) {
+    const here = notesOf(i.turn).filter((n) => n.k === i.k), loud = here.filter((n) => n.loud), quiet = here.find((n) => !n.loud), box = $('r-note');
+    $('r-turnnote').hidden = !quiet;
+    $('r-turnnote').textContent = quiet?.text ?? '';
+    if (loud.length) {
+      if (held?.index !== i.index) { held = { index: i.index, turn: i.turn, until: Date.now() + 4000 }; setTimeout(ui, 4050); }
+      Object.assign(held, { cut: loud.some((n) => n.kind === 'cut'), text: loud.map((n) => n.text).join(' ') });
+    } else if (held && !(i.playing && i.index > held.index && Date.now() < held.until)) held = null;
+    box.hidden = !$('r-marks').childElementCount;
+    box.classList.toggle('cut', !!held?.cut);
+    const who = held && i.players.find((p) => p.id === G.game.turns[held.turn].player);
+    const key = held ? `${held.index}|${who?.colour}|${held.text}` : '';
+    if (box.dataset.key !== key) { box.dataset.key = key; box.replaceChildren(...(held ? [el('i', { style: `background:${who?.colour ?? 'transparent'}` }), held.text] : [])); }
   }
   onResize = () => { clearTimeout(timeline.t); timeline.t = setTimeout(timeline, 150); };
   // New board settings (the art colours the timeline): drawn again.
@@ -832,6 +877,7 @@ function hook(f, w, r) {
     $('r-result').textContent = end ? RESULT.text : '';
     $('r-result').title = end ? RESULT.title : '';
     gameOver(end && !r.live, won, i);
+    showNote(i);
     $('r-gap').hidden = !i.gap;
     $('r-gap').textContent = i.gap ? `${i.gap} turn${i.gap === 1 ? '' : 's'} before this one ${i.gap === 1 ? 'is' : 'are'} missing from the relay’s record (it was restarting): the board picks up here.` : '';
     // Drawn again only when something on the cards changed (the stars' clip ids are new each time).

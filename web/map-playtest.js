@@ -957,13 +957,17 @@ function render(p) {
     games.append(el('tr', {}, el('td', { textContent: `${s.n + 1}` }), ...sides.map((k) => el('td', { className: `on-side${s.state === 'done' && String(s.winner) === k ? ' won' : ''}` }, ...breakable(botOn(p, s, k).label))), el('td', { className: 'res' }, ...breakable(res)), el('td', { className: 'day', textContent: s.day ?? s.fault?.day ?? (s.state === 'claimed' ? s.live_day ?? '' : '') }),
       el('td', { className: 'seed', textContent: s.seeds ? String(s.seeds.luck) : '' }), el('td', { className: 'seed', textContent: s.seeds ? String(s.seeds.bot) : '' }), el('td', { className: 'go' }, link)));
   }
+  // Turns that ended early (a refused action, no answer, an error): each opens the replay at that turn's end, where it says why.
+  const cut = p.slots.filter((s) => s.cuts?.length), cuts = cut.reduce((n, s) => n + s.cuts.length, 0);
+  const cutLine = cuts ? el('div', { className: 'cuts' }, el('b', { textContent: `${cuts} turn${cuts === 1 ? '' : 's'} ended early` }), ...cut.map((s) => el('p', {}, `Game ${s.n + 1}: `,
+    ...s.cuts.flatMap((c, k) => [k ? ', ' : '', el('a', { href: `/replay?game=${encodeURIComponent(`/playtest/api/p/${p.id}/game/${s.n}.json`)}&kind=arena&turn=${c.turn + 1}&step=99999`, textContent: `day ${c.day}` })])))) : null;
   // The games' heading; a run with any seeds (queued and running too) gets "Rerun" at its right.
   const gamesHead = el('div', { style: 'display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 6px' }, el('h3', { textContent: 'Games', style: 'margin:0;font-size:1rem' }));
   if (!p.arena && p.slots.some((s) => s.seeds)) {
     // The form filled in from this run (map, rules, bots, every game's seeds), to edit and start.
     gamesHead.append(el('a', { className: 'btn', href: `/maps/playtest?rerun=${encodeURIComponent(p.id)}`, textContent: 'Rerun', style: 'font-size:.8rem;padding:4px 10px' }));
   }
-  parts.splice(gamesAt, 0, el('div', { className: 'card', style: 'margin-top:12px' }, gamesHead, games));
+  parts.splice(gamesAt, 0, el('div', { className: 'card', style: 'margin-top:12px' }, gamesHead, games, ...(cutLine ? [cutLine] : [])));
   parts.push(el('p', { className: 'muted pt-foot' }, el('a', { href: '/maps/playtest', textContent: 'Playtest another map' })));
   out.replaceChildren(...parts);
 }

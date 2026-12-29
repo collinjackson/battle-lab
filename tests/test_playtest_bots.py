@@ -277,6 +277,10 @@ def test_a_hosted_bot_plays_a_playtest_end_to_end(tmp_path, monkeypatch):
         assert done["slots"][x["game"]]["stats"]["strikes"] == 1   # kept in the private record only
         sg = json.loads(gzip.decompress(p.store.read_bytes(x["ref"]["game"])))
         assert "strikes" not in sg["meta"]
+        # The replay says why that turn ended, and the record which turn it was.
+        k = x["ref"]["turn"]
+        assert [i for i, t in enumerate(sg["turns"]) if "cut" in t] == [k] and sg["turns"][k]["cut"] == {"kind": "illegal", "why": "tried to build a unit where or when that isn't allowed", "step": 0}
+        assert p.public(done)["slots"][x["game"]]["cuts"] == [{"turn": k, "day": x["day"], "seat": x["seat"]}] and x["message"] not in json.dumps(p.public(done))
         assert reg.doc["played"]["stub"] == 2 and reg.used_today("stub") == 2
         # Every request was act v1, with the token, the seat's view and nothing else.
         assert seen and all(set(b) == {"state", "game", "powers", "dives", "banned", "think_ms"} for b in seen)

@@ -588,7 +588,8 @@ class Connected:
     def __init__(self):
         self.queue = asyncio.Queue()
         self.waiting = {}      # request id -> future (the act() call waiting on it)
-        self.polled = 0.0      # when the worker last asked for work
+        self.polled = 0.0      # when the worker last asked for work (time.time())
+        self.taken = set()     # request ids a worker was handed
         # A worker's poll may name its slot (?slot=: one of its threads, unique to the process). A
         # request handed to a slot stays its own until answered: if that slot polls again first, the
         # hand-over never reached it (a proxy in front of the relay retried the poll, or the answer
@@ -748,10 +749,11 @@ class HostedRunner:
         await c.queue.put((rid, body, time.monotonic() + e["think_ms"] / 1000 + GRACE_S))
         try:
             reply = await asyncio.wait_for(fut, e["think_ms"] / 1000 + GRACE_S)
-        except asyncio.TimeoutError:
-            return None, ("no answer in time" if time.monotonic() - c.polled < HEALTH_TTL else "unreachable")
+        except asyncio.TimeoutError:   # late if its worker took the request or was just here (polled is time.time())
+            return None, ("no answer in time" if rid in c.taken or time.time() - c.polled < HEALTH_TTL else "unreachable")
         finally:
             c.waiting.pop(rid, None)
+            c.taken.discard(rid)
         if not isinstance(reply, dict) or "action" not in reply:
             return None, "not an action"   # the worker's bot failed or answered nothing
         action = parse_reply(reply["action"], e.get("reply", "act"))
@@ -786,6 +788,7 @@ class HostedRunner:
                 return None
             if rid in c.waiting and not c.waiting[rid].done() and deadline > time.monotonic():
                 c.polled = time.time()
+                c.taken.add(rid)
                 if slot is not None:
                     c.slots[slot] = (rid, body, deadline)
                 return {"id": rid, **body, "deadline_ms": int((deadline - time.monotonic() - GRACE_S) * 1000)}
@@ -859,7 +862,7 @@ class HostedRunner:
         start, sb = os.path.join(tmp, "start.json"), os.path.join(tmp, "game.jsonl")
         strikes = os.path.join(tmp, "strikes.jsonl")
         proc = None
-        seats = []
+        names = []
         try:
             rec = self.pt.get(pid) or {}
             armies = (rec.get("map") or {}).get("armies") or []
@@ -869,6 +872,7 @@ class HostedRunner:
             shown = entry.get("awbw") or entry.get("label") or entry["name"]   # the replay's seat names: the bot's AWBW username
             a, b = f"{shown} (A)", f"{shown} (B)"
             seats = [f"{url}#{b}", f"{url}#{a}"] if job.get("swap") else [f"{url}#{a}", f"{url}#{b}"]
+            names = [x.rsplit("#", 1)[-1] for x in seats]
             env = {**os.environ, "MATCH_POWERS": "1", "MATCH_DIVES": "1", "MATCH_SEAMS": "1", "MATCH_BANS": ",".join(job.get("banned") or []),
                    "MATCH_LAB_UNITS": ",".join(job.get("lab_units") or []), "MATCH_STORYBOARD": sb, "MATCH_STRIKES": strikes,
                    "MATCH_HTTP_TIMEOUT": str(int(entry["think_ms"] / 1000 + GRACE_S + 10)),
@@ -894,7 +898,7 @@ class HostedRunner:
                     last_progress = time.monotonic()
                     doc = self._doc(sb, g, live=True)
                     if doc:
-                        await self.pt.progress(pid, n, gzip.compress(json.dumps(doc, separators=(",", ":")).encode(), 6))
+                        await self.pt.progress(pid, n, gzip.compress(json.dumps(doc, separators=(",", ":")).encode(), 6), strikes=self._strikes(strikes, g, names))
             stdout, stderr = out_task.result()
             if proc.returncode != 0:
                 raise RuntimeError(f"referee exit {proc.returncode}: {stderr.decode(errors='replace')[-200:]}")
@@ -903,7 +907,7 @@ class HostedRunner:
             doc = self._doc(sb, g, live=False, result=result)
             if not doc:
                 raise RuntimeError("the referee wrote no turns")
-            ok, msg = await self.pt.result(pid, n, gzip.compress(json.dumps(doc, separators=(",", ":")).encode(), 6))
+            ok, msg = await self.pt.result(pid, n, gzip.compress(json.dumps(doc, separators=(",", ":")).encode(), 6), strikes=self._strikes(strikes, g, names))
             if ok:
                 self.reg.count_played(entry["name"])
             self.log(f"playtest {pid}: game {n} by {entry['name']}: {g.calls} calls, {doc['meta']['strikes']} strikes" + ("" if ok else f" ({msg})"))
@@ -915,7 +919,7 @@ class HostedRunner:
             if proc and proc.returncode is None:
                 proc.kill()
             try:
-                await self.pt.log_strikes(pid, n, self._strikes(strikes, g, [x.rsplit("#", 1)[-1] for x in seats]))
+                await self.pt.log_strikes(pid, n, self._strikes(strikes, g, names))
             except Exception as e:
                 self.log(f"playtest {pid}: game {n}: strikes: {type(e).__name__}: {str(e)[:120]}")
             for f in (start, sb, strikes):
