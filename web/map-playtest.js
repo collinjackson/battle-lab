@@ -124,21 +124,13 @@ function botCell(i, name) {
   bot.setAttribute('aria-label', `${name} bot`); style.setAttribute('aria-label', `${name} bot style`);
   return [bot, style];
 }
-// A row's country, left out in a 1v1 of two different bots: they trade sides in even games, so a bot
-// beside a country would be true of odd games only.
-function drawLabels() {
-  const [a, b] = BOT_SELS ? pickedBots() : [], swaps = FORMAT === '1v1' && a !== b;
-  ROWS.slice(0, ARMIES).forEach((r, i) => {
-    const country = swaps ? null : MAP_ARMIES?.[i]?.country;
-    r.label.replaceChildren(...(country ? [seatBadge({ map: { armies: MAP_ARMIES } }, i), country] : [`Player ${i + 1}`]));
-    r.label.title = `Player ${i + 1}`;
-  });
-}
 function drawPlayers() {
   const rows = ROWS.slice(0, ARMIES);
-  drawLabels();
   rows.forEach((r, i) => {
-    const country = MAP_ARMIES?.[i]?.country, who = country ? `Player ${i + 1} (${country})` : `Player ${i + 1}`;
+    // No country in a 1v1: the games are seat-swapped pairs, so a bot beside one would be true of half of them.
+    const country = FORMAT === '1v1' ? null : MAP_ARMIES?.[i]?.country, who = country ? `Player ${i + 1} (${country})` : `Player ${i + 1}`;
+    r.label.replaceChildren(...(country ? [seatBadge({ map: { armies: MAP_ARMIES } }, i), country] : [`Player ${i + 1}`]));
+    r.label.title = `Player ${i + 1}`;
     r.co.setAttribute('aria-label', `${who} CO`);
     const to = `Move to Team ${r.team === '1' ? 2 : 1}`;
     r.move.textContent = to; r.move.setAttribute('aria-label', `${to}: ${who}`);
@@ -447,8 +439,7 @@ function bots(me) {
     const ab = pickedBots(), differ = ab[0] !== ab[1];
     $('bot-about').replaceChildren(...[...new Set(ab)].map((id) => [id, about(id)]).filter(([, t]) => t.length).map(([id, t]) => el('div', {}, el('b', { textContent: nameOf(id) }), ' ', ...t)));
     $('swap-note').hidden = !differ;
-    $('swap-note').textContent = FORMAT === '1v1' ? 'The bots trade COs and countries in even games.' : 'The bots swap sides in even games.';
-    drawLabels();
+    $('swap-note').textContent = FORMAT === '1v1' ? 'The bots trade sides and COs in even games.' : 'The bots swap sides in even games.';
     const bad = [...new Set(ab)].map((id) => [id, why(id)]).filter(([, w]) => w).map(([id, w]) => `${labelOf(id)} can’t play this: ${w}.`);
     if (FORMAT === 'teams' && new Set(ROWS.slice(0, ARMIES).map((r) => r.team)).size < 2) bad.push('Put at least one player on each team.');
     if (!bad.length && differ && cant(ab[1], ab[0])) bad.push(`${labelOf(ab[1])} can’t play this: ${cant(ab[1], ab[0])}.`);
@@ -591,7 +582,9 @@ const teamsOf = (p) => p.teams ?? ['1', '2'];
 const sidesOf = (p) => [...new Set(teamsOf(p))];
 const membersOf = (p, k) => teamsOf(p).flatMap((t, i) => (t === k ? [i] : []));
 const teamGame = (p) => teamsOf(p).length > sidesOf(p).length;
-const sideName = (p, k) => (teamGame(p) ? `Team ${k}` : seatName(p, membersOf(p, k)[0]));
+// A 1v1's sides go by their COs (a CO stays with its side while the bots swap), or by country when both have one CO.
+const duel = (p) => !teamGame(p) && sidesOf(p).length === 2, sameCo = (p) => duel(p) && p.cos?.[0] === p.cos?.[1];
+const sideName = (p, k) => (teamGame(p) ? `Team ${k}` : duel(p) && p.cos?.length === 2 && !sameCo(p) ? p.cos[membersOf(p, k)[0]] : seatName(p, membersOf(p, k)[0]));
 const sideBadge = (p, k) => el('span', { className: 'side-inf' }, ...membersOf(p, k).map((i) => seatBadge(p, i)));
 /** A seat's badge: its country's Infantry (AWBW's image, loaded from AWBW when shown), else a color dot. */
 function seatBadge(p, i) {
@@ -862,16 +855,17 @@ function playersHead(p) {
   const l = p.lineup?.length === 2 ? p.lineup : null;
   if (!l || !p.cos) return null;
   const two = twoBots(p), team = teamGame(p);
+  const label = (i) => (duel(p) ? [sameCo(p) ? 'Both players' : `Player ${i + 1}`] : [seatBadge(p, i), p.map?.armies?.[i]?.country || `Player ${i + 1}`]);
   const row = (i) => {
     const co = p.cos[i], img = el('img', { className: 'co-face', alt: co, title: co, width: 48, height: 48 });
     portrait(co).then((src) => { if (src) img.src = src; });
-    return el('div', { className: 'player' }, el('span', { className: 'p-label', title: `Player ${i + 1}` }, seatBadge(p, i), p.map?.armies?.[i]?.country || `Player ${i + 1}`), img,
+    return el('div', { className: 'player' }, el('span', { className: 'p-label' }, ...label(i)), img,
       el('span', { className: 'p-co', textContent: co }), el('span', { className: 'p-bot' }, ...(team || two ? [] : [botLink(l[0])])));
   };
   const vs = two ? [el('div', { className: 'p-vs' }, botLink(l[0]), ' vs ', botLink(l[1]), el('span', { className: 'p-bot' }, 'Bots swap sides every game'))] : [];
   return el('div', { className: 'players-head' }, ...vs, ...(team
     ? sidesOf(p).flatMap((k) => [el('div', { className: 'p-team' }, `Team ${k}`, ...(two ? [] : [' · ', el('span', { className: 'p-bot' }, botLink(l[0]))])), ...membersOf(p, k).map(row)])
-    : teamsOf(p).map((_, i) => row(i))));
+    : sameCo(p) ? [row(0)] : teamsOf(p).map((_, i) => row(i))));
 }
 
 function render(p) {
