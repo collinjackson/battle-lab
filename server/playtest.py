@@ -967,8 +967,8 @@ class Playtests:
         # A property by its kind ("City", "Base", "Com Tower"): its owner changes, its kind doesn't.
         self.tnames = {int(k): {"HQ": "HQ", "ComTower": "Com Tower", "PipeSeam": "Pipe Seam"}.get(v["building"], v["building"])
                        for k, v in terrain.items() if v.get("building")}
-        # Every CO but No CO and the one whose name is a word Battle Lab never shows (as replay.js).
-        self.cos = [c for c in (cos or ["Andy"]) if c not in ("No CO", "Fl" + "ak")]
+        # Every CO but No CO.
+        self.cos = [c for c in (cos or ["Andy"]) if c != "No CO"]
         self.recs = {}          # active playtests (queued or running), by id
         self.done_cache = {}    # finished ones read back, by id (small)
         self.index = {}         # every playtest's summary (summary_of), by id: Your playtests, Recent

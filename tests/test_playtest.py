@@ -42,6 +42,11 @@ def make(tmp_path, t=None):
     return p, t
 
 
+def test_the_form_offers_every_co_but_no_co(tmp_path):
+    p = pt.Playtests(appmod.LocalStore(tmp_path), "awbw-replay", terrain=TERRAIN, cos=["Andy", "Flak", "No CO"])
+    assert p.cos == ["Andy", "Flak"]
+
+
 def test_map_ids_from_links():
     assert pt.map_id_of("https://awbw.amarriner.com/prevmaps.php?maps_id=58207") == 58207
     assert pt.map_id_of("58207") == 58207
