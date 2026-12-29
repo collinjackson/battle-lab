@@ -25,3 +25,4 @@ done
 echo "libaw $(git -C "$LIBAW" rev-parse --short HEAD)$(git -C "$LIBAW" diff --quiet || echo -dirty)" > "$OUT/VERSION"
 rm -rf "$FINAL"; mv "$OUT" "$FINAL"
 echo "vendored $(cat "$FINAL/VERSION") into $FINAL ($(du -sh "$FINAL" | cut -f1))"
+python3 -I "$HERE/tools/check_libaw_imports.py"   # stops a deploy whose pages need more than this libaw has

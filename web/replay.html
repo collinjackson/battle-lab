@@ -284,6 +284,7 @@
 </main>
 <script src="/config.js"></script>
 <script src="/visit.js" defer></script>
+<script>addEventListener('error', (e) => { if (e.target !== window && e.target.tagName !== 'SCRIPT') return; const m = document.getElementById('rmsg'); if (m?.textContent === 'Loading the game…') m.textContent = 'This page failed to load. Refresh to try again.'; }, true);</script>
 <script type="module" src="/replay.js"></script>
 <script type="module" src="/plan-button.js"></script>
 <script src="/site-foot.js"></script>
