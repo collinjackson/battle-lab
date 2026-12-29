@@ -65,7 +65,7 @@ def test_a_replaced_move_is_noted_and_doesnt_cut_the_turn():
     for _ in range(2):   # noted again: the same notes, once
         assert tn.annotate(d, [strike("waited", 3), strike("ignored", None)]) == ([], True)
     why = "tried to unload a unit at sea, which isn't allowed"
-    assert d["turns"][0]["swaps"] == [{"kind": "illegal", "why": why, "step": 3, "did": "waited", "at": 3}, {"kind": "illegal", "why": why, "step": None, "did": "ignored", "at": None}]
+    assert d["turns"][0]["swaps"] == [{"kind": "illegal", "why": why, "step": 3, "did": "waited", "at": 3, "unit": 5}, {"kind": "illegal", "why": why, "step": None, "did": "ignored", "at": None}]
     assert "cut" not in d["turns"][0]
     d = doc()
     cuts, _ = tn.annotate(d, [strike("waited", 1), strike("ended", 2)])

@@ -88,7 +88,8 @@ def annotate(doc, rows, live=False):
         step, at = (x if isinstance(x, int) else None for x in (ref.get("step"), row.get("story_step", ref.get("story_step"))))
         note = {"kind": row.get("kind"), "why": why(row, start, live and bool(start.get("fog"))), "step": step}
         if did in ("waited", "ignored"):
-            turns[i].setdefault("swaps", []).append({**note, "did": did, "at": at})
+            unit = _dict(row.get("action")).get("unit_id") if did == "waited" and not (live and start.get("fog")) else None
+            turns[i].setdefault("swaps", []).append({**note, "did": did, "at": at, **({"unit": unit} if type(unit) is int else {})})
             continue
         turns[i]["cut"] = note
         out[i] = {"turn": i, "day": turns[i].get("day"), "seat": str(row.get("seat"))}

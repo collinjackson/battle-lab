@@ -21,6 +21,7 @@ export function idleUnits(turn) {
     else if (s.type === 'supply' || s.type === 'other') { if (steps[i - 1]?.type !== 'move') unknown++; }
     else if (s.type !== 'build' && s.type !== 'power') act(s.unit_id);   // load, repair, hide, unhide, delete
   });
+  for (const s of turn.swaps ?? []) if (s.unit != null) acted.add(Number(s.unit));   // told to wait after a move it couldn't make
   return { idle: Math.max(0, mine.filter((u) => !acted.has(Number(u.id))).length - unknown), total: mine.length };
 }
 
@@ -32,14 +33,15 @@ const DID = { waited: 'The unit waited instead.', ignored: 'It was skipped.' };
  *  of units that didn't act. */
 export function turnNotes(turn, name, hidden = false) {
   const n = hidden ? null : idleUnits(turn);
-  const out = [];
-  for (const s of turn?.swaps ?? []) {
-    const text = `${name} ${s.why}. ${DID[s.did] ?? ''}`.trim(), at = s.at ?? null, last = out.at(-1);
-    if (last?.said === text && last.at === at) last.times += 1;   // the same thing again, at once
-    else out.push({ kind: 'swap', loud: true, at, said: text, times: 1 });
+  const swaps = turn?.swaps ?? [], out = [];
+  for (const s of swaps) {
+    const said = `${name} ${s.why}. ${DID[s.did] ?? ''}`.trim(), at = s.at ?? null, same = out.find((n) => n.said === said && n.at === at);
+    if (same) same.times += 1;
+    else out.push({ kind: 'swap', loud: true, at, said, times: 1 });
   }
-  out.forEach((n, i) => { out[i] = { kind: n.kind, loud: true, at: n.at, text: n.times > 1 ? `${n.said} (${n.times} times)` : n.said }; });
-  if (turn?.cut) out.push({ kind: 'cut', loud: true, at: null, text: `Turn ended early: ${name} ${turn.cut.why}.${n?.idle ? ` ${count(n.idle)} didn’t act.` : ''}` });
+  out.forEach((n, i) => { out[i] = { kind: n.kind, loud: true, at: n.at, text: n.times > 1 ? `${n.said.replace(/\.$/, '')} (${n.times} times).` : n.said }; });
+  const why = turn?.cut && (turn.cut.kind === 'illegal' && swaps.length ? `${name} sent ${swaps.length + 1} actions that aren't allowed` : `${name} ${turn.cut.why}`);
+  if (turn?.cut) out.push({ kind: 'cut', loud: true, at: null, text: `Turn ended early: ${why}.${n?.idle ? ` ${count(n.idle)} didn’t act.` : ''}` });
   else if (n?.idle) out.push({ kind: 'idle', loud: n.total >= 3 && n.total - n.idle <= n.total * 0.15, at: null, text: `Ended its turn: ${n.idle} of ${count(n.total)} didn’t act.` });
   return out;
 }

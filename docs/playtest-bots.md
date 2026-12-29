@@ -160,8 +160,9 @@ playtest sees:
 - on the replay's turn, `"cut": {"kind": "illegal" | "late" | "error", "why": "tried to unload a unit at sea, which
   isn't allowed", "step": 8}` (`step`: the action's number in the turn, null when unknown). The words are always
   turn_notes.py's own: never the referee's message, the bot's reply, an address or a turn file.
-- when the turn went on, `"swaps": [{"kind", "why", "step", "did", "at"}]` instead: `did` is `"waited"` (the unit
-  waited) or `"ignored"` (skipped: a build or a power, say), `at` how many steps the turn had by then (null when unknown).
+- when the turn went on, `"swaps": [{"kind", "why", "step", "did", "at", "unit"}]` instead: `did` is `"waited"` (the unit
+  waited) or `"ignored"` (skipped: a build or a power, say), `at` how many steps the turn had by then (null when unknown),
+  `unit` the unit that waited.
 - on the record's slot, `"cuts": [{"turn", "day", "seat"}]` (`turn`: the storyboard's index); the playtest's page
   links to each.
 
