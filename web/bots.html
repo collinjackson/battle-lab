@@ -3,7 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Battle Lab · Your bots</title>
+<title>Battle Lab · Add your bot</title>
+<meta name="description" content="Write a bot that plays Advance Wars By Web. It runs on your own computer, and anyone can pick it for a map playtest.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Battle Lab">
+<meta property="og:title" content="Add your bot to Battle Lab">
+<meta property="og:description" content="Write a bot that plays Advance Wars By Web. It runs on your own computer, and anyone can pick it for a map playtest.">
+<meta property="og:url" content="https://battlelab.tv/bots">
 <meta name="robots" content="noindex, nofollow">
 <!-- This page can make bot keys, so it runs this site's own scripts only. The hash is the theme script's, below (tests/test_my_bots.py). -->
 <meta http-equiv="Content-Security-Policy" content="script-src 'self' 'sha256-cEKSsoq5Pel/2l4CP0S3bhwTod48X4U7JWIRB0gKmeU='; object-src 'none'; base-uri 'none'; form-action 'self'">
@@ -13,6 +19,9 @@
 <script>try { const t = localStorage.getItem('battle-lab-theme'), r = document.documentElement, P = { os: 'light', yc: 'light', bm: 'dark', ge: 'dark', bh: 'dark', nord: 'dark', tokyo: 'dark', classic: 'light' }; if (t === 'light' || t === 'dark') r.dataset.theme = t; else if (P[t]) { r.dataset.theme = P[t]; r.dataset.palette = t; } } catch {}</script>
 <style>
   main.bots { display: block; flex: 0 0 auto; max-width: 720px; min-width: 0; width: 100%; box-sizing: border-box; margin: 0 auto; padding: 18px 16px 96px; }
+  main.bots > p { margin: 8px 0; line-height: 1.45; }
+  main.bots section { margin-top: 28px; }
+  main.bots section p { margin: 4px 0; line-height: 1.45; }
   main.bots h2 { margin: 0 0 4px; }
   main.bots h3 { margin: 0; font-size: 1rem; overflow-wrap: anywhere; }
   main.bots .muted { color: var(--muted); font-size: .9rem; }
@@ -26,14 +35,16 @@
   .top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
   .state { font-size: .85rem; font-weight: 600; color: var(--muted); }
   .state.up { color: var(--up); }
-  form.add label { display: grid; gap: 4px; font-size: .85rem; font-weight: 600; max-width: 340px; }
-  form.add input[type=text] { font: inherit; font-size: 16px; padding: 7px 9px; min-height: 40px; box-sizing: border-box; width: 100%; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: inherit; }
-  form.add label.opt { display: flex; align-items: center; gap: 8px; margin-top: 10px; min-height: 32px; font-weight: 400; font-size: .9rem; max-width: none; cursor: pointer; }
-  form.add label.opt input { flex: none; width: 18px; height: 18px; margin: 0; }
+  .f label { display: grid; gap: 4px; margin-top: 10px; font-size: .85rem; font-weight: 600; max-width: 420px; }
+  .f input[type=text] { font: inherit; font-weight: 400; font-size: 16px; padding: 7px 9px; min-height: 40px; box-sizing: border-box; width: 100%; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: inherit; }
+  .f label.opt { display: flex; align-items: center; gap: 8px; margin-top: 10px; min-height: 32px; font-weight: 400; font-size: .9rem; max-width: none; cursor: pointer; }
+  .f label.opt input { flex: none; width: 18px; height: 18px; margin: 0; }
   .key { border: 2px solid var(--accent); border-radius: 8px; padding: 10px 12px; margin-top: 10px; }
   .key code { display: block; overflow-wrap: anywhere; font-size: .95rem; user-select: all; }
   .key p { margin: 0 0 6px; }
-  .err { color: var(--down); font-size: .9rem; min-height: 1.3em; }
+  .f input::placeholder { color: var(--muted); font-weight: 400; opacity: .7; }
+  .err { color: var(--down); font-size: .9rem; margin-top: 8px; }
+  .err:empty { display: none; }
   .acct { margin: 8px 0 0; font-size: .9rem; overflow-wrap: anywhere; }
   .acct strong { margin-right: 10px; }
   .acct-out { min-height: 32px; font: inherit; color: var(--muted); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
@@ -46,10 +57,15 @@
   <div class="controls" id="controls"></div>
 </header>
 <main class="bots">
-  <h2>Your bots</h2>
-  <p class="muted">Get a key for a bot that runs on your own computer and plays <a href="/maps/playtest">map playtests</a>. <a href="https://github.com/collinjackson/battle-lab/blob/main/docs/bot-api.md" target="_blank" rel="noopener">How to write one</a></p>
+  <h2>Add your bot</h2>
+  <p>Write a bot that plays Advance Wars By Web. It runs on your own computer, and anyone can pick it for a <a href="/maps/playtest">map playtest</a>.</p>
+  <p>Sign in, name it and get its API key. <a href="https://github.com/collinjackson/battle-lab/blob/main/docs/bot-api.md" target="_blank" rel="noopener">The guide</a> has a whole bot in Python to start from.</p>
   <div id="err" class="err" role="alert"></div>
   <div id="app"></div>
+  <section>
+    <h3>Is your bot open source?</h3>
+    <p>It can also be ranked. Build it as a WebAssembly module in a public GitHub repository and enter it by pull request: it's tested automatically, then plays the other ranked bots. <a href="https://github.com/collinjackson/libaw-arena/blob/main/docs/submitting.md#open-bots" target="_blank" rel="noopener">How to enter</a></p>
+  </section>
 </main>
 <script src="/config.js"></script>
 <script src="/visit.js" defer></script>

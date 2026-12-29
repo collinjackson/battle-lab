@@ -53,6 +53,10 @@ The page is web/bots.html, its routes server/my_bots.py, and every rule and limi
   all. An account's bots together play one game at a time (`Playtests.account_free`).
 - A deleted bot's record stays, without a key, so that only its account can use the name again.
 - Names: `name_taken` refuses ones close to another bot's, reserved words and slurs (kept as hashes).
+- A source link is the owner's claim: we don't check or fetch it, and nothing calls the bot open source or verified because of it.
+  `source_link` takes only a repository's page on five code hosts. Playtests keep no copy, so changing or clearing one changes
+  old ones too. `tools/bot-api-admin.py source NAME` clears it, `block` clears all of an account's, and `list` shows them:
+  owners to invite to the ranked games.
 - A change needs the session cookie, this site's own `Origin` and a JSON body. The key is in that one answer, sent `no-store`.
 - `tools/bot-api-admin.py close` stops new bots at once, without a deploy; `open` allows them again.
 - `off` or `revoke` there also stops the owner from turning the bot on; `on` ends that. `block NAME` (or `--account TWITCH_ID`)

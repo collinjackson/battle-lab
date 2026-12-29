@@ -2,8 +2,9 @@
 """Bots that connect over the bot API (docs/bot-api-operator.md): register one, turn it on or off, change its key.
 
     EXHIBITION_TOKEN=... tools/bot-api-admin.py list
-    EXHIBITION_TOKEN=... tools/bot-api-admin.py add NAME --owner "WHO MADE IT" [--hidden] [--at-once 1] [--per-day 20]
+    EXHIBITION_TOKEN=... tools/bot-api-admin.py add NAME --owner "WHO MADE IT" [--source LINK] [--hidden] [--at-once 1] [--per-day 20]
     EXHIBITION_TOKEN=... tools/bot-api-admin.py on|off|hide|show|rotate|revoke|delete NAME
+    EXHIBITION_TOKEN=... tools/bot-api-admin.py source NAME [LINK]     (no LINK: clears it)
     EXHIBITION_TOKEN=... tools/bot-api-admin.py block|unblock NAME | --account TWITCH_ID
     EXHIBITION_TOKEN=... tools/bot-api-admin.py close|open
 
@@ -20,8 +21,10 @@ import argparse, json, os, sys, urllib.error, urllib.request
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("do", choices=("list", "add", "on", "off", "hide", "show", "rotate", "revoke", "delete", "block", "unblock", "close", "open"))
+    ap.add_argument("do", choices=("list", "add", "on", "off", "hide", "show", "rotate", "revoke", "delete", "source", "block", "unblock", "close", "open"))
     ap.add_argument("name", nargs="?")
+    ap.add_argument("link", nargs="?", help="for source")
+    ap.add_argument("--source", help="a new bot's repository")
     ap.add_argument("--owner")
     ap.add_argument("--account", help="a Twitch id, for block and unblock")
     ap.add_argument("--at-once", type=int, default=1)
@@ -37,7 +40,7 @@ def main():
     if a.do not in ("list", "close", "open") and not a.name and not (a.account and a.do in ("block", "unblock")) or a.do == "add" and not a.owner:
         ap.error("a bot's name is needed, and --owner to add one")
     out = os.open(a.key_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600) if a.key_file and a.do in ("add", "rotate") else None
-    body = None if a.do == "list" else {"do": a.do, "name": a.name, "by": a.by, **({"account": a.account} if a.account else {}), **({"owner": a.owner, "hidden": a.hidden, "caps": {"at_once": a.at_once, "per_day": a.per_day}} if a.do == "add" else {})}
+    body = None if a.do == "list" else {"do": a.do, "name": a.name, "by": a.by, **({"account": a.account} if a.account else {}), **({"source": a.link or a.source or ""} if a.do in ("add", "source") else {}), **({"owner": a.owner, "hidden": a.hidden, "caps": {"at_once": a.at_once, "per_day": a.per_day}} if a.do == "add" else {})}
     req = urllib.request.Request(a.relay.rstrip("/") + "/playtest/admin/api-bots", data=None if body is None else json.dumps(body).encode(),
                                  headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"})
     try:

@@ -162,6 +162,9 @@ def clean_entry(e, funds_all, cos_all, max_side, max_area, allow_http=False):
     link = str(e.get("link") or "")
     if link and not (link.startswith("https://") and len(link) <= 300):
         raise ValueError("link: an https:// URL")
+    if mode == "session":
+        from api_bots import source_link
+        link = source_link(link)
     awbw = str(e.get("awbw") or "").strip()
     if awbw and not re.match(r"^[A-Za-z0-9_.-]{1,40}$", awbw):
         raise ValueError("awbw: the bot's AWBW username (its profile is linked from reports)")
@@ -251,8 +254,9 @@ def arena_ok(entry):
 
 
 def credit_of(entry):
-    """What a playtest keeps of the bot that played it (its report's credit)."""
-    return {**{k: entry.get(k) for k in ("name", "author", "link", "version")},
+    """What a playtest keeps of the bot that played it (its report's credit). A bot API bot's source link isn't kept: it is
+    its owner's to change (playtest.SOURCES)."""
+    return {**{k: entry.get(k) for k in ("name", "author", "link", "version")}, **({"link": None} if entry.get("mode") == "session" else {}),
             **{k: entry[k] for k in ("awbw", "label", "license") if entry.get(k)}, **({"session": True} if entry.get("mode") == "session" else {})}
 
 
@@ -284,6 +288,8 @@ class Registry:
         playtest.OUTSIDE_NAMES.clear()
         playtest.OUTSIDE_NAMES.update({n: e.get("awbw") or e["label"] for n, e in self.doc["bots"].items()
                                        if isinstance(e, dict) and (e.get("awbw") or e.get("label"))})
+        playtest.SOURCES.clear()
+        playtest.SOURCES.update({n: e["link"] for n, e in self.doc["bots"].items() if isinstance(e, dict) and e.get("mode") == "session" and e.get("link")})
         playtest.OPERATED.clear()
         playtest.OPERATED.update(n for n, e in self.doc["bots"].items() if isinstance(e, dict) and e.get("operated"))
 
@@ -335,7 +341,7 @@ class Registry:
                 if state == "off":
                     continue
                 up, note = state == "up", f"By {e['author']}. {SESSION_NOTE}"
-            out.append({**credit_of(e), "rules": e["rules"], "caps": e["caps"], "games": self.doc["played"].get(e["name"], 0),
+            out.append({**credit_of(e), "link": e.get("link"), "rules": e["rules"], "caps": e["caps"], "games": self.doc["played"].get(e["name"], 0),
                         "up": up, **({"note": note} if note else {}), **({"hidden": True} if e.get("hidden") else {}),
                         "free_games": e.get("free_games", FREE_GAMES), "credit_per_game": e.get("credit_per_game", 1)})
         return out

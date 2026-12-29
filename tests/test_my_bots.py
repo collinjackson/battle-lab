@@ -279,11 +279,64 @@ def test_waiting_games_of_a_deleted_bot_end(tmp_path):
     world(test, tmp_path)
 
 
+def test_source_links():
+    for ok in ("https://github.com/you/your-bot", "https://github.com/you/bot.git", " https://gitlab.com/group/sub/bot/ ", "https://codeberg.org/a_b/c", "https://bitbucket.org/a/b",
+               "https://git.sr.ht/~you/bot", "https://sr.ht/~you/bot", "https://GitHub.com/You/Bot"):
+        assert api_bots.source_link(ok) == ok.strip().rstrip("/"), ok
+    assert api_bots.source_link("") is api_bots.source_link(None) is api_bots.source_link("  ") is None
+    for bad in ("http://github.com/a/b", "github.com/a/b", "javascript:alert(1)", "data:text/html,x", "//github.com/a/b", "https://evil.example/a/b", "https://github.com.evil.example/a/b",
+                "https://evil.example/https://github.com/a/b", "https://me:pw@github.com/a/b", "https://github.com@evil.example/a/b", "https://github.com:444/a/b", "https://gist.github.com/a/b",
+                "https://github.com/a", "https://github.com/a/b?x=1", "https://github.com/a/b#x", "https://github.com/a/b/releases/download/v1/x.exe", "https://github.com/a/b/raw/main/x.exe",
+                "https://gitlab.com/a/b/-/archive/x.zip", "https://gitlab.com/a/b/raw/main/x", "https://github.com/login/device", "https://github.com/LOGIN/oauth", "https://gitlab.com/users/sign_in",
+                "https://github.com/a/..", "https://gitlab.com/a/../b", "https://github.com/../x/y", "https://github.com/a//b", "https://github.com/a/b\\c", "https://github.com/a/%2e%2e",
+                'https://github.com/a/b"onclick=x', "https://github.com/a/<b>", "https://github.com/a/b c", "https://github.com/a/b\nc", "https://github.com/a/\u0431ot", "https://g\u0131thub.com/a/b",
+                "https://github.com/a/\u202eb", "https://sr.ht/you/bot", "https://github.com/a/" + "b" * 200):
+        with pytest.raises(ValueError):
+            api_bots.source_link(bad)
+
+
+def test_a_source_link_is_its_owners_and_leaves_no_copy(tmp_path):
+    link, other = "https://github.com/ann/my-bot", "https://codeberg.org/ann/my-bot"
+
+    async def test(w):
+        shown = lambda: w.reg.public()[0]["link"]
+        old = lambda: pt.spec_public({"outside": "my-bot"}, credit)["link"]
+        assert (await w.do("71", "add", source="https://evil.example/x"))[0] == 400 and w.bots.bots == {}
+        s, d, _ = await w.do("71", "add", source=link)
+        assert s == 200 and d["bots"][0]["source"] == shown() == link and "verified" not in json.dumps(w.reg.public())
+        credit = pb.credit_of(w.reg.get("my-bot"))
+        assert credit["link"] is None and credit["session"] and old() == link       # a playtest keeps no copy
+        assert (await w.do("72", "source", source=other))[0] == 404 and (await w.do(None, "source", source=other))[0] == 401
+        assert (await w.do("71", "source", source=["x"]))[0] == (await w.do("71", "source", source="http://github.com/a/b"))[0] == 400 and shown() == link
+        assert (await w.do("71", "source", source=other))[0] == 200 and shown() == old() == other
+        await w.do("71", "hide"), await w.do("71", "show"), await w.do("71", "rotate")
+        assert shown() == other
+        assert (await w.do("71", "source", source=""))[1]["bots"][0]["source"] is None and shown() is old() is None
+        # The operator sees and clears them; its "off" also keeps a new one away.
+        await w.do("71", "source", source=link)
+        d = (await w.call("GET", "/playtest/admin/api-bots", headers={"Authorization": f"Bearer {ADMIN}"}))[1]
+        assert d["bots"][0]["source"] == link
+        await w.admin(do="off", name="my-bot")
+        assert (await w.admin(do="source", name="my-bot"))[0] == 200 and old() is None and (await w.do("71", "source", source=link))[0] == 403
+        assert (await w.admin(do="on", name="my-bot"))[0] == 200 and (await w.do("71", "source", source=link))[0] == 200 and old() == link
+        await w.admin(do="block", name="my-bot")
+        assert old() is None and w.bots.named("my-bot").get("source") is None
+        await w.admin(do="unblock", name="my-bot"), await w.do("71", "on"), await w.do("71", "source", source=link)
+        assert old() == link and (await w.do("71", "delete"))[0] == 200 and old() is None
+        assert (await w.do("71", "add"))[1]["bots"][0]["source"] is None
+        assert (await w.admin(do="add", name="by-hand", owner="x", source=other))[0] == 200 and w.reg.get("by-hand")["link"] == other
+        assert (await w.admin(do="add", name="by-hand-2", owner="x", source="ftp://x"))[0] == 400
+        with pytest.raises(ValueError):
+            w.reg.check({"name": "raw", "author": "x", "mode": "session", "link": "https://evil.example/"})
+    world(test, tmp_path)
+
+
 def test_the_page():
     page, script = (WEB / "bots.html").read_text(), (WEB / "bots.js").read_text()
     inline = re.findall(r"<script>(.*?)</script>", page, re.S)
     policy = re.search(r'http-equiv="Content-Security-Policy" content="([^"]+)"', page).group(1)
     assert len(inline) == 1 and f"'sha256-{base64.b64encode(hashlib.sha256(inline[0].encode()).digest()).decode()}'" in policy and "unsafe" not in policy
     assert not re.search(r"\son[a-z]+=", page) and "innerHTML" not in script and "Storage" not in script and "console" not in script
+    assert "submitting.md#open-bots" in page.split("<main")[1] and all("nofollow ugc noopener" in f for f in (script, (WEB / "map-playtest.js").read_text()))
     vercel = (WEB.parent / "deploy/web.sh").read_text()
     assert "web/bots.html" in vercel and '"/(bots|bots.html)"' in vercel

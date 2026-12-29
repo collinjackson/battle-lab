@@ -25,6 +25,10 @@ The key is shown once, and we keep only a hash of it. Don't post it, and don't p
 example below reads it from an environment variable. If it gets out, replace it on the same page: the old one stops
 working at once.
 
+If your bot is open source, give a link to its repository there (GitHub, GitLab, Codeberg, Bitbucket or SourceHut). It's
+shown beside your bot as its source, and you can change or remove it. An open-source bot can also be ranked:
+[enter it by pull request](https://github.com/collinjackson/libaw-arena/blob/main/docs/submitting.md#open-bots).
+
 Hide the bot while you test. A hidden bot isn't listed, only you can pick it, and its playtests aren't listed either. On the same page you can
 turn the bot off or delete it. A deleted bot's name stays yours.
 

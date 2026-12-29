@@ -7,6 +7,7 @@ Store playtest/api-bots.json, written only through _write():
                  "key": {"sha256", "hint" (its last 4 characters), "issued"} | null,
                  "log": [{"at", "by", "what"}],
                  "account" (the Twitch id it belongs to; none: the operator added it), "hidden",
+                 "source" (where its owner says its code is: source_link(); their claim, not checked),
                  "held": "bot" | "account" (Battle Lab turned it off, or blocked its account: its owner can't turn it on),
                  "deleted" (when; the record stays, so that only its account can use the name again)}},
    "closed": true while nobody may add a bot at /bots,
@@ -20,8 +21,9 @@ requests sent together can't pass one.
 
 Operator route (bearer EXHIBITION_TOKEN; tools/bot-api-admin.py):
   GET  /playtest/admin/api-bots        the records, without key hashes, "closed" and "blocked"
-  POST /playtest/admin/api-bots        {"do": "add", "name", "owner"[, "hidden": true, "caps", "rules"]}
+  POST /playtest/admin/api-bots        {"do": "add", "name", "owner"[, "hidden": true, "source", "caps", "rules"]}
                                        {"do": "on" | "off" | "hide" | "show" | "rotate" | "revoke" | "delete", "name"}
+                                       {"do": "source", "name", "source": a link, or "" to clear it}
                                        {"do": "block" | "unblock", "name" (a bot of the account) or "account" (its Twitch id)}
                                        {"do": "open" | "close"}      adding bots at /bots      ("by": who asked, for the log)
                                        -> {"ok", "bot"[, "key" (add, rotate)]}
@@ -34,7 +36,7 @@ from aiohttp import web
 NAME = "playtest/api-bots.json"
 FRESH_S = 60            # another instance's change is seen within this
 LOG = 200
-DO = ("add", "on", "off", "hide", "show", "rotate", "revoke", "delete")
+DO = ("add", "on", "off", "hide", "show", "rotate", "revoke", "delete", "source")
 # One account, at /bots: bots it has (off ones too), bots it adds in a day, keys it replaces in a day, changes of any
 # kind in a day, names it has ever used. ALL_NEW: bots added in a day by everyone together. Days are UTC.
 BOTS, NEW, KEYS, CHANGES, NAMES, ALL_NEW = 3, 3, 10, 60, 12, 30
@@ -51,6 +53,28 @@ SLUR_WORDS = {"0a5c252a4799", "0b64aad2b9ae", "1ba5519e5401", "1ff182f8a10c", "2
               "44ec68945388", "4a6ad6c220fa", "4d8e6afbb76d", "4e6592aaa8d0", "553636464faf", "586bfe55e706", "642aed3ae6fe", "682ab2d90929",
               "6be7d12de82a", "868e35d27fec", "8febc255026f", "9a0421fa62ed", "9bbaca9f3676", "abce0528bc75", "c64e64bd914e", "cf78116183f4",
               "d494b9e9ddb8", "daf4f114b05f", "dc293951f78b", "ed8d5ee46faf", "ef52a4558210", "f481ba5848fd", "f8f39aceaf54"}
+
+
+# A source link is one repository's own page on a known code host: no file, download, query or fragment, and none of the
+# host's own pages (its sign-in among them) that have a repository's shape.
+SOURCE = re.compile(r"https://(?:(?:github\.com|codeberg\.org|bitbucket\.org)/([a-z0-9][a-z0-9_.-]*)/[a-z0-9_.-]+"
+                    r"|gitlab\.com/([a-z0-9][a-z0-9_.-]*)(?:/[a-z0-9_.][a-z0-9_.-]*){1,4}|(?:(?:git|hg)\.)?sr\.ht/~[a-z0-9_-]+/[a-z0-9_.-]+)", re.I | re.A)
+SOURCE_MAX = 200
+NOT_OWNERS = {"login", "logout", "join", "signup", "session", "sessions", "settings", "account", "oauth", "users", "user", "orgs", "organizations", "apps", "marketplace",
+              "sponsors", "features", "topics", "collections", "explore", "search", "notifications", "stars", "enterprise", "about", "site", "security", "contact", "help",
+              "dashboard", "admin", "api", "assets", "uploads", "groups", "projects", "snippets", "repo", "attachments", "avatars", "import", "new", "raw", "blob", "archive"}
+
+
+def source_link(text):
+    """An owner's source link as kept, None for an empty one; ValueError for anything but a repository's page."""
+    s = str(text or "").strip().rstrip("/")
+    if not s:
+        return None
+    m = SOURCE.fullmatch(s) if len(s) <= SOURCE_MAX else None
+    parts = s.lower().split("/")[3:]
+    if not m or (m[1] or m[2] or "").lower() in NOT_OWNERS or any(p.strip(".") == "" for p in parts) or m[2] and set(parts) & {"raw", "blob", "archive", "uploads", "tree"}:
+        raise ValueError("The source is a link to a repository on GitHub, GitLab, Codeberg, Bitbucket or SourceHut, like https://github.com/you/your-bot")
+    return s
 
 
 class Refusal(ValueError):
@@ -203,12 +227,13 @@ class ApiBots:
             raise Refusal(429, "Too many changes today. Try again after 00:00 UTC.")
         a["changes"] += 1
 
-    async def change(self, do, name, by, owner=None, caps=None, rules=None, hidden=False, account=None):
+    async def change(self, do, name, by, owner=None, caps=None, rules=None, hidden=False, account=None, source=None):
         """(record, the new key or None). ValueError with what's wrong. account: {"id", "login"} of the signed-in
         owner asking (server/my_bots.py), who may change only their own; None: the operator, who may change any."""
         if do not in DO:
             raise ValueError("do: " + ", ".join(DO))
         uid = str(account["id"]) if account else None
+        source = source_link(source)
         if account:
             owner, by, caps, rules = str(account["login"]), "owner", None, None
         async with self.lock:
@@ -240,7 +265,7 @@ class ApiBots:
                 elif not bot or uid and bot.get("account") != uid or bot.get("deleted"):
                     raise Refusal(404, f"no bot called {name}")
                 if uid:
-                    if bot and bot.get("held") and do in ("on", "rotate"):
+                    if bot and bot.get("held") and (do in ("on", "rotate") or do == "source" and source):
                         raise Refusal(403, f"Battle Lab turned {name} off.")
                     self._spend(doc, now, uid, do)
                 if do == "add":
@@ -251,6 +276,10 @@ class ApiBots:
                 for b in bots.values() if uid else ():
                     if b.get("account") == uid:
                         b["owner"] = owner      # the name their account has now
+                if do in ("add", "source") and source:
+                    bot["source"] = source
+                elif do in ("add", "source", "delete"):
+                    bot.pop("source", None)
                 key = None
                 if do in ("add", "rotate"):
                     key = "blab_" + secrets.token_urlsafe(32)
@@ -281,13 +310,13 @@ class ApiBots:
         """The bot's registry entry, brought in line with its record. A deleted bot's stays, turned off, for the
         credit in its old playtests."""
         was = self.reg.get(bot["name"]) or {"name": bot["name"], "mode": "session"}
-        new = {**was, **(entry or {}), "author": bot["owner"] or was.get("author"), "enabled": not bot.get("deleted"),
+        new = {**was, **(entry or {}), "author": bot["owner"] or was.get("author"), "enabled": not bot.get("deleted"), "link": bot.get("source"),
                "hidden": bot.get("hidden", was.get("hidden", False))}
         if self.reg.check(new) != was:
             self.reg.upsert(new)
 
     async def block(self, on, by, name=None, uid=None):
-        """Blocks an account (its bots go off and it can change nothing) or lets it back; its Twitch id, or by a bot
+        """Blocks an account (its bots go off, without their source links, and it can change nothing) or lets it back; its Twitch id, or by a bot
         of its. Unblocked, its bots stay off until it turns them on."""
         async with self.lock:
             def work(doc, now):
@@ -304,10 +333,13 @@ class ApiBots:
                         continue
                     if on:
                         b.update(enabled=False, held=b.get("held") or "account")
+                        b.pop("source", None)
                     elif b.get("held") == "account":
                         del b["held"]
                 return who
             who = await self._write(work)
+            for b in self.of(who) if on else ():
+                self._enter(b)
         self.log(f"bot api: account {who} {'blocked' if on else 'unblocked'} by {by}")
         return who
 
@@ -341,7 +373,7 @@ def routes(app, bots, worker_token=None):
             if do in ("open", "close"):
                 await bots.set_closed(do == "close", by)
                 return answer({"ok": True, "closed": do == "close"})
-            bot, key = await bots.change(do, name, by, b.get("owner"), b.get("caps"), b.get("rules"), b.get("hidden", False))
+            bot, key = await bots.change(do, name, by, b.get("owner"), b.get("caps"), b.get("rules"), b.get("hidden", False), source=b.get("source"))
         except ValueError as e:
             return answer({"error": str(e)}, 400)
         return answer({"ok": True, "bot": shown(bot), **({"key": key} if key else {})})

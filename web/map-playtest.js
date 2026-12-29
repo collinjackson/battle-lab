@@ -406,7 +406,7 @@ function bots(me) {
     if (!o) return [];
     const by = o.author ? `by ${o.author}` : '';
     const link = o.awbw ? el('a', { href: AWBW_PROFILE + encodeURIComponent(o.awbw), target: '_blank', rel: 'noopener', title: by, textContent: 'AWBW profile ↗' })
-      : o.link ? el('a', { href: o.link, target: '_blank', rel: 'noopener', title: by, textContent: `${o.license ? `${o.license} source` : 'Source'} ↗` }) : null;
+      : o.link ? el('a', { href: o.link, target: '_blank', rel: relOf(o), title: by, textContent: `${o.license ? `${o.license} source` : 'Source'} ↗` }) : null;
     return [o.note ? `${o.note} ` : '', link].filter(Boolean);
   };
   // What someone picked for each side: {key: a family, id: its style, or null for the first that can play}, or
@@ -831,9 +831,11 @@ function seatsCard(r, names, partial) {
 // Who played. One bot: each player's CO portrait, CO and bot, as on the request form. Two different
 // bots swap sides every game while a CO stays with its side, so the bots and the sides are shown
 // apart, and the games' table says who had which side.
+// The link a bot API bot's owner gave as its source is theirs, not ours to vouch for.
+const relOf = (b) => (b.session ? 'nofollow ugc noopener' : 'noopener');
 const AWBW_PROFILE = 'https://awbw.amarriner.com/profile.php?username=';
 function botLink(b) {
-  const href = b.awbw ? AWBW_PROFILE + encodeURIComponent(b.awbw) : b.link;
+  const href = b.awbw ? AWBW_PROFILE + encodeURIComponent(b.awbw) : b.session ? null : b.link;
   const title = [b.author && `by ${b.author}`, b.version && `version ${b.version}`].filter(Boolean).join(', ') || b.note || '';
   return href ? el('a', { href, target: '_blank', rel: 'noopener', textContent: b.label, title }) : el('span', { textContent: b.label, title });
 }
@@ -841,7 +843,8 @@ function botLink(b) {
 function botCredit(b) {
   const name = b.awbw || b.label || b.name;
   const by = [b.author && `By ${b.author}`, b.license].filter(Boolean).join(' · ');
-  if (!b.link) return [el('strong', { textContent: name }), ` by ${b.author}`, b.session ? '. Runs on its owner’s computer, unranked.' : ''];
+  if (b.session || !b.link) return [el('strong', { textContent: name }), ` by ${b.author}`, b.session ? '. Runs on its owner’s computer, unranked.' : '',
+    ...(b.link ? [' ', el('a', { href: b.link, target: '_blank', rel: relOf(b), textContent: 'Source ↗' })] : [])];
   return [el('strong', { textContent: `${name}: ` }), b.note ? `${b.note} ` : '', by,
     b.link ? el('span', {}, by ? ' · ' : '', el('a', { href: b.link, target: '_blank', rel: 'noopener', textContent: 'Source ↗' })) : ''];
 }

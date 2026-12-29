@@ -737,6 +737,7 @@ def house_refusal(variant, rules, size=None, players=2, sides=2, ghost=False, na
 # else its label, else its registry name. Kept current by playtest_bots.Registry.load/save, as is
 # OPERATED: the connect-mode bots Battle Lab runs itself (a job's outside entry says "operated").
 OUTSIDE_NAMES = {}
+SOURCES = {}     # a bot API bot -> its owner's source link now, so that one taken back or cleared is gone from old playtests too
 OPERATED = set()
 
 
@@ -765,7 +766,7 @@ def spec_public(spec, credit=None, job=False):
         if credit.get("license"):
             out["license"] = credit["license"]
         if credit.get("session"):
-            out["session"] = True
+            out.update(session=True, link=SOURCES.get(spec["outside"]))
         if credit.get("awbw"):
             out["awbw"] = credit["awbw"]
     return out
