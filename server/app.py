@@ -2180,7 +2180,7 @@ def make_app(store=None, background=True):
     app["playtest"].budget = playtest_bots.Budget(app["hub"].store)
     app["playtest_runner"] = playtest_bots.HostedRunner(app["playtest"], ptb, BIN, int(os.environ.get("PORT", "8080")), None,
                                                         playtest_bots.Tokens(), terrain, unit_table, co_table, log=log)
-    playtest_bots.routes(app, ptb, app["playtest"].credits, worker_token=EXHIBITION_TOKEN, runner=app["playtest_runner"])
+    playtest_bots.routes(app, ptb, app["playtest"].credits, worker_token=EXHIBITION_TOKEN, runner=app["playtest_runner"], session=session)
     app["playtest"].runner = app["playtest_runner"]   # outside seats in workers' games (POST /playtest/work/act)
     # The Arena's games from playtests (server/arena_schedule.py): small bot vs bot sets on featurable maps and
     # the Arena's pool, claimed only by the Arena runner; off until the operator turns it on.
@@ -2216,6 +2216,8 @@ def make_app(store=None, background=True):
                     signin_ready=lambda: bool(tw_id and tw_secret) and app["playtest"].signin_flag())
     app.router.add_get("/maps/playtest", page_file("map-playtest.html"))
     app.router.add_get("/map-playtest.js", page_file("map-playtest.js"))
+    app.router.add_get("/bots", page_file("bots.html"))     # Your bots: keys for the bot API (server/my_bots.py)
+    app.router.add_get("/bots.js", page_file("bots.js"))
     # Win-chance models (server/predict.py, /predict, unlisted): the nightly scoring's results, and uploads
     # by Twitch sign-in, open when playtest requests are (the same sign-in).
     app["predict"] = predict.Predict(app["hub"].store, log=log)

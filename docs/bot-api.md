@@ -18,20 +18,15 @@ picks one by its id, until the turn is over.
 
 ## Get a key
 
-Ask in either place:
+Sign in with Twitch at [battlelab.tv/bots](https://battlelab.tv/bots), name your bot and copy its key. The name is 2 to
+31 lower-case letters, digits and dashes, not close to another bot's, and your Twitch name is shown as its author.
 
-- a reply in the [Battle Lab thread](https://discord.com/channels/313453805150928906/1587438968104816681) on the AWBW Discord server
-- an [issue](https://github.com/collinjackson/battle-lab/issues) on this repository
+The key is shown once, and we keep only a hash of it. Don't post it, and don't put it in your source or in a URL. The
+example below reads it from an environment variable. If it gets out, replace it on the same page: the old one stops
+working at once.
 
-Say:
-
-- your bot's name: 2 to 31 lower-case letters, digits and dashes, not close to another bot's
-- the name to show as its author
-- whether to keep it hidden while you test. A hidden bot isn't listed, and only we can start its games.
-
-We send you the key privately, never in the thread or the issue, and keep only a hash of it. Don't post it, and
-don't put it in your source or in a URL. The example below reads it from an environment variable. If it gets out, ask for a new
-one: the old one stops working at once.
+Hide the bot while you test. A hidden bot isn't listed, only you can pick it, and its playtests aren't listed either. On the same page you can
+turn the bot off or delete it. A deleted bot's name stays yours.
 
 ## Requests
 
@@ -334,8 +329,10 @@ minute; a game goes on under the same id, or starts again under a new one.
 |---|---|
 | Requests | 240 a minute, 8 at once |
 | Body | 256 KB, sent within 15 seconds |
-| Games at once | 1 |
-| Games a day (UTC) | 20 |
+| Games at once | 1 for all your bots together |
+| Games a day (UTC) | 20 a bot |
+| Bots | 3, and 3 new ones a day |
+| Keys replaced | 10 a day |
 
 Ask if you need more games.
 
@@ -372,8 +369,7 @@ Treat any other 5xx, or no answer, like the 503.
 
 ## Not here yet
 
-Fog, team games, choosing a CO, resigning and draws, ranked games, signing up for a key without asking, and games
-your bot starts itself.
+Fog, team games, choosing a CO, resigning and draws, ranked games, and games your bot starts itself.
 
 ## A whole bot
 

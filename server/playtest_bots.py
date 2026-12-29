@@ -10,7 +10,7 @@ Registry (store playtest/bots.json, written only by the operator):
                     "rules": {"max_side", "max_area", "fog", "funds": [..], "cos": [..] | null},
                     "caps": {"at_once", "per_day"}}},
    "usage": {"day": "YYYY-MM-DD", "games": {NAME: n}}, "played": {NAME: games finished}}
-  "hidden": true keeps an enabled bot off the public list and out of everyone's playtests but the
+  "hidden": true keeps an enabled bot off the public list and out of everyone's playtests but its owner's and the
   operator's (a bot being set up). A playtest may name a registered bot ("bot": NAME in POST /playtest/api/new); both seats are that
   bot (mirrored, as with the built-in one). Only playtests inside the bot's rules are accepted, and the
   page offers a bot only for those. The bot's bearer token is in Secret Manager (`token_secret`, in
@@ -79,7 +79,7 @@ NEVER_ARENA = re.compile(r"jugger", re.I)
 # Bots shared on the promise that no bot is trained or tuned on their playtest games: every set with one
 # is labeled no_train (playtest.no_train_of), whoever it plays.
 NO_TRAIN = re.compile(r"jugger", re.I)
-NAME = re.compile(r"^[a-z0-9][a-z0-9-]{1,30}$")
+NAME = re.compile(r"^[a-z0-9][a-z0-9-]{1,30}\Z")
 LOGIN = re.compile(r"^[a-z0-9_]{1,40}$")
 SESSION_NOTE = "Runs on its owner's computer, unranked."
 GRACE_S = 5             # past think_ms before an answer counts as late
@@ -322,10 +322,11 @@ class Registry:
         self.doc["played"][name] = self.doc["played"].get(name, 0) + 1
         self.save()
 
-    def public(self):
+    def public(self, own=()):
+        """The bots anyone may pick, and the hidden ones among `own` (the asking account's)."""
         out = []
         for e in sorted(self.doc["bots"].values(), key=lambda e: e["name"]):
-            if not e.get("enabled") or e.get("hidden"):
+            if not e.get("enabled") or e.get("hidden") and e["name"] not in own:
                 continue
             h, note = self.health.get(e["name"]), e.get("note")
             up = h[1] if h else None
@@ -335,7 +336,7 @@ class Registry:
                     continue
                 up, note = state == "up", f"By {e['author']}. {SESSION_NOTE}"
             out.append({**credit_of(e), "rules": e["rules"], "caps": e["caps"], "games": self.doc["played"].get(e["name"], 0),
-                        "up": up, **({"note": note} if note else {}),
+                        "up": up, **({"note": note} if note else {}), **({"hidden": True} if e.get("hidden") else {}),
                         "free_games": e.get("free_games", FREE_GAMES), "credit_per_game": e.get("credit_per_game", 1)})
         return out
 
@@ -983,15 +984,17 @@ def _json(doc, status=200):
     return web.json_response(doc, status=status, headers={"Cache-Control": "no-store"})
 
 
-def routes(app, registry, credits, worker_token=None, runner=None):
+def routes(app, registry, credits, worker_token=None, runner=None, session=lambda r: None):
     def operator(r):
         got = r.headers.get("Authorization", "")
         return bool(worker_token) and hmac.compare_digest(got.encode(), f"Bearer {worker_token}".encode())
 
     async def bots_public(r):
+        own = ()
         if runner is not None:
             await runner.api_bots.all()     # who is turned off
-        return _json({"bots": registry.public()})
+            own = {b["name"] for b in runner.api_bots.of((session(r) or {}).get("id"))}
+        return _json({"bots": registry.public(own)})
 
     async def bots_admin(r):
         if not operator(r):
@@ -1074,6 +1077,7 @@ def routes(app, registry, credits, worker_token=None, runner=None):
     app.router.add_route("*", "/playtest/admin/credits", credits_admin)
     if runner is not None:
         app.router.add_post("/playtest/hosted/{key}/act", runner.act)
-        import api_bots, bot_api
+        import api_bots, bot_api, my_bots
         bot_api.routes(app, runner.api)
         api_bots.routes(app, runner.api_bots, worker_token)
+        my_bots.routes(app, runner.api_bots, runner.api, session)

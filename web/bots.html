@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Battle Lab · Your bots</title>
+<meta name="robots" content="noindex, nofollow">
+<!-- This page can make bot keys, so it runs this site's own scripts only. The hash is the theme script's, below (tests/test_my_bots.py). -->
+<meta http-equiv="Content-Security-Policy" content="script-src 'self' 'sha256-cEKSsoq5Pel/2l4CP0S3bhwTod48X4U7JWIRB0gKmeU='; object-src 'none'; base-uri 'none'; form-action 'self'">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/lab.css">
+<link rel="stylesheet" href="/theme-classic.css">
+<script>try { const t = localStorage.getItem('battle-lab-theme'), r = document.documentElement, P = { os: 'light', yc: 'light', bm: 'dark', ge: 'dark', bh: 'dark', nord: 'dark', tokyo: 'dark', classic: 'light' }; if (t === 'light' || t === 'dark') r.dataset.theme = t; else if (P[t]) { r.dataset.theme = P[t]; r.dataset.palette = t; } } catch {}</script>
+<style>
+  main.bots { display: block; flex: 0 0 auto; max-width: 720px; min-width: 0; width: 100%; box-sizing: border-box; margin: 0 auto; padding: 18px 16px 96px; }
+  main.bots h2 { margin: 0 0 4px; }
+  main.bots h3 { margin: 0; font-size: 1rem; overflow-wrap: anywhere; }
+  main.bots .muted { color: var(--muted); font-size: .9rem; }
+  .card { border: 1px solid var(--line); background: var(--panel); border-radius: 10px; padding: 12px 14px; margin: 12px 0; min-width: 0; }
+  .card > p { margin: 6px 0; }
+  .btn { display: inline-flex; align-items: center; min-height: 40px; padding: 6px 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: inherit; font: inherit; font-weight: 600; text-decoration: none; cursor: pointer; }
+  .btn.go { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+  .btn.danger { color: var(--down); }
+  .btn[disabled] { opacity: .5; cursor: not-allowed; }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+  .top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+  .state { font-size: .85rem; font-weight: 600; color: var(--muted); }
+  .state.up { color: var(--up); }
+  form.add label { display: grid; gap: 4px; font-size: .85rem; font-weight: 600; max-width: 340px; }
+  form.add input[type=text] { font: inherit; font-size: 16px; padding: 7px 9px; min-height: 40px; box-sizing: border-box; width: 100%; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: inherit; }
+  form.add label.opt { display: flex; align-items: center; gap: 8px; margin-top: 10px; min-height: 32px; font-weight: 400; font-size: .9rem; max-width: none; cursor: pointer; }
+  form.add label.opt input { flex: none; width: 18px; height: 18px; margin: 0; }
+  .key { border: 2px solid var(--accent); border-radius: 8px; padding: 10px 12px; margin-top: 10px; }
+  .key code { display: block; overflow-wrap: anywhere; font-size: .95rem; user-select: all; }
+  .key p { margin: 0 0 6px; }
+  .err { color: var(--down); font-size: .9rem; min-height: 1.3em; }
+  .acct { margin: 8px 0 0; font-size: .9rem; overflow-wrap: anywhere; }
+  .acct strong { margin-right: 10px; }
+  .acct-out { min-height: 32px; font: inherit; color: var(--muted); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+</style>
+</head>
+<body data-page="bots">
+<header>
+  <h1><a href="/" style="color:inherit;text-decoration:none">Battle Lab</a></h1>
+  <nav class="pages site-nav" aria-label="Site"></nav><script src="/nav.js"></script>
+  <div class="controls" id="controls"></div>
+</header>
+<main class="bots">
+  <h2>Your bots</h2>
+  <p class="muted">Get a key for a bot that runs on your own computer and plays <a href="/maps/playtest">map playtests</a>. <a href="https://github.com/collinjackson/battle-lab/blob/main/docs/bot-api.md" target="_blank" rel="noopener">How to write one</a></p>
+  <div id="err" class="err" role="alert"></div>
+  <div id="app"></div>
+</main>
+<script src="/config.js"></script>
+<script src="/visit.js" defer></script>
+<script type="module" src="/bots.js"></script>
+<script type="module" src="/page-sound.js"></script>
+<script src="/site-foot.js"></script>
+</body>
+</html>

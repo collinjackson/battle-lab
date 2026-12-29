@@ -395,7 +395,7 @@ function bots(me) {
     // a: the first bot, for the second's list. Two different registered bots need a worker that plays both (me.two_outside).
     const opts = families().map((f) => {
       const ws = f.ids.map((id) => cant(id, a)), w = ws.every(Boolean) ? ws[0] : '';
-      return el('option', { value: f.key, disabled: !!w, textContent: `${f.label}${w ? ` (${w})` : ''}` });
+      return el('option', { value: f.key, disabled: !!w, textContent: `${f.label}${w ? ` (${w})` : list.some((b) => b.hidden && b.name === f.key) ? ' (hidden)' : ''}` });
     });
     const soon = SOON.filter((n) => !list.some((b) => b.awbw === n)).map((n) => el('option', { value: `soon:${n}`, disabled: true, textContent: `${n} (coming soon)` }));
     return [...opts.sort((x, y) => byName(x.textContent, y.textContent)), ...soon];

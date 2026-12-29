@@ -1,20 +1,31 @@
 """The bots that connect over the bot API (docs/bot-api-operator.md), registered in the relay's store: who each one
 is, whether it is on, its key and what was changed. They are unranked, and anyone may pick one for a
-playtest unless it is hidden.
+playtest unless it is hidden. People add their own at /bots (server/my_bots.py); the operator adds and turns off any.
 
-Store playtest/api-bots.json, written only through change():
+Store playtest/api-bots.json, written only through _write():
   {"bots": {ID: {"id", "name", "owner", "enabled", "created", "updated",
                  "key": {"sha256", "hint" (its last 4 characters), "issued"} | null,
-                 "log": [{"at", "by", "what"}]}}}
+                 "log": [{"at", "by", "what"}],
+                 "account" (the Twitch id it belongs to; none: the operator added it), "hidden",
+                 "held": "bot" | "account" (Battle Lab turned it off, or blocked its account: its owner can't turn it on),
+                 "deleted" (when; the record stays, so that only its account can use the name again)}},
+   "closed": true while nobody may add a bot at /bots,
+   "blocked": {TWITCH ID: {"at", "by"}},
+   "today": {"day", "new" (bots added at /bots), "accounts": {TWITCH ID: {"new", "keys", "changes"}}}}
 A key is random, shown once when issued, and kept only as its hash. How a bot plays (maps, caps) is its
 entry in playtest_bots.Registry, under the same name; add() makes both.
 
+Every limit is checked on the copy that is then written, and the write fails if the file has changed since, so
+requests sent together can't pass one.
+
 Operator route (bearer EXHIBITION_TOKEN; tools/bot-api-admin.py):
-  GET  /playtest/admin/api-bots        the records, without key hashes
+  GET  /playtest/admin/api-bots        the records, without key hashes, "closed" and "blocked"
   POST /playtest/admin/api-bots        {"do": "add", "name", "owner"[, "hidden": true, "caps", "rules"]}
-                                       {"do": "on" | "off" | "hide" | "show" | "rotate" | "revoke", "name"}   ("by": who asked, for the log)
-A hidden bot is off the public list and plays only the operator's playtests.
+                                       {"do": "on" | "off" | "hide" | "show" | "rotate" | "revoke" | "delete", "name"}
+                                       {"do": "block" | "unblock", "name" (a bot of the account) or "account" (its Twitch id)}
+                                       {"do": "open" | "close"}      adding bots at /bots      ("by": who asked, for the log)
                                        -> {"ok", "bot"[, "key" (add, rotate)]}
+A hidden bot is off the public list and plays only its owner's playtests and the operator's.
 """
 import asyncio, hashlib, hmac, json, re, secrets, time
 
@@ -23,22 +34,57 @@ from aiohttp import web
 NAME = "playtest/api-bots.json"
 FRESH_S = 60            # another instance's change is seen within this
 LOG = 200
-DO = ("add", "on", "off", "hide", "show", "rotate", "revoke")
-OURS = ("flakbot", "juggermaster", "battlelab", "official", "admin", "operator")   # not inside a new bot's name
+DO = ("add", "on", "off", "hide", "show", "rotate", "revoke", "delete")
+# One account, at /bots: bots it has (off ones too), bots it adds in a day, keys it replaces in a day, changes of any
+# kind in a day, names it has ever used. ALL_NEW: bots added in a day by everyone together. Days are UTC.
+BOTS, NEW, KEYS, CHANGES, NAMES, ALL_NEW = 3, 3, 10, 60, 12, 30
+# Not inside a new bot's name, whatever its case, dashes or look-alike digits (skeleton): our bots, others' bots, staff.
+OURS = ("flakbot", "juggermaster", "creedfish", "commanderwars", "jakeman", "battlelab", "official", "admin", "operator", "moderator", "verified")
+# Not a word of it (the parts between dashes) either.
+WORDS = ("mod", "mods", "staff", "support", "system", "referee")
+# Not the whole name: ids and words this site uses.
+TAKEN = ("outside", "outside2", "bot", "bots", "arena", "awbw", "house")
+# Slurs, as hashes (_mark) so that this file doesn't list them: anywhere in a name, and as a whole word of it.
+SLURS = {"3ebcfa75dd9f", "4b8016e08fe0", "4f2d95f94548", "78abe5c86391", "86e04cc9d808", "876e618065ac", "9e39b011aec7", "a6e4c37c97ef",
+         "adfee3ca039d", "c88f0c9032f7", "d59a89288387", "df2b5cb49d85", "e4e74d69bee1", "f8d35cba1f7d"}
+SLUR_WORDS = {"0a5c252a4799", "0b64aad2b9ae", "1ba5519e5401", "1ff182f8a10c", "23b67b88ea75", "3be00c6c9381", "3ea2f1a3aab3", "429f28d992df",
+              "44ec68945388", "4a6ad6c220fa", "4d8e6afbb76d", "4e6592aaa8d0", "553636464faf", "586bfe55e706", "642aed3ae6fe", "682ab2d90929",
+              "6be7d12de82a", "868e35d27fec", "8febc255026f", "9a0421fa62ed", "9bbaca9f3676", "abce0528bc75", "c64e64bd914e", "cf78116183f4",
+              "d494b9e9ddb8", "daf4f114b05f", "dc293951f78b", "ed8d5ee46faf", "ef52a4558210", "f481ba5848fd", "f8f39aceaf54"}
+
+
+class Refusal(ValueError):
+    """What an owner may not do, with its HTTP status."""
+
+    def __init__(self, status, why):
+        super().__init__(why)
+        self.status = status
 
 
 def skeleton(name):
     """A name without what makes look-alikes: case, dashes, digits for letters."""
-    return re.sub(r"[^a-z0-9]", "", str(name).lower().translate(str.maketrans("013457i", "oleastl")))
+    return re.sub(r"[^a-z0-9]", "", str(name).lower().translate(str.maketrans("013457i", "oleastl"))).replace("rn", "m").replace("vv", "w")
+
+
+def _mark(text):
+    return hashlib.sha256(("name:" + text).encode()).hexdigest()[:12]
+
+
+def rude(name):
+    s, words = skeleton(name), [skeleton(w) for w in re.split(r"[^a-z0-9]+", str(name).lower())]
+    parts = {s[i:j] for i in range(len(s)) for j in range(i + 4, min(len(s), i + 12) + 1)}
+    return any(_mark(p) in SLURS for p in parts) or any(_mark(w) in SLUR_WORDS for w in (*words, s))
 
 
 def name_taken(name, others):
     """Why a new bot can't be called this, or None. others: the names in use, labels and AWBW names too."""
     s = skeleton(name)
-    if any(skeleton(x) in s for x in OURS):
-        return f"{name} looks like one of Battle Lab's own names"
-    like = next((o for o in others if o and skeleton(o) == s), None)
-    return f"{name} is too close to {like}" if like else None
+    if any(skeleton(x) in s for x in OURS) or {skeleton(w) for w in str(name).split("-")} & {skeleton(w) for w in WORDS}:
+        return f"{name} has a reserved word in it"
+    if rude(name):
+        return "Pick another name"
+    # Which one isn't said: it may be hidden.
+    return f"{name} is too close to another bot's name" if any(o and skeleton(o) == s for o in others) else None
 
 
 def digest(key):
@@ -51,25 +97,38 @@ def shown(bot):
     return {**bot, "key": {"hint": k["hint"], "issued": k["issued"]} if k else None}
 
 
+def day_of(now):
+    return time.strftime("%Y-%m-%d", time.gmtime(now))
+
+
 class ApiBots:
     def __init__(self, store, registry, clock=time.time, log=print):
         self.store, self.reg, self.clock, self.log = store, registry, clock, log
-        self.bots, self.read_at = {}, None
+        self.doc, self.bots, self.read_at = {"bots": {}}, {}, None
         self.lock = asyncio.Lock()
 
     def _read(self):
-        """(records, generation). A file that can't be read raises, so it is never written over."""
+        """(the document, generation). A file that can't be read raises, so it is never written over."""
         raw, gen = self.store.read_gen(NAME)
-        return (json.loads(raw)["bots"] if raw else {}), gen
+        doc = json.loads(raw) if raw else {}
+        return {**doc, "bots": doc["bots"] if raw else {}}, gen
+
+    def _keep(self, doc):
+        self.doc, self.bots, self.read_at = doc, doc["bots"], self.clock()
 
     async def _refresh(self):
+        if self._fresh():       # nobody waits here for someone else's change
+            return
         async with self.lock:
-            if self.read_at is None or self.clock() - self.read_at >= FRESH_S:
+            if not self._fresh():
                 self.read_at = self.clock()
                 try:
-                    self.bots, _ = await asyncio.get_running_loop().run_in_executor(None, self._read)
+                    self._keep((await asyncio.get_running_loop().run_in_executor(None, self._read))[0])
                 except Exception as e:      # the last good copy serves on
                     self.log(f"bot api: records: {type(e).__name__}: {str(e)[:120]}")
+
+    def _fresh(self):
+        return self.read_at is not None and self.clock() - self.read_at < FRESH_S
 
     async def all(self):
         await self._refresh()
@@ -81,44 +140,79 @@ class ApiBots:
         d = digest(key)
         return next((b for b in self.bots.values() if b["enabled"] and b["key"] and hmac.compare_digest(b["key"]["sha256"], d)), None)
 
-    def _changed(self, do, name, owner, by):
-        for _ in range(5):
-            bots, gen = self._read()
-            now = int(self.clock())
-            bot = next((b for b in bots.values() if b["name"] == name), None)
-            if do == "add":
-                if bot:
-                    raise ValueError(f"{name} is registered already")
-                bot = {"id": "bot-" + secrets.token_hex(6), "name": name, "owner": owner, "enabled": True, "created": now, "key": None, "log": []}
-                bots[bot["id"]] = bot
-            elif not bot:
-                raise ValueError(f"no bot called {name}")
-            key = None
-            if do in ("add", "rotate"):
-                key = "blab_" + secrets.token_urlsafe(32)
-                bot["key"] = {"sha256": digest(key), "hint": key[-4:], "issued": now}
-            elif do == "revoke":
-                bot["key"] = None
-            elif do in ("on", "off"):
-                bot["enabled"] = do == "on"
-            bot["updated"] = now
-            bot["log"] = [*bot["log"], {"at": now, "by": by, "what": do}][-LOG:]
-            if self.store.write_if(NAME, json.dumps({"bots": bots}), gen):
-                return bots, bot, key
-        raise RuntimeError("the records kept changing")
+    def named(self, name):
+        return next((b for b in self.bots.values() if b["name"] == name), None)
 
-    def _names(self):
-        """Every name a new one could be taken for."""
+    def of(self, uid):
+        """An account's bots, without the deleted ones."""
+        return [b for b in self.bots.values() if uid and b.get("account") == str(uid) and not b.get("deleted")]
+
+    def owns(self, uid, name):
+        return any(b["name"] == name for b in self.of(uid))
+
+    def housemates(self, name):
+        """This bot and its account's others: they share one account's games at once."""
+        uid = (self.named(name) or {}).get("account")
+        return {name, *(b["name"] for b in self.bots.values() if uid and b.get("account") == uid)}
+
+    async def _write(self, work):
+        """work(doc, now) changes a fresh copy of the document, or raises, and gives the answer. In self.lock."""
+        def attempt():
+            for _ in range(5):
+                doc, gen = self._read()
+                out = work(doc, int(self.clock()))
+                if self.store.write_if(NAME, json.dumps(doc), gen):
+                    return doc, out
+            raise RuntimeError("the records kept changing")
+        doc, out = await asyncio.get_running_loop().run_in_executor(None, attempt)
+        self._keep(doc)
+        return out
+
+    def _others(self):
+        """Every name outside these records that a new one could be taken for."""
         import playtest as pt
-        return [*pt.HOUSE_BOTS, *(h["label"] for h in pt.HOUSE_BOTS.values()), *pt.FLAKBOTS, *(f["name"] for f in pt.FLAKBOTS.values()),
-                *(b["name"] for b in self.bots.values()), *(e.get(k) for e in self.reg.doc["bots"].values() for k in ("name", "label", "awbw"))]
+        mine = {b["name"] for b in self.bots.values()}
+        return [*TAKEN, *pt.HOUSE_BOTS, *(h["label"] for h in pt.HOUSE_BOTS.values()), *pt.FLAKBOTS, *(f["name"] for f in pt.FLAKBOTS.values()),
+                *(e.get(k) for e in self.reg.doc["bots"].values() if e["name"] not in mine for k in ("name", "label", "awbw"))]
 
-    async def change(self, do, name, by, owner=None, caps=None, rules=None, hidden=False):
-        """(record, the new key or None). ValueError with what's wrong."""
+    @staticmethod
+    def _spend(doc, now, uid, do):
+        """Counts one change by an account, or refuses it."""
+        if uid in (doc.get("blocked") or {}):
+            raise Refusal(403, "This account can't change bots here.")
+        if (doc.get("today") or {}).get("day") != day_of(now):
+            doc["today"] = {"day": day_of(now), "new": 0, "accounts": {}}
+        t = doc["today"]
+        a = t["accounts"].setdefault(uid, {"new": 0, "keys": 0, "changes": 0})
+        if do == "add":
+            if doc.get("closed"):
+                raise Refusal(403, "New bots are closed for now.")
+            if sum(b.get("account") == uid and not b.get("deleted") for b in doc["bots"].values()) >= BOTS:
+                raise Refusal(409, f"You have {BOTS} bots, the most an account can have. Delete one to add another.")
+            if a["new"] >= NEW:
+                raise Refusal(429, f"You can add {NEW} bots a day. Try again after 00:00 UTC.")
+            if t["new"] >= ALL_NEW:
+                raise Refusal(429, "Too many new bots today. Try again after 00:00 UTC.")
+            t["new"] += 1
+            a["new"] += 1
+        if do == "rotate":
+            if a["keys"] >= KEYS:
+                raise Refusal(429, f"You can replace {KEYS} keys a day. Try again after 00:00 UTC.")
+            a["keys"] += 1
+        if a["changes"] >= CHANGES:
+            raise Refusal(429, "Too many changes today. Try again after 00:00 UTC.")
+        a["changes"] += 1
+
+    async def change(self, do, name, by, owner=None, caps=None, rules=None, hidden=False, account=None):
+        """(record, the new key or None). ValueError with what's wrong. account: {"id", "login"} of the signed-in
+        owner asking (server/my_bots.py), who may change only their own; None: the operator, who may change any."""
         if do not in DO:
             raise ValueError("do: " + ", ".join(DO))
-        loop = asyncio.get_running_loop()
+        uid = str(account["id"]) if account else None
+        if account:
+            owner, by, caps, rules = str(account["login"]), "owner", None, None
         async with self.lock:
+            entry = None
             if do == "add":
                 owner = str(owner or "").strip()
                 if len(owner) > 60 or not owner.isprintable():
@@ -127,20 +221,101 @@ class ApiBots:
                     raise ValueError("hidden: true or false")
                 entry = {"name": name, "author": owner, "mode": "session", "hidden": hidden, **({"caps": caps} if caps else {}), **({"rules": rules} if rules else {})}
                 self.reg.check(entry)       # before anything is written
-                self.bots, _ = await loop.run_in_executor(None, self._read)
-                why = name_taken(name, self._names())
-                if why:
-                    raise ValueError(why)
-            elif do in ("hide", "show"):
-                entry = {**(self.reg.get(name) or {}), "hidden": do == "hide"}
-                if entry.get("mode") != "session":
-                    raise ValueError(f"no bot called {name}")
-            self.bots, bot, key = await loop.run_in_executor(None, self._changed, do, name, owner, by)
-            self.read_at = self.clock()
-            if do in ("add", "hide", "show"):
-                await loop.run_in_executor(None, self.reg.upsert, entry)
-        self.log(f"bot api: {name}: {do} by {by}")
+            others = self._others()
+
+            def work(doc, now):
+                bots = doc["bots"]
+                bot = next((b for b in bots.values() if b["name"] == name), None)
+                old = bot if bot and bot.get("deleted") and uid and bot.get("account") == uid else None     # its account's own, deleted: the name can come back
+                if do == "add":
+                    if bot and not old:
+                        raise ValueError(f"{name} is taken")
+                    if old and old.get("held"):
+                        raise Refusal(403, f"Battle Lab turned {name} off.")
+                    if not old and uid and sum(b.get("account") == uid for b in bots.values()) >= NAMES:
+                        raise Refusal(409, f"You have used {NAMES} names. Use one of them again.")
+                    why = name_taken(name, [*others, *(b["name"] for b in bots.values() if b is not old)])
+                    if why:
+                        raise ValueError(why)
+                elif not bot or uid and bot.get("account") != uid or bot.get("deleted"):
+                    raise Refusal(404, f"no bot called {name}")
+                if uid:
+                    if bot and bot.get("held") and do in ("on", "rotate"):
+                        raise Refusal(403, f"Battle Lab turned {name} off.")
+                    self._spend(doc, now, uid, do)
+                if do == "add":
+                    bot = old or {"id": "bot-" + secrets.token_hex(6), "name": name, "created": now, "log": [], **({"account": uid} if uid else {})}
+                    bot.update(owner=owner, enabled=True, hidden=hidden)
+                    bot.pop("deleted", None)
+                    bots[bot["id"]] = bot
+                for b in bots.values() if uid else ():
+                    if b.get("account") == uid:
+                        b["owner"] = owner      # the name their account has now
+                key = None
+                if do in ("add", "rotate"):
+                    key = "blab_" + secrets.token_urlsafe(32)
+                    bot["key"] = {"sha256": digest(key), "hint": key[-4:], "issued": now}
+                elif do in ("revoke", "delete"):
+                    bot["key"] = None
+                if do in ("on", "off"):
+                    bot["enabled"] = do == "on"
+                elif do in ("hide", "show"):
+                    bot["hidden"] = do == "hide"
+                elif do == "delete":
+                    bot.update(enabled=False, deleted=now)
+                if not uid and do == "on":
+                    bot.pop("held", None)
+                elif not uid and do in ("off", "revoke"):
+                    bot["held"] = "bot"
+                bot["updated"] = now
+                bot["log"] = [*bot["log"], {"at": now, "by": by, "what": do}][-LOG:]
+                return bot, key
+            bot, key = await self._write(work)
+            self._enter(bot, entry)
+            for b in self.of(uid):
+                self._enter(b)
+        self.log(f"bot api: {name}: {do} by {by}{f' (account {uid})' if uid else ''}")
         return bot, key
+
+    def _enter(self, bot, entry=None):
+        """The bot's registry entry, brought in line with its record. A deleted bot's stays, turned off, for the
+        credit in its old playtests."""
+        was = self.reg.get(bot["name"]) or {"name": bot["name"], "mode": "session"}
+        new = {**was, **(entry or {}), "author": bot["owner"] or was.get("author"), "enabled": not bot.get("deleted"),
+               "hidden": bot.get("hidden", was.get("hidden", False))}
+        if self.reg.check(new) != was:
+            self.reg.upsert(new)
+
+    async def block(self, on, by, name=None, uid=None):
+        """Blocks an account (its bots go off and it can change nothing) or lets it back; its Twitch id, or by a bot
+        of its. Unblocked, its bots stay off until it turns them on."""
+        async with self.lock:
+            def work(doc, now):
+                who = str(uid) if uid else (next((b for b in doc["bots"].values() if b["name"] == name), None) or {}).get("account")
+                if not who or not who.isdigit():
+                    raise ValueError("no such account: a Twitch id, or the name of a bot added with one")
+                blocked = doc.setdefault("blocked", {})
+                if on:
+                    blocked[who] = {"at": now, "by": by}
+                else:
+                    blocked.pop(who, None)
+                for b in doc["bots"].values():
+                    if b.get("account") != who:
+                        continue
+                    if on:
+                        b.update(enabled=False, held=b.get("held") or "account")
+                    elif b.get("held") == "account":
+                        del b["held"]
+                return who
+            who = await self._write(work)
+        self.log(f"bot api: account {who} {'blocked' if on else 'unblocked'} by {by}")
+        return who
+
+    async def set_closed(self, closed, by):
+        """Whether people may add bots at /bots. Bots there already go on."""
+        async with self.lock:
+            await self._write(lambda doc, now: doc.update(closed=closed))
+        self.log(f"bot api: new bots {'closed' if closed else 'open'} by {by}")
 
 
 def routes(app, bots, worker_token=None):
@@ -152,15 +327,21 @@ def routes(app, bots, worker_token=None):
         if not worker_token or not hmac.compare_digest(got.encode(), f"Bearer {worker_token}".encode()):
             return answer({"error": "unauthorized"}, 401)
         if r.method == "GET":
-            return answer({"bots": [shown(b) for b in (await bots.all()).values()]})
+            return answer({"bots": [shown(b) for b in (await bots.all()).values()], "closed": bool(bots.doc.get("closed")), "blocked": bots.doc.get("blocked") or {}})
         try:
             b = await r.json()
         except ValueError:
             b = None
         if not isinstance(b, dict):
             return answer({"error": "a JSON object"}, 400)
+        do, name, by = b.get("do"), str(b.get("name") or ""), str(b.get("by") or "operator")[:40]
         try:
-            bot, key = await bots.change(b.get("do"), str(b.get("name") or ""), str(b.get("by") or "operator")[:40], b.get("owner"), b.get("caps"), b.get("rules"), b.get("hidden", False))
+            if do in ("block", "unblock"):
+                return answer({"ok": True, "account": await bots.block(do == "block", by, name, b.get("account"))})
+            if do in ("open", "close"):
+                await bots.set_closed(do == "close", by)
+                return answer({"ok": True, "closed": do == "close"})
+            bot, key = await bots.change(do, name, by, b.get("owner"), b.get("caps"), b.get("rules"), b.get("hidden", False))
         except ValueError as e:
             return answer({"error": str(e)}, 400)
         return answer({"ok": True, "bot": shown(bot), **({"key": key} if key else {})})

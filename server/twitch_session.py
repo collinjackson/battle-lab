@@ -20,7 +20,7 @@ COOKIE = "bl_session"
 STATE_COOKIE = "bl_oauth"
 SESSION_DAYS = 30
 STATE_TTL = 600
-BACKS = ("/maps/playtest", "/predict")
+BACKS = ("/maps/playtest", "/predict", "/bots")
 
 
 def _b64(b):
@@ -60,9 +60,13 @@ def back_of(text):
     return p.path + (f"?{p.query}" if p.query else "")
 
 
+def own_origin():
+    return (os.environ.get("PLAYTEST_ORIGIN") or "https://battlelab.tv").rstrip("/")
+
+
 def setup(app, secret, client_id=None, client_secret=None, origin=None, log=print):
     """Adds the routes; returns session(request) -> {"id", "login"} or None."""
-    origin = (origin or os.environ.get("PLAYTEST_ORIGIN") or "https://battlelab.tv").rstrip("/")
+    origin = (origin or own_origin()).rstrip("/")
     redirect = origin + "/auth/twitch/callback"
     secure = origin.startswith("https://")
 

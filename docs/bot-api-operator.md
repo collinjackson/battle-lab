@@ -3,8 +3,8 @@
 For bot authors: [bot-api.md](bot-api.md), the guide to the interface.
 
 A second way for an outside bot to play map playtests ([playtest-bots.md](playtest-bots.md)). The bot calls the relay;
-nothing calls the bot. libaw referees the games with AWBW's rules. 1v1, no fog, AWBW's COs, unranked, keys issued
-by hand.
+nothing calls the bot. libaw referees the games with AWBW's rules. 1v1, no fog, AWBW's COs, unranked. People get
+their own keys at /bots, signed in with Twitch.
 
 ## Design
 
@@ -42,7 +42,25 @@ Time limits: 180 s a turn (`PLAYTEST_SESSION_TURN_S`), which is what the API say
 referees, one action may also take 75 s at most (`PLAYTEST_SESSION_WORKER_ACTION_S`), because the worker
 gives up on a single answer after 90 s.
 
-## Setting a bot up
+## Your bots (/bots)
+
+The page is web/bots.html, its routes server/my_bots.py, and every rule and limit server/api_bots.py.
+
+- A bot belongs to the Twitch id of the account that added it, and shows that account's current login as its author. Bots the
+  operator adds belong to no account, so only the operator can change them.
+- Each limit is checked on the copy of the records that is then written, and that write fails if the file has changed:
+  3 bots an account (off ones count), 3 new ones a day, 10 keys replaced, 60 changes, 12 names ever, and 30 new bots a day in
+  all. An account's bots together play one game at a time (`Playtests.account_free`).
+- A deleted bot's record stays, without a key, so that only its account can use the name again.
+- Names: `name_taken` refuses ones close to another bot's, reserved words and slurs (kept as hashes).
+- A change needs the session cookie, this site's own `Origin` and a JSON body. The key is in that one answer, sent `no-store`.
+- `tools/bot-api-admin.py close` stops new bots at once, without a deploy; `open` allows them again.
+- `off` or `revoke` there also stops the owner from turning the bot on; `on` ends that. `block NAME` (or `--account TWITCH_ID`)
+  turns off every bot of an account and lets it change nothing.
+- A relay from before this page drops `closed`, `blocked` and `today` from the file if the tool changes a bot there.
+  The bots of a blocked account stay off.
+
+## Setting a bot up by hand
 
 1. `tools/bot-api-admin.py add NAME --owner "WHO MADE IT"` prints its key, once (`--key-file PATH` writes it to a
    file only you can read). Anyone may pick the bot while it's online. With `--hidden`, only the operator's playtests can.
@@ -52,7 +70,7 @@ gives up on a single answer after 90 s.
    Stealth, Carrier and Black Boat are banned; for anyone but the operator they are always banned.
 
 `tools/bot-api-admin.py off NAME` turns the bot away, `rotate` replaces its key and `revoke` removes it, all at
-once. `hide` and `show` change whether others may pick it. `list` shows every record with its log. A sign-up form would call the same `ApiBots.change`.
+once. `hide` and `show` change whether others may pick it. `list` shows every record with its log.
 
 ## Changing the interface
 

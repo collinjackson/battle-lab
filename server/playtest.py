@@ -1404,11 +1404,12 @@ class Playtests:
                 if not op and not self.plays(x):
                     return None, (503, f"{HOUSE_BOTS[x]['label']} isn't available right now. Try again later.")
                 lineup.append({"house": x})
-            elif self.bots and self.bots.get(x) and (not self.bots.get(x).get("hidden") or user["id"] == "operator"):   # hidden: the operator only
+            elif self.bots and self.bots.get(x) and (not self.bots.get(x).get("hidden") or op or self._owns(user, x)):   # hidden: its owner and the operator only
                 lineup.append({"outside": x})
             else:
                 return None, (400, "No such bot.")
         outs = sorted({x["outside"] for x in lineup if "outside" in x})
+        unseen = any(self.bots.get(o).get("hidden") for o in outs)
         if len(outs) > 1 and not op and not self.plays(OUTSIDE, OUTSIDE2):
             return None, (503, "These two bots can't play each other right now. Try again later.")
         bot = outs[0] if outs and lineup[0] == lineup[1] else None   # an outside bot on both seats: the relay's HostedRunner
@@ -1437,6 +1438,8 @@ class Playtests:
             vis = "unlisted" if body.get("feature", True) is False or user["id"] == "operator" else "public"
         if vis not in VISIBILITY:
             return None, (400, "Visibility is public, unlisted or private.")
+        if unseen and vis == "public":
+            vis = "unlisted"        # a hidden bot's name stays off the lists
         feature_ok = vis == "public"
         funds = body.get("funds", 1000)
         if isinstance(funds, str) and funds.isdigit():
@@ -1699,6 +1702,8 @@ class Playtests:
                     continue
                 if worker != "hosted" and not self._fits(rec, worker, house, can_outside):
                     continue
+                if worker == "hosted" and not self.account_free(bot):
+                    continue
                 if big_run(rec) and not budget_open:
                     continue
                 for s in rec["slots"]:
@@ -1822,14 +1827,14 @@ class Playtests:
                 await self._drop(rec, [s], f"{name} went offline during a game.")
 
     async def drop_offline(self):
-        """Ends the waiting games of bots that have been offline for SESSION_WAIT_S."""
+        """Ends the waiting games of bots that have been offline for SESSION_WAIT_S, or are deleted."""
         api = self.runner.api if self.runner else None
         async with self.lock:
             for rec in list(self.recs.values()):
-                away = [o for o in self.session_bots(rec) if min(api.silent(o), self.clock() - rec["created"]) >= SESSION_WAIT_S] if api else []
+                away = [o for o in self.session_bots(rec) if not self.bots.get(o)["enabled"] or min(api.silent(o), self.clock() - rec["created"]) >= SESSION_WAIT_S] if api else []
                 waiting = [s for s in rec["slots"] if s["state"] == "pending"]
                 if away and waiting:
-                    await self._drop(rec, waiting, f"{away[0]} stayed offline.")
+                    await self._drop(rec, waiting, f"{away[0]} stayed offline." if self.bots.get(away[0])["enabled"] else f"{away[0]} was deleted by its owner.")
 
     async def _drop(self, rec, slots, why):
         for s in slots:
@@ -1839,6 +1844,18 @@ class Playtests:
         if over:
             self.recs.pop(rec["id"], None)
         self.log(f"playtest {rec['id']}: games {[s['n'] for s in slots]} dropped: {why}")
+
+    def _owns(self, user, name):
+        return bool(self.runner and self.runner.api_bots.owns(user["id"], name))
+
+    def account_free(self, name):
+        """Whether the account a bot belongs to has room for another game: its bots together play as many at once
+        as this one may alone."""
+        e = self.bots.get(name) if self.bots else None
+        if not e or e.get("mode") != "session" or not self.runner:
+            return True
+        mates = self.runner.api_bots.housemates(name)
+        return sum(1 for r in self.recs.values() if mates & outside_of(r) for s in r["slots"] if s["state"] == "claimed") < e["caps"]["at_once"]
 
     def _outside_free(self, name):
         """Whether an outside bot may start another game now: enabled, under its daily and at-once
@@ -1852,7 +1869,7 @@ class Playtests:
         if running >= e["caps"]["at_once"]:
             return False
         if e.get("mode") == "session":
-            return bool(self.runner and self.runner.api.online(name))
+            return bool(self.runner and self.runner.api.online(name)) and self.account_free(name)
         h = self.bots.health.get(name)
         return not (h and not h[1] and self.clock() - h[0] < 120)
 

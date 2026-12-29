@@ -1,0 +1,289 @@
+"""Your bots (server/my_bots.py, server/api_bots.py, web/bots.html): people add bots for the bot API and manage their keys."""
+import asyncio, base64, hashlib, json, re, time
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from aiohttp import ClientSession, web
+from aiohttp.test_utils import TestServer
+
+from test_playtest_bots import run  # noqa: F401  (sets the paths)
+import api_bots
+import app as appmod
+import bot_api
+import playtest as pt
+import playtest_bots as pb
+import twitch_session
+
+ADMIN, SECRET, ORIGIN = "operator-token-for-tests", "cookie-secret-for-tests", "https://battlelab.tv"
+WEB = Path(__file__).resolve().parent.parent / "web"
+
+
+def world(test, tmp_path, store=None):
+    async def go():
+        logs, late = [], [0]
+        clock = lambda: 1798545600 + 3600 + late[0]       # 01:00 UTC
+        p = pt.Playtests(store or appmod.LocalStore(tmp_path), "none", fetch_map=None, terrain={}, cos=["Andy", "Sami"], log=lambda *a: logs.append(" ".join(map(str, a))), clock=clock)
+        reg = pb.Registry(p.store, pt.FUNDS, p.cos, pt.MAX_SIDE, pt.MAX_AREA, log=p.log, clock=clock)
+        p.bots, p.credits, p.budget = reg, pb.Credits(p.store), pb.Budget(p.store)
+        runner = p.runner = pb.HostedRunner(p, reg, "none", 0, None, pb.Tokens(), {}, {}, {}, log=p.log)
+        runner.api_bots.clock = runner.api.clock = clock
+        app = web.Application()
+        session = twitch_session.setup(app, SECRET, log=p.log)
+        pb.routes(app, reg, p.credits, worker_token=ADMIN, runner=runner, session=session)
+        async with TestServer(app, host="127.0.0.1") as server, ClientSession() as http:
+            base = str(server.make_url("")).rstrip("/")
+
+            async def call(method, path, uid=None, body=None, login=None, headers=None, **kw):
+                h = {**({"Cookie": f"{twitch_session.COOKIE}={twitch_session.make_cookie(SECRET, uid, login or f'user{uid}')}"} if uid else {}), **(headers or {})}
+                async with http.request(method, base + path, data=body, headers={k: v for k, v in h.items() if v is not None}, **kw) as r:
+                    return r.status, await r.json(), r.headers
+
+            async def do(uid, what, name="my-bot", login=None, headers=None, **body):
+                return await call("POST", "/playtest/api/my-bots", uid, json.dumps({"do": what, "name": name, **body}), login, {"Origin": ORIGIN, "Content-Type": "application/json", **(headers or {})})
+
+            async def admin(**body):
+                s, d, _ = await call("POST", "/playtest/admin/api-bots", None, json.dumps(body), headers={"Authorization": f"Bearer {ADMIN}", "Content-Type": "application/json"})
+                return s, d
+
+            async def me(key):
+                return (await call("GET", "/playtest/api/bot/v1/me", headers={"Authorization": f"Bearer {key}"}))[0]
+
+            async def mine(uid):
+                return (await call("GET", "/playtest/api/my-bots", uid))[1]
+            await test(SimpleNamespace(p=p, reg=reg, bots=runner.api_bots, runner=runner, call=call, do=do, admin=admin, me=me, mine=mine, logs=logs, late=late, session=session))
+    run(go())
+
+
+def test_a_bot_from_sign_in_to_delete(tmp_path):
+    async def test(w):
+        s, d, h = await w.call("GET", "/playtest/api/my-bots")
+        assert (s, d["user"], d["bots"]) == (200, None, []) and h["Cache-Control"] == "no-store"
+        s, d, h = await w.do("71", "add", login="ann")
+        key = d["key"]
+        assert s == 200 and h["Cache-Control"] == "no-store" and len(key) > 40 and [b["name"] for b in d["bots"]] == ["my-bot"]
+        assert w.reg.get("my-bot")["author"] == "ann" and w.reg.public()[0]["name"] == "my-bot"
+        assert "key" not in {k for k in await w.mine("71") if k == "key"} and (await w.mine("71"))["bots"][0]["state"] == "down"
+        assert await w.me(key) == 200 and (await w.mine("71"))["bots"][0]["state"] == "up"
+        assert (await w.mine("72"))["bots"] == []
+
+        s, d, _ = await w.do("71", "rotate", login="ann2")       # their Twitch login has changed
+        assert await w.me(key) == 401 and await w.me(d["key"]) == 200 and w.reg.get("my-bot")["author"] == "ann2"
+        keys = [key, d["key"]]
+        for what, now in (("off", 401), ("on", 200), ("hide", 200), ("show", 200)):
+            assert (await w.do("71", what))[0] == 200 and await w.me(keys[1]) == now, what
+            assert w.reg.get("my-bot")["hidden"] is (what == "hide")
+        assert (await w.do("71", "delete"))[1]["bots"] == [] and await w.me(keys[1]) == 401 and w.reg.public() == []
+        assert (await w.do("71", "on"))[0] == 404
+        # Its name is still theirs, and nobody else's.
+        assert (await w.do("72", "add"))[0] == 400 and (await w.do("72", "add", "mybot"))[0] == 400
+        s, d, _ = await w.do("71", "add", hidden=True)
+        assert s == 200 and await w.me(d["key"]) == 200 and w.reg.public() == []
+        keys.append(d["key"])
+        # Keys are kept as hashes, and in no log.
+        kept = "".join(f.read_text() for f in tmp_path.rglob("*") if f.is_file()) + "".join(w.logs)
+        assert not any(k in kept or k[5:] in kept for k in keys) and hashlib.sha256(keys[2].encode()).hexdigest() in kept
+    world(test, tmp_path)
+
+
+def test_only_the_owner_and_only_from_this_site(tmp_path):
+    async def test(w):
+        key = (await w.do("71", "add"))[1]["key"]
+        assert (await w.admin(do="add", name="by-hand", owner="user72"))[0] == 200
+        for what in ("rotate", "hide", "show", "on", "off", "delete"):
+            for uid, name in (("72", "my-bot"), ("72", "by-hand"), ("operator", "by-hand")):       # someone else's; one of no account, whatever its author says
+                assert (await w.do(uid, what, name))[0] == 404, (what, uid, name)
+            assert (await w.do(None, what))[0] == 401
+        assert (await w.do("71", "revoke"))[0] == 400 and (await w.do("71", "block"))[0] == 400
+        for bad in ({"Origin": None}, {"Origin": "null"}, {"Origin": "https://evil.example"}, {"Origin": "https://x.battlelab.tv"}, {"Origin": "http://battlelab.tv"},
+                    {"Origin": "https://battlelab.tv.evil.example"}, {"Sec-Fetch-Site": "same-site"}, {"Sec-Fetch-Site": "cross-site"}, {"Content-Type": "text/plain"}):
+            s, d, h = await w.do("71", "delete", headers=bad)
+            assert s == 403 and "Access-Control-Allow-Origin" not in h, bad
+        # A cookie with another account's id in it, signed with nothing we know.
+        forged = twitch_session.make_cookie("guess", "71", "user71")
+        assert (await w.do(None, "delete", headers={"Cookie": f"{twitch_session.COOKIE}={forged}"}))[0] == 401
+        assert (await w.do("71", "add", "other", owner="Someone else", account="72", caps={"at_once": 8}))[0] == 200
+        assert w.reg.get("other")["author"] == "user71" and w.reg.get("other")["caps"]["at_once"] == 1 and await w.me(key) == 200
+        for body in ("[]", "{", json.dumps({"do": "add", "name": 5}), json.dumps({"do": "add", "name": "abc", "hidden": "no"}), json.dumps({"do": ["add"], "name": "abc"}), json.dumps({"do": "add", "name": "a" * 9000})):
+            assert (await w.call("POST", "/playtest/api/my-bots", "71", body, headers={"Origin": ORIGIN, "Content-Type": "application/json"}))[0] == 400, body[:40]
+        assert (await w.call("POST", "/playtest/admin/api-bots", "71", "{}"))[0] == 401
+        assert twitch_session.back_of("/bots") == "/bots" and twitch_session.back_of("//evil.example/bots") == "/maps/playtest"
+    world(test, tmp_path)
+
+
+def test_limits_hold_when_requests_come_together(tmp_path, monkeypatch):
+    async def test(w):
+        got = await asyncio.gather(*(w.do("71", "add", f"seven-{c}") for c in "abcdefgh"))
+        assert sorted(s for s, _, _ in got) == [200] * 3 + [409] * 5 and len((await w.mine("71"))["bots"]) == 3
+        assert len(w.reg.doc["bots"]) == 3
+        await w.do("71", "off", next(d["bots"][0]["name"] for s, d, _ in got if s == 200))
+        assert (await w.do("71", "add", "one-more"))[0] == 409      # an off one counts
+        await w.do("71", "delete", (await w.mine("71"))["bots"][0]["name"])
+        assert (await w.do("71", "add", "one-more"))[0] == 429      # a slot, but no more today
+        w.late[0] += 86400
+        assert (await w.do("71", "add", "one-more"))[0] == 200
+        got = await asyncio.gather(*(w.do("71", "rotate", "one-more") for _ in range(14)))
+        assert sorted(s for s, _, _ in got) == [200] * 10 + [429] * 4
+        # Everyone together.
+        monkeypatch.setattr(api_bots, "ALL_NEW", 5)
+        w.late[0] += 86400
+        got = await asyncio.gather(*(w.do(str(100 + i), "add", f"crowd-{chr(97 + i)}") for i in range(12)))
+        assert sorted(s for s, _, _ in got) == [200] * 5 + [429] * 7
+        # One name, asked for by many.
+        w.late[0] += 86400
+        got = await asyncio.gather(*(w.do(str(200 + i), "add", "wanted") for i in range(6)))
+        assert sorted(s for s, _, _ in got) == [200] + [400] * 5
+        monkeypatch.setattr(api_bots, "NAMES", 1)
+        await w.do(w.bots.named("wanted")["account"], "delete", "wanted")
+        assert (await w.do(w.bots.named("wanted")["account"], "add", "wanted-2"))[0] == 409
+        monkeypatch.setattr(api_bots, "CHANGES", 3)
+        got = [(await w.do("300", what, "busy"))[0] for what in ("add", "hide", "show", "hide")]
+        assert got == [200, 200, 200, 429]
+        got = [(await w.do("301", "on", "nothing"))[0] for _ in range(32)]
+        assert got == [404] * 30 + [429] * 2
+    world(test, tmp_path)
+
+
+def test_limits_hold_across_two_relays(tmp_path):
+    """The write is refused if the file changed since it was read: two processes can't pass a limit together."""
+    async def test(w):
+        def another():
+            r = pb.Registry(w.p.store, pt.FUNDS, w.p.cos, pt.MAX_SIDE, pt.MAX_AREA, log=lambda *a: None)
+            return api_bots.ApiBots(w.p.store, r, clock=w.bots.clock, log=lambda *a: None)
+        two = [another() for _ in range(3)]
+        got = await asyncio.gather(*(two[i % 3].change("add", f"relay-{c}", None, account={"id": "71", "login": "ann"}) for i, c in enumerate("abcdef")), return_exceptions=True)
+        assert sum(isinstance(g, tuple) for g in got) <= 3
+        assert sum(b.get("account") == "71" for b in json.loads(w.p.store.read(api_bots.NAME))["bots"].values()) == sum(isinstance(g, tuple) for g in got) > 0
+    world(test, tmp_path)
+
+
+def test_names(tmp_path, monkeypatch):
+    def refused(name, others=()):
+        return api_bots.name_taken(name, others)
+    for name in ("flakbot-9", "f1akb0t", "jugg3rmaster", "creed-fish", "commanderwars-x", "battle-lab", "battlelab-dev", "the-admin", "officia1", "verified-bot", "mod-bot", "staff", "suppo-rt", "support-1"):
+        assert (refused(name) or name.startswith("suppo-")), name
+    for name in ("modern-bot", "flagstaff", "corner-bot", "sturm", "infantry-rush", "raccoon", "grape", "my-bot-2", "tycoon", "scrap-heap", "class-act", "assault"):
+        assert refused(name) is None, name
+    assert refused("mybot", ["my-bot"]) and refused("bum-bot", ["burn-bot"]) and refused("vvar-bot", ["war-bot"])
+    monkeypatch.setattr(api_bots, "SLURS", {api_bots._mark(api_bots.skeleton("badword"))})
+    monkeypatch.setattr(api_bots, "SLUR_WORDS", {api_bots._mark(api_bots.skeleton("rude"))})
+    assert all(refused(n) == "Pick another name" for n in ("badword", "my-badwords", "b4dw0rd", "b-a-d-word", "so-rude", "rude", "r-u-d-e")) and refused("crude-oil") is None
+    assert "badword" not in refused("badword")
+
+    async def test(w):
+        for name in ("Caps", "x", "a" * 32, "<b>", "a b", "a\n", "../x", "\u0430bc", "outside", "outside2", "bot", "arena", "greedy", "search", ""):
+            assert (await w.do("71", "add", name))[0] == 400, name
+        assert w.bots.bots == {} and w.reg.doc["bots"] == {}
+    world(test, tmp_path)
+
+
+def test_the_operator_can_turn_off_block_and_close(tmp_path):
+    async def test(w):
+        key = (await w.do("71", "add"))[1]["key"]
+        await w.do("71", "add", "second")
+        for what in ("off", "revoke"):
+            assert (await w.admin(do=what, name="my-bot"))[0] == 200 and await w.me(key) == 401
+            for mine in ("on", "rotate"):
+                assert (await w.do("71", mine))[0] == 403
+            assert (await w.mine("71"))["bots"][0]["held"] is True
+            assert (await w.admin(do="on", name="my-bot"))[0] == 200 and (await w.do("71", "off"))[0] == 200 and (await w.do("71", "on"))[0] == 200
+        key = (await w.do("71", "rotate"))[1]["key"]
+        assert await w.me(key) == 200
+        # Deleting a bot that was turned off doesn't bring it back.
+        await w.admin(do="off", name="second")
+        assert (await w.do("71", "delete", "second"))[0] == 200 and (await w.do("71", "add", "second"))[0] == 403
+
+        assert (await w.admin(do="block", name="my-bot")) == (200, {"ok": True, "account": "71"}) and await w.me(key) == 401
+        for what in ("on", "rotate", "hide", "delete"):
+            assert (await w.do("71", what))[0] == 403
+        assert (await w.do("71", "add", "third"))[0] == 403
+        assert (await w.admin(do="unblock", account="71"))[0] == 200 and await w.me(key) == 401
+        assert (await w.do("71", "on"))[0] == 200 and await w.me(key) == 200 and w.bots.named("second")["held"] == "bot"
+        assert (await w.admin(do="block", account="99"))[0] == 200 and (await w.do("99", "add", "early"))[0] == 403
+        await w.admin(do="add", name="by-hand", owner="x")
+        assert (await w.admin(do="block", name="by-hand"))[0] == 400 and (await w.admin(do="block", name="nobody"))[0] == 400
+
+        assert (await w.admin(do="close")) == (200, {"ok": True, "closed": True}) and (await w.mine("5"))["open"] is False
+        assert (await w.do("5", "add", "late"))[0] == 403 and (await w.do("71", "hide"))[0] == 200
+        assert (await w.admin(do="add", name="by-hand-2", owner="x"))[0] == 200
+        assert (await w.admin(do="open"))[0] == 200 and (await w.do("5", "add", "late"))[0] == 200
+        s, d, _ = await w.call("GET", "/playtest/admin/api-bots", headers={"Authorization": f"Bearer {ADMIN}"})
+        assert d["closed"] is False and set(d["blocked"]) == {"99"} and "sha256" not in json.dumps(d)
+    world(test, tmp_path)
+
+
+def rec(pid, *bots, state="claimed", by="offline"):
+    line = [{"outside": b} for b in bots]
+    return {"id": pid, "created": 1, "status": "running", "lineup": line, "rules": {}, "map": {}, "feature": {"state": "no"},
+            "slots": [{"n": 0, "state": state, "by": by, "at": 1798549200, "tries": 0, "seed": 1}], **({"bot": {"name": bots[0]}} if len(set(bots)) == 1 else {})}
+
+
+def test_an_account_plays_one_game_at_a_time(tmp_path):
+    async def test(w):
+        for name in ("one", "two"):
+            assert await w.me((await w.do("71", "add", name))[1]["key"]) == 200
+        assert await w.me((await w.do("72", "add", "their"))[1]["key"]) == 200
+        await w.admin(do="add", name="by-hand", owner="user71")
+        free = lambda: {n: w.p._outside_free(n) for n in ("one", "two", "their")}
+        assert all(free().values())
+        w.p.recs = {"a": rec("a", "one", "their")}
+        assert free() == {"one": False, "two": False, "their": False} and w.p.account_free("by-hand")
+        w.p.recs = {"a": rec("a", "one", "one", by="hosted"), "b": rec("b", "two", "two", state="pending", by=None)}
+        assert free() == {"one": False, "two": False, "their": True}
+        assert await w.p.claim("hosted", rules=("funds", "fog", "units"), bot="two") is None and w.p.recs["b"]["slots"][0]["state"] == "pending"
+        del w.p.recs["a"]
+        try:
+            await w.p.claim("hosted", rules=("funds", "fog", "units"), bot="two")
+        except Exception:
+            pass        # this record has no map to hand out
+        assert w.p.recs["b"]["slots"][0]["state"] == "claimed"
+        w.p.recs = {"b": rec("b", "one", "two", state="pending")}       # two of one account's: one game
+        assert w.p.account_free("one") and w.p.account_free("two")
+    world(test, tmp_path)
+
+
+def test_a_hidden_bot_is_its_owners(tmp_path):
+    async def test(w):
+        assert await w.me((await w.do("71", "add", hidden=True))[1]["key"]) == 200
+        names = lambda d: [(b["name"], b.get("hidden")) for b in d["bots"]]
+        assert names((await w.call("GET", "/playtest/api/bots", "71"))[1]) == [("my-bot", True)]
+        assert names((await w.call("GET", "/playtest/api/bots", "72"))[1]) == names((await w.call("GET", "/playtest/api/bots"))[1]) == []
+
+        async def ask(uid):
+            return (await w.p.create({"id": uid, "login": "x"}, "10.0.0.1", {"map": "7", "bot": "my-bot", "games": 2}))[1]
+        assert await ask("72") == (400, "No such bot.")
+        got = []
+
+        async def fetch(mid):
+            got.append(mid)
+            raise ValueError("map wanted")
+        w.p.map_info = fetch
+        assert await ask("71") == (502, "map wanted") and got        # past the bots
+    world(test, tmp_path)
+
+
+def test_waiting_games_of_a_deleted_bot_end(tmp_path):
+    async def test(w):
+        await w.do("71", "add")
+        w.p.recs = {"b": rec("b", "my-bot", "my-bot", state="pending", by=None)}
+        dropped = []
+
+        async def drop(r, slots, why):
+            dropped.append(why)
+        w.p._drop = drop
+        await w.p.drop_offline()
+        assert dropped == []
+        await w.do("71", "delete")
+        await w.p.drop_offline()
+        assert dropped == ["my-bot was deleted by its owner."]
+    world(test, tmp_path)
+
+
+def test_the_page():
+    page, script = (WEB / "bots.html").read_text(), (WEB / "bots.js").read_text()
+    inline = re.findall(r"<script>(.*?)</script>", page, re.S)
+    policy = re.search(r'http-equiv="Content-Security-Policy" content="([^"]+)"', page).group(1)
+    assert len(inline) == 1 and f"'sha256-{base64.b64encode(hashlib.sha256(inline[0].encode()).digest()).decode()}'" in policy and "unsafe" not in policy
+    assert not re.search(r"\son[a-z]+=", page) and "innerHTML" not in script and "Storage" not in script and "console" not in script
+    vercel = (WEB.parent / "deploy/web.sh").read_text()
+    assert "web/bots.html" in vercel and '"/(bots|bots.html)"' in vercel
