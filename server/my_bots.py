@@ -5,6 +5,8 @@ their keys, without asking anyone. The records and every limit are in server/api
                                  "state" ("up", "down" or "off"), "key": {"hint", "issued"} | null, "source" (a link or null), "contact" (or null), "created"}]}
   POST /playtest/api/my-bots     {"do": "add", "name", "hidden", "source", "contact" (both optional)} | {"do": "details", "name"[, "source"][, "contact"]} ("": none) |
                                  {"do": "rotate" | "hide" | "show" | "on" | "off" | "delete", "name"}
+                                 a bot that runs here (server/modules.py): {"do": "add", ..., "module": {"repo", "tag", "file", "license"}} |
+                                 {"do": "version", "name", "module"}; its "bots" entry has "module": {"playing", "last"}
                                  -> the same as GET, with "key" (add, rotate): this answer is the only place it is shown
 
 Who is asking is the session cookie's Twitch id, never something in the body. The cookie is host-only and
@@ -19,13 +21,14 @@ from aiohttp import web
 
 import twitch_session
 from api_bots import BOTS, Refusal
+from modules import LICENSES, Problem, fields
 
-OWNER = ("add", "rotate", "hide", "show", "on", "off", "delete", "details")
+OWNER = ("add", "rotate", "hide", "show", "on", "off", "delete", "details", "version")
 BODY = 2048
 PER_MINUTE = 30         # changes asked for, by one account; the daily limits count those made
 
 
-def routes(app, bots, api, session, clock=time.monotonic):
+def routes(app, bots, api, session, modules=None, clock=time.monotonic):
     origin = twitch_session.own_origin()
     asked = {}      # Twitch id -> when it asked
 
@@ -34,9 +37,14 @@ def routes(app, bots, api, session, clock=time.monotonic):
 
     def page(u, **more):
         mine = sorted(bots.of(u["id"]), key=lambda b: b["created"]) if u else []
-        return answer({"user": {"login": u["login"]} if u else None, "open": not bots.doc.get("closed"), "max": BOTS,
-                       "bots": [{"name": b["name"], "hidden": bool(b.get("hidden")), "enabled": b["enabled"], "held": bool(b.get("held")), "state": api.state(b["name"]),
+        return answer({"user": {"login": u["login"]} if u else None, "open": not bots.doc.get("closed"), "max": BOTS, "modules": bool(modules and modules.on), "licenses": LICENSES if modules and modules.on else [],
+                       "bots": [{"name": b["name"], "hidden": bool(b.get("hidden")), "enabled": b["enabled"], "held": bool(b.get("held")), "state": state(b), **({"module": modules.shown(b)} if b.get("module") and modules else {}),
                                  "key": {"hint": b["key"]["hint"], "issued": b["key"]["issued"]} if b["key"] else None, "source": b.get("source"), "contact": b.get("contact"), "created": b["created"]} for b in mine], **more})
+
+    def state(b):
+        if b.get("module") and modules:
+            return "off" if not b["enabled"] else "up" if modules.open() and modules.playing(b["name"], b.get("account")) else "down"
+        return api.state(b["name"])
 
     def too_many(uid):
         now = clock()
@@ -50,6 +58,8 @@ def routes(app, bots, api, session, clock=time.monotonic):
 
     async def show(r):
         await bots.all()
+        if modules:
+            await modules.load()
         return page(session(r))
 
     async def change(r):
@@ -68,6 +78,9 @@ def routes(app, bots, api, session, clock=time.monotonic):
             b = None
         if not isinstance(b, dict) or b.get("do") not in OWNER or not isinstance(b.get("name"), str) or not isinstance(b.get("hidden", False), bool) or not all(isinstance(b.get(k, ""), str) for k in ("source", "contact")):
             return answer({"error": "Bad request."}, 400)
+        m = b.get("module")
+        if b["do"] == "version" or m is not None:
+            return await version(u, b, m)
         try:
             _, key = await bots.change(b["do"], b["name"], None, hidden=b.get("hidden", False), account=u, source=b.get("source"), contact=b.get("contact"))
         except Refusal as e:
@@ -77,7 +90,38 @@ def routes(app, bots, api, session, clock=time.monotonic):
         except Exception as e:
             bots.log(f"bot api: {b['do']} by account {u['id']}: {type(e).__name__}: {str(e)[:120]}")
             return answer({"error": "That didn't work. Reload the page and try again."}, 503)
+        if modules and b["do"] in ("add", "delete"):
+            await modules.drop(b["name"])
         return page(u, **({"key": key} if key else {}))
+
+    async def version(u, b, m):
+        """A bot that runs here: added, or given another version. Its module is fetched while the owner waits; the checks
+        come after. "notice": the bot is there, but this version wasn't taken, and why."""
+        if not modules or not modules.on or b["do"] not in ("add", "version"):
+            return answer({"error": "Bad request."}, 400)
+        try:
+            given = fields(m)
+            await modules.load()
+            if b["do"] == "add":
+                await bots.change("add", b["name"], None, hidden=b.get("hidden", False), account=u, contact=b.get("contact"), module=True)
+                await modules.drop(b["name"])       # a name used again starts without the old bot's versions
+            bot = next((x for x in bots.of(u["id"]) if x["name"] == b["name"] and x.get("module")), None)
+            if not bot:
+                return answer({"error": f"no bot called {b['name']}"}, 404)
+            if bot.get("held") or u["id"] in (bots.doc.get("blocked") or {}):
+                return answer({"error": f"Battle Lab turned {b['name']} off."}, 403)
+        except Refusal as e:
+            return answer({"error": str(e)}, e.status)
+        except ValueError as e:
+            return answer({"error": str(e)}, 400)
+        try:
+            await modules.submit(bot, given)
+        except Problem as e:
+            return page(u, notice=str(e)) if b["do"] == "add" else answer({"error": str(e)}, 400)
+        except Exception as e:
+            bots.log(f"modules: {b['name']}: {type(e).__name__}: {str(e)[:120]}")
+            return answer({"error": "That didn't work. Reload the page and try again."}, 503)
+        return page(u)
 
     app.router.add_get("/playtest/api/my-bots", show)
     app.router.add_post("/playtest/api/my-bots", change)

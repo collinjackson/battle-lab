@@ -29,6 +29,10 @@ If your bot is open source, give a link to its repository there (GitHub, GitLab,
 shown beside your bot as its source, and you can change or remove it. We'll contact you about ranked games: say how to reach
 you, by Discord name or similar. Only you and the people who run Battle Lab can see that, you can remove it, and it's deleted with the bot (storage backups last 7 more days).
 
+An open-source bot can also run on Battle Lab itself, with no key and no computer of yours: build it as a WebAssembly
+module and submit a GitHub release on the same page
+([how](https://github.com/collinjackson/libaw-arena/blob/main/docs/hosted-modules.md)).
+
 Hide the bot while you test. A hidden bot isn't listed, only you can pick it, and its playtests aren't listed either. On the same page you can
 turn the bot off or delete it. A deleted bot's name stays yours.
 

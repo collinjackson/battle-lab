@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Battle Lab · Add your bot</title>
-<meta name="description" content="Write a bot that plays Advance Wars By Web. It runs on your own computer, and anyone can pick it for a map playtest.">
+<meta name="description" content="Write a bot that plays Advance Wars By Web, and anyone can pick it for a map playtest.">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Battle Lab">
 <meta property="og:title" content="Add your bot to Battle Lab">
-<meta property="og:description" content="Write a bot that plays Advance Wars By Web. It runs on your own computer, and anyone can pick it for a map playtest.">
+<meta property="og:description" content="Write a bot that plays Advance Wars By Web, and anyone can pick it for a map playtest.">
 <meta property="og:url" content="https://battlelab.tv/bots">
 <meta name="robots" content="noindex, nofollow">
 <!-- This page can make bot keys, so it runs this site's own scripts only. The hash is the theme script's, below (tests/test_my_bots.py). -->
@@ -37,6 +37,10 @@
   .state.up { color: var(--up); }
   .f label { display: grid; gap: 4px; margin-top: 10px; font-size: .85rem; font-weight: 600; max-width: 420px; }
   .f input[type=text] { font: inherit; font-weight: 400; font-size: 16px; padding: 7px 9px; min-height: 40px; box-sizing: border-box; width: 100%; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: inherit; }
+  .f select { font: inherit; font-weight: 400; font-size: 16px; padding: 7px 9px; min-height: 40px; width: 100%; box-sizing: border-box; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: inherit; }
+  .f fieldset { border: 0; padding: 0; margin: 10px 0 0; min-width: 0; }
+  .f legend { padding: 0; font-size: .85rem; font-weight: 600; }
+  .f fieldset label.opt { margin-top: 2px; min-height: 40px; }
   .f label .muted { font-weight: 400; font-size: .85rem; }
   .f label.opt { display: flex; align-items: center; gap: 8px; margin-top: 10px; min-height: 32px; font-weight: 400; font-size: .9rem; max-width: none; cursor: pointer; }
   .f label.opt input { flex: none; width: 18px; height: 18px; margin: 0; }
@@ -59,8 +63,9 @@
 </header>
 <main class="bots">
   <h2>Add your bot</h2>
-  <p>Write a bot that plays Advance Wars By Web. It runs on your own computer, and anyone can pick it for a <a href="/maps/playtest">map playtest</a>.</p>
-  <p>Sign in, name it and get its API key. <a href="https://github.com/collinjackson/battle-lab/blob/main/docs/bot-api.md" target="_blank" rel="noopener">The guide</a> has a whole bot in Python to start from.</p>
+  <p>Write a bot that plays Advance Wars By Web, and anyone can pick it for a <a href="/maps/playtest">map playtest</a>. It runs on your own computer, or on Battle Lab if it's open source.</p>
+  <p>On your computer: sign in, name it and get its API key. <a href="https://github.com/collinjackson/battle-lab/blob/main/docs/bot-api.md" target="_blank" rel="noopener">The guide</a> has a whole bot in Python to start from.</p>
+  <p>On Battle Lab: build it as a WebAssembly module, attach it to a GitHub release and submit it here. <a href="https://github.com/collinjackson/libaw-arena/tree/main/templates/bot" target="_blank" rel="noopener">The template</a> does the building.</p>
   <div id="err" class="err" role="alert"></div>
   <div id="app"></div>
   <section>

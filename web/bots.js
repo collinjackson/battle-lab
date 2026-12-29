@@ -7,6 +7,8 @@ const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.crea
 const when = (t) => new Date(t * 1000).toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' });
 const ERR = $('err');   // above the bots, or in the form that was refused
 let D = null, KEY = null, busy = false;   // the server's last answer; {name, key}, the key on show
+let WHICH = 'version';   // of a bot that runs here: its version or its contact
+let TRIED = null;   // what was asked for when a version wasn't taken, to change and send again
 let EDIT = null, SAVED = null;   // the bot whose details are being changed; the one that just got a source link
 
 async function ask(body) {
@@ -26,7 +28,7 @@ async function change(body, sure) {
   $('app').before(ERR);
   ERR.textContent = d.error || '';
   if (d.signedOut) D = { ...D, user: null };
-  if (!d.error) { D = d; KEY = d.key ? { name: body.name, key: d.key } : null; delete D.key; EDIT = null; SAVED = body.source ? body.name : null; }
+  if (!d.error) { D = d; KEY = d.key ? { name: body.name, key: d.key } : null; delete D.key; EDIT = null; SAVED = body.source ? body.name : null; ERR.textContent = d.notice || ''; if (d.notice) { EDIT = body.name; WHICH = 'version'; TRIED = body.module; } delete D.notice; }
   draw();
   if (KEY) document.querySelector('.key')?.scrollIntoView({ block: 'nearest' });
   return !d.error;
@@ -49,47 +51,82 @@ const sourceField = (value = '') => {
   return x;
 };
 const contactField = (value = '') => el('input', { type: 'text', name: 'contact', maxLength: 80, autocomplete: 'off', value });
-const details = (source, contact) => [el('label', {}, 'Is your bot open source? Link to its code (optional)', source),
-  el('label', {}, 'How can we reach you? Your Discord name or similar (optional)', contact, el('span', { className: 'muted', textContent: 'Only you and the people who run Battle Lab can see this.' }))];
+const details = (source, contact) => [source && el('label', {}, 'Is your bot open source? Link to its code (optional)', source),
+  el('label', {}, 'How can we reach you? Your Discord name or similar (optional)', contact, el('span', { className: 'muted', textContent: 'Only you and the people who run Battle Lab can see this.' }))].filter(Boolean);
 
-function editForm(b) {
-  const x = sourceField(b.source ?? ''), c = contactField(b.contact ?? ''), no = el('button', { className: 'btn', type: 'button', textContent: 'Cancel' });
-  no.onclick = () => { EDIT = null; draw(); };
-  const f = el('form', { className: 'f edit' }, ...details(x, c), el('div', { className: 'row' }, el('button', { className: 'btn go', type: 'submit', textContent: 'Save' }), no));
+// A bot that runs here: where its module is. The licenses are the server's list.
+const line = (name, text, value, more = {}) => { const x = el('input', { type: 'text', name, required: true, autocomplete: 'off', spellcheck: false, value: value ?? '', ...more }); x.setAttribute('autocapitalize', 'none'); return el('label', {}, text, x); };
+const moduleFields = (m) => {
+  const s = el('select', { name: 'license', required: true }, el('option', { value: '', textContent: 'Pick one' }), ...D.licenses.map((l) => el('option', { value: l, textContent: l })));
+  s.value = m?.license ?? '';
+  return [line('repo', 'Public GitHub repository', m?.repo, { inputMode: 'url', maxLength: 200, placeholder: 'https://github.com/you/your-bot' }),
+    line('tag', 'Release tag', m?.tag, { maxLength: 80, placeholder: 'v1' }), line('file', 'The .wasm file in that release', m?.file, { maxLength: 110, placeholder: 'your-bot.wasm' }),
+    el('label', {}, 'License', s), el('p', { className: 'muted', textContent: 'We test it, then it can be picked for playtests, unranked. A version that passes is listed publicly with its source and hash, and anyone can download it.' })];
+};
+const moduleOf = (f) => Object.fromEntries(['repo', 'tag', 'file', 'license'].map((k) => [k, f.elements[k].value]));
+
+function versions({ playing, last }) {
+  const code = (v) => el('a', { href: `${v.repo}/tree/${v.commit}`, target: '_blank', rel: 'nofollow ugc noopener', title: `sha256 ${v.sha256}`, textContent: `${v.tag} ↗` });
+  const out = [];
+  if (playing) out.push(el('p', {}, 'Plays version ', code(playing), playing.status === 'passed' ? ': passed its checks.' : ''));
+  if (last && last.sha256 !== playing?.sha256) out.push(el('p', { role: 'status' }, 'Version ', code(last),
+    { queued: last.ahead ? `: waiting for its checks, ${last.ahead} ahead of it.` : ': waiting for its checks.', checking: ': being checked. This takes up to 10 minutes.', failed: ` failed its checks. ${last.why}`, error: `: ${last.why}`, dropped: ' wasn’t checked.' }[last.status] ?? ''));
+  return out;
+}
+
+function versionForm(b) {
+  const no = el('button', { className: 'btn', type: 'button', textContent: 'Cancel' });
+  no.onclick = () => { EDIT = null; ERR.textContent = ''; draw(); };
+  const f = el('form', { className: 'f edit' }, ...moduleFields(TRIED ?? b.module.last), el('div', { className: 'row' }, el('button', { className: 'btn go', type: 'submit', textContent: 'Submit version' }), no));
   f.onsubmit = async (e) => {
     e.preventDefault();
-    const v = { source: x.value, contact: c.value };
-    if (await change({ do: 'details', name: b.name, ...v })) return;
-    const g = document.querySelector('form.edit');
-    if (g) { g.elements.source.value = v.source; g.elements.contact.value = v.contact; g.querySelector('.row').before(ERR); g.elements.source.focus(); }
+    TRIED = moduleOf(f);
+    await change({ do: 'version', name: b.name, module: TRIED });
+    if (EDIT) document.querySelector('form.edit .row')?.before(ERR);
   };
   return f;
 }
 
-const stateOf = (b) => (b.held ? 'Turned off by Battle Lab' : !b.enabled ? 'Off' : !b.key ? 'No key' : b.state === 'up' ? 'Online' : 'Offline');
+function editForm(b) {
+  if (b.module && WHICH === 'version') return versionForm(b);
+  const x = b.module ? null : sourceField(b.source ?? ''), c = contactField(b.contact ?? ''), no = el('button', { className: 'btn', type: 'button', textContent: 'Cancel' });
+  no.onclick = () => { EDIT = null; draw(); };
+  const f = el('form', { className: 'f edit' }, ...details(x, c), el('div', { className: 'row' }, el('button', { className: 'btn go', type: 'submit', textContent: 'Save' }), no));
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const v = { ...(x ? { source: x.value } : {}), contact: c.value };
+    if (await change({ do: 'details', name: b.name, ...v })) return;
+    const g = document.querySelector('form.edit');
+    if (g) { if (x) g.elements.source.value = v.source; g.elements.contact.value = v.contact; g.querySelector('.row').before(ERR); g.elements.contact.focus(); }
+  };
+  return f;
+}
+
+const stateOf = (b) => (b.held ? 'Turned off by Battle Lab' : !b.enabled ? 'Off' : b.module ? (b.module.playing ? (b.state === 'up' ? 'Online' : 'Paused') : 'Not playing yet') : !b.key ? 'No key' : b.state === 'up' ? 'Online' : 'Offline');
 
 function card(b) {
   const act = (text, body, sure, cls = '') => { const x = el('button', { className: `btn ${cls}`, type: 'button', textContent: text }); x.setAttribute('aria-label', `${text}: ${b.name}`); x.onclick = () => change({ name: b.name, ...body }, sure); return x; };
   return el('div', { className: 'card' },
     el('div', { className: 'top' }, el('h3', { textContent: b.name }), el('span', { className: `state ${stateOf(b) === 'Online' ? 'up' : ''}`, textContent: stateOf(b) })),
-    el('p', { className: 'muted', textContent: [b.hidden ? 'Hidden: only you can pick it' : 'Listed: anyone can pick it', b.key ? `key ending ${b.key.hint}, made ${when(b.key.issued)}` : ''].filter(Boolean).join(' · ') }),
+    el('p', { className: 'muted', textContent: [b.hidden ? 'Hidden: only you can pick it' : b.module && !b.module.playing ? 'Anyone can pick it once it passes its checks' : 'Listed: anyone can pick it', b.key ? `key ending ${b.key.hint}, made ${when(b.key.issued)}` : ''].filter(Boolean).join(' · ') }),
+    ...(b.module ? versions(b.module) : []),
     b.source ? el('p', { className: 'src' }, el('a', { href: b.source, target: '_blank', rel: 'nofollow ugc noopener', title: b.source, textContent: 'Source ↗' })) : null,
     KEY?.name === b.name ? keyBox() : null,
     b.contact ? el('p', { className: 'muted', textContent: `We can reach you at: ${b.contact} (private)` }) : null,
     SAVED === b.name && b.source ? el('p', { role: 'status', textContent: b.contact ? 'We’ll contact you about ranked games.' : 'Tell us how to reach you, and we’ll contact you about ranked games.' }) : null,
     EDIT === b.name ? editForm(b) : null,
     el('div', { className: 'row' },
-      b.held ? null : act('Replace key', { do: 'rotate' }, b.key ? `Replace ${b.name}’s key? The old one stops working at once.` : ''),
+      b.held || b.module ? null : act('Replace key', { do: 'rotate' }, b.key ? `Replace ${b.name}’s key? The old one stops working at once.` : ''),
       act(b.hidden ? 'List it' : 'Hide it', { do: b.hidden ? 'show' : 'hide' }),
       b.held ? null : act(b.enabled ? 'Turn off' : 'Turn on', { do: b.enabled ? 'off' : 'on' }, b.enabled && b.state === 'up' ? `Turn ${b.name} off? A game it’s playing ends.` : ''),
-      EDIT === b.name ? null : edit(b),
-      act('Delete', { do: 'delete' }, `Delete ${b.name}? Its key stops working and a game it’s playing ends. Only you can use the name again.`, 'danger')));
+      ...(EDIT === b.name ? [] : b.module ? [b.held ? null : edit(b, 'New version', 'version'), edit(b, 'Edit contact', 'contact')] : [edit(b, 'Edit details')]),
+      act('Delete', { do: 'delete' }, b.module ? `Delete ${b.name}? A game it’s playing ends. Versions that passed their checks stay in the public record. Only you can use the name again.` : `Delete ${b.name}? Its key stops working and a game it’s playing ends. Only you can use the name again.`, 'danger')));
 }
 
-function edit(b) {
-  const x = el('button', { className: 'btn', type: 'button', textContent: 'Edit details' });
+function edit(b, text, which = '') {
+  const x = el('button', { className: 'btn', type: 'button', textContent: text });
   x.setAttribute('aria-label', `${x.textContent}: ${b.name}`);
-  x.onclick = () => { EDIT = b.name; draw(); document.querySelector('form.edit input')?.focus(); };
+  x.onclick = () => { EDIT = b.name; WHICH = which; TRIED = null; draw(); document.querySelector('form.edit input')?.focus(); };
   return x;
 }
 
@@ -99,19 +136,30 @@ function addForm() {
   const name = el('input', { type: 'text', name: 'bot', required: true, minLength: 2, maxLength: 31, pattern: '[a-z0-9][a-z0-9\\-]+', title: 'Lower-case letters, digits and dashes', autocomplete: 'off', spellcheck: false });
   name.setAttribute('autocapitalize', 'none');
   const hidden = el('input', { type: 'checkbox', name: 'hidden' });
-  const source = sourceField(), contact = contactField();
+  const contact = contactField(), go = el('button', { className: 'btn go', type: 'submit' });
+  const reach = el('label', {}, 'How can we reach you? Your Discord name or similar (optional)', contact, el('span', { className: 'muted', textContent: 'Only you and the people who run Battle Lab can see this.' }));
+  const mine = el('div', {}, el('label', {}, 'Is your bot open source? Link to its code (optional)', sourceField())), here = el('div', {});
+  const where = (value, text) => el('label', { className: 'opt' }, el('input', { type: 'radio', name: 'where', value, checked: value === 'mine' }), text);
   const f = el('form', { className: 'card f add' }, el('h3', { textContent: 'Add a bot' }),
     el('p', { className: 'muted', textContent: `Its author is shown as ${D.user.login}.` }),
     el('label', {}, 'Name (lower-case letters, digits and dashes)', name),
-    ...details(source, contact),
+    D.modules ? el('fieldset', {}, el('legend', { textContent: 'Where it runs' }), where('mine', 'On my computer, with an API key'), where('here', 'On Battle Lab: open source, as a WebAssembly module')) : null,
+    mine, here, reach,
     el('label', { className: 'opt' }, hidden, 'Hidden: only you can pick it'),
-    el('div', { className: 'row' }, el('button', { className: 'btn go', type: 'submit', textContent: 'Add and get its key' })));
+    el('div', { className: 'row' }, go));
+  const runs = () => f.elements.where?.value === 'here';
+  const pick = () => { mine.hidden = runs(); here.replaceChildren(...(runs() ? moduleFields() : [])); go.textContent = runs() ? 'Submit for checks' : 'Add and get its key'; };
+  f.onchange = (e) => { if (e.target.name === 'where') pick(); };
+  pick();
   f.onsubmit = async (e) => {
     e.preventDefault();
-    const v = { name: name.value, hidden: hidden.checked, source: source.value, contact: contact.value };
-    if (await change({ do: 'add', ...v })) return;
+    const v = { name: name.value, hidden: hidden.checked, contact: contact.value, ...(runs() ? { module: moduleOf(f) } : { source: f.elements.source.value }) };
+    if (await change({ do: 'add', ...v })) { if (EDIT) document.querySelector('form.edit .row')?.before(ERR); return; }
     const g = document.querySelector('form.add');   // refused: what was typed stays
-    if (g) { g.querySelector('.row').before(ERR); g.elements.bot.value = v.name; g.elements.hidden.checked = v.hidden; g.elements.source.value = v.source; g.elements.contact.value = v.contact; g.elements.bot.focus(); }
+    if (!g) return;
+    if (v.module) { g.elements.where.value = 'here'; g.querySelector('[value=here]').dispatchEvent(new Event('change', { bubbles: true })); for (const k in v.module) g.elements[k].value = v.module[k]; }
+    else g.elements.source.value = v.source;
+    g.querySelector('.row').before(ERR); g.elements.bot.value = v.name; g.elements.hidden.checked = v.hidden; g.elements.contact.value = v.contact; g.elements.bot.focus();
   };
   return f;
 }

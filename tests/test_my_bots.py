@@ -51,7 +51,7 @@ def world(test, tmp_path, store=None):
 
             async def mine(uid):
                 return (await call("GET", "/playtest/api/my-bots", uid))[1]
-            await test(SimpleNamespace(p=p, reg=reg, bots=runner.api_bots, runner=runner, call=call, do=do, admin=admin, me=me, mine=mine, logs=logs, late=late, session=session))
+            await test(SimpleNamespace(base=base, http=http, p=p, reg=reg, bots=runner.api_bots, runner=runner, call=call, do=do, admin=admin, me=me, mine=mine, logs=logs, late=late, session=session))
     run(go())
 
 

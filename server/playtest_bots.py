@@ -82,6 +82,7 @@ NO_TRAIN = re.compile(r"jugger", re.I)
 NAME = re.compile(r"^[a-z0-9][a-z0-9-]{1,30}\Z")
 LOGIN = re.compile(r"^[a-z0-9_]{1,40}$")
 SESSION_NOTE = "Runs on its owner's computer, unranked."
+MODULE_NOTE = "Open source, runs on Battle Lab, unranked."
 GRACE_S = 5             # past think_ms before an answer counts as late
 MAX_ERRORS = 10         # failed calls in a row (not illegal moves) that stop a game: the bot is down
 GAME_TIMEOUT_S = 180 * 60
@@ -152,19 +153,22 @@ def clean_entry(e, funds_all, cos_all, max_side, max_area, allow_http=False):
     if not NAME.match(name):
         raise ValueError("name: 2 to 31 of a-z, 0-9 and -, starting with a letter or digit")
     mode = e.get("mode", "hosted")
-    if mode not in ("hosted", "connect", "session"):
-        raise ValueError('mode: "hosted" (an https endpoint), "connect" (the author runs tools/playtest-bot-worker.py) or "session" (docs/bot-api.md)')
+    if mode not in ("hosted", "connect", "session", "module"):
+        raise ValueError('mode: "hosted" (an https endpoint), "connect" (the author runs tools/playtest-bot-worker.py), "session" (docs/bot-api.md) or "module" (server/modules.py)')
     ep = str(e.get("endpoint") or "").rstrip("/")
-    if mode in ("connect", "session"):
+    if mode in ("connect", "session", "module"):
         ep = None
     elif not (ep.startswith("https://") or (allow_http and ep.startswith("http://"))) or len(ep) > 300:
         raise ValueError("endpoint: an https:// URL (its /act and /health are called)")
     link = str(e.get("link") or "")
     if link and not (link.startswith("https://") and len(link) <= 300):
         raise ValueError("link: an https:// URL")
-    if mode == "session":
+    if mode in ("session", "module"):
         from api_bots import source_link
         link = source_link(link)
+    module = e.get("module") if mode == "module" else None
+    if module is not None and not re.fullmatch(r"[0-9a-f]{64}", str(module)):
+        raise ValueError("module: its sha256")
     awbw = str(e.get("awbw") or "").strip()
     if awbw and not re.match(r"^[A-Za-z0-9_.-]{1,40}$", awbw):
         raise ValueError("awbw: the bot's AWBW username (its profile is linked from reports)")
@@ -203,6 +207,8 @@ def clean_entry(e, funds_all, cos_all, max_side, max_area, allow_http=False):
         raise ValueError("arena: true or false (whether the author lets the bot play in Arena games)")
     if e.get("arena") is True and NEVER_ARENA.search(name):
         raise ValueError("arena: this bot's author agreed to playtests only")
+    if mode == "module" and e.get("arena"):
+        raise ValueError('mode "module": no Arena games')
     label, note, lic = (str(e.get(k) or "").strip() for k in ("label", "note", "license"))
     if len(label) > 40 or len(note) > 160 or len(lic) > 40:
         raise ValueError("label (40 characters), note (160) and license (40): shorter")
@@ -217,7 +223,7 @@ def clean_entry(e, funds_all, cos_all, max_side, max_area, allow_http=False):
         raise ValueError("token_secret: a Secret Manager secret name")
     return {"name": name, "author": author, "link": link or None, "mode": mode, "endpoint": ep, "version": str(e.get("version") or "")[:40] or None,
             "enabled": e.get("enabled", True) is not False, "hidden": e.get("hidden") is True, "think_ms": think, "reply": "act", "token_secret": secret,
-            "arena": e.get("arena") is True, **({"awbw": awbw} if awbw else {}),
+            "arena": e.get("arena") is True, **({"module": module} if mode == "module" else {}), **({"awbw": awbw} if awbw else {}),
             **({"label": label} if label else {}), **({"note": note} if note else {}), **({"license": lic} if lic else {}),
             **({"free_games": free} if free != FREE_GAMES else {}), **({"credit_per_game": rate} if rate != 1 else {}),
             # "operated": a connect-mode bot Battle Lab runs itself (e.g. on its own VM), not its author
@@ -232,6 +238,8 @@ def refusal(entry, rules, size, cos):
     nm = entry.get("awbw") or entry.get("label") or entry["name"]
     if not entry.get("enabled"):
         return f"{nm} isn't taking playtests right now."
+    if entry.get("mode") == "module" and not entry.get("module"):
+        return f"{nm} hasn't passed its checks yet."
     r = entry["rules"]
     w, h = size
     if max(w, h) > r["max_side"] or w * h > r["max_area"]:
@@ -257,7 +265,8 @@ def credit_of(entry):
     """What a playtest keeps of the bot that played it (its report's credit). A bot API bot's source link isn't kept: it is
     its owner's to change (playtest.SOURCES)."""
     return {**{k: entry.get(k) for k in ("name", "author", "link", "version")}, **({"link": None} if entry.get("mode") == "session" else {}),
-            **{k: entry[k] for k in ("awbw", "label", "license") if entry.get(k)}, **({"session": True} if entry.get("mode") == "session" else {})}
+            **{k: entry[k] for k in ("awbw", "label", "license") if entry.get(k)}, **({"session": True} if entry.get("mode") == "session" else {}),
+            **({"module": entry["module"]} if entry.get("module") else {})}
 
 
 class Registry:
@@ -267,6 +276,7 @@ class Registry:
         self.allow_http = os.environ.get("PLAYTEST_BOTS_ALLOW_HTTP") == "1" if allow_http is None else allow_http
         self.doc = {"bots": {}, "usage": {}, "played": {}}
         self.health = {}   # name -> (checked at, up)
+        self.modules_open = lambda: False   # whether bots that run here may play now (modules.Modules.open)
         self.session_state = lambda name: "down"   # a session bot's "up", "down" or "off" (bot_api.BotApi.state)
 
     def load(self):
@@ -341,6 +351,10 @@ class Registry:
                 if state == "off":
                     continue
                 up, note = state == "up", f"By {e['author']}. {SESSION_NOTE}"
+            if e.get("mode") == "module":
+                if not e.get("module"):
+                    continue
+                up, note = self.modules_open(), f"By {e['author']}. {MODULE_NOTE}"
             out.append({**credit_of(e), "link": e.get("link"), "rules": e["rules"], "caps": e["caps"], "games": self.doc["played"].get(e["name"], 0),
                         "up": up, **({"note": note} if note else {}), **({"hidden": True} if e.get("hidden") else {}),
                         "free_games": e.get("free_games", FREE_GAMES), "credit_per_game": e.get("credit_per_game", 1)})
@@ -638,6 +652,11 @@ class Game:
         self.session = None     # session mode: bot_api.BotApi.ask's ctx
 
 
+def modules_at_once():
+    import modules
+    return modules.GAMES_AT_ONCE
+
+
 class HostedRunner:
     """Plays hosted-bot playtest games on this relay (see the module's docstring)."""
 
@@ -652,6 +671,9 @@ class HostedRunner:
         self.api_bots = api_bots.ApiBots(registry.store, registry, log=log)
         self.api = bot_api.BotApi(pt, registry, self.api_bots, bin_path, terrain, units, co_table, log=log)   # session mode
         registry.session_state = self.api.state
+        import modules
+        self.modules = modules.Modules(registry.store, registry, log=log)   # module mode: open-source bots that run here
+        registry.modules_open = self.modules.open
 
     def conn(self, name):
         return self.connected.setdefault(name, Connected())
@@ -669,6 +691,8 @@ class HostedRunner:
             ok = self.api.online(entry["name"])
             self.reg.health[entry["name"]] = (now, ok)
             return ok
+        if entry.get("mode") == "module":
+            return bool(entry.get("module")) and self.modules.open() and sum(g.entry.get("mode") == "module" for g in self.games.values()) < modules_at_once()
         h = self.reg.health.get(entry["name"])
         if h and now - h[0] < HEALTH_TTL:
             return h[1]
@@ -690,7 +714,7 @@ class HostedRunner:
                    and self.reg.used_today(name) < entry["caps"]["per_day"] and self.pt.has_pending(bot=name)):
                 if not await self.up(entry):
                     break
-                token = await self.tokens.get(entry) if entry.get("mode") not in ("connect", "session") else "-"
+                token = await self.tokens.get(entry) if entry.get("mode") not in ("connect", "session", "module") else "-"
                 if not token:
                     self.log(f"playtest bots: {name} has no token (secret {entry['token_secret']})")
                     break
@@ -699,7 +723,7 @@ class HostedRunner:
                     break
                 self.reg.count_game(name)
                 key = secrets.token_urlsafe(18)
-                self.games[key] = Game(entry, token, job)   # counted at once, for the caps above
+                self.games[key] = Game(self.modules.pinned(entry, self.pt.get(job["id"]) or {}), token, job)   # counted at once, for the caps above
                 t = asyncio.ensure_future(self.play(key))
                 self.tasks.add(t)
                 t.add_done_callback(self.tasks.discard)
@@ -712,6 +736,7 @@ class HostedRunner:
             try:
                 await self.tick()
                 await self.pt.drop_offline()
+                await self.modules.tick()
             except Exception as e:
                 self.log(f"playtest bots: tick: {type(e).__name__}: {str(e)[:200]}")
             await asyncio.sleep(every)
@@ -729,6 +754,8 @@ class HostedRunner:
         t0 = time.monotonic()
         if e.get("mode") == "session":
             action, why = await self.api.ask(e, g.session, body)
+        elif e.get("mode") == "module":
+            action, why = await self.modules.ask(e, act_body(body, g.game, e["think_ms"]))
         else:
             ask = self._ask_worker if e.get("mode") == "connect" else self._ask_http
             action, why = await ask(e, g, act_body(body, g.game, e["think_ms"]))
@@ -753,6 +780,8 @@ class HostedRunner:
         an in-house bot against it), by the same hosted/connect path as this runner's own games."""
         if entry.get("mode") == "connect":
             return await self._ask_worker(entry, None, body)
+        if entry.get("mode") == "module":
+            return await self.modules.ask(entry, body)
         if self.http is None:   # not the lease holder's runner loop: a session of its own
             self.http = ClientSession(timeout=ClientTimeout(total=120))
             if getattr(self.tokens, "http", None) is None:
@@ -1083,7 +1112,8 @@ def routes(app, registry, credits, worker_token=None, runner=None, session=lambd
     app.router.add_route("*", "/playtest/admin/credits", credits_admin)
     if runner is not None:
         app.router.add_post("/playtest/hosted/{key}/act", runner.act)
-        import api_bots, bot_api, my_bots
+        import api_bots, bot_api, modules, my_bots
+        modules.routes(app, runner.modules, worker_token)
         bot_api.routes(app, runner.api)
         api_bots.routes(app, runner.api_bots, worker_token)
-        my_bots.routes(app, runner.api_bots, runner.api, session)
+        my_bots.routes(app, runner.api_bots, runner.api, session, runner.modules)

@@ -135,6 +135,10 @@ for pair in TWITCH_CLIENT_ID=market-twitch-client-id TWITCH_CLIENT_SECRET=market
   fi
 done
 [[ -n ${RELAY_ORIGIN:-} ]] && ENVS+=("MARKET_ORIGIN=$RELAY_ORIGIN")
+# Open-source bots that run here (server/modules.py): the sandbox service (libaw-arena runner/deploy.sh), which only this
+# account may call, and the most it may cost in a month. Off unless MODULES=1 and the service exists.
+RUNNER_URL=$(service_url bot-runner)
+[[ ${MODULES:-0} == 1 && -n $RUNNER_URL ]] && ENVS+=("BOT_RUNNER_URL=$RUNNER_URL" "BOT_RUNNER_MONTHLY_USD=${BOT_RUNNER_MONTHLY_USD:-10}")
 # Map playtests' offline games (server/playtest.py): on Cloud Run Jobs (awbw-bot deploy/playtest-job/,
 # every game of a set at once), or PLAYTEST_BACKEND=vm PLAYTEST_LANES=2 for the bot VM's worker (2 at once).
 # PLAYTEST_GAME_MINUTES: how long a set takes there once started, for the form (Cloud Run: the longest game,

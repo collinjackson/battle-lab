@@ -8,6 +8,7 @@ Store playtest/api-bots.json, written only through _write():
                  "log": [{"at", "by", "what"}],
                  "account" (the Twitch id it belongs to; none: the operator added it), "hidden",
                  "source" (where its owner says its code is: source_link(); their claim, not checked),
+                 "module": true (it runs here: server/modules.py; it has no key),
                  "contact" (how to reach its owner; private: only its owner and the operator are ever shown it),
                  "held": "bot" | "account" (Battle Lab turned it off, or blocked its account: its owner can't turn it on),
                  "deleted" (when; the record stays, so that only its account can use the name again)}},
@@ -236,9 +237,10 @@ class ApiBots:
             raise Refusal(429, "Too many changes today. Try again after 00:00 UTC.")
         a["changes"] += 1
 
-    async def change(self, do, name, by, owner=None, caps=None, rules=None, hidden=False, account=None, source=None, contact=None):
+    async def change(self, do, name, by, owner=None, caps=None, rules=None, hidden=False, account=None, source=None, contact=None, module=False):
         """(record, the new key or None). ValueError with what's wrong. account: {"id", "login"} of the signed-in
-        owner asking (server/my_bots.py), who may change only their own; None: the operator, who may change any."""
+        owner asking (server/my_bots.py), who may change only their own; None: the operator, who may change any. module: with
+        "add", a bot that runs on Battle Lab (server/modules.py), which has no key."""
         if do not in DO:
             raise ValueError("do: " + ", ".join(DO))
         uid = str(account["id"]) if account else None
@@ -253,7 +255,7 @@ class ApiBots:
                     raise ValueError("owner: up to 60 printable characters")
                 if not isinstance(hidden, bool):
                     raise ValueError("hidden: true or false")
-                entry = {"name": name, "author": owner, "mode": "session", "hidden": hidden, **({"caps": caps} if caps else {}), **({"rules": rules} if rules else {})}
+                entry = {"name": name, "author": owner, "mode": "module" if module else "session", "hidden": hidden, **({"rules": {"fog": True, "funds": list(self.reg.funds_all)}} if module else {}), **({"caps": caps} if caps else {}), **({"rules": rules} if rules else {})}
                 self.reg.check(entry)       # before anything is written
             others = self._others()
 
@@ -273,6 +275,8 @@ class ApiBots:
                         raise ValueError(why)
                 elif not bot or uid and bot.get("account") != uid or bot.get("deleted"):
                     raise Refusal(404, f"no bot called {name}")
+                if do != "add" and bot.get("module") and do in ("rotate", "revoke"):
+                    raise Refusal(409, f"{name} runs on Battle Lab and has no key.")
                 if uid:
                     if bot and bot.get("held") and (do in ("on", "rotate") or do == "details" and given.get("source") not in (None, bot.get("source"))):
                         raise Refusal(403, f"Battle Lab turned {name} off.")
@@ -281,6 +285,9 @@ class ApiBots:
                     bot = old or {"id": "bot-" + secrets.token_hex(6), "name": name, "created": now, "log": [], **({"account": uid} if uid else {})}
                     bot.update(owner=owner, enabled=True, hidden=hidden)
                     bot.pop("deleted", None)
+                    bot.pop("module", None)
+                    if module:
+                        bot["module"] = True
                     bots[bot["id"]] = bot
                 for b in bots.values() if uid else ():
                     if b.get("account") == uid:
@@ -291,7 +298,9 @@ class ApiBots:
                     if do in ("add", "details") and given.get(k):
                         bot[k] = given[k]
                 key = None
-                if do in ("add", "rotate"):
+                if module or bot.get("module"):
+                    bot["key"] = None
+                elif do in ("add", "rotate"):
                     key = "blab_" + secrets.token_urlsafe(32)
                     bot["key"] = {"sha256": digest(key), "hint": key[-4:], "issued": now}
                 elif do in ("revoke", "delete"):
@@ -319,8 +328,12 @@ class ApiBots:
     def _enter(self, bot, entry=None):
         """The bot's registry entry, brought in line with its record. A deleted bot's stays, turned off, for the
         credit in its old playtests."""
-        was = self.reg.get(bot["name"]) or {"name": bot["name"], "mode": "session"}
-        new = {**was, **(entry or {}), "author": bot["owner"] or was.get("author"), "enabled": not bot.get("deleted"), "link": bot.get("source"),
+        mode = "module" if bot.get("module") else "session"
+        was = self.reg.get(bot["name"])
+        if not was or was["mode"] != mode:      # a name used again for the other kind starts afresh
+            was = {"name": bot["name"], "mode": mode}
+        module = mode == "module"      # a module's link and version are modules.Modules.enter's; it is off when its record is
+        new = {**was, **(entry or {}), "author": bot["owner"] or was.get("author"), "enabled": not bot.get("deleted") and (bot["enabled"] or not module), "link": was.get("link") if module and not entry else bot.get("source"),
                "hidden": bot.get("hidden", was.get("hidden", False))}
         if self.reg.check(new) != was:
             self.reg.upsert(new)

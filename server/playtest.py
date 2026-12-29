@@ -737,6 +737,7 @@ def house_refusal(variant, rules, size=None, players=2, sides=2, ghost=False, na
 # else its label, else its registry name. Kept current by playtest_bots.Registry.load/save, as is
 # OPERATED: the connect-mode bots Battle Lab runs itself (a job's outside entry says "operated").
 OUTSIDE_NAMES = {}
+MODULES_CLOSED = "This month's games for bots that run on Battle Lab are used up. They start again on the 1st (UTC)."
 SOURCES = {}     # a bot API bot -> its owner's source link now, so that one taken back or cleared is gone from old playtests too
 OPERATED = set()
 
@@ -767,6 +768,8 @@ def spec_public(spec, credit=None, job=False):
             out["license"] = credit["license"]
         if credit.get("session"):
             out.update(session=True, link=SOURCES.get(spec["outside"]))
+        if credit.get("module"):
+            out["module"] = credit["module"]
         if credit.get("awbw"):
             out["awbw"] = credit["awbw"]
     return out
@@ -1482,6 +1485,8 @@ class Playtests:
             if self.waiting() >= QUEUE_CAP:
                 return None, (503, f"The queue is full ({QUEUE_CAP}). Try again later.")
             why = None if op or not session else self.session_refusal(outs, games)
+            if not why and any((self.bots.get(o) or {}).get("mode") == "module" for o in outs) and not (self.runner and self.runner.modules.open()):
+                why = 503, MODULES_CLOSED
             if why:
                 return None, why
         m = None
@@ -1832,6 +1837,10 @@ class Playtests:
         api = self.runner.api if self.runner else None
         async with self.lock:
             for rec in list(self.recs.values()):
+                waiting = [s for s in rec["slots"] if s["state"] == "pending"]
+                if waiting and self.runner and not self.runner.modules.open() and any((self.bots.get(o) or {}).get("mode") == "module" for o in outside_of(rec)):
+                    await self._drop(rec, waiting, MODULES_CLOSED)
+                    continue
                 away = [o for o in self.session_bots(rec) if not self.bots.get(o)["enabled"] or min(api.silent(o), self.clock() - rec["created"]) >= SESSION_WAIT_S] if api else []
                 waiting = [s for s in rec["slots"] if s["state"] == "pending"]
                 if away and waiting:
@@ -1853,7 +1862,7 @@ class Playtests:
         """Whether the account a bot belongs to has room for another game: its bots together play as many at once
         as this one may alone."""
         e = self.bots.get(name) if self.bots else None
-        if not e or e.get("mode") != "session" or not self.runner:
+        if not e or e.get("mode") not in ("session", "module") or not self.runner:
             return True
         mates = self.runner.api_bots.housemates(name)
         return sum(1 for r in self.recs.values() if mates & outside_of(r) for s in r["slots"] if s["state"] == "claimed") < e["caps"]["at_once"]
@@ -1871,6 +1880,8 @@ class Playtests:
             return False
         if e.get("mode") == "session":
             return bool(self.runner and self.runner.api.online(name)) and self.account_free(name)
+        if e.get("mode") == "module":
+            return bool(e.get("module") and self.runner and self.runner.modules.open()) and self.account_free(name)
         h = self.bots.health.get(name)
         return not (h and not h[1] and self.clock() - h[0] < 120)
 
@@ -1884,7 +1895,7 @@ class Playtests:
         s = rec["slots"][n] if rec and 0 <= n < len(rec["slots"]) else None
         if not s or s["state"] != "claimed" or not outside_of(rec) or not self.runner:
             return None, "no such game"
-        import bot_api, playtest_bots
+        import bot_api, modules, playtest_bots
         names = outside_of(rec)
         if len(names) > 1:
             if not self._seat_ok(rec, seat):
@@ -1905,7 +1916,7 @@ class Playtests:
             elif action is None and (why == "asked again" or s["state"] != "claimed"):
                 return None, why    # the game ended or its worker asked anew meanwhile: not the bot's doing
         else:
-            action, why = await self.runner.ask(entry, playtest_bots.act_body(body, game_key(pid, n, s), entry["think_ms"]))
+            action, why = await self.runner.ask(modules.Modules.pinned(entry, rec), playtest_bots.act_body(body, game_key(pid, n, s), entry["think_ms"]))
         s["calls"] = s.get("calls", 0) + 1
         if action is None:
             s["strikes"] = s.get("strikes", 0) + 1

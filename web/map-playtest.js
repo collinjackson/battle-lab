@@ -832,7 +832,7 @@ function seatsCard(r, names, partial) {
 // bots swap sides every game while a CO stays with its side, so the bots and the sides are shown
 // apart, and the games' table says who had which side.
 // The link a bot API bot's owner gave as its source is theirs, not ours to vouch for.
-const relOf = (b) => (b.session ? 'nofollow ugc noopener' : 'noopener');
+const relOf = (b) => (b.session || b.module ? 'nofollow ugc noopener' : 'noopener');
 const AWBW_PROFILE = 'https://awbw.amarriner.com/profile.php?username=';
 function botLink(b) {
   const href = b.awbw ? AWBW_PROFILE + encodeURIComponent(b.awbw) : b.session ? null : b.link;
@@ -843,7 +843,7 @@ function botLink(b) {
 function botCredit(b) {
   const name = b.awbw || b.label || b.name;
   const by = [b.author && `By ${b.author}`, b.license].filter(Boolean).join(' · ');
-  if (b.session || !b.link) return [el('strong', { textContent: name }), ` by ${b.author}`, b.session ? '. Runs on its owner’s computer, unranked.' : '',
+  if (b.session || b.module || !b.link) return [el('strong', { textContent: name }), ` by ${b.author}`, b.session ? '. Runs on its owner’s computer, unranked.' : b.module ? `. Open source (${b.license}), version ${b.version}. Runs on Battle Lab, unranked.` : '',
     ...(b.link ? [' ', el('a', { href: b.link, target: '_blank', rel: relOf(b), textContent: 'Source ↗' })] : [])];
   return [el('strong', { textContent: `${name}: ` }), b.note ? `${b.note} ` : '', by,
     b.link ? el('span', {}, by ? ' · ' : '', el('a', { href: b.link, target: '_blank', rel: 'noopener', textContent: 'Source ↗' })) : ''];
@@ -890,7 +890,7 @@ function render(p) {
     ...(p.rerun_map_changed ? [el('p', { className: 'muted', id: 'map-changed' }, 'Rerun of ', p.rerun_map_changed.id
       ? el('a', { href: `/maps/playtest?id=${encodeURIComponent(p.rerun_map_changed.id)}`, textContent: 'an earlier playtest' }) : 'an earlier playtest', ', on a different version of the map.')] : []),
     playersHead(p),
-    ...[...new Map((p.lineup ?? []).filter((b) => b.author && (b.link || b.awbw || b.session)).map((b) => [b.label, b])).values()]
+    ...[...new Map((p.lineup ?? []).filter((b) => b.author && (b.link || b.awbw || b.session || b.module)).map((b) => [b.label, b])).values()]
       .map((b) => el('p', { className: 'muted bot-credit' }, ...botCredit(b))),
     // Which build of our own bots played, by its date; an update during the set starts the counts again.
     ...(p.report?.built ? [el('p', { className: 'muted bot-credit', textContent: [[...new Map(Object.entries(p.report.built).map(([k, d]) => [p.lineup['AB'.indexOf(k)].label, d]))].map(([l, d]) => `${l}: ${buildDate(d)} build`).join(' · '),

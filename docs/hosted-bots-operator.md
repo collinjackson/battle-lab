@@ -1,0 +1,19 @@
+# Open-source bots that run on Battle Lab (operator)
+
+Their owners submit a release of a public GitHub repository at [/bots](https://battlelab.tv/bots). The relay fetches the
+module once, a sandbox checks it, and it then plays playtests, unranked. The record's format is in
+[`server/modules.py`](../server/modules.py); the sandbox is libaw-arena's
+[`runner/`](https://github.com/collinjackson/libaw-arena/blob/main/docs/hosted-modules.md).
+
+- **Turn it on:** deploy the sandbox (`runner/deploy.sh` in libaw-arena), then the relay with `MODULES=1`. Without
+  `BOT_RUNNER_URL` the page doesn't offer it. A relay deployed without it keeps the records, and those bots don't play.
+- **See submissions:** `tools/hosted-bots-admin.py list`, with the month's cost.
+- **Limits:** 3 versions a day for one account and 20 in all; one check at a time; two games at once; and the bots count
+  toward the account's 3.
+- **Monthly cost:** `BOT_RUNNER_MONTHLY_USD` (10). The relay adds up the seconds it uses, at Cloud Run's list price rounded up. At the cap, new versions
+  wait, new playtests with these bots are refused with the reason, and waiting ones end; games being played finish, so
+  it can go over by a few cents. It starts again on the 1st (UTC).
+- **Stop one bot:** `tools/bot-api-admin.py off NAME`, or `block` its account. **Take a module down** (a complaint, a wrong
+  license): `tools/hosted-bots-admin.py withdraw SHA256`; it isn't played, listed or served any more.
+- **Ranked games:** `tools/hosted-bots-admin.py approve` checks GitHub's build attestation, then prints the entry for
+  libaw-arena's `bots.json`. Commit it between seasons. Nothing edits that file by itself.
