@@ -389,10 +389,14 @@ def test_one_action_in_a_workers_game_has_its_own_limit(tmp_path, monkeypatch):
         assert o["rules"]["turnTimeLimitSeconds"] == 180 and (await w.other.ok("GET", "/games"))["games"] == []
         assert await asked == (None, "no answer in time")
         assert [s["kind"] for s in w.p.strikes_of(rec["id"])] == ["late"]
-        # The worker's word on the result ends it for the bot too.
+        # The worker's word on the result ends it for the bot too, and a request still open is no strike.
+        w.api.worker_action_s = 30
+        asked = asyncio.ensure_future(w.p.outside_act(rec["id"], 0, {"state": start, "player_id": 1, "powers": True, "banned": job["banned"]}, "1"))
+        await w.bot.turn()
         await w.p.fail(rec["id"], 0, "stopped")
         o = await w.bot.ok("GET", p + "/observation")
         assert (o["phase"], o["winnerId"], o["endReason"]) == ("GAME_OVER", None, "ABORTED")
+        assert (await asked)[0] is None and len(w.p.strikes_of(rec["id"])) == 1
     world(test, tmp_path, monkeypatch, worker_action_s=1)
 
 

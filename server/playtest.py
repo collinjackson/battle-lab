@@ -1884,6 +1884,8 @@ class Playtests:
             action, why = await api.ask(entry, ctx, body)
             if why == bot_api.GONE:
                 await self.give_up(pid, n, entry["name"])
+            elif action is None and (why == "asked again" or s["state"] != "claimed"):
+                return None, why    # the game ended or its worker asked anew meanwhile: not the bot's doing
         else:
             action, why = await self.runner.ask(entry, playtest_bots.act_body(body, game_key(pid, n, s), entry["think_ms"]))
         s["calls"] = s.get("calls", 0) + 1
