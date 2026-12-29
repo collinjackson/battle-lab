@@ -5,12 +5,14 @@
     EXHIBITION_TOKEN=... tools/hosted-bots-admin.py approve NAME SHA256 --read-build --owner-checked
     EXHIBITION_TOKEN=... tools/hosted-bots-admin.py withdraw SHA256
     EXHIBITION_TOKEN=... tools/hosted-bots-admin.py retry NAME
+    EXHIBITION_TOKEN=... tools/hosted-bots-admin.py submit NAME --owner WHO --repo URL --tag TAG --file FILE.wasm --license MIT [--hidden]
 
 `approve` first checks, with GitHub's `gh attestation verify`, that the module was built from the commit it names by the
 Arena's build workflow in its owner's repository. That proves which commit and build script made it, not what the
 script does, so read build.sh and the source at that commit too, and say so with --read-build. Anyone can submit somebody
 else's public bot: it shows who submitted it beside who owns the repository, so make sure they're the same person (ask, or
 have them put their Twitch name in the repository), and say so with --owner-checked. It prints the bot's bots.json entry; a person commits it, between seasons. `withdraw` stops a module being played, listed or served.
+`submit` adds a bot of Battle Lab's own, or a new version of it; everyone else uses /bots.
 --relay URL or env RELAY. Needs gh for `approve`.
 """
 import argparse, hashlib, json, os, subprocess, sys, tempfile, urllib.error, urllib.request
@@ -33,11 +35,14 @@ def attested(sub, wasm):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("do", choices=("list", "approve", "withdraw", "retry"))
+    ap.add_argument("do", choices=("list", "approve", "withdraw", "retry", "submit"))
     ap.add_argument("name", nargs="?")
     ap.add_argument("sha256", nargs="?")
     ap.add_argument("--read-build", action="store_true", help="you read build.sh and the source at that commit")
     ap.add_argument("--owner-checked", action="store_true", help="you checked that whoever submitted it owns the repository")
+    for k in ("owner", "repo", "tag", "file", "license"):
+        ap.add_argument("--" + k)
+    ap.add_argument("--hidden", action="store_true")
     ap.add_argument("--by", default=os.environ.get("USER", "operator"))
     ap.add_argument("--relay", default=os.environ.get("RELAY", "http://localhost:8796"))
     a = ap.parse_args()
@@ -57,6 +62,8 @@ def main():
         return print(json.dumps(call(), indent=2))
     if a.do == "retry":
         return print(json.dumps(call({"do": "retry", "name": a.name})))
+    if a.do == "submit":
+        return print(json.dumps(call({"do": "submit", "name": a.name, "owner": a.owner, "hidden": a.hidden, "module": {k: getattr(a, k) for k in ("repo", "tag", "file", "license")}})))
     if a.do == "withdraw":
         return print(json.dumps(call({"do": "withdraw", "sha256": a.sha256 or a.name})))
     sub = next((s for s in call()["subs"] if s["bot"] == a.name and s["sha256"] == a.sha256 and s["status"] == "passed"), None)
@@ -67,7 +74,7 @@ def main():
         wasm = r.read()
     if hashlib.sha256(wasm).hexdigest() != a.sha256:
         sys.exit("the stored module has another sha256")
-    print(f"Submitted by {sub.get('twitch') or '(unknown)'} on Twitch (contact: {sub.get('contact') or 'none given'}); the repository belongs to {sub['repo'].split('/')[3]} on GitHub.")
+    print(f"Submitted by {sub.get('twitch') or ('Battle Lab itself, nobody' if sub['account'] == 'operator' else '(unknown)')} on Twitch (contact: {sub.get('contact') or 'none given'}); the repository belongs to {sub['repo'].split('/')[3]} on GitHub.")
     ok, said = attested(sub, wasm)
     print(said)
     if not ok:

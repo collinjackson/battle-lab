@@ -415,3 +415,23 @@ def test_downloads_have_limits(tmp_path, monkeypatch):
         assert (d["subs"][0]["twitch"], d["subs"][0]["contact"]) == ("ann", "ann#1")
         assert "ann#1" not in json.dumps((await w.call("GET", "/playtest/api/hosted-bots"))[1])
     lab(test, tmp_path)
+
+
+def test_a_bot_of_battle_labs_own(tmp_path):
+    async def test(w):
+        s, d = await w.modadmin(do="submit", name="house-bot", owner="Battle Lab", hidden=True, module=MOD)
+        assert s == 200 and d["sha256"] == SHA, d
+        assert await w.check()
+        e = w.reg.get("house-bot")
+        assert (e["module"], e["author"], e["hidden"], e["arena"]) == (SHA, "Battle Lab", True, False)
+        w.host.wasm = WASM + b"2"
+        assert (await w.modadmin(do="submit", name="house-bot", module={**MOD, "tag": "v2"}))[0] == 200
+        assert await w.check() and w.reg.get("house-bot")["version"] == "v2"
+        # Never over a person's bot, nor a bot with a key.
+        await w.do("71", "add", module=MOD)
+        s, d = await w.modadmin(do="submit", name="my-bot", module=MOD)
+        assert s == 400 and "somebody" in d["error"]
+        await w.admin(do="add", name="keyed", owner="Battle Lab")
+        assert (await w.modadmin(do="submit", name="keyed", module=MOD))[0] == 400
+        assert (await w.modadmin(do="submit", name="x-bot", owner="Battle Lab", module={**MOD, "repo": "http://evil"}))[0] == 400 and not w.reg.get("x-bot")
+    lab(test, tmp_path)

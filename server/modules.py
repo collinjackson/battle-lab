@@ -17,7 +17,8 @@ playtest/modules/SHA256.wasm is the module itself; playtest/modules-usd.json wha
   GET  /playtest/api/hosted-bots/SHA256.wasm   that module, so that a game it played can be rerun
   GET  /playtest/admin/modules                 (bearer EXHIBITION_TOKEN; tools/hosted-bots-admin.py) every submission, and the month's cost
   POST /playtest/admin/modules                 {"do": "approve" (for ranked games), "name", "sha256", "how"} -> its bots.json entry |
-                                               {"do": "withdraw", "sha256"} | {"do": "retry", "name"}
+                                               {"do": "withdraw", "sha256"} | {"do": "retry", "name"} |
+                                               {"do": "submit", "name", "owner", "module": {"repo", "tag", "file", "license"}[, "hidden"]} (a bot of ours, or a version of it)
 """
 import asyncio, hashlib, hmac, ipaddress, json, math, os, re, secrets, time
 from urllib.parse import urlsplit
@@ -41,6 +42,7 @@ API, SITE, FILES = "https://api.github.com", "https://github.com", "release-asse
 REPO = re.compile(r"https://github\.com/([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))/([A-Za-z0-9_.-]{1,100})", re.A)
 TAG = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,79}", re.A)
 FILE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}\.wasm", re.A)
+OPERATOR = "operator"               # who submitted a bot of Battle Lab's own, where others have a Twitch id
 SHA = re.compile(r"[0-9a-f]{64}", re.A)
 # Licenses that let Battle Lab keep and share the module (the public record).
 LICENSES = ("MIT", "Apache-2.0", "MIT OR Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "MPL-2.0", "GPL-2.0", "GPL-3.0", "LGPL-3.0", "AGPL-3.0", "Unlicense", "CC0-1.0")
@@ -307,7 +309,7 @@ class Modules:
 
     # ---------- submitting ----------
     def of(self, bot):
-        return sorted((s for s in self.doc["subs"].values() if s["bot"] == bot["name"] and s["account"] == bot.get("account") and not s.get("retired")), key=lambda s: s["at"])
+        return sorted((s for s in self.doc["subs"].values() if s["bot"] == bot["name"] and s["account"] == (bot.get("account") or OPERATOR) and not s.get("retired")), key=lambda s: s["at"])
 
     def _room(self, doc, now, uid):
         t = doc.get("today") or {}
@@ -324,7 +326,7 @@ class Modules:
         f = fields(given)
         if not self.on:
             raise Problem("Battle Lab isn't running bots right now.")
-        uid = str(bot["account"])
+        uid = str(bot.get("account") or OPERATOR)
         await self.load()
         self._room(json.loads(json.dumps(self.doc)), int(self.clock()), uid)
         day = day_of(self.clock())
@@ -562,13 +564,25 @@ def routes(app, mods, worker_token=None, bots=None):
             do, name, sha, by = b.get("do"), str(b.get("name") or ""), str(b.get("sha256") or ""), str(b.get("by") or "operator")[:40]
             if do == "approve":
                 return answer({"ok": True, "entry": await mods.approve(name, sha, by, str(b.get("how") or "")[:200])})
+            if do == "submit" and bots:
+                given = fields(b.get("module"))
+                await bots.all()
+                bot = bots.named(name)
+                if bot and not bot.get("deleted") and (bot.get("account") or not bot.get("module")):
+                    raise ValueError("that name is somebody's, or a bot with a key")
+                if not bot or bot.get("deleted"):
+                    await bots.change("add", name, by, b.get("owner"), hidden=b.get("hidden") is True, module=True)
+                    await mods.drop(name)
+                    bot = bots.named(name)
+                sub = await mods.submit(bot, given)
+                return answer({"ok": True, "id": sub["id"], "sha256": sub["sha256"], "commit": sub["commit"]})
             if do == "withdraw":
                 return answer({"ok": True, "versions": await mods.withdraw(sha, by)})
             if do == "retry":
                 return answer({"ok": True, "versions": await mods.retry(name)})
         except (ValueError, AttributeError) as e:
             return answer({"error": str(e)[:200]}, 400)
-        return answer({"error": "do: approve, withdraw or retry"}, 400)
+        return answer({"error": "do: approve, submit, withdraw or retry"}, 400)
 
     app.router.add_get("/playtest/api/hosted-bots", record)
     app.router.add_get("/playtest/api/hosted-bots/{sha}.wasm", module)
