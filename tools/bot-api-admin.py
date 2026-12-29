@@ -1,0 +1,46 @@
+#!/usr/bin/env python3
+"""Bots that connect over the bot API (docs/bot-api-operator.md): register one, turn it on or off, change its key.
+
+    EXHIBITION_TOKEN=... tools/bot-api-admin.py list
+    EXHIBITION_TOKEN=... tools/bot-api-admin.py add NAME --owner "WHO MADE IT" [--hidden] [--at-once 1] [--per-day 20]
+    EXHIBITION_TOKEN=... tools/bot-api-admin.py on|off|hide|show|rotate|revoke NAME
+
+Anyone can pick a new bot for a playtest while it is online; a hidden one plays only the operator's.
+`add` and `rotate` print a new key, this once: only its hash is kept. `rotate` ends the old key at once;
+`revoke` leaves the bot without one. --key-file PATH puts a new key in a new file only you can read, instead of on the screen. --by WHO goes in the change log. --relay URL or env RELAY. Standard library only.
+"""
+import argparse, json, os, sys, urllib.error, urllib.request
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("do", choices=("list", "add", "on", "off", "hide", "show", "rotate", "revoke"))
+    ap.add_argument("name", nargs="?")
+    ap.add_argument("--owner")
+    ap.add_argument("--at-once", type=int, default=1)
+    ap.add_argument("--per-day", type=int, default=20)
+    ap.add_argument("--key-file")
+    ap.add_argument("--hidden", action="store_true")
+    ap.add_argument("--by", default=os.environ.get("USER", "operator"))
+    ap.add_argument("--relay", default=os.environ.get("RELAY", "http://localhost:8796"), help="the relay's origin (env RELAY)")
+    a = ap.parse_args()
+    token = os.environ.get("EXHIBITION_TOKEN")
+    if not token:
+        sys.exit("EXHIBITION_TOKEN isn't set in the environment.")
+    if a.do != "list" and not a.name or a.do == "add" and not a.owner:
+        ap.error("a bot's name is needed, and --owner to add one")
+    out = os.open(a.key_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600) if a.key_file and a.do in ("add", "rotate") else None
+    body = None if a.do == "list" else {"do": a.do, "name": a.name, "by": a.by, **({"owner": a.owner, "hidden": a.hidden, "caps": {"at_once": a.at_once, "per_day": a.per_day}} if a.do == "add" else {})}
+    req = urllib.request.Request(a.relay.rstrip("/") + "/playtest/admin/api-bots", data=None if body is None else json.dumps(body).encode(),
+                                 headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            doc = json.load(r)
+        if out is not None:
+            os.write(out, (doc.pop("key") + "\n").encode())
+        print(json.dumps(doc, indent=2))
+    except urllib.error.HTTPError as e:
+        sys.exit(f"HTTP {e.code}: {e.read(500).decode(errors='replace')}")
+
+
+main()

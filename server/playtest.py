@@ -137,6 +137,9 @@ DEFAULT_LAB = []   # funds per property: AWBW's standard 1000, and High Funds
 DAILY = 10
 IP_DAILY = 20
 QUEUE_CAP = 12
+# Bots that connect over the bot API run on their owners' computers: games of theirs the VM's worker plays
+# at once (it has two lanes), sets of theirs waiting in the queue, and how long games wait for one offline.
+SESSION_LANES, SESSION_QUEUE, SESSION_WAIT_S = 1, 6, 3600
 MAX_SIDE = 40
 MAX_AREA = 1000
 MAX_DAYS = 30
@@ -761,6 +764,8 @@ def spec_public(spec, credit=None, job=False):
         out.update({k: credit.get(k) for k in ("author", "link", "version")})
         if credit.get("license"):
             out["license"] = credit["license"]
+        if credit.get("session"):
+            out["session"] = True
         if credit.get("awbw"):
             out["awbw"] = credit["awbw"]
     return out
@@ -1223,6 +1228,12 @@ class Playtests:
                          # (self_run) only once the game is over, since its author could read the rolls ahead.
                          **({"seeds": dict(zip(("luck", "bot"), slot_seeds(s)))} if not background(rec) and (early or s["state"] in ("done", "fault")) else {})}
                         for s in rec["slots"]]
+        if rec["status"] in ("queued", "running") and self.runner:
+            why = list(dict.fromkeys(s["why"] for s in rec["slots"] if s.get("why")))
+            if any(s["state"] == "pending" for s in rec["slots"]):
+                why += [f"{o} is offline. Games wait up to an hour for it to come back." for o in self.session_bots(rec) if not self.runner.api.online(o)]
+            if why:
+                out["notice"] = " ".join(why)
         if rec["status"] == "queued":
             ahead = [r for r in self.recs.values() if r["status"] in ("queued", "running") and r["created"] < rec["created"]
                      and (background(rec) or not background(r))]   # the relay's own sets never stand ahead of a user's
@@ -1380,7 +1391,7 @@ class Playtests:
             pick = [body.get("bot") or DEFAULT_BOT] * 2
         if not (isinstance(pick, list) and len(pick) == 2 and all(isinstance(x, str) and x for x in pick)):
             return None, (400, "Pick a bot for each seat.")
-        import playtest_bots
+        import bot_api, playtest_bots
         op = user["id"] == "operator"   # the operator's test playtests (worker token): any variant, no daily limits
         lineup = []
         for x in pick:
@@ -1435,7 +1446,10 @@ class Playtests:
         fog = body.get("fog", False)
         if not isinstance(fog, bool):
             return None, (400, "Fog is on or off.")
-        banned = unit_list(body.get("banned", DEFAULT_BANS))
+        session = any((self.bots.get(o) or {}).get("mode") == "session" for o in outs)
+        banned = unit_list(body.get("banned", list(bot_api.BANS) if session else DEFAULT_BANS))
+        if session and banned is not None and not op:
+            banned = unit_list([*banned, *bot_api.BANS])
         if banned is None:
             return None, (400, "Unknown unit in the bans.")
         if len(banned) == len(UNITS):
@@ -1463,6 +1477,9 @@ class Playtests:
                 return None, (429, "Too many playtests from this address today. Come back tomorrow (UTC).")
             if self.waiting() >= QUEUE_CAP:
                 return None, (503, f"The queue is full ({QUEUE_CAP}). Try again later.")
+            why = None if op or not session else self.session_refusal(outs, games)
+            if why:
+                return None, why
         m = None
         if src and version == "original":   # the same map, whatever its author has done to it since
             m, mv = await asyncio.get_running_loop().run_in_executor(None, self.original_map, src)
@@ -1758,6 +1775,9 @@ class Playtests:
             return hs == {"search"} and not outs
         if not all(self._outside_free(o) for o in outs):
             return False
+        if worker == "offline" and self.session_bots(rec) and sum(
+                1 for r in self.recs.values() if self.session_bots(r) for s in r["slots"] if s["state"] == "claimed" and s.get("by") == "offline") >= SESSION_LANES:
+            return False
         if worker == "offline" and self.backend == "cloudrun" and not rec.get("teams") and not outs and hs <= set(CLOUD_BOTS):
             return False   # this relay runs those on Cloud Run (CloudRunner); the VM plays the rest
         return True
@@ -1773,6 +1793,53 @@ class Playtests:
         return (running + 1 <= e["caps"]["at_once"] - r.get("at_once", 1)
                 and self.bots.used_today(name) + 1 <= e["caps"]["per_day"] - r.get("per_day", 10))
 
+    def session_bots(self, rec):
+        """The bots of this playtest that connect over the bot API."""
+        return sorted(o for o in outside_of(rec) if self.bots and (self.bots.get(o) or {}).get("mode") == "session")
+
+    def session_refusal(self, outs, games):
+        """Why a set with these outside bots can't be asked for now, as (status, sentence), or None."""
+        for o in outs:
+            e = self.bots.get(o)
+            if e.get("mode") != "session":
+                continue
+            if not (self.runner and self.runner.api.online(o)):
+                return 503, f"{o} is offline right now. It runs on its owner's computer."
+            waiting = sum(1 for r in self.recs.values() if o in outside_of(r) for s in r["slots"] if s["state"] == "pending")
+            left = e["caps"]["per_day"] - self.bots.used_today(o) - waiting
+            if games > left:
+                return 429, f"{o} plays {e['caps']['per_day']} games a day and has {max(0, left)} left today (UTC)."
+        if sum(1 for r in self.recs.values() if r["status"] == "queued" and self.session_bots(r)) >= SESSION_QUEUE:
+            return 503, "Too many playtests are waiting for bots that run on their owners' computers. Try again later."
+        return None
+
+    async def give_up(self, pid, n, name):
+        """A game whose bot is gone: it ends here and isn't played again."""
+        async with self.lock:
+            rec = self.recs.get(pid)
+            s = rec["slots"][n] if rec and 0 <= n < len(rec["slots"]) else None
+            if s and s["state"] == "claimed":
+                await self._drop(rec, [s], f"{name} went offline during a game.")
+
+    async def drop_offline(self):
+        """Ends the waiting games of bots that have been offline for SESSION_WAIT_S."""
+        api = self.runner.api if self.runner else None
+        async with self.lock:
+            for rec in list(self.recs.values()):
+                away = [o for o in self.session_bots(rec) if min(api.silent(o), self.clock() - rec["created"]) >= SESSION_WAIT_S] if api else []
+                waiting = [s for s in rec["slots"] if s["state"] == "pending"]
+                if away and waiting:
+                    await self._drop(rec, waiting, f"{away[0]} stayed offline.")
+
+    async def _drop(self, rec, slots, why):
+        for s in slots:
+            s.update(state="failed", by=None, at=None, last_error=why, why=why)
+        over = self._finish_if_done(rec)
+        await asyncio.get_running_loop().run_in_executor(None, self._save, rec)
+        if over:
+            self.recs.pop(rec["id"], None)
+        self.log(f"playtest {rec['id']}: games {[s['n'] for s in slots]} dropped: {why}")
+
     def _outside_free(self, name):
         """Whether an outside bot may start another game now: enabled, under its daily and at-once
         caps, and not known to be down."""
@@ -1784,6 +1851,8 @@ class Playtests:
         running = sum(1 for r in self.recs.values() if name in outside_of(r) for s in r["slots"] if s["state"] == "claimed")
         if running >= e["caps"]["at_once"]:
             return False
+        if e.get("mode") == "session":
+            return bool(self.runner and self.runner.api.online(name))
         h = self.bots.health.get(name)
         return not (h and not h[1] and self.clock() - h[0] < 120)
 
@@ -1797,7 +1866,7 @@ class Playtests:
         s = rec["slots"][n] if rec and 0 <= n < len(rec["slots"]) else None
         if not s or s["state"] != "claimed" or not outside_of(rec) or not self.runner:
             return None, "no such game"
-        import playtest_bots
+        import bot_api, playtest_bots
         names = outside_of(rec)
         if len(names) > 1:
             if not self._seat_ok(rec, seat):
@@ -1808,7 +1877,15 @@ class Playtests:
             return None, "no such bot"
         if rec.get("arena") and not playtest_bots.arena_ok(entry):
             return None, "not allowed in the Arena"
-        action, why = await self.runner.ask(entry, playtest_bots.act_body(body, game_key(pid, n, s), entry["think_ms"]))
+        if entry.get("mode") == "session":
+            r, api = rules_of(rec), self.runner.api
+            ctx = {"pid": pid, "n": n, "at": s["at"], "funds": r["funds"], "max_days": rec.get("max_days") or MAX_DAYS,
+                   "lab_units": r.get("lab_units") or [], "deletes": False, "turn_s": api.turn_s, "action_s": api.worker_action_s}
+            action, why = await api.ask(entry, ctx, body)
+            if why == bot_api.GONE:
+                await self.give_up(pid, n, entry["name"])
+        else:
+            action, why = await self.runner.ask(entry, playtest_bots.act_body(body, game_key(pid, n, s), entry["think_ms"]))
         s["calls"] = s.get("calls", 0) + 1
         if action is None:
             s["strikes"] = s.get("strikes", 0) + 1
@@ -1894,8 +1971,9 @@ class Playtests:
             rec.update(status="done" if ok else "failed", finished=int(self.clock()), report=report(rec, self.tnames))
             self._refund(rec)
             total, lost = len(rec["slots"]), len(rec["slots"]) - len(ok) - len(bad)
+            gone = list(dict.fromkeys(s["why"] for s in rec["slots"] if s.get("why")))
             why = ([f"{len(bad)} of {total} games stopped because a bot failed, and {'counts' if len(bad) == 1 else 'count'} for neither side."] if bad else []) + (
-                [f"{lost} of {total} games couldn't be played."] if lost else [])
+                [f"{lost} of {total} games couldn't be played."] if lost else []) + gone
             if why:
                 rec["error"] = " ".join(why)
             if rec["feature"]["state"] == "live":

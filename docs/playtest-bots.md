@@ -3,6 +3,9 @@
 The proposal is [battle-lab#4](https://github.com/collinjackson/battle-lab/issues/4). The code is
 `server/playtest_bots.py`; the queue and the report are in `server/playtest.py`.
 
+A registered bot is called at its endpoint, polls through a worker, or plays over the bot API (`"mode": "session"`,
+for authors [bot-api.md](bot-api.md), for operators [bot-api-operator.md](bot-api-operator.md)).
+
 ## Bots per seat (the lineup)
 
 A playtest names two bots, **A** and **B**. Bot A plays player 1 (the first mover) in even-numbered

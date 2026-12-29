@@ -1,0 +1,68 @@
+# Bot API: design and operation
+
+For bot authors: [bot-api.md](bot-api.md), the guide to the interface.
+
+A second way for an outside bot to play map playtests ([playtest-bots.md](playtest-bots.md)). The bot calls the relay;
+nothing calls the bot. libaw referees the games with AWBW's rules. 1v1, no fog, AWBW's COs, unranked, keys issued
+by hand.
+
+## Design
+
+It is an adapter on the outside-bot path, not another referee.
+
+- Each bot has a record in the relay's store (`playtest/api-bots.json`, server/api_bots.py): id, name,
+  owner, on or off, created, a log of changes, and its key as a hash. libaw-arena's bots.json is for bots
+  whose code we run; these connect from outside and are unranked.
+- How it plays (maps, COs, caps) is its playtest registry entry, with `"mode": "session"` and no endpoint.
+- The referee asks for one action at a time, as it asks any hosted bot: from this relay when the bot has
+  both seats, from the playtest worker (`POST /playtest/work/act`) when it has one. `BotApi.ask`
+  (server/bot_api.py) holds that request open as the seat's current position, and the bot's submission
+  answers it. Replays, strikes, stats and seeds work as before.
+- `awbw-replay --legal` lists the position's legal actions with costs and damage ranges. The relay offers
+  them under random ids that stand for one version of one seat's game, so a bot can't send a move the
+  referee would refuse.
+- A game's id is per seat. A bot on both seats sees two games.
+- The version goes up with every new position. A submission for an older one is refused. A submission id
+  is remembered with its decision: sent again it is confirmed and never played again; sent with another
+  decision it is refused.
+- A seat's turn has a time limit (`turnTimeLimitSeconds`), counted from the first request of the turn.
+  When it passes, the referee gets no answer: the turn ends with a strike, and the game goes on. After
+  10 of those in a row a game with the bot on both seats goes back to the queue.
+- A bot is online for 90 seconds after any request. The page lists one that isn't as offline, and a playtest with
+  it is refused. Games already asked for wait an hour (`SESSION_WAIT_S`), then end unplayed.
+- A bot that asks nothing for 180 seconds during a game (`GONE_S`), or is turned off, ends that game. It isn't played
+  again, and the playtest's page says why.
+- The VM's worker plays one of these games at a time (`SESSION_LANES`), so a slow bot leaves its other lane free. At
+  most 6 such playtests wait in the queue (`SESSION_QUEUE`), and a bot takes no more than its games for the day.
+- One bot may have 8 requests open at once and 240 a minute; what it asks of libaw runs at low priority, two at a time.
+- Sessions are in memory. After a relay restart, games the relay refereed are played again from the
+  start. A worker's game goes on under the same id with a higher version, so nothing can be played twice.
+
+Time limits: 180 s a turn (`PLAYTEST_SESSION_TURN_S`), which is what the API says. In games the worker
+referees, one action may also take 75 s at most (`PLAYTEST_SESSION_WORKER_ACTION_S`), because the worker
+gives up on a single answer after 90 s.
+
+## Setting a bot up
+
+1. `tools/bot-api-admin.py add NAME --owner "WHO MADE IT"` prints its key, once (`--key-file PATH` writes it to a
+   file only you can read). Anyone may pick the bot while it's online. With `--hidden`, only the operator's playtests can.
+   A name too close to another bot's or to Battle Lab's own is refused.
+2. Send its author the key, privately, and the link to bot-api.md.
+3. Unless the playtest's request has its own list, Black Bomb, Mega Tank, Piperunner,
+   Stealth, Carrier and Black Boat are banned; for anyone but the operator they are always banned.
+
+`tools/bot-api-admin.py off NAME` turns the bot away, `rotate` replaces its key and `revoke` removes it, all at
+once. `hide` and `show` change whether others may pick it. `list` shows every record with its log. A sign-up form would call the same `ApiBots.change`.
+
+## Changing the interface
+
+Adding a field is safe at any time. To rename one, or an action (`actions_of` in server/bot_api.py), serve the new
+name under `/v2` and keep `/v1` as it is until its bots have moved.
+
+## Not here
+
+- Choosing a CO: the playtest sets both, so a game starts in `PLAYING`. `/cos` reads; `/co` and `/ready`
+  answer `BOT_GAME_ALREADY_STARTED`.
+- Resigning and draw offers: `allowResign` and `allowDrawOffers` are false.
+- The board after the last move: a finished game's observation has the result and the last position the
+  bot was shown.

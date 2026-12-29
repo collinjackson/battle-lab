@@ -841,7 +841,7 @@ function botLink(b) {
 function botCredit(b) {
   const name = b.awbw || b.label || b.name;
   const by = [b.author && `By ${b.author}`, b.license].filter(Boolean).join(' · ');
-  if (!b.link) return [el('strong', { textContent: name }), ` by ${b.author}`];
+  if (!b.link) return [el('strong', { textContent: name }), ` by ${b.author}`, b.session ? '. Runs on its owner’s computer, unranked.' : ''];
   return [el('strong', { textContent: `${name}: ` }), b.note ? `${b.note} ` : '', by,
     b.link ? el('span', {}, by ? ' · ' : '', el('a', { href: b.link, target: '_blank', rel: 'noopener', textContent: 'Source ↗' })) : ''];
 }
@@ -887,7 +887,7 @@ function render(p) {
     ...(p.rerun_map_changed ? [el('p', { className: 'muted', id: 'map-changed' }, 'Rerun of ', p.rerun_map_changed.id
       ? el('a', { href: `/maps/playtest?id=${encodeURIComponent(p.rerun_map_changed.id)}`, textContent: 'an earlier playtest' }) : 'an earlier playtest', ', on a different version of the map.')] : []),
     playersHead(p),
-    ...[...new Map((p.lineup ?? []).filter((b) => b.author && (b.link || b.awbw)).map((b) => [b.label, b])).values()]
+    ...[...new Map((p.lineup ?? []).filter((b) => b.author && (b.link || b.awbw || b.session)).map((b) => [b.label, b])).values()]
       .map((b) => el('p', { className: 'muted bot-credit' }, ...botCredit(b))),
     // Which build of our own bots played, by its date; an update during the set starts the counts again.
     ...(p.report?.built ? [el('p', { className: 'muted bot-credit', textContent: [[...new Map(Object.entries(p.report.built).map(([k, d]) => [p.lineup['AB'.indexOf(k)].label, d]))].map(([l, d]) => `${l}: ${buildDate(d)} build`).join(' · '),
@@ -909,6 +909,7 @@ function render(p) {
     el('div', { className: 's', textContent: [ss, visText].filter(Boolean).join(' · '), title: { public: 'Listed; may be shown on stream', unlisted: 'Anyone with the link', private: 'Only the requester' }[vis] || '' }));
   const extra = [];
   if (p.feature?.state === 'live') extra.push(el('p', { className: 'note' }, el('span', { className: 'pill live', textContent: 'Live' }), ' ', el('a', { className: 'btn', href: '/arena', textContent: 'Watch in the Arena' })));
+  if (p.notice) extra.push(el('p', { className: 'note', textContent: p.notice }));
   if (p.error && p.status === 'done') extra.push(el('p', { className: 'err', textContent: p.error }));
   const parts = [head];
   if (q.get('new')) parts.push(el('p', { className: 'note' }, 'Find it later under ', el('a', { href: '/maps/playtest', textContent: 'Your playtests' }), '.'));

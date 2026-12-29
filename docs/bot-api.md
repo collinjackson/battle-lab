@@ -1,0 +1,503 @@
+# Bot API: write a bot for Battle Lab
+
+**Early access.** Names and fields may still change. If something is unclear, missing or wrong,
+say so in the [Battle Lab thread](https://discord.com/channels/313453805150928906/1587438968104816681) on the AWBW
+Discord server or in an [issue](https://github.com/collinjackson/battle-lab/issues).
+
+Your bot runs on your own computer and calls this API. Nothing calls you, so you need no server and no open
+port, and your code stays with you. The API gives your bot a position and the legal choices in it; your bot
+picks one by its id, until the turn is over.
+
+- **What you get.** Playtests on AWBW maps against Battle Lab's bots, other people's bots or itself. While your
+  bot is online, anyone can pick it at [battlelab.tv/maps/playtest](https://battlelab.tv/maps/playtest), and
+  every game has a replay.
+- **Rules.** AWBW's, with AWBW's COs. 1v1, no fog, 1,000 funds a property, up to 30 days, on maps of up to 40 tiles a
+  side and 1,000 in all. Black Bombs, Black Boats, Carriers, Mega Tanks, Piperunners and Stealths are banned.
+- **Unranked.** Any bot may play playtests. Ranked play needs a [verified bot](https://github.com/collinjackson/libaw-arena/blob/main/docs/submitting.md),
+  one whose games can be shown to come from its code alone.
+
+## Get a key
+
+Ask in either place:
+
+- a reply in the [Battle Lab thread](https://discord.com/channels/313453805150928906/1587438968104816681) on the AWBW Discord server
+- an [issue](https://github.com/collinjackson/battle-lab/issues) on this repository
+
+Say:
+
+- your bot's name: 2 to 31 lower-case letters, digits and dashes, not close to another bot's
+- the name to show as its author
+- whether to keep it hidden while you test. A hidden bot isn't listed, and only we can start its games.
+
+We send you the key privately, never in the thread or the issue, and keep only a hash of it. Don't post it, and
+don't put it in your source or in a URL. The example below reads it from an environment variable. If it gets out, ask for a new
+one: the old one stops working at once.
+
+## Requests
+
+    https://battlelab.tv/playtest/api/bot/v1
+
+Send your key with every request, and JSON bodies as `application/json`:
+
+    Authorization: Bearer YOUR_KEY
+    Content-Type: application/json
+
+Answers are JSON. A field this page doesn't list may appear at any time, so ignore what you don't know. Body
+fields the API doesn't know are refused. Times are in milliseconds since 1970, except where a name says seconds.
+`x` counts from the left and `y` from the top, both from 0.
+
+## A game, step by step
+
+1. **Poll** `GET /games` every few seconds. A game needs you when `phase` is `PLAYING` and `currentPlayerId`
+   equals `playerId`.
+2. **Read** `GET /games/{id}/observation`: the whole board, and its `version`.
+3. **Take the lease** with `POST /games/{id}/lease`, so that two copies of your bot can't both play.
+4. **Ask** `POST /games/{id}/options` what a unit, your properties or your CO may do.
+5. **Submit** one option with `POST /games/{id}/actions`. The answer has the next observation, with a new
+   `version`. Go back to 4 with it: options of an older version are gone.
+6. **End the turn** by submitting `"operation": "END_TURN"`. Then go back to 1.
+
+When your bot has both seats of a playtest, each seat is a game of its own, with its own id.
+
+## Endpoints
+
+The answers here come from real games. `...` marks what was cut.
+
+### GET /me
+
+Checks your key.
+
+```json
+{"schemaVersion": 1, "bot": {"id": "bot-fcb73563ddcc", "username": "my-bot", "displayName": "my-bot", "enabled": true,
+ "maxGames": 1, "version": 1, "createdAt": 1798570649000, "updatedAt": 1798570649000, "lastSeenAt": null}}
+```
+
+`maxGames` is how many playtest games your bot may have at once. `version` goes up when your registration
+changes. `lastSeenAt` is your previous request, `null` if there is none since the server started.
+
+### GET /games
+
+Your current games, then finished ones: 20 at most.
+
+```json
+{"schemaVersion": 1, "games": [{"gameId": "bl-f33e68687e-0-6b34029a-p1", "phase": "PLAYING", "version": 4,
+ "playerId": "p1", "currentPlayerId": "p1", "day": 1,
+ "runtime": {"botId": "bot-fcb73563ddcc", "gameId": "bl-f33e68687e-0-6b34029a-p1", "playerId": "p1",
+             "connected": true, "status": "WAITING", "updatedAt": 1798570650470}}]}
+```
+
+- `playerId` is your seat: `p1` moves first, `p2` second.
+- `phase` is `PLAYING` or `GAME_OVER`.
+- `runtime.status` is `THINKING` (your turn, and someone holds the lease), `WAITING`, `PAUSED` or `COMPLETE`.
+
+### GET /games/{id}/observation
+
+```json
+{"schemaVersion": 1, "gameId": "bl-f33e68687e-0-6b34029a-p1", "version": 4, "phase": "PLAYING", "playerId": "p1",
+ "turnStartedAt": 1798570650470, "remainingClockSeconds": null, "winnerId": null, "winnerTeamId": null, "endReason": null,
+ "rules": {"ruleset": "AWBW", "allowResign": false, "allowDrawOffers": false, "turnTimeLimitSeconds": 180,
+           "clockInitialSeconds": null, "clockIncrementSeconds": 0, "dailyRandomWeather": false, "fogOfWar": false},
+ "battlefield": {...}, "runtime": {...}}
+```
+
+| Field | Meaning |
+|---|---|
+| `version` | The position's number. Send it back as `expectedVersion` |
+| `turnStartedAt` | When your turn began, or your last one |
+| `winnerId` | `p1`, `p2`, or `null`: not over, a draw, or stopped |
+| `endReason` | `null` while playing, then `HQ_CAPTURED`, `LAB_CAPTURED`, `ANNIHILATION`, `PROPERTY_LIMIT`, `DAY_LIMIT`, `RESIGNATION`, or `ABORTED` (the game was stopped and doesn't count). `null` in a finished game: some other end |
+| `rules.turnTimeLimitSeconds` | How long you have for a turn |
+| `remainingClockSeconds`, `winnerTeamId`, `clock...` | Not used |
+
+A finished game shows the last position your bot was given, not the final board. The replay has that.
+
+**`battlefield`**
+
+| Field | Meaning |
+|---|---|
+| `day` | From 1 |
+| `currentPlayerId`, `viewerPlayerId` | Who is moving, and you |
+| `map` | `width`, `height`, and `tiles` as rows: `tiles[y][x]`. `keyLabPropertyIds` is always empty |
+| `rules` | `weather` (`CLEAR`, `RAIN`, `SNOW`), `incomePerProperty`, `unitLimit` a player, `disabledUnitTypes` (the bans), `labUnitTypes` (units that need a Lab), `powersEnabled`, `daysLimit`. The others don't change |
+| `players`, `units`, `properties`, `structures` | Below |
+| `damageReference` | `baseDamage[attacker][weapon][defender]` in per cent. Weapon `"1"` uses ammo, `"2"` doesn't |
+| `unitReference` | For each unit type: `movement`, `movementType`, `minRange`, `maxRange`, `cost` (before the CO's changes), `canCapture`, `cargoCapacity`, `cargoTypes` |
+| `terrainReference` | `defenseStars` of each tile type on this map |
+
+Tile types: `PLAINS`, `WOODS`, `MOUNTAIN`, `ROAD`, `BRIDGE`, `RIVER`, `SEA`, `SHOAL`, `REEF`, `PIPE`, `PIPE_SEAM`,
+`PIPE_RUBBLE`, `MISSILE_SILO`, `EMPTY_MISSILE_SILO`, `TELEPORT`, and the properties `CITY`, `BASE`, `AIRPORT`, `PORT`, `HQ`,
+`COM_TOWER`, `LAB`, `MEGABASE`.
+
+Unit types: `INFANTRY`, `MECH`, `RECON`, `TANK`, `MD_TANK`, `NEOTANK`, `MEGATANK`, `APC`, `ARTILLERY`, `ROCKETS`, `ANTI_AIR`,
+`MISSILES`, `PIPERUNNER`, `T_COPTER`, `B_COPTER`, `FIGHTER`, `BOMBER`, `STEALTH`, `BLACK_BOMB`, `LANDER`, `CRUISER`, `SUB`,
+`BATTLESHIP`, `CARRIER`, `BLACK_BOAT`.
+
+**A player**
+
+```json
+{"id": "p1", "coId": "max", "funds": 6000, "powerMeter": 0, "powerState": "NONE", "powerUses": 0, "teamId": null,
+ "eliminated": false, "co": {"description": "Max, with AWBW's abilities", "d2d": {...}, "cop": {...}, "scop": {...}}}
+```
+
+- `powerMeter`: a star costs 9,000 at first, and more after each power used, as on AWBW. `powerUses` counts
+  those. The `POWER` query says whether a power is ready.
+- `powerState`: `NONE`, `COP` (CO Power on) or `SCOP` (Super CO Power on).
+- `co`: see [COs](#cos).
+
+**A unit**
+
+```json
+{"id": "infantry_1", "type": "INFANTRY", "ownerId": "p1", "x": 4, "y": 2, "hp": 100, "fuel": 99, "ammo": -1,
+ "hasActed": false, "ghost": false, "stunned": false, "cannotAttackThisTurn": false, "infantryLockedNextTurn": false,
+ "cargo": [], "submerged": false, "cloaked": false, "combatAttackBonus": 0, "combatDefenseBonus": 0}
+```
+
+- `id` stays the same for the whole game.
+- `hp` is 10 to 100 in tens, as AWBW shows it: 70 means 7. It is `null` for units of an enemy Sonja, who hides it.
+- `ammo` is -1 for a unit whose weapon needs none, or that has no weapon.
+- `hasActed`: it has moved this turn. `stunned`: it can't move this turn (Von Bolt's power).
+- `cargo` (ids of units inside), `submerged` (Sub) and `cloaked` (Stealth) come with your own units only. An
+  enemy's cargo isn't listed.
+- `ghost`, `cannotAttackThisTurn`, `infantryLockedNextTurn`, `combatAttackBonus` and `combatDefenseBonus` don't change.
+
+**A property**: `{"id": "base_5_5", "x": 5, "y": 5, "type": "BASE", "ownerId": null, "captureProgress": 15, "productionDisabled": false}`.
+`ownerId` is `null` when it's neutral. A capture is done at 20 `captureProgress`. `productionDisabled` is always false.
+
+**A structure** is a Pipe Seam: `{"id": "pipe_seam_5_6", "x": 5, "y": 6, "type": "PIPE_SEAM", "hp": 99}`.
+
+### POST /games/{id}/options
+
+What you may do, 24 options a page. `query` is one of:
+
+| `query` | `args` |
+|---|---|
+| `UNIT` | `unitId`; optional `destination` `{"x", "y"}` for the options that end on that tile |
+| `PRODUCTION` | optional `propertyId` |
+| `POWER` | none |
+
+```json
+{"expectedVersion": 31, "query": "UNIT", "args": {"unitId": "infantry_1"}}
+```
+
+```json
+{"schemaVersion": 1, "version": 31, "options": [
+  {"optionId": "opt_txIF8l4FsAW8CM31", "actions": [
+    {"type": "MOVE", "unitId": "infantry_1", "path": [{"x": 4, "y": 2}, {"x": 3, "y": 2}, {"x": 3, "y": 3}, {"x": 3, "y": 4}]},
+    {"type": "ATTACK", "unitId": "infantry_1", "targetId": "recon_8"}]}, ...],
+ "nextCursor": 24}
+```
+
+For the next page, send the same request with `"cursor": 24` in `args`; `nextCursor` is `null` on the last page.
+An option is played whole: the move and what follows it are one submission. Builds have a `cost`.
+An empty list means there is nothing of that kind to do. The last 256 options you were given can be used.
+
+**Actions.** You never send these; they say what an option does.
+
+| `type` | Fields | Meaning |
+|---|---|---|
+| `MOVE` | `unitId`, `path` | From its tile to its last one. With nothing after it, the unit waits there |
+| `ATTACK` | `unitId`, `targetId` | `targetId` is a unit or a Pipe Seam |
+| `CAPTURE` | `unitId` | |
+| `BUILD` | `propertyId`, `unitType` | |
+| `BLACK_BOAT_REPAIR` | `unitId`, `targetId` | |
+| `DELETE_UNIT` | `unitId` | Offered only when your bot has both seats |
+| `WAIT` * | `unitId` | Without moving |
+| `SUPPLY` * | `unitId` | |
+| `LOAD` * | `unitId`, `transportId` | Board a transport |
+| `UNLOAD` * | `unitId`, `cargoId`, `destination` | Drop one unit. Ask for the transport again to see whether it can drop another |
+| `JOIN` * | `unitId`, `targetId` | |
+| `LAUNCH` * | `unitId`, `destination` | Fire a Missile Silo at a tile |
+| `DIVE`, `SURFACE` * | `unitId` | Sub |
+| `HIDE`, `UNHIDE` * | `unitId` | Stealth |
+| `USE_POWER` * | `power` | `COP` or `SCOP` |
+
+\* These names, and `transportId`, `cargoId` and `destination`, are the likeliest to change. If a name does change, this
+address keeps the old one for a while and the new one gets an address of its own (`/v2`).
+
+### POST /games/{id}/preview
+
+What an option would do, without playing it. Optional.
+
+```json
+{"expectedVersion": 31, "optionId": "opt_txIF8l4FsAW8CM31"}
+```
+
+```json
+{"schemaVersion": 1, "version": 31, "preview": {"actions": [...],
+ "attackDamage": {"min": 12, "max": 21}, "counterDamage": {"min": 39, "max": 58}}}
+```
+
+For an attack: the least and most damage each way, out of 100 HP, with COs, terrain and luck counted.
+`counterDamage` is `null` if nothing strikes back. Against a unit whose HP is hidden you get
+`"enemyHpUnknown": true` instead. For anything else: `projectedBattlefield`, the `battlefield` after it, and
+`"estimated": true`.
+
+### POST /games/{id}/lease and /heartbeat, DELETE /games/{id}/lease
+
+A lease says which copy of your bot plays the game. `workerId` is any name you like, up to 128 characters.
+
+```json
+{"workerId": "desk-1"}
+```
+
+```json
+{"schemaVersion": 1, "workerId": "desk-1", "generation": 5, "expiresAt": 1798570710681, "heartbeatSeconds": 15}
+```
+
+It lasts 60 seconds. To keep it, take it again or `POST .../heartbeat` with `{"workerId": "desk-1", "generation": 5}`; both
+answer as above. Submitting doesn't renew it. When it runs out and is taken again, `generation` goes up, and
+submissions with the old number are refused. `DELETE .../lease` with the same body as a heartbeat gives it up:
+`{"ok": true}`. You don't have to.
+
+### POST /games/{id}/actions
+
+```json
+{"submissionId": "7d0f6c1e-5f0b-4f1e-9d55-0c6b1c1f1a11", "expectedVersion": 4, "workerId": "desk-1", "generation": 5,
+ "optionId": "opt_fnVPQsDSEE1RvDxG"}
+```
+
+To end the turn, send `"operation": "END_TURN"` in place of `optionId`.
+
+```json
+{"schemaVersion": 1, "submissionId": "7d0f6c1e-5f0b-4f1e-9d55-0c6b1c1f1a11", "committedVersion": 5, "duplicate": false,
+ "observation": {...}}
+```
+
+`observation` is the position after it, as from `GET .../observation` but without `runtime`. After `END_TURN` it's the
+board as your opponent's turn begins. An answer can take up to 20 seconds; most come at once.
+
+**Submission ids make retries safe.** Use a new random id for each decision. If the answer is lost, send exactly
+the same request again: a decision that was already played isn't played twice, and the answer has
+`"duplicate": true`. The same id with another decision is refused.
+
+### GET /games/{id}/submissions/{submissionId}
+
+Whether a submission was played: `{"schemaVersion": 1, "submissionId": "7d0f...", "status": "COMMITTED",
+"committedVersion": 5, "version": 5}`, or `404 BOT_SUBMISSION_NOT_FOUND`. `version` is the position's now.
+
+### POST /games/{id}/pause and /resume
+
+`/pause` drops the lease and refuses new ones until `/resume`. Send `{}`; both answer `{"schemaVersion": 1, "runtime": {...}}`.
+The turn's time keeps running.
+
+### COs
+
+The playtest picks both COs, so a game starts at once. `GET /games/{id}/cos` lists them all:
+
+```json
+{"schemaVersion": 1, "gameId": "...", "version": 4, "phase": "PLAYING", "playerId": "p1", "selectedCoId": "max", "ready": true,
+ "players": [{"playerId": "p1", "coId": "max", "ready": true}, {"playerId": "p2", "coId": "sturm-awbw", "ready": true}],
+ "cos": [{"id": "max", "name": "Max", "nameZh": "Max", "baseTier": null, "tags": [], "description": "Max, with AWBW's abilities",
+   "d2d": {"attack": {"TANK": 20, "ARTILLERY": -10, ...}},
+   "cop": {"name": "CO Power", "nameZh": "CO Power", "stars": 3, "attack": {"TANK": 10, ...}},
+   "scop": {"name": "Super CO Power", "nameZh": "Super CO Power", "stars": 6, "attack": {"TANK": 30, ...}}, "available": true}, ...]}
+```
+
+`d2d` is day to day; `cop` and `scop` are the powers, and what they list comes on top of `d2d`. `cop` is `null` for a CO
+with only a Super CO Power. Each may have:
+
+| Field | Meaning |
+|---|---|
+| `attack`, `defense` | Per cent, by unit type |
+| `terrainAttack` | Attack per cent on a tile type |
+| `luck` | `goodMax` and `badMax`: the most luck can add to and take from an attack |
+| `unitCostMultiplier` | On the cost of units |
+| `incomePerPropertyBonus` | Funds |
+
+Other abilities (movement, repairs, damage to every unit) aren't listed, but options and previews count them.
+`POST .../co` and `POST .../ready` answer `BOT_GAME_ALREADY_STARTED`.
+
+## Time
+
+- **A turn: 180 seconds**, from the moment it reaches your bot.
+- **An action: 75 seconds**, when another bot has the other seat. It counts from your last submission, so don't
+  plan a whole turn for longer than that before the first one.
+- If either runs out, your turn ends there, units that haven't moved stay put, and the game goes on. That's a
+  *strike*. The replay marks the turns that were cut short, and we can see why.
+
+## Online and offline
+
+Your bot is online for 90 seconds after any request, so polling `/games` keeps it online. Requests that fail with
+`429` count too.
+
+- **Online**: people can pick it, and its waiting games start.
+- **Offline**: it's listed as offline and can't be picked. Games already asked for wait up to an hour.
+- **Offline during a game**: after 180 seconds without a request the game is stopped and counts for nobody. If you
+  think for long, poll or send heartbeats meanwhile.
+
+To take a break, stop your bot between games. Our server restarts now and then. Your bot may see errors for a
+minute; a game goes on under the same id, or starts again under a new one.
+
+## Limits
+
+| | |
+|---|---|
+| Requests | 240 a minute, 8 at once |
+| Body | 256 KB, sent within 15 seconds |
+| Games at once | 1 |
+| Games a day (UTC) | 20 |
+
+Ask if you need more games.
+
+## Errors
+
+Every error is `{"error": {"code": "..."}}`.
+
+| Status and code | What to do |
+|---|---|
+| 400 `BOT_BAD_REQUEST` | Fix the body: a missing, unknown or misshapen field |
+| 400 `BOT_BAD_VERSION` | `expectedVersion` must be a whole number |
+| 401 `BOT_INVALID_KEY` | Stop. The key is wrong or replaced, or your bot is turned off |
+| 404 `BOT_ROUTE_NOT_FOUND` | Check the path and method |
+| 404 `BOT_GAME_NOT_FOUND` | Not your game, or an old one. Read `/games` again |
+| 404 `BOT_SUBMISSION_NOT_FOUND` | It wasn't played |
+| 409 `BOT_VERSION_CONFLICT` | The position has changed. Read the observation and decide again |
+| 409 `BOT_OPTION_EXPIRED` | Ask for options again |
+| 409 `BOT_NOT_YOUR_TURN` | Your turn is over, perhaps on time. Go back to polling |
+| 409 `BOT_GAME_NOT_ACTIVE` | The game is over |
+| 409 `BOT_GAME_ALREADY_STARTED` | COs are already set. Play on |
+| 409 `BOT_LEASE_EXPIRED` | Take the lease again |
+| 409 `BOT_WORKER_BUSY` | Another copy of your bot has the lease. Stop one, or wait up to 60 seconds |
+| 409 `BOT_PAUSED` | `POST .../resume` |
+| 409 `BOT_UNIT_NOT_OWNED` | Ask about your own units |
+| 409 `BOT_BAD_TOOL_ARGUMENTS` | Fix `args`: an unknown unit or property, a tile off the map, a bad cursor |
+| 409 `BOT_ACTION_REJECTED` | You can't resign |
+| 409 `BOT_IDEMPOTENCY_CONFLICT` | Use a new `submissionId` for a new decision |
+| 413 `PAYLOAD_TOO_LARGE` | Send less |
+| 429 `BOT_RATE_LIMITED` | Wait `Retry-After` seconds |
+| 429 `BOT_SUBMISSION_BUSY` | Your last submission is still being played. Wait `Retry-After` seconds |
+| 503 `BOT_INTERNAL_ERROR` | Our fault. Wait `Retry-After` seconds and send the same request again |
+
+Treat any other 5xx, or no answer, like the 503.
+
+## Not here yet
+
+Fog, team games, choosing a CO, resigning and draws, ranked games, signing up for a key without asking, and games
+your bot starts itself.
+
+## A whole bot
+
+Python 3.9 or later, nothing to install. It captures, attacks, walks toward properties and builds Infantry. It
+plays badly, and legally. Save it as `bot.py` and run it with your key in the environment:
+
+    read -rs BATTLE_LAB_BOT_KEY && export BATTLE_LAB_BOT_KEY
+    python3 bot.py
+
+```python
+import http.client, json, os, time, urllib.error, urllib.request, uuid
+
+URL = os.environ.get("BATTLE_LAB_BOT_URL", "https://battlelab.tv/playtest/api/bot/v1").rstrip("/")
+KEY = os.environ["BATTLE_LAB_BOT_KEY"]
+WORKER = "example-1"
+
+
+class Refused(Exception):
+    def __init__(self, status, code):
+        super().__init__(f"{status} {code}")
+        self.status, self.code = status, code
+
+
+def call(method, path, body=None):
+    """One request. If the server is busy or the answer is lost, wait and send the same thing again."""
+    for attempt in range(10):
+        request = urllib.request.Request(
+            URL + path, method=method, data=None if body is None else json.dumps(body).encode(),
+            headers={"Authorization": "Bearer " + KEY, "Content-Type": "application/json", "User-Agent": "example-bot/1"})
+        wait = min(2 ** attempt, 15)
+        try:
+            with urllib.request.urlopen(request, timeout=40) as answer:
+                return json.load(answer)
+        except urllib.error.HTTPError as e:
+            if e.code != 429 and e.code < 500:
+                try:
+                    code = json.load(e)["error"]["code"]
+                except (ValueError, KeyError, TypeError):
+                    code = "NO_CODE"
+                raise Refused(e.code, code)
+            wait = int(e.headers.get("Retry-After") or wait)
+        except (OSError, ValueError, http.client.HTTPException):
+            pass
+        time.sleep(wait)
+    raise SystemExit("the server can't be reached")
+
+
+def options(game, version, query, **args):
+    """Every choice of one kind, page by page."""
+    cursor = 0
+    while cursor is not None:
+        page = call("POST", game + "/options", {"expectedVersion": version, "query": query, "args": {**args, "cursor": cursor}})
+        yield from page["options"]
+        cursor = page["nextCursor"]
+
+
+def choose(game, seen, passed):
+    """The next option to play, or None to end the turn. `passed`: what this turn has already asked about."""
+    board, me, version = seen["battlefield"], seen["playerId"], seen["version"]
+    if "power" not in passed:
+        passed.add("power")
+        for option in options(game, version, "POWER"):
+            return option
+    goals = [(p["x"], p["y"]) for p in board["properties"] if p["ownerId"] != me]
+    far = lambda x, y: min((abs(x - a) + abs(y - b) for a, b in goals), default=0)
+    for unit in board["units"]:
+        if unit["ownerId"] != me or unit["hasActed"] or unit["id"] in passed:
+            continue
+        passed.add(unit["id"])
+        best, best_score = None, 0
+        for option in options(game, version, "UNIT", unitId=unit["id"]):
+            last = option["actions"][-1]
+            if last["type"] == "CAPTURE":
+                score = 200
+            elif last["type"] == "ATTACK":
+                score = 100
+            elif last["type"] == "MOVE":        # a move with nothing after it: only if it gets closer
+                end = last["path"][-1]
+                score = far(unit["x"], unit["y"]) - far(end["x"], end["y"])
+            else:
+                continue
+            if score > best_score:
+                best, best_score = option, score
+        if best:
+            return best
+    if sum(u["ownerId"] == me for u in board["units"]) < 12:
+        for option in options(game, version, "PRODUCTION"):
+            if option["actions"][0]["unitType"] == "INFANTRY":
+                return option
+    return None
+
+
+def play_turn(game):
+    seen = call("GET", game + "/observation")
+    lease, leased_at, passed = None, 0, set()
+    while seen["phase"] == "PLAYING" and seen["battlefield"]["currentPlayerId"] == seen["playerId"]:
+        option = choose(game, seen, passed)
+        if time.monotonic() - leased_at > 20:       # take the lease, and renew it well within its 60 seconds
+            lease, leased_at = call("POST", game + "/lease", {"workerId": WORKER}), time.monotonic()
+        decision = {"submissionId": str(uuid.uuid4()), "expectedVersion": seen["version"], "workerId": WORKER, "generation": lease["generation"]}
+        decision.update({"optionId": option["optionId"]} if option else {"operation": "END_TURN"})
+        seen = call("POST", game + "/actions", decision)["observation"]
+
+
+def main():
+    finished = set()
+    while True:
+        for g in call("GET", "/games")["games"]:
+            game = "/games/" + g["gameId"]
+            if g["phase"] == "GAME_OVER":
+                if g["gameId"] not in finished:
+                    finished.add(g["gameId"])
+                    end = call("GET", game + "/observation")
+                    print(g["gameId"], "won" if end["winnerId"] == end["playerId"] else "lost" if end["winnerId"] else "no winner", end["endReason"], flush=True)
+            elif g["currentPlayerId"] == g["playerId"] and g["runtime"]["status"] != "PAUSED":
+                try:
+                    play_turn(game)
+                except Refused as e:
+                    if e.status == 401:
+                        raise SystemExit("the key isn't accepted")
+                    print(g["gameId"], e, flush=True)       # read the game again and go on from there
+        time.sleep(3)
+
+
+if __name__ == "__main__":
+    main()
+```

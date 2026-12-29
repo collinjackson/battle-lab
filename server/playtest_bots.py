@@ -29,6 +29,9 @@ action is a strike too, but the turn goes on (MATCH_ILLEGAL_WAITS): an illegal m
 other illegal action is ignored and the bot is asked again, and the 6th in a turn ends it. MAX_ERRORS failed calls in a row (the bot is down) stop the game, which goes back in the queue
 (playtest.TRIES). Waiting on the bot costs no CPU: the referee blocks on a socket and the relay awaits.
 
+"mode" is "hosted" (as above), "connect" (the author's worker polls) or "session" (server/bot_api.py,
+docs/bot-api.md: the bot reads its position and picks from the legal actions offered).
+
 Credits (store playtest/credits.json, keyed by Twitch login, lower case): granted by the operator only
 (POST /playtest/admin/credits, the worker token), never bought. A playtest of up to FREE_GAMES games
 costs nothing; BIG_GAMES (10 to 100) cost 1 credit a game above FREE_GAMES, taken when it's asked for
@@ -55,6 +58,8 @@ from pathlib import Path
 
 from aiohttp import ClientSession, ClientTimeout, web
 
+from bot_api import GONE
+
 FREE_GAMES = 8
 BIG_GAMES = tuple(range(10, 101, 2))   # mirrored pairs: an even number of games
 MONTHLY_USD = float(os.environ.get("PLAYTEST_MONTHLY_USD", "30"))
@@ -76,6 +81,7 @@ NEVER_ARENA = re.compile(r"jugger", re.I)
 NO_TRAIN = re.compile(r"jugger", re.I)
 NAME = re.compile(r"^[a-z0-9][a-z0-9-]{1,30}$")
 LOGIN = re.compile(r"^[a-z0-9_]{1,40}$")
+SESSION_NOTE = "Runs on its owner's computer, unranked."
 GRACE_S = 5             # past think_ms before an answer counts as late
 MAX_ERRORS = 10         # failed calls in a row (not illegal moves) that stop a game: the bot is down
 GAME_TIMEOUT_S = 180 * 60
@@ -146,10 +152,10 @@ def clean_entry(e, funds_all, cos_all, max_side, max_area, allow_http=False):
     if not NAME.match(name):
         raise ValueError("name: 2 to 31 of a-z, 0-9 and -, starting with a letter or digit")
     mode = e.get("mode", "hosted")
-    if mode not in ("hosted", "connect"):
-        raise ValueError('mode: "hosted" (an https endpoint) or "connect" (the author runs tools/playtest-bot-worker.py)')
+    if mode not in ("hosted", "connect", "session"):
+        raise ValueError('mode: "hosted" (an https endpoint), "connect" (the author runs tools/playtest-bot-worker.py) or "session" (docs/bot-api.md)')
     ep = str(e.get("endpoint") or "").rstrip("/")
-    if mode == "connect":
+    if mode in ("connect", "session"):
         ep = None
     elif not (ep.startswith("https://") or (allow_http and ep.startswith("http://"))) or len(ep) > 300:
         raise ValueError("endpoint: an https:// URL (its /act and /health are called)")
@@ -178,6 +184,8 @@ def clean_entry(e, funds_all, cos_all, max_side, max_area, allow_http=False):
         raise ValueError("rules.cos: CO names from the playtest list, or null for every CO")
     if not isinstance(r.get("fog", False), bool):
         raise ValueError("rules.fog: true or false")
+    if mode == "session" and (r.get("fog") or e.get("arena")):
+        raise ValueError('mode "session": no fog and no Arena games yet')
     c = e.get("caps") or {}
     if not isinstance(c, dict):
         raise ValueError("caps: an object")
@@ -245,7 +253,7 @@ def arena_ok(entry):
 def credit_of(entry):
     """What a playtest keeps of the bot that played it (its report's credit)."""
     return {**{k: entry.get(k) for k in ("name", "author", "link", "version")},
-            **{k: entry[k] for k in ("awbw", "label", "license") if entry.get(k)}}
+            **{k: entry[k] for k in ("awbw", "label", "license") if entry.get(k)}, **({"session": True} if entry.get("mode") == "session" else {})}
 
 
 class Registry:
@@ -255,6 +263,7 @@ class Registry:
         self.allow_http = os.environ.get("PLAYTEST_BOTS_ALLOW_HTTP") == "1" if allow_http is None else allow_http
         self.doc = {"bots": {}, "usage": {}, "played": {}}
         self.health = {}   # name -> (checked at, up)
+        self.session_state = lambda name: "down"   # a session bot's "up", "down" or "off" (bot_api.BotApi.state)
 
     def load(self):
         try:
@@ -281,8 +290,11 @@ class Registry:
     def get(self, name):
         return self.doc["bots"].get(str(name or ""))
 
+    def check(self, e):
+        return clean_entry(e, self.funds_all, self.cos_all, self.max_side, self.max_area, self.allow_http)
+
     def upsert(self, e):
-        entry = clean_entry(e, self.funds_all, self.cos_all, self.max_side, self.max_area, self.allow_http)
+        entry = self.check(e)
         self.doc["bots"][entry["name"]] = entry
         self.save()
         self.log(f"playtest bots: {entry['name']} registered ({entry['author']})")
@@ -315,9 +327,15 @@ class Registry:
         for e in sorted(self.doc["bots"].values(), key=lambda e: e["name"]):
             if not e.get("enabled") or e.get("hidden"):
                 continue
-            h = self.health.get(e["name"])
+            h, note = self.health.get(e["name"]), e.get("note")
+            up = h[1] if h else None
+            if e.get("mode") == "session":
+                state = self.session_state(e["name"])
+                if state == "off":
+                    continue
+                up, note = state == "up", f"By {e['author']}. {SESSION_NOTE}"
             out.append({**credit_of(e), "rules": e["rules"], "caps": e["caps"], "games": self.doc["played"].get(e["name"], 0),
-                        "up": h[1] if h else None, **({"note": e["note"]} if e.get("note") else {}),
+                        "up": up, **({"note": note} if note else {}),
                         "free_games": e.get("free_games", FREE_GAMES), "credit_per_game": e.get("credit_per_game", 1)})
         return out
 
@@ -535,7 +553,8 @@ def start_turn(m, armies, cos, funds, terrain, units, co_table):
         players.append({"players_id": p, "players_team": str(p), "co_name": co, "players_order": p,
                         "players_funds": inc if p == 1 else 0, "players_income": inc, "players_eliminated": "N",
                         "players_co_power_on": "N", "players_co_power": 0,
-                        "players_co_max_power": (c.get("cop") or {}).get("PowerStars", 0) * STAR,
+                        # Von Bolt has no normal power: AWBW gives its cost as his Super's, and 0 would make it free.
+                        "players_co_max_power": ((c.get("cop") or {}).get("PowerStars") or (c.get("scop") or {}).get("PowerStars", 0)) * STAR,
                         "players_co_max_spower": (c.get("scop") or {}).get("PowerStars", 0) * STAR,
                         "countries_name": a["country"], "countries_code": a["code"], "users_username": f"Player {p}"})
     return {"day": 1, "players": [{"id": p["players_id"], "funds": p["players_funds"], "order": p["players_order"]} for p in players],
@@ -609,6 +628,7 @@ class Game:
         self.calls = self.failed = self.in_a_row = self.ms = 0
         self.fails = []     # each failed call's reason, in order (the referee's "error" strikes)
         self.abort = None
+        self.session = None     # session mode: bot_api.BotApi.ask's ctx
 
 
 class HostedRunner:
@@ -621,6 +641,10 @@ class HostedRunner:
         self.games = {}     # key -> Game
         self.tasks = set()
         self.connected = {}  # bot name -> Connected (connect mode)
+        import api_bots, bot_api
+        self.api_bots = api_bots.ApiBots(registry.store, registry, log=log)
+        self.api = bot_api.BotApi(pt, registry, self.api_bots, bin_path, terrain, units, co_table, log=log)   # session mode
+        registry.session_state = self.api.state
 
     def conn(self, name):
         return self.connected.setdefault(name, Connected())
@@ -632,6 +656,10 @@ class HostedRunner:
         now = time.time()
         if entry.get("mode") == "connect":   # up while its worker polls
             ok = now - self.conn(entry["name"]).polled < HEALTH_TTL
+            self.reg.health[entry["name"]] = (now, ok)
+            return ok
+        if entry.get("mode") == "session":   # up while it calls the bot API
+            ok = self.api.online(entry["name"])
             self.reg.health[entry["name"]] = (now, ok)
             return ok
         h = self.reg.health.get(entry["name"])
@@ -655,7 +683,7 @@ class HostedRunner:
                    and self.reg.used_today(name) < entry["caps"]["per_day"] and self.pt.has_pending(bot=name)):
                 if not await self.up(entry):
                     break
-                token = await self.tokens.get(entry) if entry.get("mode") != "connect" else "-"
+                token = await self.tokens.get(entry) if entry.get("mode") not in ("connect", "session") else "-"
                 if not token:
                     self.log(f"playtest bots: {name} has no token (secret {entry['token_secret']})")
                     break
@@ -676,6 +704,7 @@ class HostedRunner:
         while True:
             try:
                 await self.tick()
+                await self.pt.drop_offline()
             except Exception as e:
                 self.log(f"playtest bots: tick: {type(e).__name__}: {str(e)[:200]}")
             await asyncio.sleep(every)
@@ -691,14 +720,20 @@ class HostedRunner:
             return web.json_response({"error": "bad request"}, status=400)
         e = g.entry
         t0 = time.monotonic()
-        ask = self._ask_worker if e.get("mode") == "connect" else self._ask_http
-        action, why = await ask(e, g, act_body(body, g.game, e["think_ms"]))
+        if e.get("mode") == "session":
+            action, why = await self.api.ask(e, g.session, body)
+        else:
+            ask = self._ask_worker if e.get("mode") == "connect" else self._ask_http
+            action, why = await ask(e, g, act_body(body, g.game, e["think_ms"]))
         g.calls += 1
         g.ms += int((time.monotonic() - t0) * 1000)
         if action is None:
             g.failed += 1
             g.fails.append(why)
-            if why != "not an action":
+            if e.get("mode") == "session" and why == GONE:
+                await self.pt.give_up(g.job["id"], g.job["n"], e["name"])
+                g.abort = why
+            elif why != "not an action":
                 g.in_a_row += 1
                 if g.in_a_row >= MAX_ERRORS:
                     g.abort = f"{e['name']}: {MAX_ERRORS} calls in a row failed ({why})"
@@ -867,6 +902,11 @@ class HostedRunner:
         names = []
         try:
             rec = self.pt.get(pid) or {}
+            wait_s = entry["think_ms"] / 1000 + GRACE_S
+            if entry.get("mode") == "session":
+                g.session = {"pid": pid, "n": n, "at": rec["slots"][n]["at"], "funds": job.get("funds", 1000), "max_days": job.get("max_days", 30),
+                             "lab_units": job.get("lab_units") or [], "deletes": True, "turn_s": self.api.turn_s, "action_s": self.api.turn_s}
+                wait_s = self.api.turn_s
             armies = (rec.get("map") or {}).get("armies") or []
             with open(start, "w") as f:
                 json.dump(start_turn(job["map"], armies, job["cos"], job.get("funds", 1000), self.terrain, self.units, self.co_table), f)
@@ -879,7 +919,7 @@ class HostedRunner:
                    "MATCH_LAB_UNITS": ",".join(job.get("lab_units") or []), "MATCH_STORYBOARD": sb, "MATCH_STRIKES": strikes,
                    # An illegal move makes its unit wait and the turn goes on (rated games never set this).
                    "MATCH_ILLEGAL_WAITS": "1",
-                   "MATCH_HTTP_TIMEOUT": str(int(entry["think_ms"] / 1000 + GRACE_S + 10)),
+                   "MATCH_HTTP_TIMEOUT": str(int(wait_s + 10)),
                    # The referee's luck from the luck seed alone (keyed: playtest.luck_secret), so the same
                    # seeds replay; without it awbw-replay mixes in a fresh random secret each run.
                    "MATCH_SECRET": str(self.pt.luck_secret(job["seed"]))}
@@ -949,6 +989,8 @@ def routes(app, registry, credits, worker_token=None, runner=None):
         return bool(worker_token) and hmac.compare_digest(got.encode(), f"Bearer {worker_token}".encode())
 
     async def bots_public(r):
+        if runner is not None:
+            await runner.api_bots.all()     # who is turned off
         return _json({"bots": registry.public()})
 
     async def bots_admin(r):
@@ -1032,3 +1074,6 @@ def routes(app, registry, credits, worker_token=None, runner=None):
     app.router.add_route("*", "/playtest/admin/credits", credits_admin)
     if runner is not None:
         app.router.add_post("/playtest/hosted/{key}/act", runner.act)
+        import api_bots, bot_api
+        bot_api.routes(app, runner.api)
+        api_bots.routes(app, runner.api_bots, worker_token)
