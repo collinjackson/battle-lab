@@ -140,9 +140,13 @@ A map of 3 to `PLAYTEST_MAX_ARMIES` (12) armies is played by two teams or as a f
   CPU. `PLAYTEST_HOSTED_MAX` (default 4) caps games at once across all bots.
 - The legality check, strikes and time limit follow
   [act v1](https://github.com/collinjackson/libaw-arena/blob/main/docs/act-v1.md):
-  - The referee checks each answer against the legal actions of the seat's view. An illegal
-    action, an error, a reply that isn't an action, or no reply within `think_ms` + 5 s ends the
-    turn as a strike.
+  - The referee checks each answer against the legal actions of the seat's view. An error, a reply
+    that isn't an action, or no reply within `think_ms` + 5 s ends the turn as a strike.
+  - An illegal action is a strike but doesn't end the turn (libaw's `MATCH_ILLEGAL_WAITS=1`; rated
+    games don't set it, so there it does). An illegal move makes its unit wait: at the end of the
+    path it asked for if that path is legal and the unit may stop there, else where it stands. An
+    illegal build or power, or a move of a unit that can't act, changes nothing and the bot is asked
+    again. That is for the first 5 illegal answers in a turn; the 6th ends the turn.
   - After 300 actions in a turn, the turn ends.
   - 10 failed calls in a row stop the game, and it goes back in the queue (3 tries).
 - Reports name the bot, its author, link and version (`rec["bot"]`). The bot's total playtest games
@@ -158,6 +162,7 @@ between engines:
 ```json
 {"at": 1766246400, "playtest": "d4f3405673", "game": 1, "day": 6, "seat": "2", "bot": "ExampleBot (B)",
  "kind": "illegal", "message": "unit 12 can't reach (4, 7)", "action": {"type": "move", ...}, "legal": 38,
+ "did": "waited", "story_step": 4,
  "ref": {"game": "playtest/g/d4f3405673-1.json.gz", "turn": 11, "step": 3}, "state": {"gameState": {...}}}
 ```
 
@@ -169,6 +174,10 @@ between engines:
 - `legal`: how many legal actions the seat had (null when the referee doesn't say: worker-played games).
 - `ref`: the stored game (`GET /playtest/api/p/ID/game/N.json`), `turn` its storyboard line and
   `step` the action within that turn (null when unknown).
+- `did`: what the referee did: `waited` (the unit waited instead), `ignored` (nothing changed, the bot
+  was asked again) or `ended` (the turn ended). `story_step`: how many storyboard steps the turn had
+  by then, a `waited` unit's own move included (a wait in place adds none). Both are left out when the
+  referee doesn't say, as in rows from before they existed: then the turn ended.
 - `state`: the turn file the bot was sent (its view; fog applied), kept for the first 10 strikes of a
   game (`playtest.STRIKE_STATES`); later ones have only `ref`.
 
@@ -182,7 +191,7 @@ Routes (bearer `EXHIBITION_TOKEN`, as the other `/playtest/admin/*` routes):
 
 - `GET /playtest/admin/strikes?id=ID[&states=0]` -> `{"id", "strikes": [..]}` (`states=0` leaves out the turn files);
 - `POST /playtest/admin/strikes?id=ID&n=N` with `{"strikes": [{"bot", "kind", "message", "seat", "day",
-  "turn", "step", "action", "legal", "state"}]}` (at most 400 a call): a worker's own referee's strikes.
+  "turn", "step", "action", "legal", "state", "did", "story_step"}]}` (at most 400 a call): a worker's own referee's strikes.
 
 ### Two ways for an author to connect
 

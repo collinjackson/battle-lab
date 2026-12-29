@@ -219,6 +219,7 @@ VISIBILITY = ("public", "unlisted", "private")
 ID = re.compile(r"^[0-9a-f]{10}$")
 STRIKE_STATES = 10   # strikes a game whose turn file is kept in the log; the rest refer to the stored game
 STRIKE_KINDS = ("illegal", "late", "error")
+STRIKE_DID = ("waited", "ignored", "ended")   # what the referee did about it (libaw's MATCH_ILLEGAL_WAITS)
 
 
 def strike_kind(why):
@@ -226,11 +227,13 @@ def strike_kind(why):
     return "late" if why == "no answer in time" else "error"
 
 
-def strike_row(pid, n, bot, kind, message, seat=None, day=None, turn=None, step=None, action=None, legal=None, state=None, at=None):
+def strike_row(pid, n, bot, kind, message, seat=None, day=None, turn=None, step=None, action=None, legal=None, state=None, at=None,
+               did=None, story_step=None):
     """One strike as playtest/strikes/ID.jsonl keeps it (docs/playtest-bots.md)."""
     return {"at": int(at or time.time()), "playtest": pid, "game": n, "day": day, "seat": seat, "bot": bot,
             "kind": kind if kind in STRIKE_KINDS else "error", "message": str(message or "")[:500], "action": action, "legal": legal,
             "ref": {"game": f"playtest/g/{pid}-{n}.json.gz", "turn": turn, "step": step},
+            **({"did": did} if did in STRIKE_DID else {}), **({"story_step": story_step} if type(story_step) is int and story_step >= 0 else {}),
             **({"state": state} if state is not None else {})}
 
 
@@ -2211,7 +2214,7 @@ def routes(app, pt, session, worker_token=None, signin_ready=lambda: False):
 
     async def strikes_admin(r):
         """GET ?id=ID[&states=0]: the playtest's strike log (operator only). POST ?id=&n=: strikes a
-        worker's own referee refused, {"strikes": [{seat, day, turn, step, kind, message, action, legal, state, bot}]}."""
+        worker's own referee refused, {"strikes": [{seat, day, turn, step, kind, message, action, legal, state, bot, did, story_step}]}."""
         if not worker_ok(r):
             return _json({"error": "unauthorized"}, 401)
         if r.method == "POST":
@@ -2223,7 +2226,7 @@ def routes(app, pt, session, worker_token=None, signin_ready=lambda: False):
             rows = (body or {}).get("strikes") if isinstance(body, dict) else None
             if pid is None or not isinstance(rows, list) or not all(isinstance(x, dict) for x in rows):
                 return _json({"error": "id, n and {\"strikes\": [..]}"}, 400)
-            keep = ("seat", "day", "turn", "step", "action", "legal", "state")
+            keep = ("seat", "day", "turn", "step", "action", "legal", "state", "did", "story_step")
             await pt.log_strikes(pid, n, [strike_row(pid, n, str(x.get("bot") or "")[:80], x.get("kind"), x.get("message"),
                                                      **{k: x.get(k) for k in keep}, at=pt.clock()) for x in rows[:400]])
             return _json({"ok": True, "logged": min(len(rows), 400)})

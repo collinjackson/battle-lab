@@ -274,6 +274,11 @@ def test_a_hosted_bot_plays_a_playtest_end_to_end(tmp_path, monkeypatch):
         assert x["playtest"] == rec["id"] and x["game"] in (0, 1) and x["seat"] in ("1", "2") and x["bot"] in ("stub (A)", "stub (B)")
         assert x["legal"] > 0 and x["day"] >= 1 and x["state"]["gameState"] and x["ref"]["game"] == f"playtest/g/{rec['id']}-{x['game']}.json.gz"
         assert isinstance(x["ref"]["turn"], int) and x["ref"]["step"] == 0
+        if b"MATCH_ILLEGAL_WAITS" in Path(_bin()).read_bytes():
+            # An illegal build is ignored: the bot was asked again and its turn went on, with a build.
+            assert x["did"] == "ignored" and x["story_step"] == 0
+            turn = json.loads(gzip.decompress(p.store.read_bytes(x["ref"]["game"])))["turns"][x["ref"]["turn"]]
+            assert turn["steps"][0]["type"] == "build", turn["steps"]
         assert done["slots"][x["game"]]["stats"]["strikes"] == 1   # kept in the private record only
         sg = json.loads(gzip.decompress(p.store.read_bytes(x["ref"]["game"])))
         assert "strikes" not in sg["meta"]
@@ -500,8 +505,12 @@ def test_strikes_are_operator_only_and_never_public(tmp_path):
             # A worker's own referee reports the illegal answers it refused.
             r = await c.post(f"/playtest/admin/strikes?id={rec['id']}&n=1", headers=auth,
                              json={"strikes": [{"bot": "stub", "kind": "illegal", "message": "no such unit", "seat": "2", "day": 4,
-                                                "turn": 7, "step": 2, "action": {"type": "end_turn"}, "legal": 12}]})
-            assert (await r.json())["logged"] == 1
+                                                "turn": 7, "step": 2, "action": {"type": "end_turn"}, "legal": 12,
+                                                "did": "waited", "story_step": 3},
+                                               {"bot": "stub", "kind": "illegal", "did": "<b>", "story_step": "3", "turn": 7, "step": 2}]})
+            assert (await r.json())["logged"] == 2
+            said, odd = p.strikes_of(rec["id"])[-2:]
+            assert (said["did"], said["story_step"]) == ("waited", 3) and "did" not in odd and "story_step" not in odd
             assert [x["ref"] for x in p.strikes_of(rec["id"])][-1] == {"game": f"playtest/g/{rec['id']}-1.json.gz", "turn": 7, "step": 2}
             pub = await (await c.get(f"/playtest/api/p/{rec['id']}.json")).text()
             assert "strikes" not in pub and "no answer in time" not in pub
