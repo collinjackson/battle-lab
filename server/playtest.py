@@ -196,7 +196,7 @@ HOUSE_BOTS = {
                              "license": "LGPL-3.0", "version": "v1", "note": "Commander Wars' Normal AI with its standard production."},
     "commanderwars-counterpoint": {"ghosts": False, "team_minutes": 3, "label": "Counterpoint", "rules": (*ALL_RULES, FFA), "minutes": 1, "lanes": 2,
                                    "open": True, "author": "Robosturm and TheMasterCreed (Commander Wars), ported by collinjackson",
-                                   "link": "https://github.com/collinjackson/commanderwars-rs", "license": "LGPL-3.0", "version": "v3",
+                                   "link": "https://github.com/collinjackson/commanderwars-rs", "license": "LGPL-3.0", "version": "v4",
                                    "note": "Commander Wars' Normal AI with TheMasterCreed's production planner."},
 }
 OPEN_BOTS = tuple(b for b, h in HOUSE_BOTS.items() if h.get("open"))
