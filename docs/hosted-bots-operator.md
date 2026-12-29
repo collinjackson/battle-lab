@@ -5,8 +5,8 @@ module once, a sandbox checks it, and it then plays playtests, unranked. The rec
 [`server/modules.py`](../server/modules.py); the sandbox is libaw-arena's
 [`runner/`](https://github.com/collinjackson/libaw-arena/blob/main/docs/hosted-modules.md).
 
-- **Turn it on:** deploy the sandbox (`runner/deploy.sh` in libaw-arena), then the relay with `MODULES=1`. Without
-  `BOT_RUNNER_URL` the page doesn't offer it. A relay deployed without it keeps the records, and those bots don't play.
+- **Turn it on:** deploy the sandbox (`runner/deploy.sh` in libaw-arena), then the relay. **Turn it off:** deploy
+  the relay with `MODULES=0`. Without `BOT_RUNNER_URL` the page doesn't offer it. A relay deployed without it keeps the records, and those bots don't play.
 - **See submissions:** `tools/hosted-bots-admin.py list`, with the month's cost.
 - **Limits:** 3 versions a day for one account and 20 in all; one check at a time; two games at once; and the bots count
   toward the account's 3.
