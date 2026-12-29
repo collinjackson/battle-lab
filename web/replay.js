@@ -802,9 +802,9 @@ function hook(f, w, r) {
     const whoOf = (p) => {
       const country = COUNTRY.get(i.players.indexOf(p) + 1), bot = country ? String(p.name).replace(/ \([AB]?\d*\)$/, '') : '';
       const small = [bot, coName(p.co)].filter(Boolean).join(' · ');
-      return el('span', {}, el('i', { style: `background:${p.colour}` }), country ? `${country} wins` : p.name, small ? el('small', { textContent: ` ${small}` }) : null);
+      return el('span', {}, el('i', { style: `background:${p.colour}` }), country ? `${country} wins` : p.name, small ? el('small', { textContent: small }) : null);
     };
-    $('r-over-who').replaceChildren(...(draw ? [RESULT.text.replace(/\s*\(.*$/s, '').replace(/\.$/, '') || 'Draw'] : won.flatMap((p, k) => [k ? ' · ' : '', whoOf(p)])));
+    $('r-over-who').replaceChildren(...(draw ? [RESULT.text.replace(/\s*\(.*$/s, '').replace(/\.$/, '') || 'Draw'] : won.map(whoOf)));
     const why = overWhy(r.reason || (String(r.result ?? '').match(/\((.*)\)\s*$/s) ?? [])[1]);
     $('r-over-how').textContent = [why, `day ${DAY?.last ?? i.day}`].filter(Boolean).join(' · ').replace(/^./, (c) => c.toUpperCase());
     $('r-over').hidden = false;
