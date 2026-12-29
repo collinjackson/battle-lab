@@ -1113,7 +1113,7 @@ def routes(app, registry, credits, worker_token=None, runner=None, session=lambd
     if runner is not None:
         app.router.add_post("/playtest/hosted/{key}/act", runner.act)
         import api_bots, bot_api, modules, my_bots
-        modules.routes(app, runner.modules, worker_token)
+        modules.routes(app, runner.modules, worker_token, runner.api_bots)
         bot_api.routes(app, runner.api)
         api_bots.routes(app, runner.api_bots, worker_token)
         my_bots.routes(app, runner.api_bots, runner.api, session, runner.modules)

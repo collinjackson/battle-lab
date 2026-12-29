@@ -10,10 +10,14 @@ module once, a sandbox checks it, and it then plays playtests, unranked. The rec
 - **See submissions:** `tools/hosted-bots-admin.py list`, with the month's cost.
 - **Limits:** 3 versions a day for one account and 20 in all; one check at a time; two games at once; and the bots count
   toward the account's 3.
+- **Downloads** of the public modules: 100 MB a day to one address and 1 GB in all, 4 at once; then 429. They're cached
+  for an hour, so a withdrawn one can be served that much longer by a cache.
 - **Monthly cost:** `BOT_RUNNER_MONTHLY_USD` (10). The relay adds up the seconds it uses, at Cloud Run's list price rounded up. At the cap, new versions
   wait, new playtests with these bots are refused with the reason, and waiting ones end; games being played finish, so
   it can go over by a few cents. It starts again on the 1st (UTC).
 - **Stop one bot:** `tools/bot-api-admin.py off NAME`, or `block` its account. **Take a module down** (a complaint, a wrong
   license): `tools/hosted-bots-admin.py withdraw SHA256`; it isn't played, listed or served any more.
-- **Ranked games:** `tools/hosted-bots-admin.py approve` checks GitHub's build attestation, then prints the entry for
+- **Ranked games:** `tools/hosted-bots-admin.py approve` checks GitHub's build attestation. **Anyone can submit
+  somebody else's public bot**, so it also shows who submitted it (Twitch name, contact) beside the repository's owner:
+  make sure they're the same person before you pass `--owner-checked`. Then it prints the entry for
   libaw-arena's `bots.json`. Commit it between seasons. Nothing edits that file by itself.

@@ -380,3 +380,38 @@ def test_an_answer_that_is_too_long_or_not_an_object(tmp_path):
         async with TestServer(app) as srv:
             assert await md.Sandbox(str(srv.make_url(""))).call("/act", SHA, None, {}, 5) == big
     lab(test, tmp_path)
+
+
+def test_downloads_have_limits(tmp_path, monkeypatch):
+    async def test(w):
+        w.host.wasm = WASM + b"x" * 90_000
+        sha, n = hashlib.sha256(w.host.wasm).hexdigest(), len(w.host.wasm)
+        monkeypatch.setattr(md, "CLIENT_BYTES", 2 * n)
+        monkeypatch.setattr(md, "ALL_BYTES", 5 * n)
+        await w.do("71", "add", module=MOD, login="ann", contact="ann#1")
+        await w.check()
+        url = f"{w.base}/playtest/api/hosted-bots/{sha}.wasm"
+
+        async def get(addr, **h):
+            async with w.http.get(url, headers={"X-Forwarded-For": addr, **h}) as r:
+                return r.status, r.headers, await r.read()
+        s, h, raw = await get("9.9.9.9")
+        assert s == 200 and raw == w.host.wasm and h["Cache-Control"] == "public, max-age=3600"
+        assert (await get("9.9.9.9", **{"If-None-Match": h["ETag"]}))[0] == 304      # costs nothing
+        # An invented first address doesn't help: the last is the one Google saw.
+        assert (await get("1.1.1.1, 9.9.9.9"))[0] == 200
+        s, h, _ = await get("2.2.2.2, 9.9.9.9")
+        assert s == 429 and 0 < int(h["Retry-After"]) <= 86400
+        assert (await get("2001:db8::1"))[0] == (await get("2001:db8::2"))[0] == 200 and (await get("2001:db8::3"))[0] == 429    # one /64
+        assert (await get("8.8.8.8"))[0] == 200 and (await get("7.7.7.7"))[0] == 429     # everyone's
+        d = md.Downloads(lambda: 86400 * 3 + 60.0)
+        assert d.refuse("7.7.7.7", n) is None
+        d.sending = md.SENDS
+        assert d.refuse("7.7.7.7", n) == 5
+        d.clock, d.sending = (lambda: 86400 * 4 + 1.0), 0
+        assert d.refuse("7.7.7.7", 2 * n) is None and d.refuse("x", 2 * n) is None and d.refuse("y", n) == 86399
+        # The operator sees who submitted it; nobody else does.
+        s, d = await w.modadmin()
+        assert (d["subs"][0]["twitch"], d["subs"][0]["contact"]) == ("ann", "ann#1")
+        assert "ann#1" not in json.dumps((await w.call("GET", "/playtest/api/hosted-bots"))[1])
+    lab(test, tmp_path)

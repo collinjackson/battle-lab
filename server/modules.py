@@ -19,7 +19,7 @@ playtest/modules/SHA256.wasm is the module itself; playtest/modules-usd.json wha
   POST /playtest/admin/modules                 {"do": "approve" (for ranked games), "name", "sha256", "how"} -> its bots.json entry |
                                                {"do": "withdraw", "sha256"} | {"do": "retry", "name"}
 """
-import asyncio, hashlib, hmac, json, math, os, re, secrets, time
+import asyncio, hashlib, hmac, ipaddress, json, math, os, re, secrets, time
 from urllib.parse import urlsplit
 
 from aiohttp import ClientSession, ClientTimeout, DummyCookieJar, web
@@ -34,6 +34,8 @@ TRIES = 3                           # checks started for a version when the sand
 CHECK_S, ACT_S = 660, 25
 USD_MONTH = float(os.environ.get("BOT_RUNNER_MONTHLY_USD", "10"))
 USD_S = 0.00003                     # a second of the sandbox (1 vCPU, 1 GiB, us-central1), rounded up
+# Downloads of the public modules, in a day (UTC): bytes to one address and to everyone; and how many at once, each this long at most.
+CLIENT_BYTES, ALL_BYTES, SENDS, SEND_S = 100 << 20, 1 << 30, 4, 60
 GAMES_AT_ONCE = 2                   # hosted-module games this relay referees at once
 API, SITE, FILES = "https://api.github.com", "https://github.com", "release-assets.githubusercontent.com"
 REPO = re.compile(r"https://github\.com/([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))/([A-Za-z0-9_.-]{1,100})", re.A)
@@ -186,6 +188,34 @@ class Sandbox:
                             return None
         except Exception:
             return None
+        return None
+
+
+class Downloads:
+    """What the public modules' downloads may cost. An address is the one Google saw: visitors through the site's own
+    host share its addresses, so they share a limit too."""
+
+    def __init__(self, clock):
+        self.clock, self.day, self.all, self.by, self.sending = clock, None, 0, {}, 0
+
+    def refuse(self, addr, size):
+        """None and the bytes counted, or how many seconds to wait."""
+        now = self.clock()
+        if self.day != day_of(now):
+            self.day, self.all, self.by = day_of(now), 0, {}
+        try:
+            ip = ipaddress.ip_address(addr)
+            key = str(ipaddress.ip_network((ip, 64), strict=False)) if ip.version == 6 else str(ip)
+        except ValueError:
+            key = "other"
+        if key not in self.by and len(self.by) >= 5000:
+            key = "other"
+        if self.all + size > ALL_BYTES or self.by.get(key, 0) + size > CLIENT_BYTES:
+            return 86400 - int(now) % 86400
+        if self.sending >= SENDS:
+            return 5
+        self.all += size
+        self.by[key] = self.by.get(key, 0) + size
         return None
 
 
@@ -472,7 +502,10 @@ class Modules:
         return len(await self._write(lambda doc, now: [s.update(status="queued", tries=0) or s for s in doc["subs"].values() if s["bot"] == name and s["status"] == "error"]))
 
 
-def routes(app, mods, worker_token=None):
+def routes(app, mods, worker_token=None, bots=None):
+    from analytics import client_addr
+    downloads = Downloads(mods.clock)
+
     def answer(doc, status=200):
         return web.json_response(doc, status=status, headers={"Cache-Control": "no-store"})
 
@@ -483,11 +516,39 @@ def routes(app, mods, worker_token=None):
     async def module(r):
         await mods.load()
         sha = r.match_info["sha"]
-        if not SHA.fullmatch(sha) or not any(s["sha256"] == sha and s["status"] == "passed" for s in mods.doc["subs"].values()):
+        sub = next((s for s in mods.doc["subs"].values() if s["sha256"] == sha and s["status"] == "passed"), None)
+        if not sub:
             return answer({"error": "no such module"}, 404)
+        # An hour, not for good: a module that was withdrawn has to go.
+        headers = {"ETag": f'"{sha}"', "Cache-Control": "public, max-age=3600"}
+        if sha in r.headers.get("If-None-Match", ""):
+            return web.Response(status=304, headers=headers)
+        wait = downloads.refuse(client_addr(r.headers, r.remote), sub["size"])
+        if wait is not None:
+            return web.json_response({"error": "Too many downloads. Try again later."}, status=429, headers={"Retry-After": str(wait), "Cache-Control": "no-store"})
         # Somebody else's file: only ever a download.
-        return web.Response(body=await mods.bytes_of(sha), headers={"Content-Type": "application/wasm", "Content-Disposition": f'attachment; filename="{sha}.wasm"',
-                                                                    "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; sandbox", "Cache-Control": "public, max-age=3600"})
+        out = web.StreamResponse(headers={**headers, "Content-Type": "application/wasm", "Content-Disposition": f'attachment; filename="{sha}.wasm"', "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; sandbox"})
+        downloads.sending += 1
+        try:
+            async with asyncio.timeout(SEND_S):     # sent here, so that a slow reader keeps its place among SENDS, and not for long
+                raw = await mods.bytes_of(sha)
+                out.content_length = len(raw)
+                await out.prepare(r)
+                if r.method != "HEAD":
+                    for i in range(0, len(raw), 1 << 16):
+                        await out.write(raw[i:i + (1 << 16)])
+                await out.write_eof()
+        except TimeoutError:
+            if r.transport:
+                r.transport.abort()
+        finally:
+            downloads.sending -= 1
+        return out
+
+    def who(s):
+        """Who submitted it, for the operator: their Twitch name and how to reach them."""
+        b = next((b for b in bots.of(s["account"]) if b["name"] == s["bot"]), {}) if bots else {}
+        return {"twitch": b.get("owner"), "contact": b.get("contact")}
 
     async def admin(r):
         got = r.headers.get("Authorization", "")
@@ -495,7 +556,7 @@ def routes(app, mods, worker_token=None):
             return answer({"error": "unauthorized"}, 401)
         await mods.load()
         if r.method == "GET":
-            return answer({"on": mods.on, "usd": round(mods.spent(), 4), "cap": mods.cap, "subs": sorted(mods.doc["subs"].values(), key=lambda s: s["at"])})
+            return answer({"on": mods.on, "usd": round(mods.spent(), 4), "cap": mods.cap, "subs": [{**s, **who(s)} for s in sorted(mods.doc["subs"].values(), key=lambda s: s["at"])]})
         try:
             b = await r.json()
             do, name, sha, by = b.get("do"), str(b.get("name") or ""), str(b.get("sha256") or ""), str(b.get("by") or "operator")[:40]
