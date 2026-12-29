@@ -9,7 +9,7 @@ const CARD = q.get('card');
 // (Standard | High funds) and fog (No fog | Fog). stats.json's slices hold raw counts per (game group,
 // funds group, fog group) cell; the page sums the selected cells and applies the same cutoffs as
 // stats.py. ?games=gl,ll&funds=std&fog=on keeps the selection in links (absent: all); cards honor it
-// too. A cell whose value has no pill (other funds; "unk", not mirrored yet, so funds and fog unknown)
+// too. A cell whose value has no pill (other funds; "unk", not mirrored, so funds and fog unknown)
 // counts only when every pill of that row is on, so all on is the All view exactly.
 const DIMS = {
   games: [['gl', 'GL', 'Global League'], ['ll', 'LL', 'Live League'], ['other', 'Other', 'non-league']],
@@ -65,6 +65,7 @@ function view(S, id) {
   }) };
   return { ...S, cos, matchups, strength, SEL: selName(), MIRRORED: !allOn('funds') || !allOn('fog') };
 }
+const mirroredAll = S => S.coverage.mirrored.games >= .99 * S.coverage.archive.games;   // the captions then leave coverage out
 const nf = new Intl.NumberFormat('en-US');
 const fmt = n => nf.format(n);
 const pct = (x, d = 0) => (x * 100).toFixed(d) + '%';
@@ -190,14 +191,15 @@ C.monthly = S => {
   const all = S.monthly.rows.filter(r => r.month >= S.coverage.archive.dates[0].slice(0, 7));
   const rows = all.slice(1, S.generated.slice(0, 7) === all[all.length - 1].month ? -1 : undefined), full = rows;
   const last12 = full.slice(-12), avg = last12.reduce((a, r) => a + r.archive, 0) / last12.length;
-  const mir = S.coverage.mirrored.games / S.coverage.archive.games;
+  const whole = mirroredAll(S), mir = S.coverage.mirrored.games / S.coverage.archive.games;
   return {
     links: [['mooo archive', 'https://awbw.mooo.com']],
-    title: `About ${fmt(Math.round(avg / 1000) * 1000)} AWBW games finish each month; ${pct(mir)} are mirrored so far`,
-    sub: `Games per month, by end date: all ${fmt(S.coverage.archive.games)} in the mooo archive and the ${fmt(S.coverage.mirrored.games)} mirrored so far.`,
+    title: `About ${fmt(Math.round(avg / 1000) * 1000)} AWBW games finish each month${whole ? '' : `; ${pct(mir)} are mirrored so far`}`,
+    sub: `Games per month, by end date: all ${fmt(S.coverage.archive.games)} in the mooo archive${whole ? '' : ` and the ${fmt(S.coverage.mirrored.games)} mirrored so far`}.`,
     draw(box, W, H, fs) {
-      const series = [['archive', css('--s1'), 'All archived games'], ['mirrored', css('--s2'), 'Mirrored replays']];
-      legend(box, series.map(([, c, l]) => [c, l]), 'line');
+      // With nearly every game mirrored the two lines are one: only the archive's is drawn.
+      const series = [['archive', css('--s1'), 'All archived games'], ['mirrored', css('--s2'), 'Mirrored replays']].slice(0, whole ? 1 : 2);
+      if (!whole) legend(box, series.map(([, c, l]) => [c, l]), 'line');
       const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: 'img', 'aria-label': this?.title }, box);
       const m = { l: fs * 4, r: fs * 9, t: fs, b: fs * 2.4 }, pw = W - m.l - m.r, ph = H - m.t - m.b;
       const { max, step } = niceMax(Math.max(...rows.map(r => r.archive)));
@@ -244,7 +246,7 @@ C.cos = S => {
   const shown = rows.filter(r => r.wr_shown), best = shown[0], worst = shown[shown.length - 1];
   return {
     title: best ? `${best.co} wins most often in 1v1 (${pct(best.wr, 1)}); ${worst.co} least (${pct(worst.wr, 1)})` : 'CO win rates in 1v1',
-    sub: `Win rate with 95% intervals in ${fmt(D.wr_games)} decided mirrored 1v1 games${S.SEL ? ` (${S.SEL})` : ''}, mirror matches left out.${S.SEL ? '' : ` Mostly high-funds league games (${pct(D.wr_high_funds)}).`} Tiers pair COs of similar strength, so read these as within-tier records. No dot under ${fmt(D.min_games)} games.`,
+    sub: `Win rate with 95% intervals in ${fmt(D.wr_games)} decided 1v1 games${S.SEL ? ` (${S.SEL})` : ''}, mirror matches left out. Tiers pair COs of similar strength, so read these as within-tier records.${rows.some(r => !r.wr_shown) ? ` No dot under ${fmt(D.min_games)} games.` : ''}`,
     draw(box, W, H, fs) {
       const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: 'img' }, box);
       const lab = fs * 6.5 + (FACE && FACE + 4), m = { t: fs * .6, b: fs * 2.2 }, vals = CARD || W >= 700;
@@ -281,7 +283,7 @@ C.first = S => {
   const D = S.first, ys = D.by_year.filter(r => r.games >= 100);
   return {
     title: `The first player wins ${pct(D.rate, 1)} of 1v1 games`,
-    sub: `${fmt(D.games)} decided mirrored 1v1 games, ${range(D.dates)}. Dots: by year, with 95% intervals.`,
+    sub: `${fmt(D.games)} decided 1v1 games, ${range(D.dates)}. Dots: by year, with 95% intervals.`,
     draw(box, W, H, fs) {
       const tile = h('div', 'tile', box);
       h('div', 'k', tile, 'First player wins');
@@ -380,7 +382,7 @@ C.matchups = S => {
   const idx = groups.flatMap(t => pool.filter(i => tierOf.get(D.cos[i]) === t));
   const N = idx.length, cos = idx.map(i => D.cos[i]), grp = cos.map(c => tierOf.get(c));
   const subs = {
-    wr: `Row CO's win rate against the column CO, ${fmt(D.wr_n.reduce((t, row, a) => t + row.reduce((u, n, b) => u + (b > a ? n : 0), 0), 0))} decided mirrored 1v1 games (${S.SEL || 'any tier or none'}).`,
+    wr: `Row CO's win rate against the column CO, ${fmt(D.wr_n.reduce((t, row, a) => t + row.reduce((u, n, b) => u + (b > a ? n : 0), 0), 0))} decided 1v1 games (${S.SEL || 'any tier or none'}).`,
     games: `Games for each pair of COs, ${fmt(D.games)} ${S.MIRRORED ? 'mirrored' : 'archived'} 1v1 games${S.SEL ? ` (${S.SEL})` : ''}; log color scale.`,
   };
   // Diverging by sign around 50%: orange when the row CO wins less, blue when it wins more; deeper further from even.
@@ -502,15 +504,14 @@ C.strength = S => {
   const T = D.tiers.filter(t => D.rows.some(r => r.tier === t));
   const pp = v => `${v >= 0 ? '+' : '−'}${Math.abs(v * 100).toFixed(1)}`;
   return {
-    // Plain title: no CO has 1,000+ rated games in a tier yet, so no insight headline.
     title: 'CO win rates against player ratings, by tier',
-    sub: `Win rate minus what both players' ratings predict (Elo), COs by their own tier: ${fmt(D.games)} rated 1v1 games, ${S.SEL || 'any tier tag'}. Hollow: under ${D.solid_games} games.`,
+    sub: `Win rate minus what both players' ratings predict (Elo), COs by their own tier: ${fmt(D.games)} rated 1v1 games, ${S.SEL || 'any tier tag'}.${D.rows.some(r => r.edge != null && r.games < D.solid_games) ? ` Hollow: under ${D.solid_games} games.` : ''}`,
     draw(box, W, H, fs) {
       const narrow = !CARD && W / T.length < 210, cols = narrow ? 1 : T.length;   // panels under ~210px stack
       // Measured COs by edge, then the rest (under the minimum) by games, greyed with no mark.
       const panels = T.map(t => D.rows.filter(r => r.tier === t).sort((a, b) => (b.edge != null) - (a.edge != null) || (a.edge != null ? b.edge - a.edge : b.games - a.games)));
       const nmax = Math.max(...panels.map(p => p.length)), rowH = narrow ? fs * 1.9 : Math.min(fs * 2, (H - fs * 5) / nmax);
-      const ext = Math.max(...D.rows.filter(r => r.edge != null).map(r => Math.abs(r.edge) + r.ci)), lim = Math.ceil(ext * 20) / 20;
+      const ext = Math.max(.05, ...D.rows.filter(r => r.edge != null).map(r => Math.abs(r.edge) + r.ci)), lim = Math.ceil(ext * 20) / 20;
       const gap = fs * 1.5, pwid = (W - gap * (cols - 1)) / cols, lab = fs * 5.2 + (FACE && FACE + 4), plotW = pwid - lab - fs * .8;
       const panelH = p => fs * (T.includes('T0') ? 3.2 : 2.2) + rowH * p.length + fs * 2.8;
       const Ht = narrow ? panels.reduce((a, p) => a + panelH(p) + fs, 0) : H;
@@ -545,6 +546,7 @@ C.strength = S => {
         text(g, xs(0), bot + fs * 2.3, 'points vs ratings', { 'text-anchor': 'middle', 'font-size': fs * .8, fill: css('--ink-2') });
         yOff += panelH(p) + fs;
       });
+      if (mirroredAll(S)) return;
       const nt = h('p', 'note', box, `Based on ${fmt(D.games)} rated games from the ${fmt(S.coverage.mirrored.games)} of ${compact(S.coverage.archive.games)} replays mirrored so far from the `);
       if (CARD) nt.append('mooo archive'); else { const a = h('a', null, nt, 'mooo archive'); a.href = 'https://awbw.mooo.com'; a.rel = 'noopener'; }
       nt.append(`; more COs appear as the mirror fills in.${T.includes('T0') ? '' : ' T0 games are rarely rated, so T0 has no panel yet.'}`);
@@ -591,7 +593,7 @@ C.maps = S => {
   if (!F) return null;
   return {
     title: 'Most played maps by format',
-    sub: `Top 10 maps in each format, from ${fmt(F.formats.reduce((t, f) => t + f.games, 0))} mirrored replays.`,
+    sub: `Top 10 maps in each format, from ${fmt(F.formats.reduce((t, f) => t + f.games, 0))} replays.`,
     draw(box, W, H, fs) {
       // Side by side on wide screens, stacked on phones.
       const stack = !CARD && W < 700, gap = fs * 2, pw = stack ? W : (W - gap * 2) / 3;
@@ -859,9 +861,9 @@ async function main() {
     return;
   }
   const cov = document.querySelector('#coverage');
-  cov.replaceChildren('Mirrored from the ');
+  cov.replaceChildren('Replays mirrored from the ');
   { const a = h('a', null, cov, 'mooo archive'); a.href = 'https://awbw.mooo.com'; a.rel = 'noopener'; }
-  cov.append(`: ${fmt(S.coverage.mirrored.games)} of ${fmt(S.coverage.archive.games)} archived replays so far (archive ${range(S.coverage.archive.dates)}). Updated ${S.generated}.`);
+  cov.append(`: ${fmt(S.coverage.mirrored.games)} of ${fmt(S.coverage.archive.games)} archived games, ${range(S.coverage.archive.dates)}. Updated ${S.generated}.`);
   const draw = () => {
     root.replaceChildren();
     const W = Math.min(root.clientWidth, 1100) - 34;
