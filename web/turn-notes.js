@@ -32,7 +32,13 @@ const DID = { waited: 'The unit waited instead.', ignored: 'It was skipped.' };
  *  of units that didn't act. */
 export function turnNotes(turn, name, hidden = false) {
   const n = hidden ? null : idleUnits(turn);
-  const out = (turn?.swaps ?? []).map((s) => ({ kind: 'swap', loud: true, at: s.at ?? null, text: `${name} ${s.why}. ${DID[s.did] ?? ''}`.trim() }));
+  const out = [];
+  for (const s of turn?.swaps ?? []) {
+    const text = `${name} ${s.why}. ${DID[s.did] ?? ''}`.trim(), at = s.at ?? null, last = out.at(-1);
+    if (last?.said === text && last.at === at) last.times += 1;   // the same thing again, at once
+    else out.push({ kind: 'swap', loud: true, at, said: text, times: 1 });
+  }
+  out.forEach((n, i) => { out[i] = { kind: n.kind, loud: true, at: n.at, text: n.times > 1 ? `${n.said} (${n.times} times)` : n.said }; });
   if (turn?.cut) out.push({ kind: 'cut', loud: true, at: null, text: `Turn ended early: ${name} ${turn.cut.why}.${n?.idle ? ` ${count(n.idle)} didn’t act.` : ''}` });
   else if (n?.idle) out.push({ kind: 'idle', loud: n.total >= 3 && n.total - n.idle <= n.total * 0.15, at: null, text: `Ended its turn: ${n.idle} of ${count(n.total)} didn’t act.` });
   return out;

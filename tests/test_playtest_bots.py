@@ -274,13 +274,20 @@ def test_a_hosted_bot_plays_a_playtest_end_to_end(tmp_path, monkeypatch):
         assert x["playtest"] == rec["id"] and x["game"] in (0, 1) and x["seat"] in ("1", "2") and x["bot"] in ("stub (A)", "stub (B)")
         assert x["legal"] > 0 and x["day"] >= 1 and x["state"]["gameState"] and x["ref"]["game"] == f"playtest/g/{rec['id']}-{x['game']}.json.gz"
         assert isinstance(x["ref"]["turn"], int) and x["ref"]["step"] == 0
+        if b"MATCH_ILLEGAL_WAITS" in Path(_bin()).read_bytes():
+            # An illegal build is ignored: the bot was asked again and its turn went on, with a build.
+            assert x["did"] == "ignored" and x["story_step"] == 0
+            turn = json.loads(gzip.decompress(p.store.read_bytes(x["ref"]["game"])))["turns"][x["ref"]["turn"]]
+            assert turn["steps"][0]["type"] == "build", turn["steps"]
         assert done["slots"][x["game"]]["stats"]["strikes"] == 1   # kept in the private record only
         sg = json.loads(gzip.decompress(p.store.read_bytes(x["ref"]["game"])))
         assert "strikes" not in sg["meta"]
-        # The replay says why that turn ended, and the record which turn it was.
-        k = x["ref"]["turn"]
-        assert [i for i, t in enumerate(sg["turns"]) if "cut" in t] == [k] and sg["turns"][k]["cut"] == {"kind": "illegal", "why": "tried to build a unit where or when that isn't allowed", "step": 0}
-        assert p.public(done)["slots"][x["game"]]["cuts"] == [{"turn": k, "day": x["day"], "seat": x["seat"]}] and x["message"] not in json.dumps(p.public(done))
+        # The replay says so in plain words. An older referee ended the turn, and the record says which.
+        k, note = x["ref"]["turn"], {"kind": "illegal", "why": "tried to build a unit where or when that isn't allowed", "step": 0}
+        said = {i: {key: t[key] for key in ("cut", "swaps") if key in t} for i, t in enumerate(sg["turns"]) if "cut" in t or "swaps" in t}
+        went_on = x.get("did") == "ignored"
+        assert said == {k: {"swaps": [{**note, "did": "ignored", "at": 0}]} if went_on else {"cut": note}}
+        assert p.public(done)["slots"][x["game"]].get("cuts") == (None if went_on else [{"turn": k, "day": x["day"], "seat": x["seat"]}]) and x["message"] not in json.dumps(p.public(done))
         assert reg.doc["played"]["stub"] == 2 and reg.used_today("stub") == 2
         # Every request was act v1, with the token, the seat's view and nothing else.
         assert seen and all(set(b) == {"state", "game", "powers", "dives", "banned", "think_ms"} for b in seen)
@@ -294,6 +301,66 @@ def test_a_hosted_bot_plays_a_playtest_end_to_end(tmp_path, monkeypatch):
         assert any(st.get("type") == "build" for t in g["turns"] for st in t.get("steps") or [])
         g1 = json.loads(gzip.decompress(p.store.read_bytes(f"playtest/g/{rec['id']}-1.json.gz")))
         assert g1["meta"]["players"][0]["name"] == "stub (B)"   # seats swapped in the second game
+    run(go())
+
+
+@pytest.mark.skipif(not (_bin() and _libaw_data() and b"MATCH_ILLEGAL_WAITS" in Path(_bin()).read_bytes()), reason="needs awbw-replay with MATCH_ILLEGAL_WAITS (libaw) and libaw's data")
+def test_a_hosted_game_notes_each_refused_action_where_it_happened(tmp_path, monkeypatch):
+    """A unit told to capture a Plain waits there, or where it stands; the sixth illegal answer ends the turn."""
+    terrain, units, co_table = (json.loads((_libaw_data() / f).read_text()) for f in ("terrain.json", "units.json", "cos.json"))
+    m = {"Name": "Plain Field", "Author": "tests", "Terrain Map": [[42, 39, 1], [1, 1, 1], [1, 1, 1], [1, 1, 1], [47, 44, 1]],
+         "Predeployed Units": [{"Unit ID": 1, "Unit X": 1, "Unit Y": 0, "Unit HP": 10, "Country Code": "os"},
+                               {"Unit ID": 1, "Unit X": 3, "Unit Y": 0, "Unit HP": 10, "Country Code": "bm"}]}
+    monkeypatch.setenv("PLAYTEST_BOT_TOKEN_STUB", BOT_TOKEN)
+    monkeypatch.setattr(pt, "MAX_DAYS", 4)
+    asked = {}
+
+    async def act(r):
+        body = await r.json()
+        state = body["state"]
+        gs = state["gameState"]
+        me, day = int(gs["currentTurnPId"]), int(state["day"])
+        turn = body["game"], day, me
+        n = asked[turn] = asked.get(turn, 0) + 1
+        u = next(u for u in act_stub._items(gs["units"]) if int(u["units_players_id"]) == me)
+        x, y = int(u["units_x"]), int(u["units_y"])
+        if day == 3:
+            return web.json_response({"type": "build", "at": [0, 0], "unit": "Infantry"})
+        if n > 1:
+            return web.json_response({"type": "end_turn"})
+        return web.json_response({"type": "move", "unit_id": int(u["units_id"]), "path": [[x, y], [x, y + 1]] if day == 1 else [[x, y]], "then": {"type": "capture"}})
+
+    async def health(r):
+        return web.json_response({"ok": True})
+
+    async def go():
+        async def fetch(mid):
+            return m
+        p = pt.Playtests(appmod.LocalStore(tmp_path), _bin(), fetch_map=fetch, terrain=terrain, cos=list(co_table), log=lambda *a: None)
+        reg = pb.Registry(p.store, pt.FUNDS, p.cos, pt.MAX_SIDE, pt.MAX_AREA, log=lambda *a: None, allow_http=True)
+        p.bots, p.credits, p.budget = reg, pb.Credits(p.store), pb.Budget(p.store)
+        bot = web.Application()
+        bot.router.add_post("/act", act)
+        bot.router.add_get("/health", health)
+        async with TestServer(bot) as stub:
+            reg.upsert({**ENTRY, "at_once": 1, "endpoint": str(stub.make_url("")).rstrip("/")})
+            rec, err = await p.create({"id": "operator", "login": "battle-lab-test"}, "127.0.0.1", {"map": "7", "bot": "stub", "games": 2, "cos": ["Andy", "Sami"]})
+            assert err is None, err
+            runner = pb.HostedRunner(p, reg, _bin(), 0, None, pb.Tokens(), terrain, units, co_table, log=lambda *a: None)
+            relay = web.Application()
+            relay.router.add_post("/playtest/hosted/{key}/act", runner.act)
+            async with TestServer(relay, host="127.0.0.1") as rs, __import__("aiohttp").ClientSession() as http:
+                runner.http, runner.port = http, rs.port
+                await asyncio.wait_for(asyncio.gather(*await runner.tick()), 120)
+        g = json.loads(gzip.decompress(p.store.read_bytes(f"playtest/g/{rec['id']}-0.json.gz")))
+        turns = {(t["day"], str(t["player"])): t for t in g["turns"]}
+        steps = lambda t: [s["type"] for s in t["steps"]]   # noqa: E731
+        for seat in "12":
+            walked, stood, ended = (turns[d, seat] for d in (1, 2, 3))
+            assert [(n["did"], n["at"], n["why"]) for n in walked["swaps"]] == [("waited", 1, "tried a capture that isn't allowed")] and steps(walked) == ["move", "end"] and "cut" not in walked
+            assert [(n["did"], n["at"]) for n in stood["swaps"]] == [("waited", 0)] and steps(stood) == ["end"] and "cut" not in stood
+            assert [n["did"] for n in ended["swaps"]] == ["ignored"] * 5 and ended["cut"]["kind"] == "illegal" and steps(ended) == ["end"]
+        assert [(c["day"], c["seat"]) for c in p.public(p.get(rec["id"]))["slots"][0]["cuts"]] == [(3, "1"), (3, "2")]
     run(go())
 
 
@@ -504,8 +571,12 @@ def test_strikes_are_operator_only_and_never_public(tmp_path):
             # A worker's own referee reports the illegal answers it refused.
             r = await c.post(f"/playtest/admin/strikes?id={rec['id']}&n=1", headers=auth,
                              json={"strikes": [{"bot": "stub", "kind": "illegal", "message": "no such unit", "seat": "2", "day": 4,
-                                                "turn": 7, "step": 2, "action": {"type": "end_turn"}, "legal": 12}]})
-            assert (await r.json())["logged"] == 1
+                                                "turn": 7, "step": 2, "action": {"type": "end_turn"}, "legal": 12,
+                                                "did": "waited", "story_step": 3},
+                                               {"bot": "stub", "kind": "illegal", "did": "<b>", "story_step": "3", "turn": 7, "step": 2}]})
+            assert (await r.json())["logged"] == 2
+            said, odd = p.strikes_of(rec["id"])[-2:]
+            assert (said["did"], said["story_step"]) == ("waited", 3) and "did" not in odd and "story_step" not in odd
             assert [x["ref"] for x in p.strikes_of(rec["id"])][-1] == {"game": f"playtest/g/{rec['id']}-1.json.gz", "turn": 7, "step": 2}
             pub = await (await c.get(f"/playtest/api/p/{rec['id']}.json")).text()
             assert "strikes" not in pub and "no answer in time" not in pub

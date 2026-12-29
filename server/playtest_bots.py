@@ -23,9 +23,10 @@ its caps and its GET /health answers, then runs libaw's referee (`awbw-replay --
 seats as HTTP agents on this relay's own loopback (POST /playtest/hosted/KEY/act, KEY a random secret
 per game). Each request is turned into act v1 (libaw-arena docs/act-v1.md) and sent to the bot's
 ENDPOINT/act with its token; the reply goes back to the referee, which checks it against the legal
-actions of the seat's view. As in act v1: an illegal action, an error status, a reply that isn't an
-action or no reply within think_ms + GRACE_S ends the bot's turn and counts as a strike; the game goes
-on. MAX_ERRORS failed calls in a row (the bot is down) stop the game, which goes back in the queue
+actions of the seat's view. As in act v1: an error status, a reply that isn't an action or no reply
+within think_ms + GRACE_S ends the bot's turn and counts as a strike; the game goes on. An illegal
+action is a strike too, but the turn goes on (MATCH_ILLEGAL_WAITS): an illegal move's unit waits, any
+other illegal action is ignored and the bot is asked again, and the 6th in a turn ends it. MAX_ERRORS failed calls in a row (the bot is down) stop the game, which goes back in the queue
 (playtest.TRIES). Waiting on the bot costs no CPU: the referee blocks on a socket and the relay awaits.
 
 Credits (store playtest/credits.json, keyed by Twitch login, lower case): granted by the operator only
@@ -851,7 +852,8 @@ class HostedRunner:
             rows.append(playtest.strike_row(pid, n, names[seat] if isinstance(seat, int) and 0 <= seat < len(names) else g.entry["name"],
                                             kind, msg, seat=str(seat + 1) if isinstance(seat, int) else None, day=x.get("day"),
                                             turn=x.get("turn"), step=x.get("step"), action=x.get("action"), legal=x.get("legal"),
-                                            state=x.get("state") if kept <= playtest.STRIKE_STATES else None))
+                                            state=x.get("state") if kept <= playtest.STRIKE_STATES else None,
+                                            did=x.get("did"), story_step=x.get("story_step")))
         return rows
 
     async def play(self, key):
@@ -875,6 +877,8 @@ class HostedRunner:
             names = [x.rsplit("#", 1)[-1] for x in seats]
             env = {**os.environ, "MATCH_POWERS": "1", "MATCH_DIVES": "1", "MATCH_SEAMS": "1", "MATCH_BANS": ",".join(job.get("banned") or []),
                    "MATCH_LAB_UNITS": ",".join(job.get("lab_units") or []), "MATCH_STORYBOARD": sb, "MATCH_STRIKES": strikes,
+                   # An illegal move makes its unit wait and the turn goes on (rated games never set this).
+                   "MATCH_ILLEGAL_WAITS": "1",
                    "MATCH_HTTP_TIMEOUT": str(int(entry["think_ms"] / 1000 + GRACE_S + 10)),
                    # The referee's luck from the luck seed alone (keyed: playtest.luck_secret), so the same
                    # seeds replay; without it awbw-replay mixes in a fresh random secret each run.

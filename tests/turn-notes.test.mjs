@@ -27,6 +27,7 @@ const swaps = [{ why: 'tried a capture that isn\'t allowed', did: 'waited', at: 
 assert.deepEqual(turnNotes(turn(six.map((u) => move(u.id)), six, { swaps }), 'A Bot'), [
   { kind: 'swap', loud: true, at: 2, text: 'A Bot tried a capture that isn\'t allowed. The unit waited instead.' },
   { kind: 'swap', loud: true, at: null, text: 'A Bot tried to use a CO power that wasn\'t ready. It was skipped.' }]);
+assert.deepEqual(turnNotes(turn(six.map((u) => move(u.id)), six, { swaps: [swaps[1], swaps[1], swaps[1], swaps[0]] }), 'A Bot').map((n) => n.text), ['A Bot tried to use a CO power that wasn\'t ready. It was skipped. (3 times)', 'A Bot tried a capture that isn\'t allowed. The unit waited instead.']);
 assert.deepEqual(turnNotes(turn([], six, { swaps, cut }), 'A Bot').map((n) => n.kind), ['swap', 'swap', 'cut']);
 assert.deepEqual(['Some_BOT (A)', 'Some_BOT (B2)', 'Some Bot', null].map(botOf), ['Some_BOT', 'Some_BOT', 'Some Bot', '']);
 console.log('turn-notes: ok');

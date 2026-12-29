@@ -954,6 +954,12 @@ function keys(e, w) {
   const t = e.target, tag = t?.tagName;
   if (tag === 'SELECT' || tag === 'TEXTAREA' || (tag === 'INPUT' && t.type !== 'range')) return;
   const k = e.key;
+  if (!RP?.ready) {   // no board yet: Home and End wait for it, as the slider does
+    if (k !== 'Home' && k !== 'End') return;
+    EARLY.want = k === 'Home' ? 0 : w.__gameInfo.total - 1;
+    $('r-scrub').value = EARLY.want;
+    return e.preventDefault();
+  }
   if (k === 'ArrowRight') e.shiftKey ? nextTurn(G) : G.next();
   else if (k === 'ArrowLeft') e.shiftKey ? G.go(G.game.prevTurn(G.at)) : G.prev();
   else if (k === 'Home') G.go(G.game.first());

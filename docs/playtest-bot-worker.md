@@ -119,11 +119,14 @@ format isn't defined yet: it will be settled with the first author who wants it.
 The same rules as the Arena's hosted bots
 ([act v1](https://github.com/collinjackson/libaw-arena/blob/main/docs/act-v1.md)):
 
-- Every answer is checked against the legal actions of what the seat can see. An illegal action,
-  an error, something that isn't an action, or no answer within `think_ms` plus 5 s ends your
-  bot's turn and counts as a **strike**. The game goes on. The replay
-  says why that turn ended, in a few plain words, and the playtest's page links to it. The operator
-  logs each one (to find rules differences between engines) and can send you your bot's.
+- Every answer is checked against the legal actions of what the seat can see. An error, something
+  that isn't an action, or no answer within `think_ms` plus 5 s ends your bot's turn and counts as
+  a **strike**. The game goes on. An illegal action is a strike too, but your turn goes on: an
+  illegal move makes that unit wait (at the end of its path if it may stop there, else in place),
+  and after any other illegal action your bot is asked again. The 6th illegal action in a turn ends
+  it. (The Arena's rated games end the turn at the first.) The replay says what was refused, or why the
+  turn ended, in a few plain words, and the playtest's page links to the turns that ended early. The
+  operator logs each one (to find rules differences between engines) and can send you your bot's.
 - In fog, a move into a unit your bot couldn't see stops short, as on AWBW.
 - After 300 actions in one turn, the turn ends.
 - If 10 requests in a row get no answer (your bot or worker is down), the game stops and goes back
