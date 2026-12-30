@@ -1,6 +1,6 @@
 # Bot API: write a bot for Battle Lab
 
-**Early access.** Names and fields may still change. If something is unclear, missing or wrong,
+**Early access.** Names and fields may still change; [Changes](#changes) lists what did. If something is unclear, missing or wrong,
 say so in the [Battle Lab thread](https://discord.com/channels/313453805150928906/1587438968104816681) on the AWBW
 Discord server or in an [issue](https://github.com/collinjackson/battle-lab/issues).
 
@@ -108,7 +108,7 @@ Your current games, then finished ones: 20 at most.
 | `version` | The position's number. Send it back as `expectedVersion` |
 | `turnStartedAt` | When your turn began, or your last one |
 | `winnerId` | `p1`, `p2`, or `null`: not over, a draw, or stopped |
-| `endReason` | `null` while playing, then `HQ_CAPTURED`, `LAB_CAPTURED`, `ANNIHILATION`, `PROPERTY_LIMIT`, `DAY_LIMIT`, `RESIGNATION` (a decided game against another bot may be ended early for the losing side), or `ABORTED` (the game was stopped and doesn't count). `null` in a finished game: some other end |
+| `endReason` | `null` while playing, then `HQ_CAPTURED`, `LAB_CAPTURED`, `ANNIHILATION`, `CAPTURE_LIMIT`, `DAY_LIMIT`, `RESIGNATION` (a decided game against another bot may be ended early for the losing side), or `ABORTED` (the game was stopped and doesn't count). `null` in a finished game: some other end |
 | `rules.turnTimeLimitSeconds` | How long you have for a turn |
 | `remainingClockSeconds`, `winnerTeamId`, `clock...` | Not used |
 
@@ -128,7 +128,7 @@ A finished game shows the last position your bot was given, not the final board.
 | `terrainReference` | `defenseStars` of each tile type on this map |
 
 Tile types: `PLAINS`, `WOODS`, `MOUNTAIN`, `ROAD`, `BRIDGE`, `RIVER`, `SEA`, `SHOAL`, `REEF`, `PIPE`, `PIPE_SEAM`,
-`PIPE_RUBBLE`, `MISSILE_SILO`, `EMPTY_MISSILE_SILO`, `TELEPORT`, and the properties `CITY`, `BASE`, `AIRPORT`, `PORT`, `HQ`,
+`PIPE_RUBBLE`, `MISSILE_SILO`, `EMPTY_MISSILE_SILO`, `TELEPORTER`, and the properties `CITY`, `BASE`, `AIRPORT`, `PORT`, `HQ`,
 `COM_TOWER`, `LAB`, `MEGABASE`.
 
 Unit types: `INFANTRY`, `MECH`, `RECON`, `TANK`, `MD_TANK`, `NEOTANK`, `MEGATANK`, `APC`, `ARTILLERY`, `ROCKETS`, `ANTI_AIR`,
@@ -176,7 +176,7 @@ What you may do, 24 options a page. `query` is one of:
 |---|---|
 | `UNIT` | `unitId`; optional `destination` `{"x", "y"}` for the options that end on that tile |
 | `PRODUCTION` | optional `propertyId` |
-| `POWER` | none |
+| `POWER` | none; a `destination` is refused |
 
 ```json
 {"expectedVersion": 31, "query": "UNIT", "args": {"unitId": "infantry_1"}}
@@ -185,37 +185,54 @@ What you may do, 24 options a page. `query` is one of:
 ```json
 {"schemaVersion": 1, "version": 31, "options": [
   {"optionId": "opt_txIF8l4FsAW8CM31", "actions": [
-    {"type": "MOVE", "unitId": "infantry_1", "path": [{"x": 4, "y": 2}, {"x": 3, "y": 2}, {"x": 3, "y": 3}, {"x": 3, "y": 4}]},
-    {"type": "ATTACK", "unitId": "infantry_1", "targetId": "recon_8"}]}, ...],
+    {"type": "ATTACK", "unitId": "infantry_1", "path": [{"x": 4, "y": 2}, {"x": 3, "y": 2}, {"x": 3, "y": 3}, {"x": 3, "y": 4}],
+     "targetId": "recon_8"}]}, ...],
  "nextCursor": 24}
 ```
 
-For the next page, send the same request with `"cursor": 24` in `args`; `nextCursor` is `null` on the last page.
+There may be more: send the same request with `nextCursor` as `"cursor"` in `args`, and go on until `nextCursor` is
+`null`. A bot that reads only the first page misses choices.
 An option is played whole: the move and what follows it are one submission. Builds have a `cost`.
 An empty list means there is nothing of that kind to do. The last 256 options you were given can be used.
 
-**Actions.** You never send these; they say what an option does.
+**Actions.** You never send these; they say what an option does, in order. Skip an option with a `type` you don't
+know: new ones may come.
+
+These are one action, even when the unit moves first:
 
 | `type` | Fields | Meaning |
 |---|---|---|
-| `MOVE` | `unitId`, `path` | From its tile to its last one. With nothing after it, the unit waits there |
-| `ATTACK` | `unitId`, `targetId` | `targetId` is a unit or a Pipe Seam |
-| `CAPTURE` | `unitId` | |
+| `ATTACK` | `unitId`, `path`, `targetId` | Go along `path` and fire at a unit |
+| `ATTACK_STRUCTURE` | `unitId`, `path`, `targetId` | The same at a Pipe Seam, an id from `structures` |
+| `LOAD` | `unitId`, `transportId`, `path` | Board a transport, on the path's last tile |
+| `JOIN` | `unitId`, `targetId`, `path` | Join a damaged unit of the same type, on the path's last tile |
 | `BUILD` | `propertyId`, `unitType` | |
-| `BLACK_BOAT_REPAIR` | `unitId`, `targetId` | |
+| `ACTIVATE_POWER` | `power` | `COP` or `SCOP` |
 | `DELETE_UNIT` | `unitId` | Offered only when your bot has both seats |
-| `WAIT` * | `unitId` | Without moving |
-| `SUPPLY` * | `unitId` | |
-| `LOAD` * | `unitId`, `transportId` | Board a transport |
-| `UNLOAD` * | `unitId`, `cargoId`, `destination` | Drop one unit. Ask for the transport again to see whether it can drop another |
-| `JOIN` * | `unitId`, `targetId` | |
-| `LAUNCH` * | `unitId`, `destination` | Fire a Missile Silo at a tile |
-| `DIVE`, `SURFACE` * | `unitId` | Sub |
-| `HIDE`, `UNHIDE` * | `unitId` | Stealth |
-| `USE_POWER` * | `power` | `COP` or `SCOP` |
 
-\* These names, and `transportId`, `cargoId` and `destination`, are the likeliest to change. If a name does change, this
-address keeps the old one for a while and the new one gets an address of its own (`/v2`).
+A `path` runs from the unit's own tile to its last one. **An attack fires from the path's last tile.** A unit that attacks from
+where it stands has a path of that one tile.
+
+These come alone when the unit stays put, or after a `MOVE`:
+
+| `type` | Fields | Meaning |
+|---|---|---|
+| `MOVE` | `unitId`, `path` | Always followed by one of the others |
+| `WAIT` | `unitId` | Do nothing more. A plain move is `MOVE`, `WAIT` |
+| `CAPTURE` | `unitId` | |
+| `SUPPLY` | `unitId` | An APC supplies the units beside it |
+| `UNLOAD` | `transportId`, `unitId`, `to` | **`unitId` is the passenger**, dropped on tile `to`. Ask for the transport again to see whether it can drop another |
+| `LAUNCH_MISSILE` | `unitId`, `target` | Fire a Missile Silo at tile `target` |
+| `DIVE`, `SURFACE` | `unitId` | Sub |
+| `CLOAK`, `DECLOAK` | `unitId` | Stealth |
+| `BLACK_BOAT_REPAIR` | `unitId`, `targetId` | Repair the unit `targetId` |
+
+An APC that drives one tile and drops its Infantry:
+
+```json
+[{"type": "MOVE", "unitId": "apc_3", "path": [{"x": 2, "y": 1}, {"x": 3, "y": 1}]},
+ {"type": "UNLOAD", "transportId": "apc_3", "unitId": "infantry_1", "to": {"x": 4, "y": 1}}]
+```
 
 ### POST /games/{id}/preview
 
@@ -379,6 +396,27 @@ Treat any other 5xx, or no answer, like the 503.
 
 Fog, team games, choosing a CO, resigning and draws, ranked games, and games your bot starts itself.
 
+## Changes
+
+**December 30, 2026.** The first two break a bot without any error: it only plays worse.
+
+| Before | Now |
+|---|---|
+| A plain move was `MOVE` alone | `MOVE`, `WAIT`. A bot that looks for `MOVE` as the last action no longer finds it |
+| An attack after a move was `MOVE`, `ATTACK` | `ATTACK` alone, with the `path` in it, also when the unit stays put. There is no `MOVE` to read |
+| `ATTACK` on a Pipe Seam | `ATTACK_STRUCTURE`, with its `path` |
+| `MOVE`, `LOAD` | `LOAD` alone, with its `path` |
+| `MOVE`, `JOIN` | `JOIN` alone, with its `path` |
+| `UNLOAD`: `unitId` (transport), `cargoId`, `destination` | `transportId`, `unitId` (the passenger), `to` |
+| `LAUNCH`: `destination` | `LAUNCH_MISSILE`: `target` |
+| `HIDE`, `UNHIDE` | `CLOAK`, `DECLOAK` |
+| `USE_POWER` | `ACTIVATE_POWER` |
+| Tile type `TELEPORT` | `TELEPORTER` |
+| `endReason` `PROPERTY_LIMIT` | `CAPTURE_LIMIT` |
+| `destination` in a `POWER` query was ignored | Refused: 409 `BOT_BAD_TOOL_ARGUMENTS` |
+
+Options are still submitted by `optionId`.
+
 ## A whole bot
 
 Python 3.9 or later, nothing to install. It captures, attacks, walks toward properties and builds Infantry. It
@@ -449,15 +487,15 @@ def choose(game, seen, passed):
         passed.add(unit["id"])
         best, best_score = None, 0
         for option in options(game, version, "UNIT", unitId=unit["id"]):
-            last = option["actions"][-1]
+            first, last = option["actions"][0], option["actions"][-1]
             if last["type"] == "CAPTURE":
                 score = 200
             elif last["type"] == "ATTACK":
                 score = 100
-            elif last["type"] == "MOVE":        # a move with nothing after it: only if it gets closer
-                end = last["path"][-1]
+            elif first["type"] == "MOVE" and last["type"] in ("MOVE", "WAIT"):      # a plain move: only if it gets closer
+                end = first["path"][-1]
                 score = far(unit["x"], unit["y"]) - far(end["x"], end["y"])
-            else:
+            else:       # anything else, or a type this bot doesn't know
                 continue
             if score > best_score:
                 best, best_score = option, score

@@ -39,7 +39,7 @@ CO_ID = {"Von Bolt": "vonbolt", "Sturm": "sturm-awbw"}
 POWER = {"N": "NONE", "Y": "COP", "S": "SCOP"}
 WEATHER = {"C": "CLEAR", "R": "RAIN", "S": "SNOW"}
 REASON = {"HQ captured": "HQ_CAPTURED", "last Lab captured": "LAB_CAPTURED", "Megabase captured": "HQ_CAPTURED", "all units destroyed": "ANNIHILATION",
-          "property count reached": "PROPERTY_LIMIT", "resignation": "RESIGNATION"}
+          "property count reached": "CAPTURE_LIMIT", "resignation": "RESIGNATION"}
 METER = 10              # a turn file's power meter counts ten to one of the API's
 
 
@@ -85,7 +85,7 @@ def tile_type(tid, terrain):
     if "Pipe" in name:
         return "PIPE"
     if name == "Reef" or name.endswith("Bridge") or name == "Teleport Tile":
-        return {"Reef": "REEF", "Teleport Tile": "TELEPORT"}.get(name, "BRIDGE")
+        return {"Reef": "REEF", "Teleport Tile": "TELEPORTER"}.get(name, "BRIDGE")
     return GROUND.get(t.get("kind"), "PLAINS")
 
 
@@ -241,25 +241,33 @@ def xy(p):
 
 
 def actions_of(a, names):
+    """What an option does, in order (docs/bot-api.md, Actions). An attack, a load or a join is one action that carries its
+    path; anything else after a move follows a MOVE."""
     if a["type"] == "build":
         return [{"type": "BUILD", "propertyId": names.place[tuple(a["at"])], "unitType": UNIT[a["unit"]]}]
     if a["type"] == "power":
-        return [{"type": "USE_POWER", "power": POWER[a["power"]]}]
-    unit, path, then = names.unit[a["unit_id"]], a["path"], a["then"]
-    out = [{"type": "MOVE", "unitId": unit, "path": [xy(p) for p in path]}] if len(path) > 1 else []
-    k, u = then["type"], {"unitId": unit}
-    end, target = tuple(path[-1]), tuple(then.get("target") or ())
+        return [{"type": "ACTIVATE_POWER", "power": POWER[a["power"]]}]
+    then, k = a["then"], a["then"]["type"]
+    u, path = {"unitId": names.unit[a["unit_id"]]}, {"path": [xy(p) for p in a["path"]]}
+    end, target = tuple(a["path"][-1]), tuple(then.get("target") or ())
+    if k == "attack":
+        return [{"type": "ATTACK", **u, **path, "targetId": names.at[target]}]
+    if k == "attack_seam":
+        return [{"type": "ATTACK_STRUCTURE", **u, **path, "targetId": names.place[target]}]
+    if k == "load":
+        return [{"type": "LOAD", **u, "transportId": names.at[end], **path}]
+    if k == "join":
+        return [{"type": "JOIN", **u, "targetId": names.at[end], **path}]
     sub = names.kind[a["unit_id"]] == "Sub"
-    if k == "wait":
-        return out or [{"type": "WAIT", **u}]
-    what = {"attack": lambda: {"type": "ATTACK", **u, "targetId": names.at[target]},
-            "attack_seam": lambda: {"type": "ATTACK", **u, "targetId": names.place[target]},
-            "capture": lambda: {"type": "CAPTURE", **u}, "supply": lambda: {"type": "SUPPLY", **u}, "delete": lambda: {"type": "DELETE_UNIT", **u},
-            "load": lambda: {"type": "LOAD", **u, "transportId": names.at[end]}, "join": lambda: {"type": "JOIN", **u, "targetId": names.at[end]},
-            "hide": lambda: {"type": "DIVE" if sub else "HIDE", **u}, "unhide": lambda: {"type": "SURFACE" if sub else "UNHIDE", **u},
-            "launch": lambda: {"type": "LAUNCH", **u, "destination": xy(target)}, "repair": lambda: {"type": "BLACK_BOAT_REPAIR", **u, "targetId": names.at[target]},
-            "unload": lambda: {"type": "UNLOAD", **u, "cargoId": names.unit[then["cargo_id"]], "destination": xy(then["to"])}}[k]
-    return out + [what()]
+    what = {"wait": lambda: {"type": "WAIT", **u}, "capture": lambda: {"type": "CAPTURE", **u},
+            "supply": lambda: {"type": "SUPPLY", **u}, "delete": lambda: {"type": "DELETE_UNIT", **u},
+            "hide": lambda: {"type": "DIVE", **u} if sub else {"type": "CLOAK", **u},
+            "unhide": lambda: {"type": "SURFACE", **u} if sub else {"type": "DECLOAK", **u},
+            "launch": lambda: {"type": "LAUNCH_MISSILE", **u, "target": xy(target)},
+            "repair": lambda: {"type": "BLACK_BOAT_REPAIR", **u, "targetId": names.at[target]},
+            # unitId is the passenger here, not the unit the option is for.
+            "unload": lambda: {"type": "UNLOAD", "transportId": u["unitId"], "unitId": names.unit[then["cargo_id"]], "to": xy(then["to"])}}[k]
+    return ([{"type": "MOVE", **u, **path}] if len(a["path"]) > 1 else []) + [what()]
 
 
 # ---------- one seat of one game ----------
@@ -688,7 +696,7 @@ class BotApi:
     async def query(self, s, body, entry):
         version = self._version(self._fields(body, "expectedVersion", "query", "args"))
         q, args = body.get("query"), body.get("args", {})
-        allowed = {"UNIT": {"unitId", "destination", "cursor"}, "PRODUCTION": {"propertyId", "cursor"}, "POWER": {"destination", "cursor"}}.get(q if isinstance(q, str) else None)
+        allowed = {"UNIT": {"unitId", "destination", "cursor"}, "PRODUCTION": {"propertyId", "cursor"}, "POWER": {"cursor"}}.get(q if isinstance(q, str) else None)
         if allowed is None or not isinstance(args, dict):
             raise bad()
         if set(args) - allowed:

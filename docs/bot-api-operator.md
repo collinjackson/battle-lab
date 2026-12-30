@@ -80,8 +80,9 @@ once. `hide` and `show` change whether others may pick it. `list` shows every re
 
 ## Changing the interface
 
-Adding a field is safe at any time. To rename one, or an action (`actions_of` in server/bot_api.py), serve the new
-name under `/v2` and keep `/v1` as it is until its bots have moved.
+Adding a field is safe at any time. During early access `/v1` may also change in place: names, and the shape of an
+action (`actions_of` in server/bot_api.py). Say what changed, old beside new and dated, in the guide's Changes section, and
+deploy while no outside bot is in a game. After early access, a rename gets a `/v2`.
 
 ## Not here
 

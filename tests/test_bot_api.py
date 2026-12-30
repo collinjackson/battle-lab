@@ -84,7 +84,7 @@ class Bot:
                 for u in b["units"]:
                     if u["ownerId"] == o["playerId"] and not u["hasActed"] and u["id"] not in tried:
                         tried.add(u["id"])
-                        best = {"CAPTURE": 0, "ATTACK": 1, "MOVE": 2}
+                        best = {"CAPTURE": 0, "ATTACK": 1, "WAIT": 2}
                         opts = [x for x in await self.options(p, o["version"], "UNIT", unitId=u["id"]) if x["actions"][-1]["type"] in best]
                         pick = min(opts, key=lambda x: (best[x["actions"][-1]["type"]], -len(x["actions"][0].get("path", []))), default=None)
                         if pick:
@@ -299,6 +299,7 @@ def test_stale_versions_and_illegal_choices(tmp_path, monkeypatch):
         assert await q(expectedVersion=v - 1, query="POWER", args={}) == (409, "BOT_VERSION_CONFLICT")
         assert await q(query="EVERYTHING", args={}) == (400, "BOT_BAD_REQUEST")
         assert await q(query="UNIT", args={}) == (409, "BOT_BAD_TOOL_ARGUMENTS")
+        assert await q(query="POWER", args={"destination": {"x": 0, "y": 0}}) == (409, "BOT_BAD_TOOL_ARGUMENTS")
         assert await q(query="POWER", args={"cursor": 100001}) == (409, "BOT_BAD_TOOL_ARGUMENTS")
         mine = d["observation"]["battlefield"]["units"][0]["id"]
         assert await q(query="UNIT", args={"unitId": mine, "destination": {"x": 99, "y": 0}}) == (409, "BOT_BAD_TOOL_ARGUMENTS")
@@ -556,6 +557,98 @@ def test_a_bot_that_goes_away(tmp_path, monkeypatch):
     world(test, tmp_path, monkeypatch)
 
 
+# Every action there is, on one board. Columns, as a map file's: a silo at (2, 0), a Pipe Seam at (4, 1), sea from x = 6.
+YARD = {"Name": "Yard", "Author": "tests", "Predeployed Units": [],
+        "Terrain Map": [[42, 1, 34, 39], [34, 1, 1, 1], [111, 1, 1, 1], [1, 1, 1, 1], [1, 113, 1, 1], [1, 1, 1, 47], [28] * 4, [28] * 4, [28] * 4]}
+YARD_UNITS = [("Infantry", 1, 0, 1), ("Infantry", 1, 0, 2), ("Tank", 1, 3, 1), ("Tank", 1, 3, 2), ("APC", 1, 1, 2), ("Mech", 1, 1, 3), ("Sub", 1, 7, 0), ("Sub", 1, 8, 3),
+              ("Stealth", 1, 2, 3), ("Stealth", 1, 5, 0), ("Black Boat", 1, 6, 0), ("Tank", 2, 4, 2), ("Infantry", 1, 1, 2), ("APC", 1, 3, 3)]
+
+
+def yard(terrain, units, cos):
+    m = {**YARD, "Predeployed Units": [{"Country Code": ("os", "bm")[p - 1], "Unit X": x, "Unit Y": y, "Unit ID": units[k]["id"]} for k, p, x, y in YARD_UNITS]}
+    state = pb.start_turn(m, [{"code": "os", "country": "Orange Star"}, {"code": "bm", "country": "Blue Moon"}], ["Andy", "Sami"], 1000, terrain, units, cos)
+    u = state["gameState"]["units"]
+    u[4]["units_cargo1_units_id"] = u[12]["units_id"]       # the last Infantry rides in the APC
+    u[7]["units_sub_dive"] = u[9]["units_sub_dive"] = "Y"
+    u[0]["units_hit_points"] = u[3]["units_hit_points"] = u[9]["units_hit_points"] = 5
+    state["gameState"]["players"][0].update(players_co_power=10 ** 6, players_funds=30000)
+    return state
+
+
+def test_every_action_moving_and_standing_still(tmp_path, monkeypatch):
+    async def test(w):
+        await w.p.cancel(w.pid)
+        rec, err = await w.p.create({"id": "operator", "login": "t"}, "127.0.0.1", {"map": "7", "bots": ["caller", "greedy"], "games": 2, "cos": ["Andy", "Sami"]})
+        assert err is None, err
+        await w.bot.ok("GET", "/games")
+        job = await w.p.claim("offline", rules=("units",), bots=["greedy", pt.OUTSIDE])
+        state = yard(w.runner.terrain, w.runner.units, w.runner.co_table)
+        asked = asyncio.ensure_future(w.p.outside_act(job["id"], 0, {"state": state, "player_id": 1, "powers": True, "banned": []}))
+        p, o = await w.bot.turn()
+        seat = next(iter(w.api.seats.values()))
+        seat.ctx.update(banned=[], deletes=True, dives=True, seams=True)
+        b, v, native = o["battlefield"], o["version"], {}
+        at = {u["id"]: (u["x"], u["y"]) for u in b["units"]}
+        riding = next(u["cargo"] for u in b["units"] if u["type"] == "APC")
+        mine = [u["id"] for u in b["units"] if u["ownerId"] == "p1" and u["id"] not in riding]
+        groups = [(i, x) for i in mine for x in await w.bot.options(p, v, "UNIT", unitId=i)]
+        groups += [(None, x) for q in ("PRODUCTION", "POWER") for x in await w.bot.options(p, v, q)]
+        tile = lambda c: (c["x"], c["y"])
+        near = lambda a, c: abs(a[0] - c[0]) + abs(a[1] - c[1]) == 1
+        got = {}
+        for uid, x in groups:
+            acts = x["actions"]
+            kinds, last = [a["type"] for a in acts], acts[-1]
+            whole = kinds[0] in ("ATTACK", "ATTACK_STRUCTURE", "LOAD", "JOIN", "BUILD", "ACTIVATE_POWER", "DELETE_UNIT")
+            assert len(kinds) == 1 or (len(kinds) == 2 and kinds[0] == "MOVE" and kinds[1] != "MOVE" and not whole), kinds
+            assert kinds != ["MOVE"]
+            path = [tile(c) for c in acts[0].get("path", [])]
+            if path:
+                assert path[0] == at[uid] and acts[0]["unitId"] == uid and all(near(a, c) for a, c in zip(path, path[1:]))
+            end = path[-1] if path else at.get(uid)
+            fields = set(last) - {"type"}
+            k = last["type"]
+            if k in ("ATTACK", "ATTACK_STRUCTURE"):
+                assert fields == {"unitId", "path", "targetId"}
+                assert near(end, at[last["targetId"]] if k == "ATTACK" else next((s["x"], s["y"]) for s in b["structures"] if s["id"] == last["targetId"]))
+            elif k == "LOAD":
+                assert fields == {"unitId", "transportId", "path"} and end == at[last["transportId"]]
+            elif k == "JOIN":
+                assert fields == {"unitId", "targetId", "path"} and end == at[last["targetId"]]
+            elif k == "UNLOAD":
+                assert fields == {"transportId", "unitId", "to"} and last["transportId"] == uid and last["unitId"] in riding and near(end, tile(last["to"]))
+            elif k == "LAUNCH_MISSILE":
+                assert fields == {"unitId", "target"} and end == (2, 0) and set(last["target"]) == {"x", "y"}
+            elif k == "BLACK_BOAT_REPAIR":
+                assert fields == {"unitId", "targetId"} and near(end, at[last["targetId"]])
+            elif k == "BUILD":
+                assert fields == {"propertyId", "unitType"} and x["cost"] > 0
+            elif k == "ACTIVATE_POWER":
+                assert fields == {"power"} and last["power"] in ("COP", "SCOP")
+            else:
+                assert fields == {"unitId"} and last["unitId"] == uid
+            moving = len(path) > 1
+            if (k, moving) not in got:
+                got[k, moving] = x["actions"]
+        both = {"ATTACK", "ATTACK_STRUCTURE", "WAIT", "CAPTURE", "SUPPLY", "UNLOAD", "DIVE", "SURFACE", "CLOAK", "DECLOAK", "BLACK_BOAT_REPAIR"}
+        want = {(k, m) for k in both for m in (True, False)} | {("LOAD", True), ("JOIN", True), ("LAUNCH_MISSILE", True), ("BUILD", False), ("ACTIVATE_POWER", False), ("DELETE_UNIT", False)}
+        assert set(got) == want, (want - set(got), set(got) - want)
+        # A preview says the same, for each of them.
+        for acts in got.values():
+            uid = next((i for i, x in groups if x["actions"] == acts), None)
+            again = await w.bot.options(p, v, "UNIT", unitId=uid) if uid else [x for q in ("PRODUCTION", "POWER") for x in await w.bot.options(p, v, q)]
+            oid = next(x["optionId"] for x in again if x["actions"] == acts)
+            assert (await w.bot.ok("POST", p + "/preview", {"expectedVersion": v, "optionId": oid}))["preview"]["actions"] == acts
+        # What it is submitted as is what it said.
+        i, x = next((i, x) for i, x in groups if x["actions"][-1]["type"] == "UNLOAD" and len(x["actions"]) == 2)
+        oid = next(y["optionId"] for y in await w.bot.options(p, v, "UNIT", unitId=i) if y["actions"] == x["actions"])
+        sent = asyncio.ensure_future(w.bot.call("POST", p + "/actions", w.bot.decision(v, await w.bot.lease(p), optionId=oid)))
+        action, why = await asked
+        assert why is None and action["then"]["type"] == "unload" and action["then"]["to"] == list(tile(x["actions"][1]["to"])) and action["path"] == [list(tile(c)) for c in x["actions"][0]["path"]]
+        sent.cancel()
+    world(test, tmp_path, monkeypatch)
+
+
 GUIDE = (Path(__file__).resolve().parent.parent / "docs/bot-api.md").read_text()
 
 
@@ -581,6 +674,22 @@ def test_the_guides_bot_plays(tmp_path, monkeypatch):
         g = json.loads(gzip.decompress(w.p.store.read_bytes(f"playtest/g/{w.pid}-0.json.gz")))
         assert {"build", "capture"} <= {s.get("type") for t in g["turns"] for s in t.get("steps") or []}
     world(test, tmp_path, monkeypatch, days=4)
+
+
+def test_the_guides_bot_reads_a_plain_move_with_or_without_its_wait(monkeypatch):
+    monkeypatch.setenv("BATTLE_LAB_BOT_KEY", "k")
+    bot = {"__name__": "guide"}
+    exec(GUIDE.split("## A whole bot")[1].split("```python\n")[1].split("```")[0], bot)
+    step = {"type": "MOVE", "unitId": "u", "path": [{"x": 0, "y": 0}, {"x": 1, "y": 0}]}
+    seen = {"playerId": "p1", "version": 1, "battlefield": {"units": [{"id": "u", "ownerId": "p1", "x": 0, "y": 0, "hasActed": False}],
+                                                            "properties": [{"x": 5, "y": 0, "ownerId": None}]}}
+    wait, new = {"type": "WAIT", "unitId": "u"}, {"type": "SOMETHING_NEW", "unitId": "u"}
+    attack = {"type": "ATTACK", "unitId": "u", "path": step["path"], "targetId": "e"}
+    for offered, chosen in (([[wait], [step, wait]], 1), ([[wait], [step]], 1), ([[wait], [step, new], [new]], None), ([[step, wait], [attack]], 1), ([[step], [step, {"type": "ATTACK", "unitId": "u", "targetId": "e"}]], 1)):
+        opts = [{"optionId": str(i), "actions": a} for i, a in enumerate(offered)]
+        bot["options"] = lambda game, version, query, **args: opts if query == "UNIT" else []
+        pick = bot["choose"]("/games/g", seen, set())
+        assert (pick and int(pick["optionId"])) == chosen, offered
 
 
 def test_the_guide_names_everything():
