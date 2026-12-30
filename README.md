@@ -69,6 +69,14 @@ HTTPS endpoint. Operator side, credits for 100-game runs and the compute cap:
 The API and both sign-ins: [docs/market.md](docs/market.md). The MCP server and agent plans:
 [docs/market-agents.md](docs/market-agents.md).
 
+## Win-chance models (experiment)
+
+A model is a sandboxed WebAssembly module that reads the board and gives each side's chance of
+winning. It's scored on games that finished after it was entered; the standings are at
+[battlelab.tv/predict](https://battlelab.tv/predict). The format and how to enter one:
+[docs/predict-abi.md](docs/predict-abi.md). The SDK and baselines are in [predict/](predict), the
+entries in [models/](models).
+
 ## Run it locally
 
 You need git, Python 3 and a [Rust toolchain](https://rustup.rs/). Check out

@@ -1,0 +1,43 @@
+# The win-chance models (models/, predict/; docs/predict-abi.md): checks models/models.json, that every
+# module's sha256 matches, and that each loads in libaw-arena's sandbox (no imports at all, the ABI's
+# exports) and answers on a sample board. Then the SDK's tests, and the baselines build.
+name: check-models
+on:
+  pull_request:
+    paths: ["models/**", "predict/**", "tools/check_models.py", ".github/workflows/check-models.yml"]
+  push:
+    branches: [main]
+    paths: ["models/**", "predict/**", "tools/check_models.py", ".github/workflows/check-models.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          repository: collinjackson/libaw-arena
+          path: libaw-arena
+      - name: Rust (the toolchain libaw-arena pins)
+        working-directory: libaw-arena
+        run: rustup toolchain install
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            libaw-arena/target
+          key: referee-${{ hashFiles('libaw-arena/Cargo.lock') }}
+      - name: Build the referee
+        working-directory: libaw-arena
+        run: cargo build --release --locked
+      - name: Check the registry and every module
+        run: python3 tools/check_models.py --arena libaw-arena/target/release/arena
+      - name: The SDK's tests; the baselines build
+        working-directory: predict
+        run: |
+          rustup toolchain install
+          cargo test --locked -p arena-predict
+          cargo build --release --locked --target wasm32-unknown-unknown -p predict-uniform -p predict-asset-share -p predict-income-share

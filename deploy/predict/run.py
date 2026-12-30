@@ -4,16 +4,17 @@
 1. Restores its state from STATE (gs://...): every game's meta.json seen so far (metas.jsonl), the
    (module, game) score cache, the games skipped for good, and the exhibition predictions.
 2. Lays out new finished games: human AWBW games from REPLAYS (replay zips; maps from MAPS) with ids
-   from MIN_ID up, and Arena games from ARENA_TURNS (libaw-arena's scripts/predict_games.py).
-3. Fetches the uploaded models from the relay (bearer EXHIBITION_TOKEN) beside libaw-arena's
+   from MIN_ID up, and Arena games from ARENA_TURNS (tools/predict_games.py).
+3. Fetches the uploaded models from the relay (bearer EXHIBITION_TOKEN) beside this repo's
    models/models.json, and works out the exhibition entrants (tools/predict_exhibition.py) on new games.
 4. Scores (`arena predict score`), fetches the turns of any game a model still needs (a new model's
    older games), scores again, and posts the results to the relay (POST /predict/work/results).
 5. Saves its state. Turn files never leave the job; only scores, ids, dates and results are kept.
 
 Environment: REPLAYS, MAPS, ARENA_TURNS, STATE (gs:// prefixes), RELAY, EXHIBITION_TOKEN, MIN_ID
-(default 1765000), ARENA (the libaw-arena checkout, default /opt/libaw-arena), DRY_RUN=1 (don't post
-or save), BACKTEST=1 (also score the registry's models on games now in the public dataset, once). Standard library plus the gcloud CLI.
+(default 1765000), ARENA (libaw-arena's `arena`, libaw's tools and data; default /opt/libaw-arena),
+DRY_RUN=1 (don't post or save), BACKTEST=1 (also score the registry's models on games now in the
+public dataset, once). Standard library plus the gcloud CLI.
 """
 import json
 import os
@@ -90,7 +91,7 @@ def main():
     gcp_many([f"{ENV['REPLAYS'].rstrip('/')}/{i}.zip" for i in new], zips)
     sh("gcloud", "storage", "rsync", ENV["MAPS"].rstrip("/") + "/", str(maps) + "/", capture_output=True, check=False)
     tools = ARENA / "libaw-tools"
-    sh(sys.executable, "-I", ARENA / "scripts/predict_games.py", "awbw", "--zips", zips, "--maps", maps, "--libaw-tools", tools, "--out", games)
+    sh(sys.executable, "-I", APP / "predict_games.py", "awbw", "--zips", zips, "--maps", maps, "--libaw-tools", tools, "--out", games)
 
     # 2b. new Arena games (a game still being played has no result yet: it's read again next time)
     arena_ids = [Path(u.rstrip("/")).name for u in gls(ENV["ARENA_TURNS"].rstrip("/") + "/")]
@@ -98,7 +99,7 @@ def main():
     log(f"arena: {len(arena_ids)} games kept, {len(fresh)} new")
     for k in range(0, len(fresh), 40):   # in chunks: the raw turns are big, and /tmp is memory
         sh("gcloud", "storage", "cp", "-r", *[f"{ENV['ARENA_TURNS'].rstrip('/')}/{g}" for g in fresh[k:k + 40]], str(arena_dir) + "/", capture_output=True, check=False)
-        sh(sys.executable, "-I", ARENA / "scripts/predict_games.py", "arena", "--turns", arena_dir, "--out", games)
+        sh(sys.executable, "-I", APP / "predict_games.py", "arena", "--turns", arena_dir, "--out", games)
         shutil.rmtree(arena_dir)
         arena_dir.mkdir()
 
@@ -126,7 +127,7 @@ def main():
 
     # The public dataset's snapshot: the later of models/scoring.json's and the newest end date in
     # the dataset's own index (it grows as the dataset is updated).
-    config = json.loads((ARENA / "models/scoring.json").read_text())
+    config = json.loads((APP / "models/scoring.json").read_text())
     snap = config.get("public_dataset_snapshot") or ""
     try:
         import csv, gzip, io
@@ -142,7 +143,7 @@ def main():
 
     # 4. score; fetch the turns of games a model still needs; score again
     def score():
-        sh(arena_bin, "predict", "score", "--registry", ARENA / "models/models.json", "--registry", WORK / "uploads.json",
+        sh(arena_bin, "predict", "score", "--registry", APP / "models/models.json", "--registry", WORK / "uploads.json",
            "--config", WORK / "scoring.json", "--games", games, "--extra", WORK / "exhibition.json",
            "--cache", st / "cache.jsonl", "--need", WORK / "need.txt", "--out", WORK / "results.json")
         return (WORK / "need.txt").read_text().split()
@@ -155,7 +156,7 @@ def main():
         for g in aw:
             shutil.rmtree(games / f"awbw-{g}")
         if aw:
-            sh(sys.executable, "-I", ARENA / "scripts/predict_games.py", "awbw", "--zips", z, "--maps", maps, "--libaw-tools", tools, "--out", games)
+            sh(sys.executable, "-I", APP / "predict_games.py", "awbw", "--zips", z, "--maps", maps, "--libaw-tools", tools, "--out", games)
         ar = [g for g in need if (games / f"arena-{g}").exists()]
         a2 = WORK / "arena2"
         a2.mkdir()
@@ -164,7 +165,7 @@ def main():
         for g in ar:
             shutil.rmtree(games / f"arena-{g}")
         if ar:
-            sh(sys.executable, "-I", ARENA / "scripts/predict_games.py", "arena", "--turns", a2, "--out", games)
+            sh(sys.executable, "-I", APP / "predict_games.py", "arena", "--turns", a2, "--out", games)
         need = score()
         if need:
             log(f"still missing turns for {len(need)} games")
@@ -174,7 +175,7 @@ def main():
     if ENV.get("BACKTEST") == "1":
         bc = dict(config, public_dataset_snapshot=None)
         (WORK / "backtest-scoring.json").write_text(json.dumps(bc))
-        sh(arena_bin, "predict", "score", "--registry", ARENA / "models/models.json", "--config", WORK / "backtest-scoring.json",
+        sh(arena_bin, "predict", "score", "--registry", APP / "models/models.json", "--config", WORK / "backtest-scoring.json",
            "--games", games, "--extra", WORK / "exhibition.json", "--cache", st / "cache.jsonl", "--out", WORK / "backtest.json")
         bt = json.loads((WORK / "backtest.json").read_text())
         for e in bt["entrants"]:

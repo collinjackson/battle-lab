@@ -1,6 +1,6 @@
 """Win-chance models (/predict, unlisted, an experiment): who predicts AWBW games best.
 
-Models are sandboxed WebAssembly modules (libaw-arena's docs/predict-abi.md) scored on games that
+Models are sandboxed WebAssembly modules (docs/predict-abi.md) scored on games that
 finished after they were entered. The scoring runs elsewhere (libaw-arena's `arena predict score`, in
 a nightly job); this relay only keeps and serves its results, and takes uploads.
 

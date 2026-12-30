@@ -16,7 +16,8 @@ CTX=$(mktemp -d)
 mkdir -p $CTX/libaw/tools $CTX/libaw/data
 cp $HERE/vendor/libaw/tools/awbw_zip.py $CTX/libaw/tools/
 cp $HERE/vendor/libaw/data/*.json $CTX/libaw/data/
-cp $HERE/server/house.py $HERE/tools/predict_exhibition.py ${0:A:h}/run.py ${0:A:h}/Dockerfile $CTX/
+cp $HERE/server/house.py $HERE/tools/predict_exhibition.py $HERE/tools/predict_games.py ${0:A:h}/run.py ${0:A:h}/Dockerfile $CTX/
+cp -R $HERE/models $CTX/models
 IMAGE=$R-docker.pkg.dev/$P/battle-lab/$JOB:${ARENA_REF:0:12}
 gcloud artifacts repositories describe battle-lab --project $P --location $R >/dev/null 2>&1 ||
   gcloud artifacts repositories create battle-lab --project $P --location $R --repository-format docker >/dev/null

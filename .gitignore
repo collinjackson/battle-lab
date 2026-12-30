@@ -8,3 +8,4 @@ web/awbw-water.json
 deploy/hosted-bots.env
 server/campaign-maps.json
 deploy/predict.env
+predict/target/
