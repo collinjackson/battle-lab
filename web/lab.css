@@ -97,6 +97,7 @@ select { -webkit-appearance: none; appearance: none; padding-right: 24px !import
 .menu [disabled] { opacity: .45; }
 .menu .pane { display: grid; gap: 10px; padding: 0; overflow: visible; flex: none; min-width: 0; }   /* not the side card's .pane */
 .menu .row > input[type=range], .menu .row > select { min-width: 0; flex: 0 1 auto; max-width: 100%; }
+.menu #s-theme { width: 160px; }   /* on one line with its label; its longest choice is wider */
 .menu .pane[data-pane="sound"] .row > input[type=range] { width: 110px; }
 .menu .pane[hidden] { display: none; }
 .mtabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin: -2px 0 2px; }

@@ -28,7 +28,7 @@ export const CONTROLS = `      <span id="vote" class="vote" hidden><button id="v
           <label class="row">HP bars <input type="checkbox" id="s-hp"></label>
           <label class="row">Follow the action <input type="checkbox" id="s-camera"></label>
           <label class="row" title="Arena fog games: clouds over what the bot to move can't see">Fog cloud <input type="checkbox" id="s-cloud"></label>
-          <label class="row">Power animations <select id="s-powanim"><option value="off">Off</option><option value="simple">Simple</option><option value="aw2">AWBW Power Animation</option></select></label>
+          <label class="row" title="How a CO power is shown">Powers <select id="s-powanim"><option value="off">Off</option><option value="simple">Simple</option><option value="aw2">Animated</option></select></label>
           <p class="hint" id="s-powanim-credit" hidden>Animations and sounds by agm's <a href="https://github.com/agmccar/AWBW-Power-Animation">AWBW Power Animation</a> (MIT); its art and sounds load from its sprite repository.</p>
           <label class="row" title="Canvas draws the map as one picture instead of thousands of pieces: lighter on huge maps. Switches in place.">Renderer <select id="s-render"><option value="svg">SVG</option><option value="canvas">Canvas</option></select></label>
           <p class="hint">Drawn by <a href="https://github.com/collinjackson/libaw">libaw</a>'s replay viewer; these are its settings.</p>
