@@ -37,6 +37,7 @@ async function getJSON(url, opts) {
 const byName = (a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' });
 async function requestPage() {
   $('request').hidden = false;
+  enterKey();
   const { d: me } = await getJSON(`${API}/me`);
   document.querySelector('.caveat-text').textContent = me.caveat || "Bots don't play like humans: treat this as a first look at balance, not a verdict.";
   caveatBox(document.querySelector('.caveat'));
@@ -75,9 +76,10 @@ async function requestPage() {
   bigGames(me);
   eta(me);
   if (src) { const { ok, d } = await src; if (ok && d.slots) prefill(d, seeds); else $('formerr').textContent = 'Couldn’t load that playtest to rerun.'; }
-  $('form').onsubmit = async (e) => {
-    e.preventDefault();
-    const f = new FormData(e.target);
+  // Only the button starts a playtest: it isn't a submit button, so Enter in a field sends nothing (enterKey).
+  $('go').onclick = async () => {
+    if (!$('form').reportValidity()) return;
+    const f = new FormData($('form'));
     const picked = seeds.get(), sides = sidesAndBots(FORMAT, ROWS.slice(0, ARMIES).map((r) => r.team), pickedBots());
     $('formerr').textContent = ''; $('go').disabled = true; $('go').textContent = 'Checking the map…';
     const { ok, d } = await getJSON(`${API}/new`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -90,6 +92,20 @@ async function requestPage() {
     $('formerr').textContent = d.error || 'Something went wrong. Try again.';
     canGo(); $('go').textContent = 'Start playtest';
   };
+}
+
+// Enter in a field (a phone keyboard's Done too) never starts a playtest. In a field you type in it closes the
+// keyboard, and in the map's it looks the map up at once.
+let lookUpMap = () => {};   // set by units()
+function enterKey() {
+  const form = $('form');
+  form.addEventListener('submit', (e) => e.preventDefault());
+  form.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.isComposing || e.target.tagName !== 'INPUT') return;
+    e.preventDefault();
+    if (e.target === mapField()) lookUpMap();
+    if (['text', 'number'].includes(e.target.type)) e.target.blur();
+  });
 }
 
 // ---------- the format and the players ----------
@@ -188,7 +204,7 @@ const canGo = (part, bad) => { if (part) BLOCKED[part] = !!bad; $('go').disabled
 const SEED_MAX = 2 ** 31;
 function seedRows() {
   const box = $('seed-rows'), sel = document.querySelector('select[name=games]'), rows = [];
-  const field = (n, k) => { const i = el('input', { type: 'number', min: 0, max: SEED_MAX - 1, step: 1, inputMode: 'numeric', placeholder: 'random' }); i.setAttribute('aria-label', `Game ${n + 1} ${k} seed`); return i; };
+  const field = (n, k) => { const i = el('input', { type: 'number', min: 0, max: SEED_MAX - 1, step: 1, inputMode: 'numeric', enterKeyHint: 'done', placeholder: 'random' }); i.setAttribute('aria-label', `Game ${n + 1} ${k} seed`); return i; };
   const sync = () => {
     const n = Number(sel.value) || 0;
     while (rows.length < n) { const i = rows.length; const r = [el('span', { className: 'gn', textContent: `Game ${i + 1}` }), field(i, 'luck'), field(i, 'bot')]; rows.push(r); box.append(...r); }
@@ -499,7 +515,8 @@ function units(me) {
     $('lab-note').hidden = !!(ok && d.lab);
     $('lab-note').textContent = ok ? `${d.name || 'This map'} has no Lab.` : 'Enter a map to set them.';
   };
-  document.querySelector('input[name=map]').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(look, 400); });
+  mapField().addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(look, 400); });
+  lookUpMap = () => { clearTimeout(timer); look(); };
 }
 // A rerun whose map was edited since: which version to play, the original first. When the original isn't
 // kept, only a note. r: the map lookup's "rerun"; pick(version) shows that version's facts.
