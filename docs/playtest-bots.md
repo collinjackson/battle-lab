@@ -73,7 +73,7 @@ plus `"outside"` when it can play an outside seat and `"outside2"` when it can p
 by every worker together. It should be no more than its server plays at once: a game too many waits for its moves and
 loses its turns. The rest wait in the queue, and the playtest's page says so. The count is the claimed games in the
 records, so a game that ends, fails or is cancelled frees its place, and so does one whose worker has been silent for 20
-minutes. Change it any time (it counts from the next game on):
+minutes (60 on the stream and on more than two armies). Change it any time (it counts from the next game on):
 
 ```sh
 curl -sS "$RELAY/playtest/admin/bots" -H "$OP" | jq '.bots.NAME | .caps.at_once = 4' |

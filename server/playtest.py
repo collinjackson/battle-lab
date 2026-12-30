@@ -158,7 +158,11 @@ SET_MINUTES = int(os.environ.get("PLAYTEST_SET_MINUTES", "240"))   # a set on mo
 CLAIM_TTL = {"offline": 200 * 60, "cloudrun": 200 * 60, "stream": 3 * 3600, "hosted": 200 * 60}   # offline: past the worker's 180-min game timeout
 # A worker's game with an outside bot asks the relay for that bot's every move, so one that has asked for and reported
 # nothing this long is dead (its worker crashed): it goes back in the queue, and the bot has its place back.
+# (Two days of games, 2026-12-30: under a minute between two signs of life, and up to 6 from the last move to the result.)
 OUTSIDE_TTL = 20 * 60
+# Longer on the stream, whose last turns are still being shown after the last move, and on more than two armies: a big
+# one reports only every 10 minutes, and nobody asks an outside bot that is out of the game.
+OUTSIDE_SLOW_TTL = 60 * 60
 TRIES = 3
 BACKEND = os.environ.get("PLAYTEST_BACKEND", "vm")
 CLOUDRUN_JOB = os.environ.get("PLAYTEST_CLOUDRUN_JOB", "projects/awbw-eval-1162/locations/us-central1/jobs/playtest-game")
@@ -1018,6 +1022,9 @@ class Playtests:
             self.index[r["id"]] = summary_of(r)
             if r.get("status") in ("queued", "running"):
                 self.recs[r["id"]] = r
+                for s in r["slots"]:    # "heard" is saved only now and then: a game being played has its whole time again
+                    if s["state"] == "claimed" and outside_of(r):
+                        s["heard"] = int(self.clock())
         try:
             w = json.loads(self.store.read("playtest/worker.json") or "null")
         except ValueError:
@@ -1616,7 +1623,7 @@ class Playtests:
             for s in rec["slots"]:
                 ttl = CLAIM_TTL.get(s.get("by"), 5400)
                 if s.get("by") in ("offline", "stream") and outside_of(rec):
-                    ttl = min(ttl, OUTSIDE_TTL)
+                    ttl = min(ttl, OUTSIDE_SLOW_TTL if s["by"] == "stream" or rec.get("teams") else OUTSIDE_TTL)
                 if s["state"] == "claimed" and now - max(s.get("at") or 0, s.get("heard") or 0) > ttl:
                     s["tries"] += 1
                     if s.get("by") == "stream" and not background(rec):

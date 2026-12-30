@@ -135,6 +135,22 @@ def test_every_ending_gives_the_place_back(tmp_path):
             assert (await p.outside_act(pid, 0, {"state": {"x": 1}}))[0] and await p.claim("offline", **WORKER) is None
         t[0] += pt.OUTSIDE_TTL + 10
         assert (await p.claim("offline", **WORKER))["id"] == pid and p.playing("stub") == 1
+        # A restart doesn't count the time since the record was last saved as silence.
+        t[0] += pt.OUTSIDE_TTL + 10
+        back = pt.Playtests(p.store, "none", terrain=p.terrain, cos=p.cos, clock=p.clock, log=lambda *a: None)
+        back.load()
+        back._expire(t[0])
+        assert back.get(pid)["slots"][0]["state"] == "claimed"
+        # The stream, and more than two armies, may be silent for longer.
+        s = p.get(pid)["slots"][0]
+        for by, teams in (("stream", None), ("offline", {"A": ["1"]})):
+            s.update(state="claimed", by=by, at=int(t[0]), heard=int(t[0]))
+            p.get(pid)["teams"] = teams
+            p._expire(t[0] + pt.OUTSIDE_SLOW_TTL - 10)
+            assert s["state"] == "claimed"
+            p._expire(t[0] + pt.OUTSIDE_SLOW_TTL + 10)
+            assert s["state"] != "claimed"
+        p.get(pid)["teams"] = None
         await p.cancel(pid)
 
         # A relay game that crashes, and a relay that restarts in the middle of one.
