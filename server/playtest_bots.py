@@ -390,7 +390,7 @@ class Registry:
                     continue
                 up, note = self.modules_open(), f"By {e['author']}. {MODULE_NOTE}"
             out.append({**credit_of(e), "link": e.get("link"), "rules": e["rules"], "caps": e["caps"], "games": self.doc["played"].get(e["name"], 0),
-                        "up": up, **({"note": note} if note else {}), **({"hidden": True} if e.get("hidden") else {}),
+                        "up": up, **({"picks_co": True} if e.get("mode") == "session" else {}), **({"note": note} if note else {}), **({"hidden": True} if e.get("hidden") else {}),
                         "free_games": e.get("free_games", FREE_GAMES), "credit_per_game": e.get("credit_per_game", 1)})
         return out
 
@@ -1034,6 +1034,10 @@ class HostedRunner:
         g = self.games[key]
         job, entry = g.job, g.entry
         pid, n = job["id"], job["n"]
+        if not await self.pt.started(pid, n):
+            self.games.pop(key, None)
+            return
+        job["cos"] = self.pt.recs[pid]["slots"][n].get("cos") or job["cos"]
         tmp = tempfile.mkdtemp(prefix="playtest-hosted-")
         start, sb = os.path.join(tmp, "start.json"), os.path.join(tmp, "game.jsonl")
         strikes = os.path.join(tmp, "strikes.jsonl")

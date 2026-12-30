@@ -38,6 +38,13 @@ It is an adapter on the outside-bot path, not another referee.
 - Sessions are in memory. After a relay restart, games the relay refereed are played again from the
   start. A worker's game goes on under the same id with a higher version, so nothing can be played twice.
 
+The CO step (`BotApi.setup`, `Playtests._co_step`): it starts when a game is claimed, and the job goes to the VM's worker, the stream or the
+Cloud Run task only when it's over (`Playtests.started`), so on Cloud Run it runs while the container starts. The COs are then kept in the
+slot (`cos`), for the job, a retry, the page and a rerun. A game whose job was not handed out (`step`) goes back in the queue when a new
+relay takes over. "Bot's choice: Tier N" in a playtest's `cos` offers tier N and the weaker ones, from AWBW's tier lists
+(`server/co-tiers.json`, made by `deploy/relay.sh` and never committed; `server/co_pick.py`). With one bot API bot, a game where ours has that
+side waits for the pair's other game and plays the CO picked there.
+
 Time limits: 180 s a turn (`PLAYTEST_SESSION_TURN_S`), which is what the API says. In games the worker
 referees, one action may also take 75 s at most (`PLAYTEST_SESSION_WORKER_ACTION_S`), because the worker
 gives up on a single answer after 90 s.
@@ -104,8 +111,6 @@ deploy while no outside bot is in a game. After early access, a rename gets a `/
 
 ## Not here
 
-- Choosing a CO: the playtest sets both, so a game starts in `PLAYING`. `/cos` reads; `/co` and `/ready`
-  answer `BOT_GAME_ALREADY_STARTED`.
 - Resigning and draw offers: `allowResign` and `allowDrawOffers` are false.
 - The board after the last move: a finished game's observation has the result and the last position the
   bot was shown.

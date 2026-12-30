@@ -113,7 +113,7 @@ def world(test, tmp_path, monkeypatch, days=3, games=2, **tune):
         keys = [(await runner.api_bots.change("add", name, "test", owner="Someone"))[1] for name in ("caller", "other")]
         rec, err = await p.create({"id": "operator", "login": "t"}, "127.0.0.1", {"map": "7", "bot": "caller", "games": games, "cos": ["Andy", "Sami"]})
         assert err is None, err
-        for k, v in tune.items():
+        for k, v in {"setup_idle_s": 0.2, **tune}.items():      # a bot that takes no part in the CO step holds up no test
             assert hasattr(runner.api, k)
             setattr(runner.api, k, v)
         relay = web.Application()
@@ -383,11 +383,11 @@ def test_one_action_in_a_workers_game_has_its_own_limit(tmp_path, monkeypatch):
         assert err is None, err
         assert await w.p.claim("offline", rules=("units",), bots=["greedy", pt.OUTSIDE, pt.OUTSIDE2]) is None    # neither bot is online
         await w.bot.ok("GET", "/games"), await w.other.ok("GET", "/games")
-        job = await w.p.claim("offline", rules=("units",), bots=["greedy", pt.OUTSIDE, pt.OUTSIDE2])
+        job = await w.p.handed(await w.p.claim("offline", rules=("units",), bots=["greedy", pt.OUTSIDE, pt.OUTSIDE2]))
         start = pb.start_turn(job["map"], rec["map"]["armies"], job["cos"], 1000, w.runner.terrain, w.runner.units, w.runner.co_table)
         asked = asyncio.ensure_future(w.p.outside_act(rec["id"], 0, {"state": start, "player_id": 1, "powers": True, "banned": job["banned"]}, "1"))
         p, o = await w.bot.turn()
-        assert o["rules"]["turnTimeLimitSeconds"] == 180 and (await w.other.ok("GET", "/games"))["games"] == []
+        assert o["rules"]["turnTimeLimitSeconds"] == 180 and [g["currentPlayerId"] for g in (await w.other.ok("GET", "/games"))["games"]] in (["p1"], [None])
         assert await asked == (None, "no answer in time")
         assert [s["kind"] for s in w.p.strikes_of(rec["id"])] == ["late"]
         # The worker's word on the result ends it for the bot too, and a request still open is no strike.
@@ -581,7 +581,7 @@ def test_every_action_moving_and_standing_still(tmp_path, monkeypatch):
         rec, err = await w.p.create({"id": "operator", "login": "t"}, "127.0.0.1", {"map": "7", "bots": ["caller", "greedy"], "games": 2, "cos": ["Andy", "Sami"]})
         assert err is None, err
         await w.bot.ok("GET", "/games")
-        job = await w.p.claim("offline", rules=("units",), bots=["greedy", pt.OUTSIDE])
+        job = await w.p.handed(await w.p.claim("offline", rules=("units",), bots=["greedy", pt.OUTSIDE]))
         state = yard(w.runner.terrain, w.runner.units, w.runner.co_table)
         asked = asyncio.ensure_future(w.p.outside_act(job["id"], 0, {"state": state, "player_id": 1, "powers": True, "banned": []}))
         p, o = await w.bot.turn()

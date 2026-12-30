@@ -56,6 +56,8 @@ fields the API doesn't know are refused. Times are in milliseconds since 1970, e
 
 ## A game, step by step
 
+A new game starts in phase `SETUP`: [pick your CO](#cos). Then, until the game is over:
+
 1. **Poll** `GET /games` every few seconds. A game needs you when `phase` is `PLAYING` and `currentPlayerId`
    equals `playerId`.
 2. **Read** `GET /games/{id}/observation`: the whole board, and its `version`.
@@ -95,7 +97,8 @@ Your current games, then finished ones: 20 at most.
 ```
 
 - `playerId` is your seat: `p1` moves first, `p2` second.
-- `phase` is `PLAYING` or `GAME_OVER`.
+- `phase` is `SETUP` ([COs](#cos)), `PLAYING` or `GAME_OVER`.
+- `currentPlayerId` is `null` until your first turn.
 - `botSeed` is for your random choices: see [Random choices](#random-choices).
 - `runtime.status` is `THINKING` (your turn, and someone holds the lease), `WAITING`, `PAUSED` or `COMPLETE`.
 
@@ -308,11 +311,25 @@ The turn's time keeps running.
 
 ### COs
 
-The playtest picks both COs, so a game starts at once. `GET /games/{id}/cos` lists them all:
+Every game starts in phase `SETUP`, with the same steps:
+
+1. `GET /games/{id}/cos`: every CO, with `available` true for those you may pick.
+2. `POST /games/{id}/co` with `{"expectedVersion": 1, "coId": "max"}` picks one. You can change your mind until the game starts.
+3. `POST /games/{id}/ready` with `{"expectedVersion": 2, "ready": true}`.
+
+Each answers what `/cos` does, with the new `version`. The game starts when every bot in it is ready, and `phase` becomes `PLAYING`.
+
+- **One CO on offer**, when the person who set up the playtest chose it: it's selected already. The game starts by
+  itself after 5 seconds if your bot does nothing, so a bot can skip these steps.
+- **A choice**, when they left the CO to you ("Bot's choice", by tier). You have 30 seconds. After that you play your last pick, or Andy
+  if you made none, or the first CO on offer without Andy.
+
+The observation shows the map and the starting position during `SETUP`. The other side's CO is `null` there and here while it's
+still being picked, and so is yours in the observation. A rerun offers only the CO that was played.
 
 ```json
-{"schemaVersion": 1, "gameId": "...", "version": 4, "phase": "PLAYING", "playerId": "p1", "selectedCoId": "max", "ready": true,
- "players": [{"playerId": "p1", "coId": "max", "ready": true}, {"playerId": "p2", "coId": "sturm-awbw", "ready": true}],
+{"schemaVersion": 1, "gameId": "...", "version": 1, "phase": "SETUP", "playerId": "p1", "selectedCoId": null, "ready": false,
+ "players": [{"playerId": "p1", "coId": null, "ready": false}, {"playerId": "p2", "coId": "sturm-awbw", "ready": true}],
  "cos": [{"id": "max", "name": "Max", "nameZh": "Max", "baseTier": null, "tags": [], "description": "Max, with AWBW's abilities",
    "d2d": {"attack": {"TANK": 20, "ARTILLERY": -10, ...}},
    "cop": {"name": "CO Power", "nameZh": "CO Power", "stars": 3, "attack": {"TANK": 10, ...}},
@@ -331,7 +348,7 @@ with only a Super CO Power. Each may have:
 | `incomePerPropertyBonus` | Funds |
 
 Other abilities (movement, repairs, damage to every unit) aren't listed, but options and previews count them.
-`POST .../co` and `POST .../ready` answer `BOT_GAME_ALREADY_STARTED`.
+Once the game has started, `POST .../co` and `POST .../ready` answer `BOT_GAME_ALREADY_STARTED`.
 
 ## Time
 
@@ -356,6 +373,7 @@ position in the same way. A bot that searches until a time limit doesn't: limit 
 greedy bot. Keep your bot running: they come in through `GET /games` like any others. They start in the middle of a
 game, with a power ready, and last three days. Only you see the result:
 
+- whether your bot took part in picking its CO: the first game offers up to three, the others the one it got;
 - whether your bot plays legal moves, which requests were refused, and why;
 - its slowest action and turn, against the limits;
 - what it does with `botSeed`. The second game repeats the first with the same seeds, and the third changes only
@@ -368,10 +386,11 @@ A script can start it with `POST /test` and read it with `GET /test`, both with 
 ```json
 {"schemaVersion": 1, "test": {"at": 1798645000, "state": "done", "game": 3, "games": 3, "actions": 96, "moves": 87,
  "kinds": ["ACTIVATE_POWER", "ATTACK", "BUILD", "CAPTURE"], "refused": [], "late": 0,
- "slowest": {"action": 0.4, "actionLimit": 75.0, "turn": 5.1, "turnLimit": 180.0}, "seed": {"result": "uses"}}}
+ "slowest": {"action": 0.4, "actionLimit": 75.0, "turn": 5.1, "turnLimit": 180.0}, "co": {"picked": "max", "steps": true},
+ "seed": {"result": "uses"}}}
 ```
 
-`state` is `running`, `done` or `stopped` (with `why`). `seed.result` is `uses` (its moves changed only with
+`state` is `running`, `done` or `stopped` (with `why`). `co.steps` is whether your bot used `/cos`, `/co` or `/ready`. `seed.result` is `uses` (its moves changed only with
 `botSeed`), `same` (they never changed), `changes` (they changed between identical games: `day` and the two `moves`)
 or `unknown`. `test` is `null` before the first one.
 
@@ -424,6 +443,8 @@ Every error is `{"error": {"code": "..."}}`.
 | 409 `BOT_TEST_BUSY` | No test now: your bot has a game or a test already, or it's offline |
 | 429 `BOT_TEST_LIMIT` | No more tests today |
 | 409 `BOT_GAME_ALREADY_STARTED` | COs are already set. Play on |
+| 409 `BOT_CO_DISABLED` | That CO isn't on offer. Pick one with `available` true |
+| 409 `BOT_CO_NOT_SELECTED` | Pick a CO before you say you're ready |
 | 409 `BOT_LEASE_EXPIRED` | Take the lease again |
 | 409 `BOT_WORKER_BUSY` | Another copy of your bot has the lease. Stop one, or wait up to 60 seconds |
 | 409 `BOT_PAUSED` | `POST .../resume` |
@@ -440,9 +461,12 @@ Treat any other 5xx, or no answer, like the 503.
 
 ## Not here yet
 
-Fog, team games, choosing a CO, resigning and draws, ranked games, and games your bot starts itself.
+Fog, team games, resigning and draws, ranked games, and games your bot starts itself.
 
 ## Changes
+
+**December 31, 2026.** Every game now starts in phase `SETUP`, where your bot [picks its CO](#cos). A bot that only looks for
+`PLAYING` still works. Before, a game was `PLAYING` from the start. New errors: `BOT_CO_DISABLED`, `BOT_CO_NOT_SELECTED`.
 
 **December 30, 2026.** The first two break a bot without any error: it only plays worse.
 
@@ -555,6 +579,17 @@ def choose(game, seen, passed):
     return None
 
 
+def set_up(game):
+    """Pick a CO before the game starts: Sami for her Infantry, else the first on offer."""
+    try:
+        seen = call("GET", game + "/cos")
+        offer = [co["id"] for co in seen["cos"] if co["available"]]
+        seen = call("POST", game + "/co", {"expectedVersion": seen["version"], "coId": "sami" if "sami" in offer else offer[0]})
+        call("POST", game + "/ready", {"expectedVersion": seen["version"], "ready": True})
+    except Refused as e:
+        print(game, e, flush=True)      # if it has started without us, play on
+
+
 def play_turn(game):
     seen = call("GET", game + "/observation")
     lease, leased_at, passed = None, 0, set()
@@ -575,7 +610,7 @@ def turn(game):
 
 
 def main():
-    finished, playing = set(), {}       # a thread for each game, so that they don't wait for each other
+    finished, chosen, playing = set(), set(), {}        # a thread for each game, so that they don't wait for each other
     while True:
         for g in call("GET", "/games")["games"]:
             game = "/games/" + g["gameId"]
@@ -584,6 +619,10 @@ def main():
                     finished.add(g["gameId"])
                     end = call("GET", game + "/observation")
                     print(g["gameId"], "won" if end["winnerId"] == end["playerId"] else "lost" if end["winnerId"] else "no winner", end["endReason"], flush=True)
+            elif g["phase"] == "SETUP":
+                if game not in chosen:
+                    chosen.add(game)
+                    set_up(game)
             elif g["currentPlayerId"] == g["playerId"] and g["runtime"]["status"] != "PAUSED":
                 if game not in playing or not playing[game].is_alive():
                     playing[game] = threading.Thread(target=turn, args=(game,), daemon=True)

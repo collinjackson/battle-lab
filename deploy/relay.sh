@@ -70,6 +70,10 @@ $HERE/tools/vendor_libaw.sh
 # The campaign's maps, the only ones Search AI's route accepts (server/campaign-maps.json, from
 # libaw's web/pkg; not committed). Without them the route refuses every map.
 node $HERE/tools/campaign_maps.mjs $LIBAW $HERE/server/campaign-maps.json || exit 1
+# AWBW's CO tier lists, for "Bot's choice" on the playtest page (server/co_pick.py): AWBW's data, copied at deploy from this computer
+# (CO_TIERS), never committed. Without them the choice would silently disappear, so there is no deploy.
+CO_TIERS=${CO_TIERS:-$HOME/repos/awbw/awbw-bot/kahunatron/co_tiers.json}
+python3 -I $HERE/server/co_pick.py $CO_TIERS $HERE/server/co-tiers.json || { echo "relay.sh: no usable CO tier lists at $CO_TIERS (set CO_TIERS)" >&2; exit 1 }
 WATER=$HERE/web/awbw-water.json   # AWBW sprite-sheet coordinates: made locally, never committed
 grep -q '"version": *3[,}]' $WATER 2>/dev/null || python3 -I $HERE/tools/awbw_water.py   # remade when missing or made by an older awbw_water.py (VERSION)
 mkdir -p $CTX/app

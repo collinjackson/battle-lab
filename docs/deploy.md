@@ -40,6 +40,8 @@ connected.
 - Both scripts vendor libaw's viewer from `LIBAW`. Set it to a current libaw checkout: a stale one
   ships a stale board and engine.
 - `web/awbw-water.json` is made at deploy by `tools/awbw_water.py` and is never committed.
+- `server/co-tiers.json` (AWBW's CO tier lists, for "Bot's choice" in playtests) is made by `deploy/relay.sh` from `CO_TIERS`, a local file,
+  and is never committed. Without it the script stops.
 
 ## The 24/7 stream
 

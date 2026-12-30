@@ -52,12 +52,17 @@
   #players { margin-top: 12px; display: grid; gap: 8px; }
   #players select { width: 100%; min-width: 0; box-sizing: border-box; }
   #players select[hidden] { display: none; }
-  #players .player, #players .side-head { display: grid; grid-template-columns: 140px 48px 120px 220px 150px; gap: 6px 12px; align-items: center; }
+  #players .player, #players .side-head { display: grid; grid-template-columns: 140px 48px 170px 200px 140px; gap: 6px 12px; align-items: center; }
   #players .p-label { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; min-width: 0; }
   #players .side { display: grid; gap: 8px; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
-  #players .side-head { grid-template-columns: 140px 220px 150px; }
+  #players .side-head { grid-template-columns: 140px 200px 140px; }
   #players .side-name { font-weight: 700; }
   #players .move { justify-self: start; min-height: 38px; font-size: .85rem; padding: 4px 12px; white-space: nowrap; }
+  form.req .co-choice { font-size: .85rem; margin-top: 8px; display: grid; gap: 6px; }
+  form.req .co-choice:empty { display: none; }
+  form.req .co-choice .tier { display: grid; grid-template-columns: 3.4em minmax(0, 1fr); gap: 0 8px; }
+  form.req .co-choice .tn { font-weight: 600; }
+  form.req .co-choice a { justify-self: start; }
   form.req .bot-about { font-size: .85rem; margin-top: 8px; display: grid; gap: 2px; }
   form.req .bot-about:empty { display: none; }
   @media (max-width: 700px) {
@@ -68,6 +73,9 @@
     #players .player .co-face { grid-column: 1; grid-row: 1 / span 2; width: 44px; height: 44px; }
     #players .player select[name^=co] { grid-column: 2; grid-row: 2; }
     #players .player select[name^=botstyle] { grid-column: 3; }
+    #players .player.picks .co-face { display: none; }
+    #players .player.picks .p-label, #players .player.picks select[name^=co] { grid-column-start: 1; }
+    #players .player.picks select[name^=co] { grid-column-end: 3; }
     #players .side-head { grid-template-columns: max-content minmax(0, 1fr); }
     #players .side-head select[name^=botstyle] { grid-column: 2; }
   }
@@ -168,6 +176,8 @@
     table.two-bots th, table.two-bots td { border: 0; padding: 1px 4px; }
     table.two-bots tr > .res { grid-column: 2 / -1; grid-row: 2; color: var(--muted); }
     table.two-bots tr > .go { grid-column: 4; grid-row: 1; width: auto; }
+    table.two-bots tr > .cos { grid-column: 2 / -1; grid-row: 3; }
+    table.two-bots th.cos { display: none; }
     table.two-bots th.res, table.two-bots .day { display: none; }
     table.two-bots th:first-child { font-size: 0; }
   }
@@ -241,6 +251,7 @@
           </fieldset>
           <div id="format-note" class="muted format-note" aria-live="polite" hidden></div>
           <div id="players"></div>
+          <div id="co-choice" class="muted co-choice" aria-live="polite"></div>
           <div id="spare-bots" hidden><select name="bot"></select><select name="botstyle" hidden></select><select name="bot2"></select><select name="botstyle2" hidden></select></div>
           <div id="swap-note" class="muted bot-swap" hidden>The bots swap sides in even games.</div>
           <div id="bot-err" class="map-facts bad" role="alert" hidden></div>

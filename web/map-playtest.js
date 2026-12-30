@@ -1,3 +1,4 @@
+import { choiceOf, listFor, offered, openSides, TIERS, TIERS_PAGE, tierOf } from './co-choice.js';
 import { portrait } from './co-portrait.js';
 import { baseOf, botName, CW, CW_LABEL, formatNote, formatOf, formatsFor, lineupName, sidesAndBots, startTeams, styleOf } from './playtest-format.js';
 // The map playtest page (/maps/playtest; server/playtest.py). Without ?id: the request form (Twitch
@@ -128,9 +129,40 @@ function addRow() {
   const face = () => { const c = co.value; img.title = c; portrait(c).then((src) => { if (co.value !== c) return; if (src) img.src = src; else img.removeAttribute('src'); }); };
   co.addEventListener('change', face); face();
   const move = el('button', { type: 'button', className: 'btn move' });
-  const row = { box: el('div', { className: 'player' }), label, img, co, move, team: k % 2 ? '1' : '2' };
+  const row = { box: el('div', { className: 'player' }), label, img, co, face, move, team: k % 2 ? '1' : '2' };
   move.onclick = () => { row.team = row.team === '1' ? '2' : '1'; playersChanged(); move.focus(); };
   ROWS.push(row);
+}
+// "Bot's choice", under the COs of a 1v1 with a bot that connects over the bot API, and what each one picked offers.
+function coChoices(tiers, labelOf) {
+  const ids = pickedBots(), bots = ids.map((id) => OUTSIDE.find((b) => b.name === id)), api = bots.filter((b) => b?.picks_co);
+  const rows = ROWS.slice(0, ARMIES), rules = { funds: Number(field('funds')?.value || 1000), fog: !!document.querySelector('[name=fog]')?.checked };
+  const can = tiers && FORMAT === '1v1' ? api.length : 0;
+  const limitsOf = (bs) => bs.map((b) => b?.rules?.cos).filter(Boolean);
+  const open = openSides(can, rows.map((r) => r.co.value));
+  rows.forEach((r, i) => {
+    const g = r.co.querySelector('optgroup');
+    if (!open[i]) {
+      if (tierOf(r.co.value) !== null) { r.co.value = 'Andy'; r.face(); }
+      g?.remove();
+      return;
+    }
+    if (!g) r.co.prepend(el('optgroup', { label: 'Bot’s choice' }, ...TIERS.map((n) => el('option', { value: choiceOf(n), textContent: `Bot’s choice: Tier ${n}` }))));
+  });
+  rows.forEach((r) => r.box.classList.toggle('picks', !!can && tierOf(r.co.value) !== null));     // no portrait: on a phone its place goes to the menu
+  // With one such bot, ours plays its pick in the other game, so the COs are those both play.
+  $('co-choice').replaceChildren(...rows.flatMap((r, i) => {
+    const tier = can ? tierOf(r.co.value) : null;
+    if (tier === null) return [];
+    const list = offered(tiers, tier, rules, limitsOf(can === 2 ? [bots[0]] : bots));
+    return [el('div', { className: 'choice' }, el('b', { textContent: `Player ${i + 1} picks from` }),
+      ...list.map((x) => el('div', { className: 'tier' }, el('span', { className: 'tn', textContent: `Tier ${x.tier}` }), el('span', { textContent: x.cos.join(', ') }))),
+      ...(list.length ? [] : [el('div', { textContent: 'No CO that the bot plays. Pick a stronger tier.' })]))];
+  }), ...(rows.some((r) => can && tierOf(r.co.value) !== null) ? [el('a', { href: TIERS_PAGE, target: '_blank', rel: 'noopener', textContent: `AWBW’s ${listFor(tiers, rules)} tier list ↗` })] : []));
+  if (!rows.some((r) => can && tierOf(r.co.value) !== null) || ids[0] === ids[1]) return;
+  const mine = bots.findIndex((b) => b?.picks_co);
+  $('swap-note').textContent = can === 2 ? 'The bots swap sides in even games.'
+    : `The bots swap sides every other game, and ${labelOf(ids[1 - mine])} then plays the CO ${labelOf(ids[mine])} picked. So only one side can be Bot’s choice.`;
 }
 // A bot's selects, in the place the format has for them. name: whose bot it is, for a screen reader.
 let BOT_SELS = null;   // kept: a select is out of the page while its row is redrawn
@@ -242,9 +274,9 @@ function prefill(p, seeds) {
     setPlayers(p.map.armies, p.teams);
     KEEP_SPLIT = n > 2;
   }
-  (p.cos ?? []).forEach((c, i) => set(`co${i + 1}`, c));
   const ids = (p.lineup ?? []).map((b) => (b.kind === 'outside' ? b.name : b.id));
-  if (ids.length === 2) pickBots(ids);
+  if (ids.length === 2) pickBots(ids);   // before the COs: they decide whether a side can be Bot's choice
+  (p.cos ?? []).forEach((c, i) => set(`co${i + 1}`, c));
   const games = document.querySelector('select[name=games]');
   if ([...games.options].some((o) => o.value === String(p.games) && !o.disabled)) set('games', p.games);
   set('funds', p.rules?.funds);
@@ -377,7 +409,7 @@ function bots(me) {
     if (fog && !r.fog) return 'no fog';
     if (o ? !r.funds.includes(funds) : !r.funds && funds !== 1000) return o ? `funds ${r.funds.map(num).join('/')} only` : 'standard funds only';
     if (h && !r.units && unitsChanged()) return 'default units only';
-    if (o && r.cos && !ROWS.slice(0, ARMIES).map((x) => x.co.value).every((c) => r.cos.includes(c))) return 'other COs';
+    if (o && r.cos && !ROWS.slice(0, ARMIES).map((x) => x.co.value).every((c) => tierOf(c) !== null || r.cos.includes(c))) return 'other COs';
     if (MAP_GHOSTS && r.ghosts === false) return 'no maps with ghost units on a Base, Airport or Port';
     const [side, area] = ARMIES > 2 && r.team_max_side ? [r.team_max_side, r.team_max_area] : [r.max_side, r.max_area];
     if (MAP_SIZE && side && (Math.max(...MAP_SIZE) > side || MAP_SIZE[0] * MAP_SIZE[1] > area)) return `maps up to ${side} a side and ${num(area)} tiles`;
@@ -456,6 +488,7 @@ function bots(me) {
     $('bot-about').replaceChildren(...[...new Set(ab)].map((id) => [id, about(id)]).filter(([, t]) => t.length).map(([id, t]) => el('div', {}, el('b', { textContent: nameOf(id) }), ' ', ...t)));
     $('swap-note').hidden = !differ;
     $('swap-note').textContent = FORMAT === '1v1' ? 'The bots trade sides and COs in even games.' : 'The bots swap sides in even games.';
+    coChoices(me.co_tiers, labelOf);
     const bad = [...new Set(ab)].map((id) => [id, why(id)]).filter(([, w]) => w).map(([id, w]) => `${labelOf(id)} can’t play this: ${w}.`);
     if (FORMAT === 'teams' && new Set(ROWS.slice(0, ARMIES).map((r) => r.team)).size < 2) bad.push('Put at least one player on each team.');
     if (!bad.length && differ && cant(ab[1], ab[0])) bad.push(`${labelOf(ab[1])} can’t play this: ${cant(ab[1], ab[0])}.`);
@@ -600,8 +633,8 @@ const sidesOf = (p) => [...new Set(teamsOf(p))];
 const membersOf = (p, k) => teamsOf(p).flatMap((t, i) => (t === k ? [i] : []));
 const teamGame = (p) => teamsOf(p).length > sidesOf(p).length;
 // A 1v1's sides go by their COs (a CO stays with its side while the bots swap), or by country when both have one CO.
-const duel = (p) => !teamGame(p) && sidesOf(p).length === 2, sameCo = (p) => duel(p) && p.cos?.[0] === p.cos?.[1];
-const sideName = (p, k) => (teamGame(p) ? `Team ${k}` : duel(p) && p.cos?.length === 2 && !sameCo(p) ? p.cos[membersOf(p, k)[0]] : seatName(p, membersOf(p, k)[0]));
+const duel = (p) => !teamGame(p) && sidesOf(p).length === 2, sameCo = (p) => duel(p) && p.cos?.[0] === p.cos?.[1] && tierOf(p.cos?.[0]) === null;
+const sideName = (p, k) => (teamGame(p) ? `Team ${k}` : duel(p) && p.cos?.length === 2 && !sameCo(p) ? (tierOf(p.cos[membersOf(p, k)[0]]) === null ? p.cos[membersOf(p, k)[0]] : `Player ${k}`) : seatName(p, membersOf(p, k)[0]));
 const sideBadge = (p, k) => el('span', { className: 'side-inf' }, ...membersOf(p, k).map((i) => seatBadge(p, i)));
 /** A seat's badge: its country's Infantry (AWBW's image, loaded from AWBW when shown), else a color dot. */
 function seatBadge(p, i) {
@@ -942,7 +975,7 @@ function render(p) {
     // Which build of our own bots played, by its date; an update during the set starts the counts again.
     ...(p.report?.built ? [el('p', { className: 'muted bot-credit', textContent: [[...new Map(Object.entries(p.report.built).map(([k, d]) => [p.lineup['AB'.indexOf(k)].label, d]))].map(([l, d]) => `${l}: ${buildDate(d)} build`).join(' · '),
       p.report.other_build ? `${p.report.other_build} game${p.report.other_build === 1 ? '' : 's'} by an earlier build not counted` : ''].filter(Boolean).join('. ') })] : []),
-    p.report?.bots ? null : caveatBox(el('div', { className: 'caveat' }, p.caveat)));
+    p.report?.bots || !p.caveat ? null : caveatBox(el('div', { className: 'caveat' }, p.caveat)));
   const done = p.slots.filter((s) => s.state === 'done').length;
   // Status: the first card in the row of headline numbers.
   const vis = p.visibility || 'public';
@@ -987,8 +1020,8 @@ function render(p) {
     if (caps?.length) parts.push(heatCard(p, caps));
   }
   // Two different bots: a column per side, saying which bot had it in each game.
-  const two = twoBots(p), sides = two ? sidesOf(p) : [];
-  const games = el('table', { className: 't' }, el('tr', {}, el('th', { textContent: 'Game' }), ...sides.map((k, i) => el('th', { className: 'on-side' }, sideBadge(p, k), ` ${names[i]}`)), el('th', { className: 'res', textContent: 'Status' }), el('th', { className: 'day', textContent: 'Day' }),
+  const two = twoBots(p), sides = two ? sidesOf(p) : [], picked = p.slots.some((s) => s.cos);   // the COs a "Bot's choice" came to
+  const games = el('table', { className: 't' }, el('tr', {}, el('th', { textContent: 'Game' }), ...sides.map((k, i) => el('th', { className: 'on-side' }, sideBadge(p, k), ` ${tierOf(p.cos?.[membersOf(p, k)[0]]) === null ? names[i] : 'Bot’s choice'}`)), ...(picked ? [el('th', { className: 'cos', textContent: 'COs' })] : []), el('th', { className: 'res', textContent: 'Status' }), el('th', { className: 'day', textContent: 'Day' }),
     el('th', { className: 'seed', textContent: 'Luck seed' }), el('th', { className: 'seed', textContent: 'Bot seed' }), el('th', { className: 'go', 'aria-label': 'Replay' })));
   games.classList.add('games');
   if (two) games.classList.add('two-bots');
@@ -1005,7 +1038,7 @@ function render(p) {
     const link = s.state === 'done' || (s.state === 'fault' && s.fault.day) ? el('a', { href: replay, textContent: 'Replay' })
       : s.state === 'claimed' && s.by === 'stream' ? el('a', { href: '/arena', textContent: 'Watch live' })
       : s.state === 'claimed' && s.live_day ? el('a', { href: replay, textContent: 'Watch live' }) : '';
-    games.append(el('tr', {}, el('td', { textContent: `${s.n + 1}` }), ...sides.map((k) => el('td', { className: `on-side${s.state === 'done' && String(s.winner) === k ? ' won' : ''}` }, ...breakable(botOn(p, s, k).label))), el('td', { className: 'res' }, ...breakable(res)), el('td', { className: 'day', textContent: s.day ?? s.fault?.day ?? (s.state === 'claimed' ? s.live_day ?? '' : '') }),
+    games.append(el('tr', {}, el('td', { textContent: `${s.n + 1}` }), ...sides.map((k) => el('td', { className: `on-side${s.state === 'done' && String(s.winner) === k ? ' won' : ''}` }, ...breakable(botOn(p, s, k).label))), ...(picked ? [el('td', { className: 'cos', textContent: s.cos ? s.cos.join(' – ') : '' })] : []), el('td', { className: 'res' }, ...breakable(res)), el('td', { className: 'day', textContent: s.day ?? s.fault?.day ?? (s.state === 'claimed' ? s.live_day ?? '' : '') }),
       el('td', { className: 'seed', textContent: s.seeds ? String(s.seeds.luck) : '' }), el('td', { className: 'seed', textContent: s.seeds ? String(s.seeds.bot) : '' }), el('td', { className: 'go' }, link)));
   }
   // Turns that ended early (a refused action, no answer, an error): each opens the replay at that turn's end, where it says why.

@@ -9,3 +9,4 @@ deploy/hosted-bots.env
 server/campaign-maps.json
 deploy/predict.env
 predict/target/
+server/co-tiers.json

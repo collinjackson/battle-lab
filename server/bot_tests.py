@@ -12,6 +12,7 @@ import bot_api
 
 A_DAY, AT_ONCE = 10, 2          # tests of one bot in a UTC day; tests running at once, everyone's
 DAY, DAYS = 10, 3               # the position's day, and the days played from it
+COS = ("Andy", "Max", "Sami")   # the choice in the first game's CO step; the other games have the CO picked there
 GAME_S = 15 * 60                # the most one game may take
 LATE = 2                        # answers that never came: the test stops
 KEPT = 8                        # different refusals reported
@@ -48,14 +49,14 @@ class CantTest(Exception):
         self.status, self.code = status, code
 
 
-def position(terrain, units, co_table):
-    """The turn file the test starts from."""
+def position(terrain, units, co_table, co="Andy"):
+    """The turn file the test starts from; co: the bot's."""
     import playtest_bots
     ids = {k: v["id"] for k, v in units.items()}
     grid = [[TILES[row[x]] for row in FIELD] for x in range(len(FIELD[0]))]
     placed = [(code, *u) for code, us in ARMY.items() for u in us]
     m = {"Terrain Map": grid, "Predeployed Units": [{"Country Code": code, "Unit ID": ids[kind], "Unit X": x, "Unit Y": y, "Unit HP": hp} for code, kind, x, y, hp in placed]}
-    t = playtest_bots.start_turn(m, ARMIES, ["Andy", "Andy"], 1000, terrain, units, co_table)
+    t = playtest_bots.start_turn(m, ARMIES, [co, "Andy"], 1000, terrain, units, co_table)
     gs = t["gameState"]
     t["day"] = DAY
     for p in gs["players"]:
@@ -127,6 +128,7 @@ class Test:
         self.entry, self.bot_id, self.at = entry, bot_id, int(time.time())
         self.plays, self.refusals, self.stopped = [], {}, None
         self.play = None
+        self.co, self.steps = None, False       # what its first game's CO step came to, and whether it took part in one
 
     def refused(self, day, what, code):
         if code in PLAIN:
@@ -148,6 +150,8 @@ class Test:
                "refused": list(self.refusals.values()), "late": sum(p.late for p in self.plays),
                "slowest": {"action": round(max((m["s"] for m in moves), default=0), 1), "actionLimit": bot_api.WORKER_ACTION_S,
                            "turn": round(max(turns.values(), default=0), 1), "turnLimit": bot_api.TURN_S}}
+        if self.co:
+            out["co"] = {"picked": self.co, "steps": self.steps}
         return {**out, "seed": seed_report(self.plays)} if state == "done" else out
 
 
@@ -245,8 +249,14 @@ class BotTests:
         self.keys[key] = (t, p)
         fd, start = tempfile.mkstemp(prefix="bot-test-", suffix=".json")
         try:
+            only = t.entry["rules"]["cos"]
+            offer = [t.co] if t.co else [c for c in COS if only is None or c in only] or only[:1]
+            begin = lambda cos: position(r.terrain, r.units, r.co_table, cos[1])
+            t.co = (await r.api.setup({1: (t.entry, self.ctx(t, p), offer)}, {2: "Andy"}, begin, stop=lambda: bool(t.stopped)))[1]
+            if t.stopped:
+                return
             with os.fdopen(fd, "w") as f:
-                json.dump(position(r.terrain, r.units, r.co_table), f)
+                json.dump(begin({1: t.co}), f)
             env = {**{k: v for k, v in os.environ.items() if not k.startswith("MATCH_")}, "MATCH_POWERS": "1", "MATCH_DIVES": "1", "MATCH_SEAMS": "1", "MATCH_BANS": ",".join(bot_api.BANS),
                    "MATCH_LAB_UNITS": "", "MATCH_ILLEGAL_WAITS": "1", "MATCH_HTTP_TIMEOUT": str(int(r.api.turn_s + 10)), "MATCH_SECRET": str(luck)}
             p.proc = await asyncio.create_subprocess_exec("nice", "-n", "10", r.bin, "--match", start, f"http://127.0.0.1:{r.port}/playtest/hosted/{key}#bot", "greedy", "1",
@@ -276,13 +286,16 @@ class BotTests:
                 if s.ctx.get("play") is p:
                     r.api._check(s)
 
+    def ctx(self, t, p):
+        api = self.runner.api
+        return {"pid": f"test{t.at:x}", "n": len(t.plays) - 1, "at": p.at, "play": p, "test": t, "seeds": {1: p.seed, 2: p.seed}, "funds": 1000, "max_days": DAY + DAYS - 1,
+                "lab_units": [], "deletes": False, "turn_s": api.turn_s, "action_s": api.worker_action_s}
+
     async def act(self, key, body):
         """The referee's request for the tested bot's next action: (action, why)."""
         t, p = self.keys[key]
         api, state, t0 = self.runner.api, body.get("state") or {}, time.monotonic()
-        ctx = {"pid": f"test{t.at:x}", "n": len(t.plays) - 1, "at": p.at, "play": p, "test": t, "seeds": {1: p.seed, 2: p.seed}, "funds": 1000, "max_days": DAY + DAYS - 1,
-               "lab_units": [], "deletes": False, "turn_s": api.turn_s, "action_s": api.worker_action_s}
-        action, why = await api.ask(t.entry, ctx, body)
+        action, why = await api.ask(t.entry, self.ctx(t, p), body)
         if why == "asked again" or t.stopped:
             return None, why
         did = told(action, state, self.runner.terrain) if action else None

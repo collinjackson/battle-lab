@@ -18,6 +18,8 @@ ONLINE_S = 90
 GONE_S = 180            # a bot in a game that has asked nothing for this long is gone, and the game ends
 GONE = "went offline"
 LEASE_S, HEARTBEAT_S = 60, 15
+# A game's CO step (BotApi.setup): how long it waits for a bot that has a choice or has begun the step, and for one that does nothing.
+SETUP_S, SETUP_IDLE_S = 30, 5
 SETTLE_S = 20           # how long a submission waits to answer with the next position
 PER_MINUTE = 240        # for each game the bot may play at once
 AT_ONCE = 8             # requests of one bot open at once
@@ -287,6 +289,8 @@ class Seat:
         self.lease = None           # (worker, until)
         self.paused = False
         self.over = None            # {"winner": "p1" | None, "reason", "at"}
+        self.setup = None           # the Setup under way: the game hasn't begun
+        self.begun = True           # False from the end of its CO step to its first turn
         self.receipts = OrderedDict()   # submission id -> (decision, committed version)
         self.options = OrderedDict()    # option id -> legal action, of this version
         self.option_ids = {}
@@ -308,11 +312,32 @@ class Seat:
         return self.over is None and self.fut is not None and not self.fut.done()
 
     def current(self):
-        """The player shown as moving."""
-        return self.player if self.mine else 3 - self.player
+        """The player shown as moving; None before this seat's first turn, after a CO step."""
+        return self.player if self.mine else 3 - self.player if self.begun and not self.setup else None
 
     def holder(self, now):
         return self.lease[0] if self.lease and self.lease[1] > now else None
+
+
+class Side:
+    """One player's CO before a game: picked by a bot of this API from `offer`, or fixed (offer None)."""
+    def __init__(self, co, offer=None):
+        self.offer, self.co, self.ready, self.steps = offer, co, offer is None, False
+
+    @property
+    def known(self):
+        return self.offer is None or len(self.offer) == 1
+
+
+class Setup:
+    def __init__(self, sides):
+        self.sides, self.since = sides, time.monotonic()
+
+    def begun(self, s):
+        """The bot of this seat takes part in the step."""
+        self.sides[s.player].steps = True
+        if "test" in s.ctx:
+            s.ctx["test"].steps = True
 
 
 class BotApi:
@@ -320,6 +345,7 @@ class BotApi:
         self.pt, self.reg, self.bots, self.bin = pt, registry, bots, bin_path
         self.terrain, self.units, self.co_table, self.clock, self.log = terrain, units, co_table, clock, log
         self.turn_s, self.worker_action_s, self.settle_s, self.per_minute = TURN_S, WORKER_ACTION_S, SETTLE_S, PER_MINUTE
+        self.setup_s, self.setup_idle_s = SETUP_S, SETUP_IDLE_S
         self.seats = {}         # game id -> Seat
         self.seen = {}          # bot -> time of its last request
         self.requests = {}      # bot -> times of its requests in the last minute
@@ -386,6 +412,7 @@ class BotApi:
             if other is not s and other.settling and (other.ctx["pid"], other.ctx["n"]) == (ctx["pid"], ctx["n"]):
                 other.settling, other.deadline = False, None
                 other.touch(now)
+        s.begun = True
         if s.state is not None and (not s.settling or s.shown):
             s.bump()
         s.state, s.settling, s.shown, s.ctx = state, False, False, ctx
@@ -405,6 +432,40 @@ class BotApi:
             await asyncio.wait({fut}, timeout=min(left, 2))
         action = fut.result()
         return (action, None) if action else (None, "asked again")
+
+    async def setup(self, bots, cos, position, stop=lambda: False):
+        """The CO step of a game about to begin. bots: {player: (entry, ctx, offer)} for the seats a bot of this API plays, offer
+        the COs it may pick from; cos: {player: CO} for the others; position(cos): the starting position with those COs, by
+        player. {player: CO} for everyone once each bot is ready or its time is up: its last pick, else the only CO on offer,
+        else Andy, else the first. stop(): the game isn't to begin after all."""
+        import co_pick
+        await self._tables()
+        sides = {**{p: Side(co) for p, co in cos.items()}, **{p: Side(offer[0] if len(offer) == 1 else None, offer) for p, (_, _, offer) in bots.items()}}
+        game, seats, picks = Setup(sides), {}, lambda: {p: x.co or co_pick.default(x.offer) for p, x in sides.items()}
+        state = position(picks())
+        for p, (entry, ctx, _) in bots.items():
+            s = seats[p] = Seat(entry, {"powers": True, "dives": True, "seams": True, "banned": [], **ctx}, p, self.clock())
+            s.state, s.setup, s.begun = state, game, False
+            self.seats[s.id] = s
+            self._forget(entry["name"])
+        def waits(p):
+            x, took = sides[p], time.monotonic() - game.since
+            return not x.ready and self.online(seats[p].bot) and took < (self.setup_s if x.steps or not x.known else self.setup_idle_s)
+        while any(waits(p) for p in seats) and not stop():
+            for s in seats.values():
+                self._check(s)
+            if any(s.over for s in seats.values()):
+                break
+            await asyncio.sleep(0.2)
+        got = picks()
+        state = position(got)
+        for s in seats.values():
+            s.setup = None
+            if not s.over:
+                s.state = state
+                s.bump()
+                s.touch(self.clock())
+        return got
 
     def _forget(self, bot):
         """Finished games past the last KEPT_GAMES are dropped."""
@@ -606,10 +667,10 @@ class BotApi:
 
     # what a seat looks like
     def _phase(self, s):
-        return "GAME_OVER" if s.over else "PLAYING"
+        return "GAME_OVER" if s.over else "SETUP" if s.setup else "PLAYING"
 
     def _current(self, s):
-        return (s.over["winner"] or f"p{s.player}") if s.over else f"p{s.current()}"
+        return (s.over["winner"] or f"p{s.player}") if s.over else f"p{s.current()}" if s.current() else None
 
     def _day(self, s):
         return (s.over or {}).get("day") or int(s.state.get("day") or 1)
@@ -623,6 +684,9 @@ class BotApi:
         o = s.over or {}
         b = board(s.state, s.player, s.current(), s.ctx, self.tables)
         b["currentPlayerId"], b["day"] = self._current(s), self._day(s)
+        for p in b["players"] if s.setup else ():
+            if not s.setup.sides[int(p["id"][1:])].known:
+                p["coId"] = p["co"] = None
         return {"schemaVersion": 1, "gameId": s.id, "version": s.version, "phase": self._phase(s), "playerId": f"p{s.player}", "botSeed": s.ctx["seeds"][s.player],
                 "turnStartedAt": int(s.turn_started * 1000) if s.turn_started else None, "remainingClockSeconds": None,
                 "winnerId": o.get("winner"), "winnerTeamId": None, "endReason": o.get("reason"),
@@ -634,17 +698,51 @@ class BotApi:
         return {**self._observe(s), "runtime": self._runtime(s)}
 
     async def cos(self, s, body, entry):
-        players = [{"playerId": f"p{p['players_id']}", "coId": co_id(p["co_name"]), "ready": True} for p in sorted(flat(s.state["gameState"]["players"]), key=lambda p: int(p["players_id"]))]
+        """The COs on offer ("available") and who has which; a CO the other side is still picking isn't told before the game begins."""
+        sides = s.setup.sides if s.setup else {int(p["players_id"]): Side(p["co_name"]) for p in flat(s.state["gameState"]["players"])}
+        mine = sides[s.player]
+        if s.setup:
+            s.setup.begun(s)
+        players = [{"playerId": f"p{p}", "coId": co_id(x.co) if x.co and (x is mine or x.known) else None, "ready": x.ready} for p, x in sorted(sides.items())]
         return {"schemaVersion": 1, "gameId": s.id, "version": s.version, "phase": self._phase(s), "playerId": f"p{s.player}",
-                "selectedCoId": players[s.player - 1]["coId"], "ready": True, "players": players, "cos": self.tables.catalog(self.pt.cos, entry["rules"]["cos"])}
+                "selectedCoId": co_id(mine.co) if mine.co else None, "ready": mine.ready, "players": players,
+                "cos": self.tables.catalog(self.pt.cos, mine.offer if s.setup else entry["rules"]["cos"])}
+
+    def _picking(self, s, version):
+        """This seat's side of the CO step, at this version."""
+        if s.over:
+            raise no("BOT_GAME_NOT_ACTIVE")
+        if not s.setup:
+            raise no("BOT_GAME_ALREADY_STARTED")
+        s.setup.begun(s)
+        if version != s.version:
+            raise no("BOT_VERSION_CONFLICT")
+        return s.setup.sides[s.player]
 
     async def co(self, s, body, entry):
-        self._version(self._fields(body, "expectedVersion", "coId"))
-        raise no("BOT_GAME_ALREADY_STARTED")
+        version, want = self._version(self._fields(body, "expectedVersion", "coId")), body.get("coId")
+        side = self._picking(s, version)
+        name = next((c for c in self.pt.cos if co_id(c) == want), None)
+        if not name:
+            raise bad()
+        if name not in side.offer:
+            raise no("BOT_CO_DISABLED")
+        if name != side.co:
+            side.co, side.ready = name, False
+            s.bump()
+        return await self.cos(s, body, entry)
 
     async def ready(self, s, body, entry):
-        self._version(self._fields(body, "expectedVersion", "ready"))
-        raise no("BOT_GAME_ALREADY_STARTED")
+        version, on = self._version(self._fields(body, "expectedVersion", "ready")), body.get("ready")
+        side = self._picking(s, version)
+        if not isinstance(on, bool):
+            raise bad()
+        if on and not side.co:
+            raise no("BOT_CO_NOT_SELECTED")
+        if on != side.ready:
+            side.ready = on
+            s.bump()
+        return await self.cos(s, body, entry)
 
     # checks
     def _fields(self, body, *names):
