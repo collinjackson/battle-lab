@@ -19,6 +19,9 @@
     ['Play', [
       ['plan', '/plan', 'Plan a turn', 'Try a turn from your AWBW game in the browser'],
     ]],
+    ['Build', [
+      ['bots', '/bots', 'Bots', 'Add your own bot, and manage its keys and games'],
+    ]],
     ['Data', [
       ['stats', '/stats', 'Stats', 'The AWBW replay archive in numbers'],
     ]],
