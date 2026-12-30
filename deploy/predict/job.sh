@@ -1,7 +1,7 @@
 #!/bin/zsh
 # Build and deploy the win-chance leaderboard's nightly scoring (deploy/predict/run.py) as a Cloud Run
 # job, `predict-score`, run by Cloud Scheduler once a day.
-#   deploy/predict/job.sh            (RUN=1: also run it now)
+#   deploy/predict/job.sh            (RUN=1: also run it now; SCHEDULE=0: leave the schedule alone)
 # The private replay bucket's paths aren't committed: REPLAYS and MAPS from the environment, else
 # deploy/predict.env (gitignored, KEY=VALUE lines). ARENA_REF: the libaw-arena commit to build.
 set -euo pipefail
@@ -18,7 +18,7 @@ cp $HERE/vendor/libaw/tools/awbw_zip.py $CTX/libaw/tools/
 cp $HERE/vendor/libaw/data/*.json $CTX/libaw/data/
 cp $HERE/server/house.py $HERE/tools/predict_exhibition.py $HERE/tools/predict_games.py ${0:A:h}/run.py ${0:A:h}/Dockerfile $CTX/
 cp -R $HERE/models $CTX/models
-IMAGE=$R-docker.pkg.dev/$P/battle-lab/$JOB:${ARENA_REF:0:12}
+IMAGE=$R-docker.pkg.dev/$P/battle-lab/${JOB}:${ARENA_REF:0:12}-$(git -C $HERE rev-parse --short=7 HEAD)
 gcloud artifacts repositories describe battle-lab --project $P --location $R >/dev/null 2>&1 ||
   gcloud artifacts repositories create battle-lab --project $P --location $R --repository-format docker >/dev/null
 cat > $CTX/cloudbuild.yaml <<YAML
@@ -43,11 +43,14 @@ gcloud run jobs deploy $JOB --project $P --region $R --image $IMAGE --service-ac
   --cpu 4 --memory 8Gi --task-timeout 10800 --max-retries 0 \
   --set-env-vars "REPLAYS=$REPLAYS,MAPS=$MAPS,ARENA_TURNS=gs://$BUCKET/battle-lab/arena-turns,STATE=gs://$BUCKET/battle-lab/predict-state,RELAY=$RELAY" \
   --set-secrets EXHIBITION_TOKEN=battle-lab-exhibition-token:latest
-# Nightly at 09:00 UTC (after US evening games end), by Cloud Scheduler with the job's own account.
-gcloud projects add-iam-policy-binding $P --member serviceAccount:$SA --role roles/run.invoker --condition=None >/dev/null
-gcloud scheduler jobs describe $JOB --project $P --location $R >/dev/null 2>&1 ||
-  gcloud scheduler jobs create http $JOB --project $P --location $R --schedule "0 9 * * *" --time-zone UTC \
-    --uri "https://run.googleapis.com/v2/projects/$P/locations/$R/jobs/$JOB:run" --http-method POST \
-    --oauth-service-account-email $SA >/dev/null
 [[ -n ${RUN:-} ]] && gcloud run jobs execute $JOB --project $P --region $R --wait
+[[ ${SCHEDULE:-1} == 0 ]] && { echo "deployed $JOB ($IMAGE); its schedule is as it was"; exit }
+# Nightly at 09:00 UTC (after US evening games end), by Cloud Scheduler with the job's own account. An
+# existing schedule is set to the same address. (${JOB}: zsh reads $JOB:run as a modifier, and gave "predict-scoreun".)
+gcloud projects add-iam-policy-binding $P --member serviceAccount:$SA --role roles/run.invoker --condition=None >/dev/null
+VERB=create
+gcloud scheduler jobs describe $JOB --project $P --location $R >/dev/null 2>&1 && VERB=update
+gcloud scheduler jobs $VERB http $JOB --project $P --location $R --schedule "0 9 * * *" --time-zone UTC \
+  --uri "https://run.googleapis.com/v2/projects/$P/locations/$R/jobs/${JOB}:run" --http-method POST \
+  --oauth-service-account-email $SA >/dev/null
 echo "deployed $JOB ($IMAGE)"

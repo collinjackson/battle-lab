@@ -12,7 +12,8 @@
 5. Saves its state. Turn files never leave the job; only scores, ids, dates and results are kept.
 
 Environment: REPLAYS, MAPS, ARENA_TURNS, STATE (gs:// prefixes), RELAY, EXHIBITION_TOKEN, MIN_ID
-(default 1765000), ARENA (libaw-arena's `arena`, libaw's tools and data; default /opt/libaw-arena),
+(default 1765000), MAX_HUMAN and MAX_ARENA (the most new games read in a run, 3000 and 400; a backlog
+waits for the next nights), ARENA (libaw-arena's `arena`, libaw's tools and data; default /opt/libaw-arena),
 DRY_RUN=1 (don't post or save), BACKTEST=1 (also score the registry's models on games now in the
 public dataset, once). Standard library plus the gcloud CLI.
 """
@@ -31,6 +32,8 @@ APP = Path(__file__).resolve().parent
 WORK = Path(ENV.get("WORK", "/tmp/predict"))
 MIN_ID = int(ENV.get("MIN_ID", "1765000"))
 DRY = ENV.get("DRY_RUN") == "1"
+MAX_HUMAN = int(ENV.get("MAX_HUMAN", "3000"))
+MAX_ARENA = int(ENV.get("MAX_ARENA", "400"))
 
 
 def log(*a):
@@ -84,19 +87,40 @@ def main():
     skipped = set((games / ".skipped").read_text().split()) if (games / ".skipped").exists() else set()
     log(f"state: {len(known)} games, {len(skipped)} skipped")
 
+    # The public dataset's snapshot: the later of models/scoring.json's and the newest end date in
+    # the dataset's own index (it grows as the dataset is updated). A human game
+    # that ended by then can never be scored, so it's skipped for good, not laid out.
+    config = json.loads((APP / "models/scoring.json").read_text())
+    snap = config.get("public_dataset_snapshot") or ""
+    try:
+        import csv, gzip, io
+        with urllib.request.urlopen(config["public_dataset_index"], timeout=60) as r:
+            rows = csv.DictReader(io.TextIOWrapper(gzip.GzipFile(fileobj=io.BytesIO(r.read())), "utf-8"))
+            newest = max((x.get("end_date") or "" for x in rows), default="")
+        log(f"public dataset: newest game ended {newest}")
+        snap = max(snap, newest[:10])
+    except Exception as e:
+        log("public dataset index unreadable, using models/scoring.json's snapshot:", e)
+    config["public_dataset_snapshot"] = snap or None
+    (WORK / "scoring.json").write_text(json.dumps(config))
+
+    after = [] if ENV.get("BACKTEST") == "1" or not snap else ["--after", snap]
+
     # 2a. new human games
     ids = sorted(int(Path(u).stem) for u in gls(ENV["REPLAYS"].rstrip("/") + "/") if u.endswith(".zip") and Path(u).stem.isdigit())
     new = [i for i in ids if i >= MIN_ID and f"awbw-{i}" not in known and f"awbw-{i}" not in skipped]
-    log(f"replays: {len(ids)} in the bucket, {len(new)} new from {MIN_ID}")
+    log(f"replays: {len(ids)} in the bucket, {len(new)} new from {MIN_ID}, reading {min(len(new), MAX_HUMAN)}")
+    new = new[::-1][:MAX_HUMAN]   # the newest first: the likeliest to have ended after the snapshot
     gcp_many([f"{ENV['REPLAYS'].rstrip('/')}/{i}.zip" for i in new], zips)
     sh("gcloud", "storage", "rsync", ENV["MAPS"].rstrip("/") + "/", str(maps) + "/", capture_output=True, check=False)
     tools = ARENA / "libaw-tools"
-    sh(sys.executable, "-I", APP / "predict_games.py", "awbw", "--zips", zips, "--maps", maps, "--libaw-tools", tools, "--out", games)
+    sh(sys.executable, "-I", APP / "predict_games.py", "awbw", "--zips", zips, "--maps", maps, "--libaw-tools", tools, "--out", games, *after)
 
     # 2b. new Arena games (a game still being played has no result yet: it's read again next time)
     arena_ids = [Path(u.rstrip("/")).name for u in gls(ENV["ARENA_TURNS"].rstrip("/") + "/")]
     fresh = [g for g in arena_ids if g.isdigit() and f"arena-{g}" not in known and f"arena-{g}" not in skipped]
-    log(f"arena: {len(arena_ids)} games kept, {len(fresh)} new")
+    log(f"arena: {len(arena_ids)} games kept, {len(fresh)} new, reading {min(len(fresh), MAX_ARENA)}")
+    fresh = sorted(fresh, key=int)[:MAX_ARENA]
     for k in range(0, len(fresh), 40):   # in chunks: the raw turns are big, and /tmp is memory
         sh("gcloud", "storage", "cp", "-r", *[f"{ENV['ARENA_TURNS'].rstrip('/')}/{g}" for g in fresh[k:k + 40]], str(arena_dir) + "/", capture_output=True, check=False)
         sh(sys.executable, "-I", APP / "predict_games.py", "arena", "--turns", arena_dir, "--out", games)
@@ -124,22 +148,6 @@ def main():
     dump = subprocess.Popen([str(arena_bin), "predict", "dump", str(batch), "--out", "/dev/stdout"], stdout=subprocess.PIPE)
     subprocess.run([str(a) for a in ex], stdin=dump.stdout, check=True)
     dump.wait()
-
-    # The public dataset's snapshot: the later of models/scoring.json's and the newest end date in
-    # the dataset's own index (it grows as the dataset is updated).
-    config = json.loads((APP / "models/scoring.json").read_text())
-    snap = config.get("public_dataset_snapshot") or ""
-    try:
-        import csv, gzip, io
-        with urllib.request.urlopen(config["public_dataset_index"], timeout=60) as r:
-            rows = csv.DictReader(io.TextIOWrapper(gzip.GzipFile(fileobj=io.BytesIO(r.read())), "utf-8"))
-            newest = max((x.get("end_date") or "" for x in rows), default="")
-        log(f"public dataset: newest game ended {newest}")
-        snap = max(snap, newest[:10])
-    except Exception as e:
-        log("public dataset index unreadable, using models/scoring.json's snapshot:", e)
-    config["public_dataset_snapshot"] = snap or None
-    (WORK / "scoring.json").write_text(json.dumps(config))
 
     # 4. score; fetch the turns of games a model still needs; score again
     def score():

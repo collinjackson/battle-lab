@@ -2,13 +2,14 @@
 """Lay out finished games for `arena predict score` (docs/predict-abi.md): one folder per game
 holding meta.json (id, source, when it started/ended, link, winners) and its turns, gzipped.
 
-    tools/predict_games.py awbw  --zips DIR --maps DIR --libaw-tools DIR --out GAMES [--since YYYY-MM-DD]
+    tools/predict_games.py awbw  --zips DIR --maps DIR --libaw-tools DIR --out GAMES [--since YYYY-MM-DD] [--after YYYY-MM-DD]
     tools/predict_games.py arena --turns DIR --out GAMES [--since YYYY-MM-DD]
 
 awbw: AWBW replay zips (the game page's "Download Replay"), read with libaw's tools/awbw_zip.py;
 MAPS holds AWBW map files as MAPS_ID.json (the zip has no terrain). Only finished games with a
 recorded result (AWBW's GameOver) and no fog; a game whose map is missing is skipped and retried
-on the next run. --since: only games that ended on or after the date.
+on the next run. --since: only games that ended on or after the date. --after: games that ended on
+or before the date are skipped for good (the public dataset's snapshot: they can never be scored).
 
 arena: the Arena's kept turns, TURNS/GAME/NNNN.json (libaw storyboards; Battle Lab keeps them).
 Only games whose last turn carries `over` (the result). The game id is its start time in Unix
@@ -58,6 +59,9 @@ def awbw(a):
         over = info.get("game_over") or {}
         ended = over.get("gameEndDate")
         if info.get("fog") or not awbw_zip.finished(turns) or not ended or not over.get("winners") and not over.get("losers"):
+            new_skips.append(key)
+            continue
+        if a.after and ended[:10] <= a.after:
             new_skips.append(key)
             continue
         if a.since and ended < a.since:
@@ -140,6 +144,7 @@ def main():
     ap.add_argument("--turns")
     ap.add_argument("--out", required=True)
     ap.add_argument("--since")
+    ap.add_argument("--after")
     a = ap.parse_args()
     if a.kind == "awbw":
         if not (a.zips and a.maps and a.libaw_tools):
