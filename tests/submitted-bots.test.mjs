@@ -51,8 +51,8 @@ test('what it shows, on a phone and a desktop', { skip }, () => site(async (brow
     assert.equal(await w.p.locator('.chips').innerText().then((t) => t.replace(/\s+/g, ' ')), 'All 5 New 2 Source link 2 WebAssembly 1');
     assert.match(await w.card('Sami-Rush').innerText(), /Online[^]*Source: github.com\/example\/sami-rush[^]*Contact: pixel#1234[^]*Earlier names: robo-98[^]*last seen 1 min ago · 6 games today, 41 in all[^]*Caustic Finale, Amber Valley/);
     assert.match(await w.card('tank-rush').innerText(), /Couldn’t be tested[^]*isn’t answering[^]*Passed its test\s*Waiting for approval/);
-    assert.equal(await w.card('spam-bot').getByRole('button').allInnerTexts().then(String), 'Hide it,Unblock account');
-    assert.equal(await w.card('house-pet').getByRole('button').allInnerTexts().then(String), 'Turn off,Hide it');
+    assert.equal(await w.card('spam-bot').getByRole('button').allInnerTexts().then(String), 'Hide it,Rename,Unblock account');
+    assert.equal(await w.card('house-pet').getByRole('button').allInnerTexts().then(String), 'Turn off,Hide it,Rename');
     for (const a of await w.p.locator('.bot a[href^="https:"]').all()) assert.equal(await a.getAttribute('rel'), 'noopener noreferrer nofollow');
     assert.ok(await w.p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'nothing sticks out');
     if (process.env.SHOTS) await w.p.screenshot({ path: join(process.env.SHOTS, `submitted-${name}.png`), fullPage: true });
@@ -104,4 +104,36 @@ test('hostile text in every field is only text', { skip }, () => site(async (bro
   assert.ok((await w.p.locator('.bot').first().innerText()).includes(x), 'shown as written');
   assert.ok(await w.p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   assert.deepEqual(w.bad, []);
+}));
+
+test('renaming a bot', { skip }, () => site(async (browser, at) => {
+  const why = 'Sami-Rush has a game being played or waiting. Rename it when its playtests are done.';
+  const w = await open(browser, at, PHONE, BOTS, (w) => {
+    if (w.posts.length === 1) return { status: 400, json: { error: why } };
+    w.now = { ...w.now, bots: w.now.bots.map((b) => (b.id === 'b1' ? { ...b, name: 'Sami-Fast', was: ['sami-rush', ...b.was] } : b)) };
+    return { json: w.now };
+  });
+  await w.p.getByRole('button', { name: 'Rename: Sami-Rush' }).tap();
+  const name = w.p.getByLabel('New name');
+  assert.equal(await name.inputValue(), 'Sami-Rush');
+  await name.fill('Sami-Fast');
+  await name.press('Enter');
+  assert.equal(w.posts.length, 0, 'only the button renames');
+  await shot(w.p, 'submitted-rename');
+  await w.p.locator('.ask').getByRole('button', { name: 'Rename' }).tap();
+  await w.p.locator('.ask').getByText(why).waitFor();
+  assert.equal(await name.inputValue(), 'Sami-Fast', 'what was typed stays');
+  await w.p.locator('.ask').getByRole('button', { name: 'Rename' }).tap();
+  await w.card('Sami-Fast').getByText('Earlier names: sami-rush, robo-98').waitFor();
+  assert.deepEqual(w.posts, [1, 2].map(() => ({ do: 'rename', id: 'b1', to: 'Sami-Fast' })));
+}));
+
+test('the owner sees that Battle Lab renamed their bot', { skip }, () => site(async (browser, at) => {
+  const p = await (await browser.newContext(PHONE)).newPage();
+  const b = { name: 'Tank-Rush', hidden: false, enabled: true, held: false, state: 'down', key: { hint: 'abcd', issued: NOW }, test: null, games: 1, source: null, contact: null, created: NOW };
+  await p.route((u) => u.origin !== at, (r) => r.abort());
+  await p.route('**/playtest/api/my-bots', (r) => r.fulfill({ json: { user: { login: 'ann' }, open: true, max: 3, max_games: 4, modules: false, licenses: [], bots: [{ ...b, renamed: { from: 'robodevj-098', at: NOW } }, { ...b, name: 'other', renamed: null }] } }));
+  await p.goto(`${at}/bots.html`);
+  await p.getByText(/^Battle Lab renamed it from robodevj-098 on Dec \d+, 2026\.$/).waitFor();
+  assert.equal(await p.getByText('Battle Lab renamed it').count(), 1);
 }));

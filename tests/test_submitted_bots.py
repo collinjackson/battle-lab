@@ -4,7 +4,7 @@ import json, re
 
 import pytest
 
-from test_my_bots import ADMIN, ORIGIN, SECRET, world
+from test_my_bots import ADMIN, ORIGIN, SECRET, rec, world
 from test_modules import MOD, SHA, WASM, lab
 import submitted_bots as sb
 import twitch_session
@@ -24,8 +24,8 @@ async def ask(w, method, path, uid=None, body=None, **headers):
         return r.status, await r.text(), r.headers
 
 
-async def act(w, uid, do, key, **headers):
-    s, text, _ = await ask(w, "POST", DATA, uid, json.dumps({"do": do, "id": key}), **{"Origin": ORIGIN, "Content-Type": "application/json", **headers})
+async def act(w, uid, do, key, to=None, **headers):
+    s, text, _ = await ask(w, "POST", DATA, uid, json.dumps({"do": do, "id": key, **({} if to is None else {"to": to})}), **{"Origin": ORIGIN, "Content-Type": "application/json", **headers})
     return s, json.loads(text) if s != 404 else text
 
 
@@ -48,7 +48,7 @@ def test_everyone_else_gets_a_404(tmp_path):
                     s, text, h = await ask(w, method, path, uid, **headers)
                     assert (s, text) == nowhere[:2] and "Allow" not in h, (uid, method, path)
             for do in sb.BOT_DO + sb.VERSION_DO:
-                assert (await act(w, uid, do, bot, **headers)) == (404, nowhere[1])
+                assert (await act(w, uid, do, bot, "stolen", **headers)) == (404, nowhere[1])
         assert w.bots.named("my-bot")["enabled"] and not w.bots.doc.get("blocked")
         for path in ALL:
             s, _, h = await ask(w, "GET", path, ME)
@@ -105,6 +105,57 @@ def test_what_it_says_and_does(tmp_path):
             assert (await ask(w, "POST", DATA, ME, body, **{"Origin": ORIGIN, "Content-Type": "application/json"}))[0] == 400
         assert (await seen(w))["newer"]["enabled"]
     world(test, tmp_path)
+
+
+def test_renaming(tmp_path):
+    async def test(w):
+        key = (await w.do("71", "add", "RoboDevJ-098", login="ann"))[1]["key"]
+        await w.do("72", "add", "other-bot")
+        bot = w.bots.named("robodevj-098")["id"]
+        mine = lambda d: d["bots"][0]
+        assert mine(await w.mine("71"))["renamed"] is None
+        # The owner's own three renames today are used up; ours don't need one.
+        for to in ("one-bot", "two-bot", "three-bot"):
+            assert (await w.do("71", "rename", w.bots.bots[bot]["name"], to=to))[0] == 200
+        assert (await w.do("71", "rename", "three-bot", to="four-bot"))[0] == 429 and mine(await w.mine("71"))["renamed"] is None
+        spent = json.dumps(w.bots.doc["today"])
+        w.reg.count_game("three-bot"); w.reg.count_played("three-bot")
+        s, d = await act(w, ME, "rename", bot, " Tank-Rush ")
+        b = next(x for x in d["bots"] if x["id"] == bot)
+        assert s == 200 and b["name"] == "Tank-Rush" and b["was"][-1] == "three-bot" and (b["today"], b["played"]) == (1, 1)
+        assert json.dumps(w.bots.doc["today"]) == spent and await w.me(key) == 200
+        assert mine(await w.mine("71"))["renamed"] == {"from": "three-bot", "at": w.bots.clock()} and "boss" not in json.dumps(await w.mine("71"))
+        # The owner's checks: taken, look-alike, reserved, not a name. The old name is still only theirs.
+        for to in ("other-bot", "0therbot", "Official-Bot", "x y", "<b>", "", "Tank-Rush"):
+            s, d = await act(w, ME, "rename", bot, to)
+            assert s == 400 and d["error"], to
+        assert (await act(w, ME, "rename", bot))[0] == 400 and (await w.do("72", "add", "three-bot"))[0] == 400
+        # Not during its games, but for its capitals.
+        w.p.recs["0123456789"] = rec("0123456789", "tank-rush")
+        s, d = await act(w, ME, "rename", bot, "faster-bot")
+        assert s == 400 and "Tank-Rush has a game being played or waiting" in d["error"]
+        assert (await act(w, ME, "rename", bot, "TANK-rush"))[0] == 200 and mine(await w.mine("71"))["renamed"]["from"] == "Tank-Rush"
+        del w.p.recs["0123456789"]
+        # Its owner renames it again: that name is their own.
+        w.late[0] = 86400
+        assert mine((await w.do("71", "rename", "tank-rush", to="my-own"))[1])["renamed"] is None
+    world(test, tmp_path)
+
+
+def test_renaming_a_bot_that_runs_here(tmp_path):
+    async def test(w):
+        await w.do("71", "add", module=MOD)
+        bot = w.bots.named("my-bot")["id"]
+        s, d = await act(w, ME, "rename", bot, "new-name")
+        assert s == 400 and "being checked" in d["error"]
+        await w.check()
+        s, d = await act(w, ME, "rename", bot, "New-Name")
+        b = d["bots"][0]
+        assert s == 200 and b["name"] == "New-Name" and b["state"] == "up" and b["versions"][0]["playing"] and w.reg.get("new-name")["module"] == SHA
+        await w.modadmin(do="approve", name="new-name", sha256=SHA, how="x")
+        s, d = await act(w, ME, "rename", bot, "another")
+        assert s == 400 and "approved for ranked games" in d["error"]
+    lab(test, tmp_path)
 
 
 def test_public_playtests_only(tmp_path):

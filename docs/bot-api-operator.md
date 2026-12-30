@@ -54,7 +54,8 @@ The page is web/bots.html, its routes server/my_bots.py, and every rule and limi
 - A deleted bot's record stays, without a key, so that only its account can use the name again.
 - A rename (`ApiBots.rename`) keeps the record's id, key and settings and moves today's games with it. It is refused while a
   playtest that isn't finished has the bot, since playtests know bots by name. Finished ones keep the old name, which stays in
-  the record's `was`, reserved like a deleted bot's. 3 a day an account; `tools/bot-api-admin.py rename NAME NEW_NAME` has no limit.
+  the record's `was`, reserved like a deleted bot's. 3 a day an account; `tools/bot-api-admin.py rename NAME NEW_NAME`
+  and the page of submitted bots don't count toward it (a new name still counts toward the account's 12), and the owner sees at /bots that Battle Lab renamed it, and from what.
 - Capitals: a record's `name`, like every other key, count and request, is the name in lower case (`playtest_bots.bot_id`), and `label`
   is the name as typed, kept only when it has capitals and only ever shown (`api_bots.called`). Renaming to other capitals changes only the label:
   it is allowed during a game, and counts as a change but not as one of the 3 renames.
@@ -75,8 +76,8 @@ The page is web/bots.html, its routes server/my_bots.py, and every rule and limi
 ## The page of submitted bots
 
 `https://battlelab.tv/playtest/api/admin/bots` (server/submitted_bots.py) lists every submitted bot, newest first, with its author,
-contact, source, versions and public playtests. It can turn a bot off or on, hide or list it, block or unblock its account, and
-withdraw or retest a version. Approval for ranked games stays in `tools/hosted-bots-admin.py`, which checks the build first.
+contact, source, versions and public playtests. It can turn a bot off or on, hide or list it, block or unblock its account,
+rename it, and withdraw or retest a version. Approval for ranked games stays in `tools/hosted-bots-admin.py`, which checks the build first.
 
 - Sign in with Twitch at /bots, then open the address. Everyone else gets a 404, and so do you after 30 days, until you sign in again.
 - Who may open it is `OPERATOR_TWITCH_IDS`: Twitch user ids (numbers, not names), with spaces between them. deploy/relay.sh reads

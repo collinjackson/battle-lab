@@ -137,6 +137,12 @@ def called(bot):
     return bot.get("label") or bot["name"]
 
 
+def renamed_by_us(bot):
+    """{"from", "at"} when the name a bot has now is one Battle Lab gave it, for its owner; else None."""
+    last = next((x for x in reversed(bot["log"]) if x["what"] == "add" or x["what"].startswith("rename from ")), None)
+    return {"from": last["what"].removeprefix("rename from "), "at": last["at"]} if last and last["what"] != "add" and last["by"] != "owner" else None
+
+
 def _call(bot, typed):
     bot.pop("label", None)
     if typed != bot["name"]:

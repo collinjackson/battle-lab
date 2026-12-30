@@ -173,6 +173,7 @@ function card(b) {
   return el('div', { className: 'card' },
     el('div', { className: 'top' }, el('h3', { textContent: b.name }), el('span', { className: `state ${stateOf(b) === 'Online' ? 'up' : ''}`, textContent: stateOf(b) })),
     el('p', { className: 'muted', textContent: [b.hidden ? 'Hidden: only you can pick it' : b.module && !b.module.playing ? 'Anyone can pick it once it passes its checks' : 'Listed: anyone can pick it', b.key ? `key ending ${b.key.hint}, made ${when(b.key.issued)}` : ''].filter(Boolean).join(' · ') }),
+    b.renamed ? el('p', { textContent: `Battle Lab renamed it from ${b.renamed.from} on ${when(b.renamed.at)}.` }) : null,
     ...(b.module ? versions(b.module) : []),
     b.source ? el('p', { className: 'src' }, el('a', { href: b.source, target: '_blank', rel: 'nofollow ugc noopener', title: b.source, textContent: 'Source ↗' })) : null,
     KEY?.name === b.name ? keyBox() : null,

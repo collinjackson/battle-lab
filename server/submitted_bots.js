@@ -45,8 +45,9 @@ async function act() {
   if (busy) return;
   busy = true;
   document.querySelectorAll('.ask button').forEach((b) => { b.disabled = true; });
-  const was = asking, d = await ask({ do: was.do, id: was.id });
+  const was = asking, d = await ask({ do: was.do, id: was.id, ...(was.do === 'rename' ? { to: was.to } : {}) });
   busy = false;
+  if (d.error && was.do === 'rename') { was.error = d.error; draw(); document.querySelector('.ask input').focus(); return; }     // what was typed stays
   $('err').textContent = d.error || '';
   if (d.error) $('err').scrollIntoView({ block: 'nearest' }); else D = d;
   close(was);
@@ -63,7 +64,7 @@ function action(bot, id, what, text, sure, about, cls = '') {
   const b = el('button', { className: `btn ${cls}`, type: 'button', textContent: text });
   b.setAttribute('aria-label', `${text}: ${about}`);
   b.dataset.key = `${what} ${id}`;
-  b.onclick = () => { asking = { id, do: what, bot: bot.id, text, sure }; draw(); document.querySelector('.ask .no').focus(); };
+  b.onclick = () => { asking = { id, do: what, bot: bot.id, text, sure, to: bot.name }; draw(); document.querySelector('.ask input, .ask .no').focus(); };
   return b;
 }
 function row(id, ...buttons) {
@@ -71,7 +72,13 @@ function row(id, ...buttons) {
   const no = el('button', { className: 'btn no', type: 'button', textContent: 'Cancel' }), yes = el('button', { className: 'btn go', type: 'button', textContent: asking.text });
   no.onclick = () => close(asking);
   yes.onclick = act;
-  return el('div', { className: 'ask', role: 'group' }, el('p', { textContent: asking.sure }), el('div', { className: 'row' }, yes, no));
+  let name = null;
+  if (asking.do === 'rename') {      // not a form: Enter does nothing, only the button renames
+    name = el('input', { type: 'text', value: asking.to, maxLength: 31, autocomplete: 'off', spellcheck: false });
+    name.setAttribute('autocapitalize', 'none');
+    name.oninput = () => { asking.to = name.value; };
+  }
+  return el('div', { className: 'ask', role: 'group' }, el('p', { textContent: asking.sure }), name && el('label', {}, 'New name', name), asking.error && el('p', { className: 'err', role: 'alert', textContent: asking.error }), el('div', { className: 'row' }, yes, no));
 }
 
 const STATUS = { queued: 'Waiting for its test', checking: 'Being tested', passed: 'Passed its test', failed: 'Failed its test', error: 'Couldn’t be tested', dropped: 'Replaced before its test', withdrawn: 'Withdrawn' };
@@ -112,6 +119,7 @@ function card(b) {
     row(b.id,
       b.deleted || b.blocked ? null : b.enabled ? action(b, b.id, 'off', 'Turn off', `Turn ${b.name} off? A game it’s playing ends, and its author can’t turn it back on.`, b.name) : action(b, b.id, 'on', 'Turn on', `Turn ${b.name} on?`, b.name),
       b.deleted ? null : b.hidden ? action(b, b.id, 'show', 'List it', `List ${b.name}? Anyone can pick it for a playtest.`, b.name) : action(b, b.id, 'hide', 'Hide it', `Hide ${b.name}? Only its author can pick it. They can list it again.`, b.name),
+      b.deleted ? null : action(b, b.id, 'rename', 'Rename', `Rename ${b.name}? Finished playtests keep the old name${b.account ? ', and only its author can use it again. Their bots page will say that Battle Lab renamed it' : ', and it stays reserved'}.`, b.name),
       !b.account ? null : b.blocked ? action(b, b.id, 'unblock', 'Unblock account', `Unblock ${b.owner}? Their bots stay off until they turn them on.`, b.name)
         : action(b, b.id, 'block', 'Block account', `Block ${b.owner}? All their bots go off, their API bots’ source links are hidden, and they can’t add or change any. Unblocking shows the links again.`, b.name, 'danger')));
 }
