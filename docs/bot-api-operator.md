@@ -32,7 +32,7 @@ It is an adapter on the outside-bot path, not another referee.
   it is refused. Games already asked for wait an hour (`SESSION_WAIT_S`), then end unplayed.
 - A bot that asks nothing for 180 seconds during a game (`GONE_S`), or is turned off, ends that game. It isn't played
   again, and the playtest's page says why.
-- The VM's worker plays one of these games at a time (`SESSION_LANES`), so a slow bot leaves its other lane free. At
+- With `PLAYTEST_CLOUD_OUTSIDE=1` each game has its own Cloud Run task (docs/playtest-bots.md). Otherwise the VM's worker plays one of these games at a time (`SESSION_LANES`), so a slow bot leaves its other lane free. At
   most 6 such playtests wait in the queue (`SESSION_QUEUE`), and a bot takes no more than its games for the day.
 - One bot may have 8 requests open at once and 240 a minute; what it asks of libaw runs at low priority, two at a time.
 - Sessions are in memory. After a relay restart, games the relay refereed are played again from the
@@ -55,6 +55,9 @@ The page is web/bots.html, its routes server/my_bots.py, and every rule and limi
 - A rename (`ApiBots.rename`) keeps the record's id, key and settings and moves today's games with it. It is refused while a
   playtest that isn't finished has the bot, since playtests know bots by name. Finished ones keep the old name, which stays in
   the record's `was`, reserved like a deleted bot's. 3 a day an account; `tools/bot-api-admin.py rename NAME NEW_NAME` has no limit.
+- Capitals: a record's `name`, like every other key, count and request, is the name in lower case (`playtest_bots.bot_id`), and `label`
+  is the name as typed, kept only when it has capitals and only ever shown (`api_bots.called`). Renaming to other capitals changes only the label:
+  it is allowed during a game, and counts as a change but not as one of the 3 renames.
 - Names: `name_taken` refuses ones close to another bot's, reserved words and slurs (kept as hashes).
 - A source link is the owner's claim: we don't check or fetch it, and nothing calls the bot open source or verified because of it.
   `source_link` takes only a repository's page on five code hosts. Playtests keep no copy, so changing or clearing one changes

@@ -4,7 +4,7 @@ their keys, without asking anyone. The records and every limit are in server/api
   GET  /playtest/api/my-bots     {"user": {"login"} | null, "open", "max", "bots": [{"name", "hidden", "enabled", "held",
                                  "state" ("up", "down" or "off"), "key": {"hint", "issued"} | null, "source" (a link or null), "contact" (or null), "created"}]}
   POST /playtest/api/my-bots     {"do": "add", "name", "hidden", "source", "contact" (both optional)} | {"do": "details", "name"[, "source"][, "contact"]} ("": none) |
-                                 {"do": "rename", "name", "to"} | {"do": "test", "name"} (its connection test, server/bot_tests.py; "test" of its "bots" entry follows it) | {"do": "rotate" | "hide" | "show" | "on" | "off" | "delete", "name"}
+                                 {"do": "rename", "name", "to"} | {"do": "games", "name", "games": 1 to 4} | {"do": "test", "name"} (its connection test, server/bot_tests.py; "test" of its "bots" entry follows it) | {"do": "rotate" | "hide" | "show" | "on" | "off" | "delete", "name"}
                                  a bot that runs here (server/modules.py): {"do": "add", ..., "module": {"repo", "tag", "file", "license"}} |
                                  {"do": "version", "name", "module"}; its "bots" entry has "module": {"playing", "last"}
                                  -> the same as GET, with "key" (add, rotate): this answer is the only place it is shown
@@ -18,11 +18,12 @@ from collections import deque
 from aiohttp import web
 
 import twitch_session
-from api_bots import BOTS, Refusal
+from api_bots import BOTS, GAMES, Refusal, called
 from bot_tests import CantTest
 from modules import LICENSES, Problem, fields
+from playtest_bots import bot_id, read_capped
 
-OWNER = ("add", "rotate", "hide", "show", "on", "off", "delete", "details", "version", "rename", "test")
+OWNER = ("add", "rotate", "hide", "show", "on", "off", "delete", "details", "version", "rename", "test", "games")
 BODY = 2048
 PER_MINUTE = 30         # changes asked for, by one account; the daily limits count those made
 
@@ -35,9 +36,9 @@ def routes(app, bots, api, session, modules=None, clock=time.monotonic, tests=No
 
     async def page(u, **more):
         mine = sorted(bots.of(u["id"]), key=lambda b: b["created"]) if u else []
-        return answer({"user": {"login": u["login"]} if u else None, "open": not bots.doc.get("closed"), "max": BOTS, "modules": bool(modules and modules.on), "licenses": LICENSES if modules and modules.on else [],
-                       "bots": [{"name": b["name"], "hidden": bool(b.get("hidden")), "enabled": b["enabled"], "held": bool(b.get("held")), "state": state(b), **({"module": modules.shown(b)} if b.get("module") and modules else {}),
-                                 "key": {"hint": b["key"]["hint"], "issued": b["key"]["issued"]} if b["key"] else None, "test": await tests.shown(b) if tests and b["key"] else None, "source": b.get("source"), "contact": b.get("contact"), "created": b["created"]} for b in mine], **more})
+        return answer({"user": {"login": u["login"]} if u else None, "open": not bots.doc.get("closed"), "max": BOTS, "max_games": GAMES, "modules": bool(modules and modules.on), "licenses": LICENSES if modules and modules.on else [],
+                       "bots": [{"name": called(b), "hidden": bool(b.get("hidden")), "enabled": b["enabled"], "held": bool(b.get("held")), "state": state(b), **({"module": modules.shown(b)} if b.get("module") and modules else {}),
+                                 "key": {"hint": b["key"]["hint"], "issued": b["key"]["issued"]} if b["key"] else None, "test": await tests.shown(b) if tests and b["key"] else None, "games": ((bots.reg.get(b["name"]) or {}).get("caps") or {}).get("at_once", 1), "source": b.get("source"), "contact": b.get("contact"), "created": b["created"]} for b in mine], **more})
 
     def state(b):
         if b.get("module") and modules:
@@ -68,7 +69,6 @@ def routes(app, bots, api, session, modules=None, clock=time.monotonic, tests=No
             return answer({"error": "Sign in with Twitch first."}, 401)
         if too_many(u["id"]):
             return answer({"error": "Too many changes. Wait a minute."}, 429)
-        from playtest_bots import read_capped
         raw = await read_capped(r.content, BODY)
         try:
             b = json.loads(raw) if len(raw) <= BODY else None
@@ -81,7 +81,7 @@ def routes(app, bots, api, session, modules=None, clock=time.monotonic, tests=No
             return await version(u, b, m)
         try:
             if b["do"] == "test":
-                bot = next((x for x in bots.of(u["id"]) if x["name"] == b["name"]), None)
+                bot = next((x for x in bots.of(u["id"]) if x["name"] == bot_id(b["name"])), None)
                 if not bot or not tests:
                     raise Refusal(404, f"no bot called {b['name']}")
                 await tests.start(bot)
@@ -89,7 +89,7 @@ def routes(app, bots, api, session, modules=None, clock=time.monotonic, tests=No
             if b["do"] == "rename":
                 await bots.rename(b["name"], b.get("to", ""), None, account=u)
                 return await page(u)
-            _, key = await bots.change(b["do"], b["name"], None, hidden=b.get("hidden", False), account=u, source=b.get("source"), contact=b.get("contact"))
+            _, key = await bots.change(b["do"], b["name"], None, hidden=b.get("hidden", False), account=u, source=b.get("source"), contact=b.get("contact"), games=b.get("games"))
         except (Refusal, CantTest) as e:
             return answer({"error": str(e)}, e.status)
         except ValueError as e:
@@ -98,7 +98,7 @@ def routes(app, bots, api, session, modules=None, clock=time.monotonic, tests=No
             bots.log(f"bot api: {b['do']} by account {u['id']}: {type(e).__name__}: {str(e)[:120]}")
             return answer({"error": "That didn't work. Reload the page and try again."}, 503)
         if modules and b["do"] in ("add", "delete"):
-            await modules.drop(b["name"])
+            await modules.drop(bot_id(b["name"]))
         return await page(u, **({"key": key} if key else {}))
 
     async def version(u, b, m):
@@ -111,8 +111,8 @@ def routes(app, bots, api, session, modules=None, clock=time.monotonic, tests=No
             await modules.load()
             if b["do"] == "add":
                 await bots.change("add", b["name"], None, hidden=b.get("hidden", False), account=u, contact=b.get("contact"), module=True)
-                await modules.drop(b["name"])       # a name used again starts without the old bot's versions
-            bot = next((x for x in bots.of(u["id"]) if x["name"] == b["name"] and x.get("module")), None)
+                await modules.drop(bot_id(b["name"]))       # a name used again starts without the old bot's versions
+            bot = next((x for x in bots.of(u["id"]) if x["name"] == bot_id(b["name"]) and x.get("module")), None)
             if not bot:
                 return answer({"error": f"no bot called {b['name']}"}, 404)
             if bot.get("held") or u["id"] in (bots.doc.get("blocked") or {}):

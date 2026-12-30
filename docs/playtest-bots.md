@@ -65,7 +65,11 @@ plus `"outside"` when it can play an outside seat and `"outside2"` when it can p
 
 - an outside bot on both seats: the relay's `HostedRunner` (worker `"hosted"`);
 - the stream (the Arena runner): search vs search only;
-- Cloud Run (`CloudRunner`): lineups made only of `PLAYTEST_CLOUD_BOTS`;
+- Cloud Run (`CloudRunner`), at most `PLAYTEST_CLOUD_MAX` games at once: lineups made only of `PLAYTEST_CLOUD_BOTS` (`+` between them),
+  and with `PLAYTEST_CLOUD_OUTSIDE=1` those with an outside bot too. Games with an outside or an open bot have their own limit a month,
+  `PLAYTEST_CLOUD_EXTRA_USD` (10), counted by the time each took (store `playtest/compute/cloud-YYYY-MM.json`; `playtest.CloudExtra`). One
+  starts only if it and all those being played would fit with 90 minutes each. Past the limit, for 10 minutes after Cloud Run fails to start one,
+  and for the rest of a set in which one failed, the VM worker plays them. To go back: `PLAYTEST_CLOUD_OUTSIDE=0`, `PLAYTEST_CLOUD_BOTS=search`;
 - the VM worker (`"offline"`): any lineup of its bots. With the Cloud Run backend, only lineups Cloud
   Run can't play (a VM-only bot, or an outside seat).
 

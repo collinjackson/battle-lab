@@ -51,7 +51,7 @@ const sourceField = (value = '') => {
   return x;
 };
 const nameField = (value = '') => {
-  const x = el('input', { type: 'text', name: 'bot', required: true, minLength: 2, maxLength: 31, pattern: '[a-z0-9][a-z0-9\\-]+', title: 'Lower-case letters, digits and dashes', autocomplete: 'off', spellcheck: false, value });
+  const x = el('input', { type: 'text', name: 'bot', required: true, minLength: 2, maxLength: 31, pattern: '[A-Za-z0-9][A-Za-z0-9\\-]+', title: 'Letters, digits and dashes', autocomplete: 'off', spellcheck: false, value });
   x.setAttribute('autocapitalize', 'none');
   return x;
 };
@@ -95,8 +95,8 @@ function versionForm(b) {
 function nameForm(b) {
   const x = nameField(b.name), no = el('button', { className: 'btn', type: 'button', textContent: 'Cancel' });
   no.onclick = () => { EDIT = null; ERR.textContent = ''; draw(); };
-  const f = el('form', { className: 'f edit' }, el('label', {}, 'New name (lower-case letters, digits and dashes)', x),
-    el('p', { className: 'muted', textContent: `${b.module ? 'Its versions stay' : 'Its key keeps working'}. Finished playtests keep the old name, and only you can use that name again.` }),
+  const f = el('form', { className: 'f edit' }, el('label', {}, 'New name (letters, digits and dashes)', x),
+    el('p', { className: 'muted', textContent: `${b.module ? 'Its versions stay' : 'Its key keeps working'}. Finished playtests keep the old name, and only you can use that name again. You can change just its capitals at any time.` }),
     el('div', { className: 'row' }, el('button', { className: 'btn go', type: 'submit', textContent: 'Rename' }), no));
   f.onsubmit = async (e) => {
     e.preventDefault();
@@ -161,6 +161,13 @@ function follow() {
 
 const stateOf = (b) => (b.held ? 'Turned off by Battle Lab' : !b.enabled ? 'Off' : b.module ? (b.module.playing ? (b.state === 'up' ? 'Online' : 'Paused') : 'Not playing yet') : !b.key ? 'No key' : b.state === 'up' ? 'Online' : 'Offline');
 
+function gamesField(b) {
+  const s = el('select', {}, ...Array.from({ length: Math.max(D.max_games, b.games) }, (_, i) => el('option', { value: i + 1, textContent: i + 1 })));
+  s.value = b.games;
+  s.onchange = () => change({ do: 'games', name: b.name, games: Number(s.value) });
+  return el('label', { className: 'games' }, 'Games at once, all your bots together', s);
+}
+
 function card(b) {
   const act = (text, body, sure, cls = '') => { const x = el('button', { className: `btn ${cls}`, type: 'button', textContent: text }); x.setAttribute('aria-label', `${text}: ${b.name}`); x.onclick = () => change({ name: b.name, ...body }, sure); return x; };
   return el('div', { className: 'card' },
@@ -171,6 +178,7 @@ function card(b) {
     KEY?.name === b.name ? keyBox() : null,
     b.contact ? el('p', { className: 'muted', textContent: `We can reach you at: ${b.contact} (private)` }) : null,
     SAVED === b.name && b.source ? el('p', { role: 'status', textContent: b.contact ? 'We’ll contact you about ranked games.' : 'Tell us how to reach you, and we’ll contact you about ranked games.' }) : null,
+    b.module || !b.key ? null : gamesField(b),
     b.module ? null : testBox(b),
     EDIT === b.name ? editForm(b) : null,
     el('div', { className: 'row' },
@@ -201,7 +209,7 @@ function addForm() {
   const where = (value, text) => el('label', { className: 'opt' }, el('input', { type: 'radio', name: 'where', value, checked: value === 'mine' }), text);
   const f = el('form', { className: 'card f add' }, el('h3', { textContent: 'Add a bot' }),
     el('p', { className: 'muted', textContent: `Its author is shown as ${D.user.login}.` }),
-    el('label', {}, 'Name (lower-case letters, digits and dashes)', name),
+    el('label', {}, 'Name (letters, digits and dashes)', name),
     D.modules ? el('fieldset', {}, el('legend', { textContent: 'Where it runs' }), where('mine', 'On my computer, with an API key'), where('here', 'On Battle Lab: open source, as a WebAssembly module')) : null,
     mine, here, reach,
     el('label', { className: 'opt' }, hidden, 'Hidden: only you can pick it'),

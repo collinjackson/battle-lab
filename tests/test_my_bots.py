@@ -171,7 +171,7 @@ def test_names(tmp_path, monkeypatch):
     assert "badword" not in refused("badword")
 
     async def test(w):
-        for name in ("Caps", "x", "a" * 32, "<b>", "a b", "a\n", "../x", "\u0430bc", "outside", "outside2", "bot", "arena", "greedy", "search", ""):
+        for name in ("Greedy", "OUTSIDE", "x", "a" * 32, "<b>", "a b", "a\n", "../x", "\u0430bc", "outside", "outside2", "bot", "arena", "greedy", "search", ""):
             assert (await w.do("71", "add", name))[0] == 400, name
         assert w.bots.bots == {} and w.reg.doc["bots"] == {}
     world(test, tmp_path)
@@ -382,7 +382,7 @@ def test_renaming(tmp_path):
         assert await w.me(key) == 200 and [x["name"] for x in (await w.mine("71"))["bots"]] == ["second-bot"] and (await w.mine("71"))["bots"][0]["state"] == "up"
         assert w.reg.used_today("second-bot") == 18 and w.reg.doc["played"] == {"second-bot": 1}
         new, old = w.reg.get("second-bot"), w.reg.get("first-bot")
-        assert new["enabled"] and new["hidden"] and new["caps"]["per_day"] == 20 and new["token_secret"].endswith("second-bot") and not old["enabled"] and old["hidden"]
+        assert new["enabled"] and new["hidden"] and new["caps"]["per_day"] == 60 and new["token_secret"].endswith("second-bot") and not old["enabled"] and old["hidden"]
         # Its old name: nobody else's, near misses too. Its own again, with the day's games.
         for name in ("first-bot", "firstbot", "f1rst-bot", "secondbot"):
             s, d, _ = await w.do("72", "add", name)
@@ -391,7 +391,7 @@ def test_renaming(tmp_path):
         assert (await to("72", "bobs-bot", "first-bot"))[0] == 400 and (await to("72", "second-bot", "x-bot"))[0] == 404
         # Dashes only, back again, and no more today. A refused rename isn't counted.
         assert (await to("71", "second-bot", "second-bot"))[0] == 400
-        for bad in ("Second-bot", "x", "flakbot-9", "greedy", "bobsbot", "", "a b"):
+        for bad in ("Second_bot", "x", "flakbot-9", "greedy", "bobsbot", "", "a b"):
             assert (await to("71", "second-bot", bad))[0] == 400, bad
         assert await to("71", "second-bot", "secondbot") == (200, None) and await to("71", "secondbot", "first-bot") == (200, None)
         assert w.bots.named("first-bot")["was"] == ["second-bot", "secondbot"] and w.reg.get("first-bot")["enabled"] and w.reg.used_today("first-bot") == 18
@@ -462,3 +462,67 @@ def test_the_page():
     assert "ull request" not in page + script and all("nofollow ugc noopener" in f for f in (script, (WEB / "map-playtest.js").read_text()))
     vercel = (WEB.parent / "deploy/web.sh").read_text()
     assert "web/bots.html" in vercel and '"/(bots|bots.html)"' in vercel
+
+
+def test_a_name_keeps_its_capitals_and_is_one_name_in_any_case(tmp_path):
+    async def test(w):
+        def shown(d):
+            return [b["name"] for b in d["bots"]]
+
+        def renames():
+            return w.bots.doc["today"]["accounts"]["71"].get("renames", 0)
+        # A bot from before capitals.
+        s, d, _ = await w.do("71", "add", "tankbot-098", login="ann")
+        rec = w.bots.named("tankbot-098")
+        assert s == 200 and shown(d) == ["tankbot-098"] and "label" not in rec and await w.me(d["key"]) == 200
+        key = d["key"]
+        w.reg.count_game("tankbot-098")
+        w.p.unfinished = lambda name: True      # a game: only the capitals can change
+        assert (await w.do("71", "rename", "tankbot-098", login="ann", to="TankBot-99"))[0] == 409
+        s, d, _ = await w.do("71", "rename", "tankbot-098", login="ann", to="TankBot-098")
+        assert s == 200 and shown(d) == ["TankBot-098"] and renames() == 0 and await w.me(key) == 200
+        rec = w.bots.named("TANKBOT-098")
+        assert (rec["name"], rec["label"], rec.get("was")) == ("tankbot-098", "TankBot-098", [])
+        assert list(w.reg.doc["bots"]) == ["tankbot-098"] and w.reg.used_today("tankbot-098") == 1
+        (e,) = w.reg.public()
+        assert (e["name"], e["label"]) == ("tankbot-098", "TankBot-098") and pt.OUTSIDE_NAMES["tankbot-098"] == "TankBot-098"
+        s, me, _ = await w.call("GET", "/playtest/api/bot/v1/me", headers={"Authorization": f"Bearer {key}"})
+        assert (me["bot"]["username"], me["bot"]["displayName"]) == ("tankbot-098", "TankBot-098")
+        s, d, _ = await w.do("71", "rename", "TankBot-098", login="ann", to="TankBot-098")
+        assert s == 400 and "already" in d["error"]
+        del w.p.unfinished
+        # The page sends the name it shows, and any case does.
+        for what in ("hide", "show", "off", "on"):
+            assert (await w.do("71", what, "TankBot-098", login="ann"))[0] == 200
+        assert w.bots.owns("71", "TankBot-098") and w.bots.housemates("TankBot-098") == {"tankbot-098"}
+        # Nobody else has it in any case, nor one that looks like it.
+        for n in ("TANKBOT-098", "tankbot-098", "TankBot-O98", "TankBot-o9B"):
+            assert (await w.do("72", "add", n))[0] == 400, n
+        assert (await w.do("72", "off", "TankBot-098"))[0] == 404
+        # A real rename counts, and the old name stays theirs in any case.
+        s, d, _ = await w.do("71", "rename", "tankbot-098", login="ann", to="Tank-Rush")
+        assert s == 200 and shown(d) == ["Tank-Rush"] and renames() == 1 and w.reg.used_today("tank-rush") == 1
+        assert w.bots.named("tank-rush")["was"] == ["tankbot-098"] and w.bots.named_before("TankBot-098") and pt.OUTSIDE_NAMES["tankbot-098"] == "TankBot-098"
+        assert (await w.do("72", "add", "TankBot-098"))[0] == 400
+        s, d, _ = await w.do("71", "rename", "tank-rush", login="ann", to="tankbot-098")
+        assert s == 200 and shown(d) == ["tankbot-098"] and "label" not in w.bots.named("tankbot-098") and "tankbot-098" not in pt.OUTSIDE_NAMES
+        # Deleted, and added again with capitals.
+        await w.do("71", "delete", "TANKBOT-098", login="ann")
+        s, d, _ = await w.do("71", "add", "TankBot-098", login="ann")
+        assert s == 200 and shown(d) == ["TankBot-098"] and len([b for b in w.bots.bots.values()]) == 1
+        # The operator's requests, and an account blocked by a bot of its.
+        assert (await w.admin(do="off", name="TankBot-098"))[1]["bot"]["name"] == "tankbot-098"
+        assert (await w.admin(do="block", name="TANKBOT-098")) == (200, {"ok": True, "account": "71"})
+    world(test, tmp_path)
+
+
+def test_names_that_capitals_make_look_alike(tmp_path):
+    for a, b in (("Iris", "lris"), ("BoIt", "bolt"), ("B0lt", "BOlt"), ("Bolt", "8olt"), ("5tar", "STAR"), ("Zed", "2ed"), ("Gnu", "6nu")):
+        assert api_bots.name_taken(a, [b]) and api_bots.name_taken(b, [a]), (a, b)
+    for n in ("FlakBot", "FIakBot-9", "JakeMan", "My-Mod", "MyMod", "SupportBot"):
+        assert api_bots.name_taken(n, []), n
+    assert api_bots.name_taken("Modern-Art", []) is None
+    assert pb.bot_id("TankBot-098") == "tankbot-098" and pb.bot_id(None) == ""
+    for n in ("\u212aelvin", "Zo\u00eb", "a b", "-Bot", "Bot\n"):
+        with pytest.raises(ValueError):
+            pb.Registry(appmod.LocalStore(tmp_path), pt.FUNDS, ["Andy"], pt.MAX_SIDE, pt.MAX_AREA).check({"name": n, "author": "-", "mode": "session"})

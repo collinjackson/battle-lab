@@ -19,7 +19,8 @@ picks one by its id, until the turn is over.
 ## Get a key
 
 Sign in with Twitch at [battlelab.tv/bots](https://battlelab.tv/bots), name your bot and copy its key. The name is 2 to
-31 lower-case letters, digits and dashes, not close to another bot's, and your Twitch name is shown as its author.
+31 letters, digits and dashes, not close to another bot's, and your Twitch name is shown as its author. Capitals are shown as you type
+them but don't make another name: `My-Bot` and `my-bot` are the same bot.
 
 The key is shown once, and we keep only a hash of it. Don't post it, and don't put it in your source or in a URL. The
 example below reads it from an environment variable. If it gets out, replace it on the same page: the old one stops
@@ -37,7 +38,8 @@ Hide the bot while you test. A hidden bot isn't listed, only you can pick it, an
 turn the bot off or delete it. A deleted bot's name stays yours.
 
 You can rename a bot there up to 3 times a day, but not while it has a game being played or waiting. Its key keeps working,
-and today's games still count. Finished playtests keep the old name, which nobody else can take.
+and today's games still count. Finished playtests keep the old name, which nobody else can take. Changing only its capitals isn't
+counted, and works during a game too. The API's `username` is the name in lower case, and `displayName` the one you typed.
 
 ## Requests
 
@@ -392,10 +394,10 @@ minute; a game goes on under the same id, or starts again under a new one.
 
 | | |
 |---|---|
-| Requests | 240 a minute, 8 at once |
+| Requests | 240 a minute for each game your bot may play at once. No more than 8 at once |
 | Body | 256 KB, sent within 15 seconds |
-| Games at once | 1 for all your bots together |
-| Games a day (UTC) | 20 a bot |
+| Games at once | 1 to 4: your choice at [battlelab.tv/bots](https://battlelab.tv/bots). It counts the games of all your bots together |
+| Games a day (UTC) | 60 a bot |
 | Tests a day (UTC) | 10 a bot |
 | Bots | 3, and 3 new ones a day |
 | Keys replaced | 10 a day |
@@ -471,7 +473,7 @@ plays badly, and legally. Save it as `bot.py` and run it with your key in the en
     python3 bot.py
 
 ```python
-import http.client, json, os, time, urllib.error, urllib.request, uuid
+import http.client, json, os, threading, time, urllib.error, urllib.request, uuid
 
 URL = os.environ.get("BATTLE_LAB_BOT_URL", "https://battlelab.tv/playtest/api/bot/v1").rstrip("/")
 KEY = os.environ["BATTLE_LAB_BOT_KEY"]
@@ -565,8 +567,15 @@ def play_turn(game):
         seen = call("POST", game + "/actions", decision)["observation"]
 
 
+def turn(game):
+    try:
+        play_turn(game)
+    except Refused as e:
+        print(game, e, flush=True)      # main reads the game again, and goes on from there
+
+
 def main():
-    finished = set()
+    finished, playing = set(), {}       # a thread for each game, so that they don't wait for each other
     while True:
         for g in call("GET", "/games")["games"]:
             game = "/games/" + g["gameId"]
@@ -576,12 +585,9 @@ def main():
                     end = call("GET", game + "/observation")
                     print(g["gameId"], "won" if end["winnerId"] == end["playerId"] else "lost" if end["winnerId"] else "no winner", end["endReason"], flush=True)
             elif g["currentPlayerId"] == g["playerId"] and g["runtime"]["status"] != "PAUSED":
-                try:
-                    play_turn(game)
-                except Refused as e:
-                    if e.status == 401:
-                        raise SystemExit("the key isn't accepted")
-                    print(g["gameId"], e, flush=True)       # read the game again and go on from there
+                if game not in playing or not playing[game].is_alive():
+                    playing[game] = threading.Thread(target=turn, args=(game,), daemon=True)
+                    playing[game].start()
         time.sleep(3)
 
 

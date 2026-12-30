@@ -196,9 +196,9 @@ class BotTests:
             if not pt.opened.is_set():
                 raise CantTest(503, "BOT_INTERNAL_ERROR", "Battle Lab is restarting. Try again in a minute.")
             if not entry or not entry.get("enabled") or entry.get("mode") != "session":
-                raise CantTest(409, "BOT_TEST_BUSY", f"{name} is turned off.")
+                raise CantTest(409, "BOT_TEST_BUSY", f"{bot.get('label') or name} is turned off.")
             if not api.online(name):
-                raise CantTest(409, "BOT_TEST_BUSY", f"{name} is offline. Start it, then test it.")
+                raise CantTest(409, "BOT_TEST_BUSY", f"{bot.get('label') or name} is offline. Start it, then test it.")
             mates = self.runner.api_bots.housemates(name)
             if self.busy(mates):
                 raise CantTest(409, "BOT_TEST_BUSY", "A test is running already.")

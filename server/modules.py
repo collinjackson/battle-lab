@@ -486,7 +486,7 @@ class Modules:
         return {"playing": one(now) if now else None, "last": one(last) if last else None}
 
     def public(self):
-        return [{**{k: s[k] for k in ("bot", "repo", "tag", "file", "commit", "sha256", "size", "license")}, "passed": s["done"], "approved": (s.get("approved") or {}).get("at"),
+        return [{**{k: s[k] for k in ("bot", "repo", "tag", "file", "commit", "sha256", "size", "license")}, **({"label": e["label"]} if (e := self.reg.get(s["bot"]) or {}).get("label") else {}), "passed": s["done"], "approved": (s.get("approved") or {}).get("at"),
                  "wasm": f"/playtest/api/hosted-bots/{s['sha256']}.wasm"}
                 for s in sorted(self.doc["subs"].values(), key=lambda s: -s["at"]) if s["status"] == "passed"]
 
@@ -565,6 +565,7 @@ def routes(app, mods, worker_token=None, bots=None):
         return {"twitch": b.get("owner"), "contact": b.get("contact")}
 
     async def admin(r):
+        import playtest_bots
         got = r.headers.get("Authorization", "")
         if not worker_token or not hmac.compare_digest(got.encode(), f"Bearer {worker_token}".encode()):
             return answer({"error": "unauthorized"}, 401)
@@ -573,7 +574,8 @@ def routes(app, mods, worker_token=None, bots=None):
             return answer({"on": mods.on, "usd": round(mods.spent(), 4), "cap": mods.cap, "subs": [{**s, **who(s)} for s in sorted(mods.doc["subs"].values(), key=lambda s: s["at"])]})
         try:
             b = await r.json()
-            do, name, sha, by = b.get("do"), str(b.get("name") or ""), str(b.get("sha256") or ""), str(b.get("by") or "operator")[:40]
+            typed = str(b.get("name") or "")
+            do, name, sha, by = b.get("do"), playtest_bots.bot_id(typed), str(b.get("sha256") or ""), str(b.get("by") or "operator")[:40]
             if do == "approve":
                 return answer({"ok": True, "entry": await mods.approve(name, sha, by, str(b.get("how") or "")[:200])})
             if do == "submit" and bots:
@@ -583,7 +585,7 @@ def routes(app, mods, worker_token=None, bots=None):
                 if bot and not bot.get("deleted") and (bot.get("account") or not bot.get("module")):
                     raise ValueError("that name is somebody's, or a bot with a key")
                 if not bot or bot.get("deleted"):
-                    await bots.change("add", name, by, b.get("owner"), hidden=b.get("hidden") is True, module=True)
+                    await bots.change("add", typed, by, b.get("owner"), hidden=b.get("hidden") is True, module=True)
                     await mods.drop(name)
                     bot = bots.named(name)
                 sub = await mods.submit(bot, given)

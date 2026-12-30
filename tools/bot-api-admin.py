@@ -5,7 +5,7 @@
     EXHIBITION_TOKEN=... tools/bot-api-admin.py add NAME --owner "WHO MADE IT" [--source LINK] [--hidden] [--at-once 1] [--per-day 20]
     EXHIBITION_TOKEN=... tools/bot-api-admin.py on|off|hide|show|rotate|revoke|delete NAME
     EXHIBITION_TOKEN=... tools/bot-api-admin.py source|contact NAME [TEXT]     (no TEXT: clears it)
-    EXHIBITION_TOKEN=... tools/bot-api-admin.py rename NAME NEW_NAME     (not while it has a game being played or waiting)
+    EXHIBITION_TOKEN=... tools/bot-api-admin.py rename NAME NEW_NAME     (not while it has a game being played or waiting, unless only its capitals change)
     EXHIBITION_TOKEN=... tools/bot-api-admin.py block|unblock NAME | --account TWITCH_ID
     EXHIBITION_TOKEN=... tools/bot-api-admin.py close|open
 
@@ -13,6 +13,7 @@ People add their own bots at /bots. `close` stops new ones there (bots already a
 A bot turned off or revoked here stays off until `on` here: its owner can't turn it on. `block` turns off
 every bot of the Twitch account a bot belongs to, and that account can change nothing until `unblock`.
 
+Capitals in a NAME are shown as typed, and make no difference otherwise: RoboBot and robobot are one bot.
 Anyone can pick a new bot for a playtest while it is online; a hidden one plays only the operator's.
 `add` and `rotate` print a new key, this once: only its hash is kept. `rotate` ends the old key at once;
 `revoke` leaves the bot without one. --key-file PATH puts a new key in a new file only you can read, instead of on the screen. --by WHO goes in the change log. --relay URL or env RELAY. Standard library only.

@@ -163,6 +163,9 @@ RUNNER_URL=$(service_url bot-runner)
 # Outside bots in playtests (server/playtest_bots.py): their tokens are read at run time from Secret Manager
 # in this project (playtest-bot-NAME, docs/playtest-bots.md); PLAYTEST_MONTHLY_USD caps big runs' compute.
 ENVS+=("PLAYTEST_BOT_SECRET_PROJECT=$P" "PLAYTEST_MONTHLY_USD=${PLAYTEST_MONTHLY_USD:-30}")
+# Games with outside bots (PLAYTEST_CLOUD_OUTSIDE=1) and open bots (PLAYTEST_CLOUD_BOTS=search+greedy+...) go there too, PLAYTEST_CLOUD_MAX in all, within
+# PLAYTEST_CLOUD_EXTRA_USD a month; past it, or with PLAYTEST_CLOUD_OUTSIDE=0, the bot VM's worker plays them.
+ENVS+=("PLAYTEST_CLOUD_OUTSIDE=${PLAYTEST_CLOUD_OUTSIDE:-0}" "PLAYTEST_CLOUD_BOTS=${PLAYTEST_CLOUD_BOTS:-search}" "PLAYTEST_CLOUD_MAX=${PLAYTEST_CLOUD_MAX:-8}" "PLAYTEST_CLOUD_EXTRA_USD=${PLAYTEST_CLOUD_EXTRA_USD:-10}")
 ENVS+=("PLAYTEST_BACKEND=${PLAYTEST_BACKEND:-cloudrun}" "PLAYTEST_LANES=${PLAYTEST_LANES:-8}" "PLAYTEST_GAME_MINUTES=${PLAYTEST_GAME_MINUTES:-20}")
 # Every setting the live relay has must be set again. No answer about the live relay is a refusal too, unless there is none yet.
 GONE=($(python3 -I - $CTX/live.json "${(@)ENVS%%=*}" "${(@)SECRETS%%=*}" <<'PY'

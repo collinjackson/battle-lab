@@ -19,7 +19,7 @@ GONE_S = 180            # a bot in a game that has asked nothing for this long i
 GONE = "went offline"
 LEASE_S, HEARTBEAT_S = 60, 15
 SETTLE_S = 20           # how long a submission waits to answer with the next position
-PER_MINUTE = 240
+PER_MINUTE = 240        # for each game the bot may play at once
 AT_ONCE = 8             # requests of one bot open at once
 BODY_S = 15             # how long a request may take to send its body
 PAGE, MAX_CURSOR = 24, 100000
@@ -494,12 +494,12 @@ class BotApi:
         self.records[bot["name"]] = bot
         return entry
 
-    def _count(self, name):
+    def _count(self, name, games=1):
         now, q = self.clock(), self.requests.setdefault(name, deque())
         while q and now - q[0] >= 60:
             q.popleft()
         # While it's tested the script reading the result asks with the same key, about a busy position.
-        if len(q) >= self.per_minute * (2 if self.pt.runner and self.pt.runner.tests.busy((name,)) else 1):
+        if len(q) >= self.per_minute * max(games, 2 if self.pt.runner and self.pt.runner.tests.busy((name,)) else 1):
             raise Refused(429, "BOT_RATE_LIMITED", max(1, math.ceil(q[0] + 60 - now)))
         q.append(now)
 
@@ -509,7 +509,7 @@ class BotApi:
             before, now = self.seen.get(entry["name"]), self.clock()
             self.seen[entry["name"]] = now      # a bot over its budget is still online
             self.reg.health[entry["name"]] = (now, True)
-            self._count(entry["name"])
+            self._count(entry["name"], entry["caps"]["at_once"])
             if self.open.get(entry["name"], 0) >= AT_ONCE:
                 raise Refused(429, "BOT_RATE_LIMITED", 1)
             self.open[entry["name"]] = self.open.get(entry["name"], 0) + 1

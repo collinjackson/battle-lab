@@ -79,7 +79,7 @@ NEVER_ARENA = re.compile(r"jugger", re.I)
 # Bots shared on the promise that no bot is trained or tuned on their playtest games: every set with one
 # is labeled no_train (playtest.no_train_of), whoever it plays.
 NO_TRAIN = re.compile(r"jugger", re.I)
-NAME = re.compile(r"^[a-z0-9][a-z0-9-]{1,30}\Z")
+NAME = re.compile(r"^[a-z0-9][a-z0-9-]{1,30}\Z")     # of bot_id(name)
 LOGIN = re.compile(r"^[a-z0-9_]{1,40}$")
 SESSION_NOTE = "Runs on its owner's computer, unranked."
 MODULE_NOTE = "Open source, runs on Battle Lab, unranked."
@@ -105,6 +105,13 @@ async def read_capped(stream, cap):
             break
         buf += chunk
     return bytes(buf)
+
+
+def bot_id(name):
+    """A bot's name in lower case: what it is stored, looked up, compared and counted by everywhere. The name as its author
+    typed it is only shown ("label"). Letters outside ASCII stay as they are, so NAME refuses them."""
+    name = str(name or "")
+    return name.lower() if name.isascii() else name
 
 
 def today(now):
@@ -149,9 +156,10 @@ def clean_entry(e, funds_all, cos_all, max_side, max_area, allow_http=False):
     """A registry entry, checked and filled in (ValueError with what's wrong)."""
     if not isinstance(e, dict):
         raise ValueError("an entry is a JSON object")
-    name = str(e.get("name") or "")
+    typed = str(e.get("name") or "")
+    name = bot_id(typed)
     if not NAME.match(name):
-        raise ValueError("name: 2 to 31 of a-z, 0-9 and -, starting with a letter or digit")
+        raise ValueError("name: 2 to 31 letters (A to Z), digits and dashes, starting with a letter or digit")
     mode = e.get("mode", "hosted")
     if mode not in ("hosted", "connect", "session", "module"):
         raise ValueError('mode: "hosted" (an https endpoint), "connect" (the author runs tools/playtest-bot-worker.py), "session" (docs/bot-api.md) or "module" (server/modules.py)')
@@ -210,6 +218,7 @@ def clean_entry(e, funds_all, cos_all, max_side, max_area, allow_http=False):
     if mode == "module" and e.get("arena"):
         raise ValueError('mode "module": no Arena games')
     label, note, lic = (str(e.get(k) or "").strip() for k in ("label", "note", "license"))
+    label = label or (typed if typed != name else "")
     if len(label) > 40 or len(note) > 160 or len(lic) > 40:
         raise ValueError("label (40 characters), note (160) and license (40): shorter")
     free = e.get("free_games", FREE_GAMES)
@@ -304,7 +313,7 @@ class Registry:
         playtest.OPERATED.update(n for n, e in self.doc["bots"].items() if isinstance(e, dict) and e.get("operated"))
 
     def get(self, name):
-        return self.doc["bots"].get(str(name or ""))
+        return self.doc["bots"].get(bot_id(name))
 
     def check(self, e):
         return clean_entry(e, self.funds_all, self.cos_all, self.max_side, self.max_area, self.allow_http)
@@ -335,7 +344,7 @@ class Registry:
         self.save()
 
     def remove(self, name):
-        if self.doc["bots"].pop(name, None) is None:
+        if self.doc["bots"].pop(bot_id(name), None) is None:
             return False
         self.save()
         return True
@@ -351,6 +360,12 @@ class Registry:
         g = self.doc["usage"]["games"]
         g[name] = g.get(name, 0) + 1
         self.save()
+
+    def uncount_game(self, name):
+        """A game counted that never started."""
+        if self.doc["usage"].get("day") == today(self.clock()) and self.doc["usage"]["games"].get(name):
+            self.doc["usage"]["games"][name] -= 1
+            self.save()
 
     def count_played(self, name):
         self.doc["played"][name] = self.doc["played"].get(name, 0) + 1
@@ -778,6 +793,10 @@ class HostedRunner:
 
     async def loop(self, every=15):
         await self.pt.opened.wait()
+        try:
+            await self.api_bots.line_up()
+        except Exception as e:
+            self.log(f"bot api: entries: {type(e).__name__}: {str(e)[:120]}")
         await self.pt.release("hosted")   # games this relay was playing before it restarted
         while True:
             try:

@@ -141,7 +141,7 @@ IP_DAILY = 20
 QUEUE_CAP = 12
 # Bots that connect over the bot API run on their owners' computers: games of theirs the VM's worker plays
 # at once (it has two lanes), sets of theirs waiting in the queue, and how long games wait for one offline.
-SESSION_LANES, SESSION_QUEUE, SESSION_WAIT_S = 1, 6, 3600
+SESSION_LANES, SESSION_QUEUE, SESSION_WAIT_S = 1, 12, 3600
 MAX_SIDE = 40
 MAX_AREA = 1000
 MAX_DAYS = 30
@@ -180,6 +180,14 @@ BACKEND = os.environ.get("PLAYTEST_BACKEND", "vm")
 CLOUDRUN_JOB = os.environ.get("PLAYTEST_CLOUDRUN_JOB", "projects/awbw-eval-1162/locations/us-central1/jobs/playtest-game")
 CLOUD_MAX = int(os.environ.get("PLAYTEST_CLOUD_MAX", "8"))   # Cloud Run games in flight at once
 CLOUD_TIMEOUT_S = 195 * 60   # a task's limit: the worker's 180-min game, start-up and upload; under CLAIM_TTL
+# Games with an outside or an open bot on Cloud Run (PLAYTEST_CLOUD_OUTSIDE=1; the open ones also have to be in PLAYTEST_CLOUD_BOTS)
+# have their own monthly limit: CLOUD_EXTRA_USD, at CLOUD_USD_S for a second of a task (2 vCPU and 1 GiB, us-central1's list
+# price). A game starts only if it and all those being played could last CLOUD_EXTRA_S within it; past it the bot VM's worker plays them.
+CLOUD_OUTSIDE = os.environ.get("PLAYTEST_CLOUD_OUTSIDE", "0") == "1"
+CLOUD_EXTRA_USD, CLOUD_USD_S = float(os.environ.get("PLAYTEST_CLOUD_EXTRA_USD", "10")), float(os.environ.get("PLAYTEST_CLOUD_USD_S", "0.000038"))
+CLOUD_EXTRA_S = 90 * 60
+CLOUD_START_S = 20          # a container's start and end, around the time its game is claimed
+CLOUD_REST_S = 10 * 60      # after Cloud Run couldn't start a game, the VM's worker has them all for this long
 ALL_RULES = ("funds", "fog", "units", "teams")   # teams: a map of more than two armies, in two teams or more
 FFA = "ffa"   # and free for all: a bot's rule only (the worker's "teams" covers both)
 # The public in-house bot is FlakBot ("flakbot"), our best bot: FLAKBOT_VARIANT (PLAYTEST_FLAKBOT,
@@ -233,7 +241,7 @@ FLAKBOT13 = "flakbot-13"
 FLAKBOTS = {FLAKBOT: {"name": "FlakBot 53", "variant": FLAKBOT_VARIANT, "note": "Plans each whole turn with a search over move sequences."},
             FLAKBOT13: {"name": "FlakBot 13", "variant": "learned", "note": "Learned by playing itself and studying human games."}}
 FLAKBOT_AWBW = "FlakBot"   # its AWBW username: reports link its profile
-CLOUD_BOTS = tuple(b for b in os.environ.get("PLAYTEST_CLOUD_BOTS", "search").split(",") if b in HOUSE_BOTS)
+CLOUD_BOTS = tuple(b for b in re.split(r"[,+]", os.environ.get("PLAYTEST_CLOUD_BOTS", "search")) if b in HOUSE_BOTS)   # "+": gcloud splits its settings at commas
 MAP_FAIL_FOR = 3600
 MAP_FRESH = 600     # seconds a fetched map_info is reused before a new playtest fetches it again
 CAVEAT = "Bots don't play like humans: treat this as a first look at balance, not a verdict."
@@ -1012,6 +1020,7 @@ class Playtests:
         self.lock = asyncio.Lock()
         self.strike_lock = asyncio.Lock()
         self.limits = None      # (day, {"user": {id: n}, "ip": {hash: n}})
+        self.cloud = CloudExtra(self)
         self.bots = self.credits = self.budget = None   # server/playtest_bots.py's Registry, Credits, Budget (optional)
         self.runner = None      # playtest_bots.HostedRunner: outside seats in games a worker plays (outside_act)
         # Closed while another relay may be writing the records (hold, reopen, close).
@@ -1119,6 +1128,7 @@ class Playtests:
 
     def load(self):
         """The active records, and every record's summary. Again (reopen): a record that was finished stays as it was read."""
+        self.cloud.months = {}      # another relay may have counted since
         over = {k for k, x in self.index.items() if x["status"] not in ("queued", "running")}
         recs = {}
         for name in self.store.list("playtest/p/"):
@@ -1367,12 +1377,14 @@ class Playtests:
         if rec["status"] in ("queued", "running") and self.runner:
             why = list(dict.fromkeys(s["why"] for s in rec["slots"] if s.get("why")))
             if any(s["state"] == "pending" for s in rec["slots"]):
-                why += [f"{o} is offline. Games wait up to an hour for it to come back." for o in self.session_bots(rec) if not self.runner.api.online(o)]
+                why += [f"{OUTSIDE_NAMES.get(o, o)} is offline. Games wait up to an hour for it to come back." for o in self.session_bots(rec) if not self.runner.api.online(o)]
                 for o in sorted(outside_of(rec)):
                     e = self.bots.get(o) if self.bots else None
                     if e and self.playing(o) >= e["caps"]["at_once"]:
                         k = e["caps"]["at_once"]
                         why.append(f"{e.get('awbw') or e.get('label') or o} plays {k} game{'s' if k > 1 else ''} at a time on Battle Lab. The rest wait here until one ends.")
+                if self.cloud.waits(rec):
+                    why.append("Battle Lab is busy: games with this bot take turns until the 1st of next month. Yours will be played, but the wait may be long.")
             if why:
                 out["notice"] = " ".join(why)
         if rec["status"] == "queued":
@@ -1535,7 +1547,7 @@ class Playtests:
         import bot_api, playtest_bots
         op = user["id"] == "operator"   # the operator's test playtests (worker token): any variant, no daily limits
         lineup = []
-        for x in pick:
+        for x in map(playtest_bots.bot_id, pick):
             if x in FLAKBOTS:
                 f = FLAKBOTS[x]
                 if x != FLAKBOT and not op and not self.plays(f["variant"]):
@@ -1746,12 +1758,13 @@ class Playtests:
         for rec in self.recs.values():
             for s in rec["slots"]:
                 ttl = CLAIM_TTL.get(s.get("by"), 5400)
-                if s.get("by") in ("offline", "stream") and outside_of(rec):
+                if s.get("by") in ("offline", "cloudrun", "stream") and outside_of(rec):
                     ttl = min(ttl, OUTSIDE_SLOW_TTL if s["by"] == "stream" or rec.get("teams") else OUTSIDE_TTL)
                 if s["state"] == "claimed" and now - max(s.get("at") or 0, s.get("heard") or 0) > ttl:
                     s["tries"] += 1
                     if s.get("by") == "stream" and not background(rec):
                         rec["feature"]["state"] = "offline"
+                    self.cloud.ended(rec, s, failed=True)
                     s.update(state="pending" if s["tries"] < TRIES else "failed", by=None, at=None)
                     self._finish_if_done(rec)
 
@@ -1781,6 +1794,20 @@ class Playtests:
         """Whether a game of a playtest for this bot (None: the built-in one) waits to be claimed."""
         return any((r.get("bot") or {}).get("name") == bot and any(s["state"] == "pending" for s in r["slots"])
                    for r in self.recs.values() if r["status"] in ("queued", "running"))
+
+    async def hand_back(self, pid, ns):
+        """Claimed games that never started go back in the queue, as if nobody had taken them."""
+        async with self.lock:
+            rec = self.recs.get(pid)
+            if not rec or not self.opened.is_set():
+                return
+            for s in rec["slots"]:
+                if s["n"] in ns and s["state"] == "claimed":
+                    s.update(state="pending", by=None, at=None)
+                    for o in outside_of(rec):
+                        if self.bots:
+                            await asyncio.get_running_loop().run_in_executor(None, self.bots.uncount_game, o)
+            await asyncio.get_running_loop().run_in_executor(None, self._save, rec)
 
     async def release(self, worker):
         """Games claimed by `worker` go back in the queue (a worker that restarted lost them)."""
@@ -1840,7 +1867,7 @@ class Playtests:
         lasts, and each outside seat's bot keeps idle_reserve free for users (games at once, games today)."""
         caps = set(bots if bots is not None else ("search",))
         house = caps & set(HOUSE_BOTS)
-        can_outside = (2 if OUTSIDE2 in caps else 1) if OUTSIDE in caps and worker in ("offline", "stream") else 0   # outside seats it plays in a game
+        can_outside = (2 if OUTSIDE2 in caps else 1) if OUTSIDE in caps and worker in ("offline", "cloudrun", "stream") else 0   # outside seats it plays in a game
         if worker == "offline" and bots is not None and self.worker_seen(caps | ({"teams"} & set(rules or ()))):
             await asyncio.get_running_loop().run_in_executor(None, self._keep_worker)
         avoid = {str(x) for x in avoid or ()}
@@ -1877,6 +1904,8 @@ class Playtests:
                 if any(self._kept_for_older(o, rec, now) for o in outside_of(rec)):
                     continue
                 if big_run(rec) and not budget_open:
+                    continue
+                if worker == "cloudrun" and self.cloud.extra(rec) and not self.cloud.plays(rec):
                     continue
                 for s in rec["slots"]:
                     if s["state"] != "pending":
@@ -1955,6 +1984,8 @@ class Playtests:
             return 0
         if rec.get("bot"):
             return waiting      # this relay's own runner
+        if self.cloud.plays(rec):
+            return min(waiting, max(0, CLOUD_MAX - self.cloud.in_flight()))
         outs = outside_of(rec)
         need = {variant_of(x) for x in lineup_of(rec) if "house" in x} | {OUTSIDE2 if len(outs) > 1 else OUTSIDE} | ({"teams"} if rec.get("teams") else set())
         if not self.plays(*need) or self.held(rec) and self.long_games() >= LONG_LANES:
@@ -1995,10 +2026,10 @@ class Playtests:
             return hs == {"search"} and not outs
         if not all(self._outside_free(o) for o in outs):
             return False
+        if worker == "offline" and self.cloud.plays(rec):
+            return False   # this relay runs those on Cloud Run (CloudRunner); the VM plays the rest
         if worker == "offline" and self.session_bots(rec) and self.session_games() >= SESSION_LANES:
             return False
-        if worker == "offline" and self.backend == "cloudrun" and not rec.get("teams") and not outs and hs <= set(CLOUD_BOTS):
-            return False   # this relay runs those on Cloud Run (CloudRunner); the VM plays the rest
         return True
 
     def _idle_room(self, name):
@@ -2022,11 +2053,11 @@ class Playtests:
             if e.get("mode") != "session":
                 continue
             if not (self.runner and self.runner.api.online(o)):
-                return 503, f"{o} is offline right now. It runs on its owner's computer."
+                return 503, f"{OUTSIDE_NAMES.get(o, o)} is offline right now. It runs on its owner's computer."
             waiting = sum(1 for r in self.recs.values() if o in outside_of(r) for s in r["slots"] if s["state"] == "pending")
             left = e["caps"]["per_day"] - self.bots.used_today(o) - waiting
             if games > left:
-                return 429, f"{o} plays {e['caps']['per_day']} games a day and has {max(0, left)} left today (UTC)."
+                return 429, f"{OUTSIDE_NAMES.get(o, o)} plays {e['caps']['per_day']} games a day and has {max(0, left)} left today (UTC)."
         if sum(1 for r in self.recs.values() if r["status"] == "queued" and self.session_bots(r)) >= SESSION_QUEUE:
             return 503, "Too many playtests are waiting for bots that run on their owners' computers. Try again later."
         return None
@@ -2037,7 +2068,7 @@ class Playtests:
             rec = self.recs.get(pid)
             s = rec["slots"][n] if rec and 0 <= n < len(rec["slots"]) else None
             if s and s["state"] == "claimed" and self.opened.is_set():
-                await self._drop(rec, [s], f"{name} went offline during a game.")
+                await self._drop(rec, [s], f"{OUTSIDE_NAMES.get(name, name)} went offline during a game.")
 
     async def drop_offline(self):
         """Ends the waiting games of bots that have been offline for SESSION_WAIT_S, or are deleted."""
@@ -2051,11 +2082,12 @@ class Playtests:
                 away = [o for o in self.session_bots(rec) if not self.bots.get(o)["enabled"] or min(api.silent(o), self.clock() - rec["created"]) >= SESSION_WAIT_S] if api else []
                 waiting = [s for s in rec["slots"] if s["state"] == "pending"]
                 if away and waiting:
-                    await self._drop(rec, waiting, f"{away[0]} stayed offline." if self.bots.get(away[0])["enabled"] else
-                                     f"{away[0]} was {'renamed' if self.runner.api_bots.named_before(away[0]) else 'deleted'} by its owner.")
+                    await self._drop(rec, waiting, f"{OUTSIDE_NAMES.get(away[0], away[0])} stayed offline." if self.bots.get(away[0])["enabled"] else
+                                     f"{OUTSIDE_NAMES.get(away[0], away[0])} was {'renamed' if self.runner.api_bots.named_before(away[0]) else 'deleted'} by its owner.")
 
     async def _drop(self, rec, slots, why):
         for s in slots:
+            await asyncio.get_running_loop().run_in_executor(None, self.cloud.ended, rec, s)
             s.update(state="failed", by=None, at=None, last_error=why, why=why)
         over = self._finish_if_done(rec)
         await asyncio.get_running_loop().run_in_executor(None, self._save, rec)
@@ -2322,6 +2354,7 @@ class Playtests:
                 if self.bots:
                     for o in outside_of(rec):
                         self.bots.count_played(o)
+            await asyncio.get_running_loop().run_in_executor(None, self.cloud.ended, rec, s)
             s.update(state="done", stats=stats, at=int(self.clock()), cuts=cuts, **({"builds": builds} if builds else {}))
             if n == 0 and rec["feature"]["state"] == "live":
                 rec["feature"]["state"] = "done"
@@ -2354,6 +2387,7 @@ class Playtests:
             if data:
                 data, cuts = await loop.run_in_executor(None, self._noted, rec, s, data, None)
                 await loop.run_in_executor(None, self.store.write_bytes, f"playtest/g/{pid}-{n}.json.gz", no_train_doc(rec, without_strikes(data)))
+            await asyncio.get_running_loop().run_in_executor(None, self.cloud.ended, rec, s)
             s.update(state="fault", at=int(self.clock()), cuts=cuts, fault={"seat": seat, "kind": kind, "day": day if isinstance(day, int) else None}, **({"builds": builds} if builds else {}))
             fin = self._finish_if_done(rec)
             text = self.fault_text(rec, s)
@@ -2416,6 +2450,7 @@ class Playtests:
             used = sum(1 for s in rec["slots"] if s["state"] in ("done", "claimed"))
             for s in rec["slots"]:
                 if s["state"] in ("pending", "claimed"):
+                    await asyncio.get_running_loop().run_in_executor(None, self.cloud.ended, rec, s)
                     s.update(state="cancelled", by=None, at=None)
             rec.update(status="cancelled", finished=int(self.clock()))
             self._refund(rec, used if requester else None)
@@ -2444,6 +2479,7 @@ class Playtests:
             s["tries"] += 1
             if s.get("by") == "stream" and not background(rec):
                 rec["feature"]["state"] = "offline"
+            await asyncio.get_running_loop().run_in_executor(None, self.cloud.ended, rec, s, True)
             s.update(state="pending" if s["tries"] < TRIES else "failed", by=None, at=None, last_error=str(error)[:200])
             fin = self._finish_if_done(rec)
             await asyncio.get_running_loop().run_in_executor(None, self._save, rec)
@@ -2455,6 +2491,67 @@ class Playtests:
 
 # ---------- the Cloud Run backend ----------
 
+class CloudExtra:
+    """Which playtests Cloud Run plays, and the month's cost of those with an outside or an open bot (store
+    playtest/compute/cloud-MONTH.json, by the time each took from its claim)."""
+
+    def __init__(self, pt):
+        self.pt, self.months, self.rest = pt, {}, 0
+
+    @staticmethod
+    def extra(rec):
+        return bool(outside_of(rec)) or any(variant_of(x) != "search" for x in lineup_of(rec) if "house" in x)
+
+    def plays(self, rec):
+        """Whether this playtest's games go to Cloud Run now (else to the bot VM's worker)."""
+        if self.pt.backend != "cloudrun" or rec.get("teams") or rec.get("bot") or background(rec):
+            return False
+        if not {variant_of(x) for x in lineup_of(rec) if "house" in x} <= set(CLOUD_BOTS) or outside_of(rec) and not CLOUD_OUTSIDE:
+            return False
+        return not self.extra(rec) or not rec.get("cloud_failed") and self.pt.clock() >= self.rest and self.room()
+
+    def in_flight(self, extra=False):
+        return sum(1 for r in self.pt.recs.values() if not extra or self.extra(r) for s in r["slots"] if s["state"] == "claimed" and s.get("by") == "cloudrun")
+
+    def _month(self):
+        m = time.strftime("%Y-%m", time.gmtime(self.pt.clock()))
+        if m not in self.months:
+            try:
+                d = json.loads(self.pt.store.read(f"playtest/compute/cloud-{m}.json") or "{}")
+            except Exception as e:      # not known: nothing more is spent, and it is read again next time
+                self.pt.log(f"playtest: Cloud Run's cost this month: {type(e).__name__}: {str(e)[:120]}")
+                return m, {"usd": math.inf, "games": 0, "seconds": 0}
+            self.months = {m: {"usd": float(d.get("usd", 0)), "games": int(d.get("games", 0)), "seconds": int(d.get("seconds", 0))}}
+        return m, self.months[m]
+
+    def room(self):
+        """Whether one more such game fits under the month's limit, however long those being played and it take."""
+        return self._month()[1]["usd"] + (self.in_flight(extra=True) + 1) * CLOUD_EXTRA_S * CLOUD_USD_S <= CLOUD_EXTRA_USD
+
+    def full(self):
+        """Whether the month's limit keeps such games off Cloud Run even with none being played."""
+        return self._month()[1]["usd"] + CLOUD_EXTRA_S * CLOUD_USD_S > CLOUD_EXTRA_USD
+
+    def waits(self, rec):
+        """Whether a playtest would be on Cloud Run but for the month's limit."""
+        return (self.pt.backend == "cloudrun" and self.extra(rec) and not (rec.get("teams") or rec.get("bot") or background(rec))
+                and (CLOUD_OUTSIDE or not outside_of(rec)) and {variant_of(x) for x in lineup_of(rec) if "house" in x} <= set(CLOUD_BOTS) and self.full())
+
+    def ended(self, rec, s, failed=False):
+        """A game stops being played (call before its slot changes): its time counts. After a failure the VM's worker plays the
+        set's other tries. Blocking."""
+        if s.get("by") != "cloudrun" or s.get("state") != "claimed" or not self.extra(rec):
+            return
+        if failed:
+            rec["cloud_failed"] = True
+        m, d = self._month()
+        if d["usd"] == math.inf:
+            return
+        took = max(0, min(int(self.pt.clock()) - int(s.get("at") or 0), CLOUD_EXTRA_S)) + CLOUD_START_S
+        d.update(usd=round(d["usd"] + took * CLOUD_USD_S, 6), games=d["games"] + 1, seconds=d["seconds"] + took)
+        self.pt.store.write(f"playtest/compute/cloud-{m}.json", json.dumps(d))
+
+
 class CloudRunner:
     """PLAYTEST_BACKEND=cloudrun: claims games (worker "cloudrun") while fewer than max_games are in
     flight, and starts run_job(pid, [n, ...]) once per playtest. A game whose start fails goes back in
@@ -2464,12 +2561,12 @@ class CloudRunner:
         self.pt, self.run_job, self.max, self.log = pt, run_job, max_games, log
 
     def in_flight(self):
-        return sum(1 for r in self.pt.recs.values() for s in r["slots"] if s["state"] == "claimed" and s.get("by") == "cloudrun")
+        return self.pt.cloud.in_flight()
 
     async def tick(self):
         got = []
         while self.in_flight() < self.max:
-            j = await self.pt.claim("cloudrun", rules=ALL_RULES, bots=CLOUD_BOTS)
+            j = await self.pt.claim("cloudrun", rules=ALL_RULES, bots=CLOUD_BOTS + ((OUTSIDE, OUTSIDE2) if CLOUD_OUTSIDE else ()))
             if not j:
                 break
             got.append((j["id"], j["n"]))
@@ -2478,14 +2575,20 @@ class CloudRunner:
             by.setdefault(pid, []).append(n)
         for pid, ns in by.items():
             try:
-                name = await self.run_job(pid, ns)
+                rec = self.pt.recs.get(pid)
+                name = await self.run_job(pid, ns, *((True,) if rec and self.pt.cloud.extra(rec) else ()))
                 self.log(f"playtest {pid}: games {ns} on Cloud Run ({str(name).rsplit('/', 1)[-1]})")
             except Exception as e:
                 self.log(f"playtest {pid}: Cloud Run start failed: {type(e).__name__}: {str(e)[:200]}")
+                rec = self.pt.recs.get(pid)
+                if rec and self.pt.cloud.extra(rec):    # not the games' fault: the VM's worker plays them
+                    self.pt.cloud.rest = self.pt.clock() + CLOUD_REST_S
+                    await self.pt.hand_back(pid, ns)
+                    continue
                 for n in ns:
                     await self.pt.fail(pid, n, f"Cloud Run start: {type(e).__name__}")
 
-    async def loop(self, every=20):
+    async def loop(self, every=3):
         while True:
             await self.tick()
             await asyncio.sleep(every)
@@ -2494,12 +2597,13 @@ class CloudRunner:
 def cloud_run_job(http, job=CLOUDRUN_JOB):
     """run_job for CloudRunner: one execution of the job (Cloud Run Admin API v2, this relay's own
     service account from the metadata server; it holds only the run-with-overrides role on that job)."""
-    async def run(pid, ns):
+    async def run(pid, ns, extra=False):
         async with http.get("http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token",
                             headers={"Metadata-Flavor": "Google"}) as r:
             token = (await r.json())["access_token"]
-        body = {"overrides": {"containerOverrides": [{"env": [{"name": "PLAYTEST_TASKS", "value": f"{pid}:{','.join(map(str, ns))}"}]}],
-                              "taskCount": len(ns), "timeout": f"{CLOUD_TIMEOUT_S}s"}}
+        env = {"PLAYTEST_TASKS": f"{pid}:{','.join(map(str, ns))}", **({"PLAYTEST_GAME_TIMEOUT_S": str(CLOUD_EXTRA_S - 300)} if extra else {})}
+        body = {"overrides": {"containerOverrides": [{"env": [{"name": k, "value": v} for k, v in env.items()]}],
+                              "taskCount": len(ns), "timeout": f"{CLOUD_EXTRA_S if extra else CLOUD_TIMEOUT_S}s"}}
         async with http.post(f"https://run.googleapis.com/v2/{job}:run", json=body, headers={"Authorization": f"Bearer {token}"}) as r:
             out = await r.json(content_type=None)
             if r.status >= 300:
