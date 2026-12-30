@@ -1297,23 +1297,31 @@ class Playtests:
         """awbw-replay's MATCH_SECRET for a game: HMAC of its luck seed under the relay's private luck key
         (store playtest/luck_key, made once), so the same luck seed rolls the same luck on every run, while
         a bot that sees the public seed still can't compute a roll."""
+        return int.from_bytes(self._keyed(f"battle-lab playtest luck v1\x00{int(luck_seed)}")[:8], "big")
+
+    def seat_seeds(self, s):
+        """A bot API bot's "botSeed" in a slot's game, by player: from the bot seed's tag and the seat, so that a bot on both
+        seats has two, and a rerun with the same seeds gives each seat the same one. Keyed, since a plain hash of so small
+        a seed is undone by trying them all."""
+        return {p: self._keyed(f"battle-lab bot api seat seed v1\x00{bot_tag(slot_seeds(s)[1])}\x00{p}").hex()[:16] for p in (1, 2)}
+
+    def _keyed(self, text):
         if not getattr(self, "_luck_key", None):
             k = (self.store.read("playtest/luck_key") or "").strip()
             if not k:
                 k = secrets.token_hex(32)
                 self.store.write("playtest/luck_key", k)
             self._luck_key = k
-        d = hmac.new(bytes.fromhex(self._luck_key), f"battle-lab playtest luck v1\x00{int(luck_seed)}".encode(), hashlib.sha256).digest()
-        return int.from_bytes(d[:8], "big")
+        return hmac.new(bytes.fromhex(self._luck_key), text.encode(), hashlib.sha256).digest()
 
     def self_run(self, rec):
         """Whether a seat's bot runs on its author's machine (a connect-mode bot Battle Lab doesn't operate
-        itself, or one no longer registered): that author could read the page mid-game, so those games'
+        itself, a bot API bot, or one no longer registered): that author could read the page mid-game, so those games'
         seeds wait until each is done."""
         for x in lineup_of(rec):
             if "outside" in x:
                 e = self.bots.get(x["outside"]) if self.bots else None
-                if not e or (e.get("mode") == "connect" and not e.get("operated")):
+                if not e or (e.get("mode") in ("connect", "session") and not e.get("operated")):
                     return True
         return False
 
@@ -2065,6 +2073,8 @@ class Playtests:
         if not e or e.get("mode") not in ("session", "module") or not self.runner:
             return True
         mates = self.runner.api_bots.housemates(name)
+        if self.runner.tests.busy(mates):
+            return False
         return sum(1 for r in self.recs.values() if mates & outside_of(r) for s in r["slots"] if s["state"] == "claimed") < e["caps"]["at_once"]
 
     def playing(self, name):
@@ -2073,8 +2083,8 @@ class Playtests:
         return sum(1 for r in self.recs.values() if name in outside_of(r) for s in r["slots"] if s["state"] == "claimed")
 
     def unfinished(self, name):
-        """Whether an outside bot has a game being played or waiting."""
-        return any(name in outside_of(r) and any(s["state"] in ("claimed", "pending") for s in r["slots"]) for r in self.recs.values())
+        """Whether an outside bot has a game being played or waiting, or a connection test."""
+        return bool(self.runner) and self.runner.tests.busy((name,)) or any(name in outside_of(r) and any(s["state"] in ("claimed", "pending") for s in r["slots"]) for r in self.recs.values())
 
     def _outside_free(self, name, cap=True):
         """Whether an outside bot may start another game now: enabled, under its daily and at-once
@@ -2087,7 +2097,7 @@ class Playtests:
         if cap and self.playing(name) >= e["caps"]["at_once"]:
             return False
         if e.get("mode") == "session":
-            return bool(self.runner and self.runner.api.online(name)) and (not cap or self.account_free(name))
+            return bool(self.runner and self.runner.api.online(name)) and (not cap or self.account_free(name))      # account_free: nor a test
         if e.get("mode") == "module":
             return bool(e.get("module") and self.runner and self.runner.modules.open()) and (not cap or self.account_free(name))
         h = self.bots.health.get(name)
@@ -2149,7 +2159,7 @@ class Playtests:
             return None, "not allowed in the Arena"
         if entry.get("mode") == "session":
             r, api = rules_of(rec), self.runner.api
-            ctx = {"pid": pid, "n": n, "at": s["at"], "funds": r["funds"], "max_days": rec.get("max_days") or MAX_DAYS,
+            ctx = {"pid": pid, "n": n, "at": s["at"], "seeds": self.seat_seeds(s), "funds": r["funds"], "max_days": rec.get("max_days") or MAX_DAYS,
                    "lab_units": r.get("lab_units") or [], "deletes": False, "turn_s": api.turn_s, "action_s": api.worker_action_s}
             action, why = await api.ask(entry, ctx, body)
             if why == bot_api.GONE:

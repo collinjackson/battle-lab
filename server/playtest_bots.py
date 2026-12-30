@@ -697,6 +697,8 @@ class HostedRunner:
         self.api = bot_api.BotApi(pt, registry, self.api_bots, bin_path, terrain, units, co_table, log=log)   # session mode
         registry.session_state = self.api.state
         self.api_bots.runner = self
+        import bot_tests
+        self.tests = bot_tests.BotTests(self, registry.store, log=log)      # a session bot's connection test
         import modules
         self.modules = modules.Modules(registry.store, registry, log=log)   # module mode: open-source bots that run here
         registry.modules_open = self.modules.open
@@ -761,6 +763,7 @@ class HostedRunner:
         that has ended goes on to its result."""
         for g in self.games.values():
             g.abort = g.abort or REPLACED
+        self.tests.stop_all()
 
     def cancelled(self, pid):
         """A playtest was cancelled: its games here stop now, and a bot API bot's seat in any game of it ends (ABORTED)."""
@@ -788,13 +791,17 @@ class HostedRunner:
 
     # the loopback route ---------------------------------------------------
     async def act(self, r):
-        g = self.games.get(r.match_info["key"])
-        if not g or r.remote not in ("127.0.0.1", "::1"):
+        key = r.match_info["key"]
+        g = self.games.get(key)
+        if not (g or key in self.tests.keys) or r.remote not in ("127.0.0.1", "::1"):
             raise web.HTTPNotFound()
         try:
             body = json.loads(await read_capped(r.content, MAX_BODY))
         except ValueError:
             return web.json_response({"error": "bad request"}, status=400)
+        if not g:
+            action, why = await self.tests.act(key, body)
+            return web.json_response(action or {"error": why}, status=200 if action else 502)
         e = g.entry
         t0 = time.monotonic()
         try:
@@ -1012,7 +1019,7 @@ class HostedRunner:
             rec = self.pt.get(pid) or {}
             wait_s = entry["think_ms"] / 1000 + GRACE_S
             if entry.get("mode") == "session":
-                g.session = {"pid": pid, "n": n, "at": rec["slots"][n]["at"], "funds": job.get("funds", 1000), "max_days": job.get("max_days", 30),
+                g.session = {"pid": pid, "n": n, "at": rec["slots"][n]["at"], "seeds": self.pt.seat_seeds(rec["slots"][n]), "funds": job.get("funds", 1000), "max_days": job.get("max_days", 30),
                              "lab_units": job.get("lab_units") or [], "deletes": True, "turn_s": self.api.turn_s, "action_s": self.api.turn_s}
                 wait_s = self.api.turn_s
             armies = (rec.get("map") or {}).get("armies") or []
@@ -1198,4 +1205,4 @@ def routes(app, registry, credits, worker_token=None, runner=None, session=lambd
         modules.routes(app, runner.modules, worker_token, runner.api_bots)
         bot_api.routes(app, runner.api)
         api_bots.routes(app, runner.api_bots, worker_token)
-        my_bots.routes(app, runner.api_bots, runner.api, session, runner.modules)
+        my_bots.routes(app, runner.api_bots, runner.api, session, runner.modules, tests=runner.tests)

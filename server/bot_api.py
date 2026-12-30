@@ -418,8 +418,8 @@ class BotApi:
         """Whether the playtest still plays this game; if not, the seat's result."""
         if s.over:
             return
-        rec = self.pt.get(s.ctx["pid"])
-        slot = rec["slots"][s.ctx["n"]] if rec else {}
+        rec = None if "play" in s.ctx else self.pt.get(s.ctx["pid"])
+        slot = s.ctx["play"].slot() if "play" in s.ctx else rec["slots"][s.ctx["n"]] if rec else {}
         if slot.get("state") == "claimed" and slot.get("at") == s.ctx["at"]:
             return
         st = (slot.get("stats") or {}) if slot.get("state") == "done" else {}
@@ -498,7 +498,8 @@ class BotApi:
         now, q = self.clock(), self.requests.setdefault(name, deque())
         while q and now - q[0] >= 60:
             q.popleft()
-        if len(q) >= self.per_minute:
+        # While it's tested the script reading the result asks with the same key, about a busy position.
+        if len(q) >= self.per_minute * (2 if self.pt.runner and self.pt.runner.tests.busy((name,)) else 1):
             raise Refused(429, "BOT_RATE_LIMITED", max(1, math.ceil(q[0] + 60 - now)))
         q.append(now)
 
@@ -536,7 +537,9 @@ class BotApi:
             self._forget(entry["name"])
             mine = sorted((s for s in self.seats.values() if s.bot == entry["name"]), key=lambda s: (s.over is not None, -s.updated))[:KEPT_GAMES]
             return {"schemaVersion": 1, "games": [{"gameId": s.id, "phase": self._phase(s), "version": s.version, "playerId": f"p{s.player}",
-                                                   "currentPlayerId": self._current(s), "day": self._day(s), "runtime": self._runtime(s)} for s in mine]}
+                                                   "currentPlayerId": self._current(s), "day": self._day(s), "botSeed": s.ctx["seeds"][s.player], "runtime": self._runtime(s)} for s in mine]}
+        if parts == ["test"] and m in ("GET", "POST"):
+            return await self._test(m, entry)
         if len(parts) < 3 or parts[0] != "games":
             raise Refused(404, "BOT_ROUTE_NOT_FOUND")
         what = (m, *parts[2:])
@@ -552,7 +555,34 @@ class BotApi:
         self._check(s)
         if receipt:
             return self.receipt(s, parts[3])
-        return await f(s, {} if m == "GET" else await self._body(r), entry)
+        body = {} if m == "GET" else await self._body(r)
+        try:
+            return await f(s, body, entry)
+        except Refused as e:
+            if "test" in s.ctx:
+                s.ctx["test"].refused(self._day(s), self._tried(s, m, "/".join(parts[2:]), body), e.code)
+            raise
+
+    def _tried(self, s, method, what, body):
+        """What a refused request of a bot being tested asked for, for its report."""
+        a = s.options.get(body.get("optionId")) if isinstance(body.get("optionId"), str) else None
+        if what == "actions" and a:
+            import bot_tests
+            return bot_tests.told(plain(a), s.state, self.terrain)
+        if what == "actions":
+            return "END_TURN" if body.get("operation") == "END_TURN" else "a submission with an optionId it wasn't offered" if "optionId" in body else "a submission"
+        return f"{method} .../{what}"
+
+    async def _test(self, method, entry):
+        """POST and GET /test: the connection test (server/bot_tests.py) of the caller."""
+        import bot_tests
+        tests, bot = self.pt.runner.tests, self.records[entry["name"]]
+        if method == "POST":
+            try:
+                await tests.start(bot)
+            except bot_tests.CantTest as e:
+                raise Refused(e.status, e.code, 60 if e.status == 503 else None)
+        return {"schemaVersion": 1, "test": await tests.shown(bot)}
 
     async def _body(self, r):
         if (r.content_length or 0) > MAX_BODY:
@@ -593,7 +623,7 @@ class BotApi:
         o = s.over or {}
         b = board(s.state, s.player, s.current(), s.ctx, self.tables)
         b["currentPlayerId"], b["day"] = self._current(s), self._day(s)
-        return {"schemaVersion": 1, "gameId": s.id, "version": s.version, "phase": self._phase(s), "playerId": f"p{s.player}",
+        return {"schemaVersion": 1, "gameId": s.id, "version": s.version, "phase": self._phase(s), "playerId": f"p{s.player}", "botSeed": s.ctx["seeds"][s.player],
                 "turnStartedAt": int(s.turn_started * 1000) if s.turn_started else None, "remainingClockSeconds": None,
                 "winnerId": o.get("winner"), "winnerTeamId": None, "endReason": o.get("reason"),
                 "rules": {"ruleset": "AWBW", "allowResign": False, "allowDrawOffers": False, "turnTimeLimitSeconds": int(s.ctx["turn_s"]), "clockInitialSeconds": None,

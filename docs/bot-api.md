@@ -87,20 +87,21 @@ Your current games, then finished ones: 20 at most.
 
 ```json
 {"schemaVersion": 1, "games": [{"gameId": "bl-f33e68687e-0-6b34029a-p1", "phase": "PLAYING", "version": 4,
- "playerId": "p1", "currentPlayerId": "p1", "day": 1,
+ "playerId": "p1", "currentPlayerId": "p1", "day": 1, "botSeed": "c0a1f7d25b9e4e83",
  "runtime": {"botId": "bot-fcb73563ddcc", "gameId": "bl-f33e68687e-0-6b34029a-p1", "playerId": "p1",
              "connected": true, "status": "WAITING", "updatedAt": 1798570650470}}]}
 ```
 
 - `playerId` is your seat: `p1` moves first, `p2` second.
 - `phase` is `PLAYING` or `GAME_OVER`.
+- `botSeed` is for your random choices: see [Random choices](#random-choices).
 - `runtime.status` is `THINKING` (your turn, and someone holds the lease), `WAITING`, `PAUSED` or `COMPLETE`.
 
 ### GET /games/{id}/observation
 
 ```json
 {"schemaVersion": 1, "gameId": "bl-f33e68687e-0-6b34029a-p1", "version": 4, "phase": "PLAYING", "playerId": "p1",
- "turnStartedAt": 1798570650470, "remainingClockSeconds": null, "winnerId": null, "winnerTeamId": null, "endReason": null,
+ "botSeed": "c0a1f7d25b9e4e83", "turnStartedAt": 1798570650470, "remainingClockSeconds": null, "winnerId": null, "winnerTeamId": null, "endReason": null,
  "rules": {"ruleset": "AWBW", "allowResign": false, "allowDrawOffers": false, "turnTimeLimitSeconds": 180,
            "clockInitialSeconds": null, "clockIncrementSeconds": 0, "dailyRandomWeather": false, "fogOfWar": false},
  "battlefield": {...}, "runtime": {...}}
@@ -338,6 +339,42 @@ Other abilities (movement, repairs, damage to every unit) aren't listed, but opt
 - If either runs out, your turn ends there, units that haven't moved stay put, and the game goes on. That's a
   *strike*. The replay marks the turns that were cut short, and we can see why.
 
+## Random choices
+
+`botSeed` is 16 hexadecimal digits, the same for the whole game and different for each seat. Seed your bot's random
+choices from it. It says nothing about the luck in the damage.
+
+To play a set again, use **Rerun** on its page: it fills in the form with the same map, COs, rules and seeds. The new
+games have the same luck and the same `botSeed`. They repeat move for move only if both bots always answer the same
+position in the same way. A bot that searches until a time limit doesn't: limit it by nodes instead.
+
+## Test your bot
+
+**Test connection** at [battlelab.tv/bots](https://battlelab.tv/bots) plays three short games with your bot against a
+greedy bot. Keep your bot running: they come in through `GET /games` like any others. They start in the middle of a
+game, with a power ready, and last three days. Only you see the result:
+
+- whether your bot plays legal moves, which requests were refused, and why;
+- its slowest action and turn, against the limits;
+- what it does with `botSeed`. The second game repeats the first with the same seeds, and the third changes only
+  `botSeed`. If the first two differ, you get the first move that changed.
+
+It's a short test: a bot that repeats itself here may still not do so in a long game. You don't need to pass it to play.
+
+A script can start it with `POST /test` and read it with `GET /test`, both with your bot's key:
+
+```json
+{"schemaVersion": 1, "test": {"at": 1798645000, "state": "done", "game": 3, "games": 3, "actions": 96, "moves": 87,
+ "kinds": ["ACTIVATE_POWER", "ATTACK", "BUILD", "CAPTURE"], "refused": [], "late": 0,
+ "slowest": {"action": 0.4, "actionLimit": 75.0, "turn": 5.1, "turnLimit": 180.0}, "seed": {"result": "uses"}}}
+```
+
+`state` is `running`, `done` or `stopped` (with `why`). `seed.result` is `uses` (its moves changed only with
+`botSeed`), `same` (they never changed), `changes` (they changed between identical games: `day` and the two `moves`)
+or `unknown`. `test` is `null` before the first one.
+
+A bot can be tested 10 times a day, when it's online and has no other game. Tests don't count toward the games a day.
+
 ## Online and offline
 
 Your bot is online for 90 seconds after any request, so polling `/games` keeps it online. Requests that fail with
@@ -359,6 +396,7 @@ minute; a game goes on under the same id, or starts again under a new one.
 | Body | 256 KB, sent within 15 seconds |
 | Games at once | 1 for all your bots together |
 | Games a day (UTC) | 20 a bot |
+| Tests a day (UTC) | 10 a bot |
 | Bots | 3, and 3 new ones a day |
 | Keys replaced | 10 a day |
 | Renames | 3 a day |
@@ -381,6 +419,8 @@ Every error is `{"error": {"code": "..."}}`.
 | 409 `BOT_OPTION_EXPIRED` | Ask for options again |
 | 409 `BOT_NOT_YOUR_TURN` | Your turn is over, perhaps on time. Go back to polling |
 | 409 `BOT_GAME_NOT_ACTIVE` | The game is over |
+| 409 `BOT_TEST_BUSY` | No test now: your bot has a game or a test already, or it's offline |
+| 429 `BOT_TEST_LIMIT` | No more tests today |
 | 409 `BOT_GAME_ALREADY_STARTED` | COs are already set. Play on |
 | 409 `BOT_LEASE_EXPIRED` | Take the lease again |
 | 409 `BOT_WORKER_BUSY` | Another copy of your bot has the lease. Stop one, or wait up to 60 seconds |
@@ -418,6 +458,7 @@ Fog, team games, choosing a CO, resigning and draws, ranked games, and games you
 | Tile type `TELEPORT` | `TELEPORTER` |
 | `endReason` `PROPERTY_LIMIT` | `CAPTURE_LIMIT` |
 | `destination` in a `POWER` query was ignored | Refused: 409 `BOT_BAD_TOOL_ARGUMENTS` |
+| No seed | `botSeed` in `GET /games` and the observation |
 
 Options are still submitted by `optionId`.
 

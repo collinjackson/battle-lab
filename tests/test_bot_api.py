@@ -676,6 +676,53 @@ def test_the_guides_bot_plays(tmp_path, monkeypatch):
     world(test, tmp_path, monkeypatch, days=4)
 
 
+def test_a_rerun_of_the_guides_bot_repeats_move_for_move(tmp_path, monkeypatch):
+    """The guide's bot on both seats, then the set again: the same luck, the same botSeed for each seat, the same games."""
+    async def test(w):
+        script = tmp_path / "bot.py"
+        script.write_text(GUIDE.split("## A whole bot")[1].split("```python\n")[1].split("```")[0])
+        env = {**os.environ, "BATTLE_LAB_BOT_URL": w.bot.base, "BATTLE_LAB_BOT_KEY": w.bot.key}
+        proc = await asyncio.create_subprocess_exec(sys.executable, str(script), env=env, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
+
+        async def play(pid):
+            for _ in range(2):
+                await asyncio.wait_for(asyncio.gather(*await w.runner.tick()), 60)
+            rec = w.p.get(pid)
+            assert rec["status"] == "done" and w.p.strikes_of(pid) == []
+            games = [json.loads(gzip.decompress(w.p.store.read_bytes(f"playtest/g/{pid}-{n}.json.gz")))["turns"] for n in range(2)]
+            # Between games of the set the bots swap seats; a seat's seed goes with the game and the player.
+            seeds = {(int(g["gameId"].split("-")[2]), g["playerId"]): g["botSeed"] for g in (await w.bot.ok("GET", "/games"))["games"] if g["gameId"].startswith(f"bl-{pid}-")}
+            return rec, games, seeds
+        try:
+            while not w.api.online("caller"):
+                await asyncio.sleep(0.1)
+            rec, first, seeds = await play(w.pid)
+            again, err = await w.p.create({"id": "operator", "login": "t"}, "127.0.0.1", {"rerun": w.pid})
+            assert err is None, err
+            _, second, same = await play(again["id"])
+        finally:
+            proc.kill()
+            await proc.wait()
+        assert len(seeds) == 4 == len(set(seeds.values())) and seeds == same and all(re.fullmatch(r"[0-9a-f]{16}", x) for x in seeds.values())
+        assert first[0] != first[1] and first == second
+        # Nothing of the seeds themselves, nor the tag they are made from.
+        tags = {pt.bot_tag(x) for s in rec["slots"] for x in pt.slot_seeds(s)}
+        assert not tags & set(seeds.values())
+        o = await w.bot.ok("GET", f"/games/{(await w.bot.ok('GET', '/games'))['games'][0]['gameId']}/observation")
+        assert o["botSeed"] in seeds.values()
+    world(test, tmp_path, monkeypatch, days=4)
+
+
+def test_a_bots_seeds_are_not_public_while_it_plays(tmp_path, monkeypatch):
+    async def test(w):
+        t = await w.start()
+        p, o = await w.bot.turn()
+        assert o["botSeed"] == w.p.seat_seeds(w.p.recs[w.pid]["slots"][0])[int(o["playerId"][1])]
+        assert all("seeds" not in s for s in w.p.public(w.p.recs[w.pid])["slots"])
+        assert not t.done()
+    world(test, tmp_path, monkeypatch)
+
+
 def test_the_guides_bot_reads_a_plain_move_with_or_without_its_wait(monkeypatch):
     monkeypatch.setenv("BATTLE_LAB_BOT_KEY", "k")
     bot = {"__name__": "guide"}

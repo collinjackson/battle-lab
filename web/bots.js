@@ -124,6 +124,41 @@ function editForm(b) {
   return f;
 }
 
+// The connection test (server/bot_tests.py). Its box is redrawn alone while it runs, so that a form being filled in stays.
+const KIND = { ATTACK: 'attacks', ATTACK_STRUCTURE: 'attacks on a Pipe Seam', CAPTURE: 'captures', BUILD: 'builds', ACTIVATE_POWER: 'a power', JOIN: 'joins', LOAD: 'loads', UNLOAD: 'unloads', SUPPLY: 'supplies' };
+const secs = (s) => (s < 0.1 ? 'under 0.1 s' : `${s} s`);
+function testLines(t) {
+  if (t.state === 'running') return [`Testing: game ${Math.max(1, t.game)} of ${t.games}. Leave your bot running.`];
+  const out = t.state === 'stopped' ? [`The test stopped: ${t.why}`] : [];
+  const kinds = t.kinds.map((k) => KIND[k]).filter(Boolean);
+  if (!t.actions) return [...out, 'It never submitted an action.'];
+  out.push(!t.moves ? 'It connected, and only ended its turns.' : `Connected. It took its lease and submitted ${t.actions} legal actions${kinds.length ? `: ${kinds.join(', ')}` : ''}.`);
+  for (const r of t.refused) out.push(`Refused on day ${r.day}${r.times > 1 ? `, ${r.times} times` : ''}: ${r.did}. ${r.why} (${r.code})`);
+  out.push(`Slowest action: ${secs(t.slowest.action)} (limit ${t.slowest.actionLimit} s). Slowest turn: ${secs(t.slowest.turn)} (limit ${t.slowest.turnLimit} s).${t.late ? ` ${t.late === 1 ? 'One answer' : `${t.late} answers`} came too late.` : ''}`);
+  const s = t.seed;
+  if (s) {
+    out.push({ uses: 'Uses botSeed. Reruns will repeat its moves.', same: 'Played the same way in all three games, also with a new botSeed.',
+      changes: 'Its moves change between identical games.', unknown: 'Nothing to say about botSeed: an answer came too late to compare the games.' }[s.result]);
+    if (s.result === 'changes') out.push(`First difference, on day ${s.day}: ${s.moves[0]}, then ${s.moves[1]}. The usual causes are a search that stops by the clock, and random numbers not seeded from botSeed. It can play like this, but its games won’t repeat.`);
+  }
+  return out;
+}
+const testBox = (b) => { const x = el('div', { className: 'test', role: 'status', hidden: !b.test }, ...(b.test ? [el('p', { className: 'muted', textContent: `Connection test, ${new Date(b.test.at * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}` }), ...testLines(b.test).map((s) => el('p', { textContent: s }))] : [])); x.dataset.bot = b.name; return x; };
+let WAIT = 0;
+function follow() {
+  clearTimeout(WAIT);
+  if (!D?.bots?.some((b) => b.test?.state === 'running')) return;
+  WAIT = setTimeout(async () => {
+    const d = busy ? {} : await ask();
+    if (d.user && !busy) for (const b of d.bots) {
+      const had = D.bots.find((x) => x.name === b.name), box = document.querySelector(`.test[data-bot="${b.name}"]`);
+      if (had) had.test = b.test;
+      box?.replaceWith(testBox(b));
+    }
+    follow();
+  }, 3000);
+}
+
 const stateOf = (b) => (b.held ? 'Turned off by Battle Lab' : !b.enabled ? 'Off' : b.module ? (b.module.playing ? (b.state === 'up' ? 'Online' : 'Paused') : 'Not playing yet') : !b.key ? 'No key' : b.state === 'up' ? 'Online' : 'Offline');
 
 function card(b) {
@@ -136,8 +171,10 @@ function card(b) {
     KEY?.name === b.name ? keyBox() : null,
     b.contact ? el('p', { className: 'muted', textContent: `We can reach you at: ${b.contact} (private)` }) : null,
     SAVED === b.name && b.source ? el('p', { role: 'status', textContent: b.contact ? 'We’ll contact you about ranked games.' : 'Tell us how to reach you, and we’ll contact you about ranked games.' }) : null,
+    b.module ? null : testBox(b),
     EDIT === b.name ? editForm(b) : null,
     el('div', { className: 'row' },
+      b.held || b.module || !b.key || !b.enabled ? null : act('Test connection', { do: 'test' }),
       b.held || b.module ? null : act('Replace key', { do: 'rotate' }, b.key ? `Replace ${b.name}’s key? The old one stops working at once.` : ''),
       act(b.hidden ? 'List it' : 'Hide it', { do: b.hidden ? 'show' : 'hide' }),
       b.held ? null : act(b.enabled ? 'Turn off' : 'Turn on', { do: b.enabled ? 'off' : 'on' }, b.enabled && b.state === 'up' ? `Turn ${b.name} off? A game it’s playing ends.` : ''),
@@ -195,6 +232,7 @@ function account() {
 function draw() {
   $('app').replaceChildren(...(D.user ? [account(), ...D.bots.map(card), addForm()]
     : [el('p', {}, el('a', { className: 'btn go', href: '/auth/twitch/start?back=%2Fbots', textContent: 'Sign in with Twitch' }))]));
+  follow();
 }
 
 const typing = () => EDIT || document.activeElement?.closest('#app') || [...document.querySelectorAll('form.add input[type=text]')].some((x) => x.value);
