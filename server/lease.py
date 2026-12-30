@@ -40,6 +40,7 @@ NAME = "leader.json"
 TTL, RENEW, WAIT_POLL = 60.0, 15.0, 3.0   # WAIT_POLL: how often a new holder looks for "stopped"
 QUIET = 45.0          # a holder without a request for this long, while we get them, has lost its traffic
 IO_TIMEOUT = 10.0     # one store request of the lease's
+CLOSE_S = 5.0         # how long a deposed holder's on_closing may take: well inside its lease, which the new holder waits out
 ALARM = 120.0         # /health fails when the instance answering hasn't led for this long
 
 
@@ -99,6 +100,7 @@ class Leader:
         self.tasks = {}
         self.ending = []             # cancelled jobs that may not have ended yet
         self.on_deposed = []         # callbacks (sync or async), run once
+        self.on_closing = []         # async callbacks, run while store writes still go through: before we say we stopped
         self.on_stranded = []        # callbacks (sync), once: deposed by our own revision, yet still getting requests
         self.task = self.watch = None
         self.started = False
@@ -162,6 +164,14 @@ class Leader:
             return not left
         return True
 
+    async def _closing(self):
+        """Let writes under way end (CLOSE_S at most) before our writes are refused and the next holder reads the store."""
+        for cb in self.on_closing:
+            try:
+                await asyncio.wait_for(cb(), CLOSE_S)
+            except Exception as e:
+                self.log("lease: closing failed:", type(e).__name__, e)
+
     async def start(self):
         """Begin: with no lease, lead at once; otherwise run the lease loop."""
         self.started = True
@@ -184,6 +194,8 @@ class Leader:
         for t in (self.task, self.watch):
             if t:
                 t.cancel()
+        if self.state != "deposed":
+            await self._closing()
         self._stop_jobs()
         if self.enabled and self.state == "leader" and await self._ended(5):
             # Let the next instance take over at once rather than wait out the TTL.
@@ -291,6 +303,7 @@ class Leader:
             self.state = "follower"
 
     async def _depose(self, cur):
+        await self._closing()
         was = self.state
         if was == "leader":
             self.not_leading_since = self.clock()

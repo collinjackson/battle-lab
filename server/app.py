@@ -2189,7 +2189,7 @@ def make_app(store=None, background=True):
     arena_schedule.routes(app, app["arena_schedule"], worker_token=EXHIBITION_TOKEN)
 
     async def start_arena_schedule(app):
-        app["leader"].job("arena-schedule", app["arena_schedule"].loop)
+        app["leader"].job("arena-schedule", once_open(app["arena_schedule"].loop))
     app.on_startup.append(start_arena_schedule)
     # Idle playtests (server/idle_playtests.py): an outside bot that agreed to map playtests vs an in-house
     # bot, shown by the stream when nothing else waits; never Arena games, never trained on; off until
@@ -2199,9 +2199,29 @@ def make_app(store=None, background=True):
     app["arena_schedule"].idle = app["idle_playtests"]   # the Arena's sets keep off the idle sets' maps
     idle_playtests.routes(app, app["idle_playtests"], worker_token=EXHIBITION_TOKEN)
     app["hub"].playtest_of = app["playtest"].stream_tag
+    # The records change only while this relay leads, from when it has read them again (Playtests.reopen).
+    pt = app["playtest"]
+    pt.refresh = [ptb.load, app["arena_schedule"].load, app["idle_playtests"].load]
+    if app["leader"].enabled:
+        pt.hold()
+
+    async def close_playtests():
+        app["playtest_runner"].stop()
+        await pt.close()
+    app["leader"].on_closing.append(close_playtests)
+
+    def once_open(loop):
+        async def run():
+            await pt.opened.wait()
+            await loop()
+        return run
+
+    async def start_playtests(app):
+        app["leader"].job("playtest-records", pt.run_open)
+    app.on_startup.append(start_playtests)
 
     async def start_idle_playtests(app):
-        app["leader"].job("idle-playtests", app["idle_playtests"].loop)
+        app["leader"].job("idle-playtests", once_open(app["idle_playtests"].loop))
     app.on_startup.append(start_idle_playtests)
 
     async def start_hosted(app):
@@ -2245,6 +2265,7 @@ def make_app(store=None, background=True):
     if app["playtest"].backend == "cloudrun":   # the offline games as Cloud Run Job tasks (playtest.CloudRunner)
         async def start_cloudrun(app):
             async def run():
+                await pt.opened.wait()
                 async with ClientSession(timeout=ClientTimeout(total=30)) as http:
                     await playtest.CloudRunner(app["playtest"], playtest.cloud_run_job(http), log=log).loop()
             app["leader"].job("playtest-cloudrun", run)

@@ -5,6 +5,9 @@
 # (Battleground's feed, the AWBW walker) must run between requests. The season log lives in
 # gs://$BUCKET/battle-lab/.
 #   deploy/relay.sh          (BUILD_ONLY=1: build the image locally and stop)
+# It refuses while a playtest somebody asked for is playing or waiting, or when it can't tell (tools/playtests_running.py):
+# the games the relay plays itself would start again from day 1. INTERRUPT_PLAYTESTS=1 deploys all the same, for an urgent
+# fix or rollback. (IMAGE=... deploys an image that is already built, e.g. the last good one, and builds nothing.)
 # awbw-replay (Rust) is built only when the libaw files it's made from change: its image is tagged
 # battle-lab-replay:<hash of them>, and a deploy whose hash is already built only builds the Python
 # image, on Cloud Build's default machine (no wait for a bigger one). The gcloud lookups and IAM
@@ -18,6 +21,11 @@ REPO=$R-docker.pkg.dev/$P/cloud-run-source-deploy
 CTX=$(mktemp -d)
 JOBS=()
 bg() { "$@" >/dev/null & JOBS+=($!) }                # a gcloud call that must succeed, run alongside
+quiet_or_exit() {   # before anything is built, and again just before the new relay starts
+  local said; said=$(python3 -I $HERE/tools/playtests_running.py gs://$BUCKET/battle-lab) && { echo "relay.sh: $said" >&2; return }
+  if [[ ${INTERRUPT_PLAYTESTS:-} == 1 ]]; then echo "relay.sh: $said. Deploying all the same (INTERRUPT_PLAYTESTS=1)" >&2; return; fi
+  echo "relay.sh: not deployed: ${said:-the check for running playtests failed}" >&2; rm -rf $CTX; exit 3
+}
 waitall() { local p; for p in $JOBS; do wait $p; done; JOBS=() }
 
 # awbw-replay's inputs: the crates it reaches by path dependency, the data and metrics/ lists they
@@ -35,6 +43,7 @@ REPLAY_HASH=$( { (cd $LIBAW && find Cargo.toml Cargo.lock ${CRATES/#/crates/} da
 REPLAY=$REPO/$SVC-replay:$REPLAY_HASH
 
 if [[ -z ${BUILD_ONLY:-} ]]; then
+  quiet_or_exit
   # One-time setup (the account and the bucket) and every lookup, side by side while the context is made.
   { gcloud iam service-accounts describe $SA --project $P >/dev/null 2>&1 ||
       gcloud iam service-accounts create battle-lab --project $P --display-name "battle-lab relay" >/dev/null } &
@@ -151,17 +160,20 @@ if (( ${#SECRETS[@]} )); then SECRETS=(--set-secrets "${(j:,:)SECRETS}"); fi
 # Build with BuildKit + registry layer caches (cloudbuild.yaml), then deploy the image. awbw-replay
 # only when its image isn't there yet, on an 8-CPU machine (Rust); otherwise the default machine,
 # which starts at once (an 8-CPU one takes ~50 s to come up).
-IMAGE=$REPO/$SVC:$(date +%Y%m%d-%H%M%S)
+BUILT=${IMAGE:-} IMAGE=${IMAGE:-$REPO/$SVC:$(date +%Y%m%d-%H%M%S)}
 MACHINE=()
+if [[ -z $BUILT ]]; then
 if [[ ! -e $CTX/have-replay ]]; then
   echo "relay.sh: building awbw-replay $REPLAY_HASH (libaw changed)" >&2
   libaw_context; MACHINE=(--machine-type e2-highcpu-8)
 fi
 gcloud builds submit $CTX --project $P --region $R --config $CTX/cloudbuild.yaml "${MACHINE[@]}" \
   --substitutions _IMAGE=$IMAGE,_REPLAY=$REPLAY,_CACHE=$REPO/$SVC-cache --quiet
+fi
 waitall   # the IAM bindings, before the revision needs them
 # 1 GiB: a 16-seat game's 400 boards, while its replay is made, took a test relay to 320 MB on their
 # own, and the live one already sat at 350 MB (2026-12-24).
+quiet_or_exit
 gcloud run deploy $SVC --project $P --region $R --image $IMAGE --service-account $SA \
   --allow-unauthenticated --min-instances 1 --max-instances 1 --no-cpu-throttling \
   --cpu 1 --memory 1Gi --concurrency 250 --timeout 3600 \

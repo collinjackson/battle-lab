@@ -80,6 +80,16 @@ curl -sS "$RELAY/playtest/admin/bots" -H "$OP" | jq '.bots.NAME | .caps.at_once 
   curl -sS -X POST "$RELAY/playtest/admin/bots" -H "$OP" -H 'Content-Type: application/json' -d @-
 ```
 
+**Whose turn.** A bot's free place goes to the set that has waited longest, whichever player takes it (the relay's own
+runner or the VM worker): the others pass until it has its game. It is not kept for a set that couldn't start now (its
+player is gone, or its other bot is full or down), and at most 15 minutes at a time, after which one game of another set
+passes. Users' sets come before the Arena's and idle ones, and sets of up to 8 games before big runs.
+
+**When the relay is replaced** (a deploy), the new one changes nothing until the old one has stopped. Then it reads the
+records again and takes in the results that landed in between, kept in the store under `playtest/inbox/`, before any game
+starts. Requests wait up to 45 s for that. Games the relay itself was playing start again from day 1, so `deploy/relay.sh`
+refuses while a playtest somebody asked for isn't finished (`INTERRUPT_PLAYTESTS=1` for an urgent fix or rollback).
+
 An outside seat in a worker's game is still the bot's own caps (`at_once`, `per_day`) and health. The
 worker sends each of that seat's decisions to `POST /playtest/work/act?id=ID&n=N&seat=K` (worker token; K is the player, needed when both are outside bots; the
 body as an HTTP seat's request: `state`, `powers`, `dives`, `banned`), and the relay asks the bot

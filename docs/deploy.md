@@ -15,6 +15,10 @@ connected.
   It wires in the optional secrets (the Arena push token, turn cards, recaps, Search AI, the
   market's Twitch app) when they exist, and deletes old revisions so only one relay polls AWBW.
   `BUILD_ONLY=1` builds the image locally and stops.
+  It refuses while a playtest somebody asked for is playing or waiting, or when it can't read every record
+  (`tools/playtests_running.py`), before the build and again before the new relay starts.
+- To roll back: `IMAGE=<the last good image> deploy/relay.sh` starts that image and builds nothing. It asks the same
+  question first; `INTERRUPT_PLAYTESTS=1` goes ahead whatever the answer, for when it can't wait.
 - A deleted revision's instance can linger while a WebSocket is open (up to the 3600 s request
   timeout). So the relay holds a lease in the store (`leader.json`, `server/lease.py`): only its
   holder runs the background loops (AWBW, Battleground, tournaments, the market's saves). A newer

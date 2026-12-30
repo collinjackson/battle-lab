@@ -163,6 +163,15 @@ OUTSIDE_TTL = 20 * 60
 # Longer on the stream, whose last turns are still being shown after the last move, and on more than two armies: a big
 # one reports only every 10 minutes, and nobody asks an outside bot that is out of the game.
 OUTSIDE_SLOW_TTL = 60 * 60
+# A handover between two relays (server/lease.py): the new one takes nothing until the old one has stopped and it has read
+# the records again. A request waits HOLD_S for that, then gets 503 (the workers ask again). A result is never refused:
+# it is kept in INBOX first, and taken in by whichever relay leads.
+HOLD_S = 45
+INBOX = "playtest/inbox/"
+SHUT = "this relay has been replaced"
+# Oldest set first, whoever plays it: a free place of an outside bot is kept for the oldest set waiting for it while that
+# set's own player is there, but at most this long at a time (its player may be busy with a long game).
+KEEP_S = 15 * 60
 TRIES = 3
 BACKEND = os.environ.get("PLAYTEST_BACKEND", "vm")
 CLOUDRUN_JOB = os.environ.get("PLAYTEST_CLOUDRUN_JOB", "projects/awbw-eval-1162/locations/us-central1/jobs/playtest-game")
@@ -991,6 +1000,7 @@ class Playtests:
         # Every CO but No CO.
         self.cos = [c for c in (cos or ["Andy"]) if c != "No CO"]
         self.recs = {}          # active playtests (queued or running), by id
+        self._landing = set()   # INBOX names of the results being recorded now
         self.done_cache = {}    # finished ones read back, by id (small)
         self.index = {}         # every playtest's summary (summary_of), by id: Your playtests, Recent
         self.map_fail = {}      # map id -> (until, message)
@@ -1001,6 +1011,13 @@ class Playtests:
         self.limits = None      # (day, {"user": {id: n}, "ip": {hash: n}})
         self.bots = self.credits = self.budget = None   # server/playtest_bots.py's Registry, Credits, Budget (optional)
         self.runner = None      # playtest_bots.HostedRunner: outside seats in games a worker plays (outside_act)
+        # Closed while another relay may be writing the records (hold, reopen, close).
+        self.opened = asyncio.Event()
+        self.opened.set()
+        self._reopening = False
+        self.closed = False     # for good: this relay was deposed
+        self.refresh = []       # what else to read again on reopen (the registry, the schedulers)
+        self._kept = {}         # outside bot -> (the older set its free place is kept for, since when)
         self._stream_games = {} # Arena feed game id -> (playtest id, game n): the stream's playtest games (stream_tag)
         # Idle playtests (server/idle_playtests.py): an outside bot's games at once and a day kept free for users.
         self.idle_reserve = {"at_once": 1, "per_day": 10}
@@ -1011,8 +1028,96 @@ class Playtests:
         self.worker = {"bots": [], "at": 0}
 
     # store ---------------------------------------------------------------
+    async def wait_open(self, timeout=None):
+        """Whether this relay may change the records, waiting out a handover for up to `timeout` s (HOLD_S)."""
+        if not self.closed and not self.opened.is_set():
+            try:
+                await asyncio.wait_for(self.opened.wait(), HOLD_S if timeout is None else timeout)
+            except asyncio.TimeoutError:
+                pass
+        return self.opened.is_set()
+
+    def _shut(self):
+        return self.closed or not (self.opened.is_set() or self._reopening)
+
+    def hold(self):
+        """Nothing is changed from here on until reopen()."""
+        self.opened.clear()
+
+    async def close(self):
+        """This relay is being replaced: changes under way are saved, and none starts after them."""
+        self.closed = True
+        self.opened.clear()
+        async with self.lock, self.strike_lock:
+            pass
+
+    async def reopen(self):
+        """This relay leads now, and the one before it has stopped: read again what that one may have written since this
+        one started, take in the results it left, and only then open."""
+        loop = asyncio.get_running_loop()
+        async with self.lock:
+            await loop.run_in_executor(None, self.load)
+            self.limits = None
+            self.done_cache.clear()
+            if self.budget:
+                self.budget.cache = None
+            for f in self.refresh:
+                await loop.run_in_executor(None, f)
+        self._reopening = True
+        try:
+            await self.take_inbox()
+        finally:
+            self._reopening = False
+        if not self.closed:
+            self.opened.set()
+
+    async def run_open(self):
+        """The leader's job (app.py): open while it leads."""
+        try:
+            await self.reopen()
+            await asyncio.Event().wait()
+        finally:
+            self.hold()
+
+    def _raw(self):
+        return getattr(self.store, "_store", self.store)
+
+    def _inbox_name(self, pid, n):
+        return f"{INBOX}{int(self.clock() * 1000):014d}-{pid}-{n}-{secrets.token_hex(4)}.json"
+
+    def _keep_result(self, name, pid, n, data, builds, strikes):
+        """A result into INBOX, past a deposed relay's fence: each has a name of its own, so it overwrites nothing."""
+        head = json.dumps({"id": pid, "n": n, "builds": builds, "strikes": strikes}, separators=(",", ":")).encode()
+        self._raw().write_bytes(name, head + b"\n" + data)
+
+    async def take_inbox(self):
+        """The results that landed while no relay could record them, oldest first. One whose game already has a result is dropped."""
+        loop = asyncio.get_running_loop()
+        for name in await loop.run_in_executor(None, self.store.list, INBOX):
+            if name in self._landing:
+                continue    # this relay is recording it now
+            try:
+                raw = await loop.run_in_executor(None, self.store.read_bytes, name)
+                if not raw:
+                    continue
+                head, _, data = raw.partition(b"\n")
+                d = json.loads(head)
+                pid, n = d["id"], int(d["n"])
+                ok, msg = await self._result(pid, n, data, d.get("builds"), d.get("strikes"))
+                if msg is SHUT:
+                    return
+                self.log(f"playtest {pid}: game {n}: a result kept over a handover: {'recorded' if ok else msg}")
+                await loop.run_in_executor(None, self._raw().delete, name)
+            except Exception as e:      # one bad file must not keep the relay closed; it is tried again
+                self.log(f"playtest: {name}: {type(e).__name__}: {str(e)[:160]}")
+
     def load(self):
+        """The active records, and every record's summary. Again (reopen): a record that was finished stays as it was read."""
+        over = {k for k, x in self.index.items() if x["status"] not in ("queued", "running")}
+        recs = {}
         for name in self.store.list("playtest/p/"):
+            if name[len("playtest/p/"):-len(".json")] in over:
+                continue
             try:
                 r = json.loads(self.store.read(name) or "null")
             except ValueError:
@@ -1021,10 +1126,11 @@ class Playtests:
                 continue
             self.index[r["id"]] = summary_of(r)
             if r.get("status") in ("queued", "running"):
-                self.recs[r["id"]] = r
+                recs[r["id"]] = r
                 for s in r["slots"]:    # "heard" is saved only now and then: a game being played has its whole time again
                     if s["state"] == "claimed" and outside_of(r):
                         s["heard"] = int(self.clock())
+        self.recs = recs
         try:
             w = json.loads(self.store.read("playtest/worker.json") or "null")
         except ValueError:
@@ -1176,6 +1282,8 @@ class Playtests:
     async def add(self, rec):
         """A record made elsewhere (the Arena's scheduler), into the queue."""
         async with self.lock:
+            if self._shut():
+                return
             self.recs[rec["id"]] = rec
             await asyncio.get_running_loop().run_in_executor(None, self._save, rec)
 
@@ -1554,6 +1662,8 @@ class Playtests:
             if why:
                 return None, (422, why)
         async with self.lock:
+            if self._shut():
+                return None, (503, "Battle Lab is restarting. Try again in a minute.")
             lim = self._limits()
             if (not op and lim["user"].get(str(user["id"]), 0) + n > DAILY) or self.waiting() >= QUEUE_CAP:
                 return None, (429, "Limit reached. Try again later.")
@@ -1661,6 +1771,8 @@ class Playtests:
     async def release(self, worker):
         """Games claimed by `worker` go back in the queue (a worker that restarted lost them)."""
         async with self.lock:
+            if not self.opened.is_set():
+                return
             for rec in list(self.recs.values()):
                 changed = False
                 for s in rec["slots"]:
@@ -1703,6 +1815,8 @@ class Playtests:
         if idle and worker == "stream":
             self.stream_bots = set(house)
         async with self.lock:
+            if not self.opened.is_set():
+                return None
             now = int(self.clock())
             self._expire(now)
             order = sorted((r for r in self.recs.values() if r["status"] in ("queued", "running")),
@@ -1728,6 +1842,8 @@ class Playtests:
                     continue
                 if worker == "hosted" and not self._outside_free(bot):
                     continue   # its games anywhere count, not only the relay's own (HostedRunner.tick counts those)
+                if any(self._kept_for_older(o, rec, now) for o in outside_of(rec)):
+                    continue
                 if big_run(rec) and not budget_open:
                     continue
                 for s in rec["slots"]:
@@ -1749,6 +1865,8 @@ class Playtests:
             if not pick:
                 return None
             rec, s = pick
+            for o in outside_of(rec):
+                self._kept.pop(o, None)
             s.update(state="claimed", by=worker, at=now)
             for k in ("cuts", "struck"):   # an earlier try's
                 s.pop(k, None)
@@ -1773,6 +1891,47 @@ class Playtests:
             await asyncio.get_running_loop().run_in_executor(None, self._save, rec)
         self.log(f"playtest {rec['id']}: game {s['n']} to {worker}")
         return job
+
+    @staticmethod
+    def turn_of(rec):
+        """A set's place in line: users' before the Arena's before idle ones, short before big runs, then the oldest."""
+        return (2 if rec.get("idle") else 1 if rec.get("arena") else 0, big_run(rec), rec["created"], rec["id"])
+
+    def _kept_for_older(self, name, rec, now):
+        """Whether this bot's free places all go to older users' sets waiting for it, which another player takes (the
+        relay's own runner, the VM worker), so this set waits. KEEP_S at most, then one game passes."""
+        free = ((self.bots.get(name) if self.bots else None) or {"caps": {"at_once": 0}})["caps"]["at_once"] - self.playing(name)
+        older = sorted((r for r in self.recs.values() if r is not rec and not background(r) and name in outside_of(r) and self.turn_of(r) < self.turn_of(rec)),
+                       key=self.turn_of)
+        for r in older:
+            k = self._startable(r, name)
+            if k and k >= free:
+                pid, since = self._kept.get(name) or (None, now)
+                if pid is None:
+                    self._kept[name] = (r["id"], now)
+                return now - since < KEEP_S
+            free -= k
+        return False
+
+    def _startable(self, rec, name):
+        """How many of a set's waiting games could start now if `name` had places: its player is there (a VM worker not heard
+        from in WORKER_FRESH is gone), and nothing else holds it back."""
+        waiting = sum(s["state"] == "pending" for s in rec["slots"])
+        if not waiting or rec["status"] not in ("queued", "running") or big_run(rec) and self.budget and not self.budget.open():
+            return 0
+        if not all(self._outside_free(o, cap=o != name) for o in outside_of(rec)):
+            return 0
+        if rec.get("bot"):
+            return waiting      # this relay's own runner
+        outs = outside_of(rec)
+        need = {variant_of(x) for x in lineup_of(rec) if "house" in x} | {OUTSIDE2 if len(outs) > 1 else OUTSIDE} | ({"teams"} if rec.get("teams") else set())
+        if not self.plays(*need) or self.held(rec) and self.long_games() >= LONG_LANES:
+            return 0
+        return waiting if not self.session_bots(rec) else min(waiting, max(0, SESSION_LANES - self.session_games()))
+
+    def session_games(self):
+        """The VM worker's games now with a bot that connects over the bot API."""
+        return sum(1 for r in self.recs.values() if self.session_bots(r) for s in r["slots"] if s["state"] == "claimed" and s.get("by") == "offline")
 
     def held(self, rec):
         """Whether LONG_LANES holds this set back. Not a 1v1 one with the VM backend, where that is every FlakBot set."""
@@ -1804,8 +1963,7 @@ class Playtests:
             return hs == {"search"} and not outs
         if not all(self._outside_free(o) for o in outs):
             return False
-        if worker == "offline" and self.session_bots(rec) and sum(
-                1 for r in self.recs.values() if self.session_bots(r) for s in r["slots"] if s["state"] == "claimed" and s.get("by") == "offline") >= SESSION_LANES:
+        if worker == "offline" and self.session_bots(rec) and self.session_games() >= SESSION_LANES:
             return False
         if worker == "offline" and self.backend == "cloudrun" and not rec.get("teams") and not outs and hs <= set(CLOUD_BOTS):
             return False   # this relay runs those on Cloud Run (CloudRunner); the VM plays the rest
@@ -1846,7 +2004,7 @@ class Playtests:
         async with self.lock:
             rec = self.recs.get(pid)
             s = rec["slots"][n] if rec and 0 <= n < len(rec["slots"]) else None
-            if s and s["state"] == "claimed":
+            if s and s["state"] == "claimed" and self.opened.is_set():
                 await self._drop(rec, [s], f"{name} went offline during a game.")
 
     async def drop_offline(self):
@@ -1889,20 +2047,20 @@ class Playtests:
         records themselves, so nothing is left to give back when one ends or the relay restarts."""
         return sum(1 for r in self.recs.values() if name in outside_of(r) for s in r["slots"] if s["state"] == "claimed")
 
-    def _outside_free(self, name):
+    def _outside_free(self, name, cap=True):
         """Whether an outside bot may start another game now: enabled, under its daily and at-once
-        caps, and not known to be down."""
+        caps (cap=False: whatever it plays now), and not known to be down."""
         e = self.bots.get(name) if self.bots else None
         if not e or not e.get("enabled"):
             return False
         if self.bots.used_today(name) >= e["caps"]["per_day"]:
             return False
-        if self.playing(name) >= e["caps"]["at_once"]:
+        if cap and self.playing(name) >= e["caps"]["at_once"]:
             return False
         if e.get("mode") == "session":
-            return bool(self.runner and self.runner.api.online(name)) and self.account_free(name)
+            return bool(self.runner and self.runner.api.online(name)) and (not cap or self.account_free(name))
         if e.get("mode") == "module":
-            return bool(e.get("module") and self.runner and self.runner.modules.open()) and self.account_free(name)
+            return bool(e.get("module") and self.runner and self.runner.modules.open()) and (not cap or self.account_free(name))
         h = self.bots.health.get(name)
         return not (h and not h[1] and self.clock() - h[0] < 120)
 
@@ -2041,6 +2199,33 @@ class Playtests:
             doc = await asyncio.get_running_loop().run_in_executor(None, lambda: json.loads(gzip.decompress(data)))   # tens of MB for a big team game
         except (OSError, ValueError, EOFError):
             return False, "a gzipped game storyboard is needed"
+        if not await self.wait_open():
+            await asyncio.get_running_loop().run_in_executor(None, self._keep_result, self._inbox_name(pid, n), pid, n, data, builds, strikes)
+            self.log(f"playtest {pid}: game {n}: its result came during a handover: kept")
+            return True, None
+        rec = self.recs.get(pid)
+        if not rec or not 0 <= n < len(rec["slots"]) or rec["slots"][n]["state"] in ("done", "fault"):
+            return False, "no such game waiting"
+        # Kept first, so that a relay stopped at any point of the recording leaves the result to the next one.
+        name = self._inbox_name(pid, n)
+        self._landing.add(name)
+        try:
+            await asyncio.get_running_loop().run_in_executor(None, self._keep_result, name, pid, n, data, builds, strikes)
+            ok, msg = await self._result(pid, n, data, builds, strikes, doc)
+            if msg is SHUT:
+                return True, None   # the next relay takes it in
+            await asyncio.get_running_loop().run_in_executor(None, self._raw().delete, name)
+            return ok, msg
+        finally:
+            self._landing.discard(name)
+
+    async def _result(self, pid, n, data, builds, strikes, doc=None):
+        """result, on a relay that may write the records (or is about to: take_inbox)."""
+        if doc is None:
+            try:
+                doc = await asyncio.get_running_loop().run_in_executor(None, lambda: json.loads(gzip.decompress(data)))
+            except (OSError, ValueError, EOFError):
+                return False, "a gzipped game storyboard is needed"
         fault = ((doc.get("meta") or {}) if isinstance(doc, dict) else {}).get("bot_fault")
         if fault is not None:
             return await self.fault(pid, n, fault, data if doc.get("turns") else None, builds)
@@ -2049,6 +2234,8 @@ class Playtests:
         if not stats:
             return False, "the storyboard has no turns"
         async with self.lock:
+            if self._shut():
+                return False, SHUT
             rec = self.recs.get(pid)
             s = rec["slots"][n] if rec and 0 <= n < len(rec["slots"]) else None
             if not s or s["state"] in ("done", "fault"):
@@ -2080,6 +2267,8 @@ class Playtests:
         the other bot, nothing on the seats. Not played again: the same seeds would fail the same way."""
         seat, kind, day = (str(f.get("seat")), f.get("kind"), f.get("day")) if isinstance(f, dict) else (None, None, None)
         async with self.lock:
+            if self._shut():
+                return False, SHUT
             rec = self.recs.get(pid)
             s = rec["slots"][n] if rec and 0 <= n < len(rec["slots"]) else None
             if kind not in FAULT_KINDS or not self._seat_ok(rec, seat):
@@ -2127,7 +2316,7 @@ class Playtests:
         async with self.lock:
             rec = self.recs.get(pid)
             s = rec["slots"][n] if rec and 0 <= n < len(rec["slots"]) else None
-            if not s or s["state"] != "claimed":
+            if not s or s["state"] != "claimed" or not self.opened.is_set():
                 return False, "no such game being played"
             if s.get("by") == "offline":
                 self.worker_seen()
@@ -2145,7 +2334,7 @@ class Playtests:
         handed out or taken for it."""
         async with self.lock:
             rec = self.recs.get(pid)
-            if not rec:
+            if not rec or not self.opened.is_set():
                 return False
             for s in rec["slots"]:
                 if s["state"] in ("pending", "claimed"):
@@ -2164,7 +2353,7 @@ class Playtests:
         async with self.lock:
             rec = self.recs.get(pid)
             s = rec["slots"][n] if rec and 0 <= n < len(rec["slots"]) else None
-            if not s or s["state"] != "claimed":
+            if not s or s["state"] != "claimed" or not self.opened.is_set():
                 return False
             s["tries"] += 1
             if s.get("by") == "stream" and not background(rec):
@@ -2249,6 +2438,14 @@ def routes(app, pt, session, worker_token=None, signin_ready=lambda: False):
     def worker_ok(r):
         got = r.headers.get("Authorization", "")
         return bool(worker_token) and hmac.compare_digest(got.encode(), f"Bearer {worker_token}".encode())
+
+    def when_open(handler):
+        """A route that changes the records: it waits out a handover between two relays, else 503 (ask again)."""
+        async def held(r):
+            if not await pt.wait_open():
+                return _json({"error": "Battle Lab is restarting. Try again in a minute."}, 503)
+            return await handler(r)
+        return held
 
     async def me(r):
         u = session(r)
@@ -2452,17 +2649,17 @@ def routes(app, pt, session, worker_token=None, signin_ready=lambda: False):
         return _json({"ok": ok}, 200 if ok else 409)
 
     app.router.add_get("/playtest/api/me", me)
-    app.router.add_post("/playtest/api/new", new)
+    app.router.add_post("/playtest/api/new", when_open(new))
     app.router.add_get("/playtest/api/mine", mine)
     app.router.add_get("/playtest/api/map", map_)
     app.router.add_get("/playtest/api/recent", recent)
     app.router.add_get("/playtest/api/p/{pid}.json", get_one)
     app.router.add_get("/playtest/api/p/{pid}/game/{n}.json", game)
-    app.router.add_post("/playtest/work/claim", claim)
+    app.router.add_post("/playtest/work/claim", when_open(claim))
     app.router.add_post("/playtest/work/result", result)
-    app.router.add_post("/playtest/work/fail", fail)
-    app.router.add_post("/playtest/work/progress", progress)
-    app.router.add_post("/playtest/work/cancel", cancel)
-    app.router.add_post("/playtest/work/job", job)
-    app.router.add_post("/playtest/work/act", act)
-    app.router.add_route("*", "/playtest/admin/strikes", strikes_admin)
+    app.router.add_post("/playtest/work/fail", when_open(fail))
+    app.router.add_post("/playtest/work/progress", when_open(progress))
+    app.router.add_post("/playtest/work/cancel", when_open(cancel))
+    app.router.add_post("/playtest/work/job", when_open(job))
+    app.router.add_post("/playtest/work/act", when_open(act))
+    app.router.add_route("*", "/playtest/admin/strikes", when_open(strikes_admin))

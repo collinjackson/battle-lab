@@ -622,6 +622,9 @@ def act_body(referee_body, game, think_ms):
             "banned": [str(x) for x in b.get("banned") or []], "think_ms": think_ms}
 
 
+REPLACED = "the relay was replaced"   # Game.abort, from HostedRunner.stop
+
+
 class Connected:
     """A connect-mode bot's side of the relay: requests wait in `queue` until its worker polls
     (POST /playtest/api/bot/poll) and are answered by POST /playtest/api/bot/reply."""
@@ -730,10 +733,18 @@ class HostedRunner:
                 started.append(t)
         return started
 
+    def stop(self):
+        """This relay is being replaced: the games still being played stop (the next relay starts them again), and one
+        that has ended goes on to its result."""
+        for g in self.games.values():
+            g.abort = g.abort or REPLACED
+
     async def loop(self, every=15):
+        await self.pt.opened.wait()
         await self.pt.release("hosted")   # games this relay was playing before it restarted
         while True:
             try:
+                await self.pt.take_inbox()
                 await self.tick()
                 await self.pt.drop_offline()
                 await self.modules.tick()
@@ -944,6 +955,7 @@ class HostedRunner:
                              "lab_units": job.get("lab_units") or [], "deletes": True, "turn_s": self.api.turn_s, "action_s": self.api.turn_s}
                 wait_s = self.api.turn_s
             armies = (rec.get("map") or {}).get("armies") or []
+            claimed = (rec["slots"][n].get("at"), rec["slots"][n].get("tries")) if rec.get("slots") else None
             with open(start, "w") as f:
                 json.dump(start_turn(job["map"], armies, job["cos"], job.get("funds", 1000), self.terrain, self.units, self.co_table), f)
             url = f"http://127.0.0.1:{self.port}/playtest/hosted/{key}"
@@ -970,6 +982,11 @@ class HostedRunner:
                 await asyncio.wait([out_task], timeout=2)
                 if not g.abort and pid not in self.pt.recs:
                     g.abort = "the playtest was cancelled"   # no longer active (the operator stopped it): free the bot's slot now
+                s = self.pt.recs[pid]["slots"][n] if pid in self.pt.recs else None
+                if s and not g.abort and (s["state"] != "claimed" or s.get("by") != "hosted" or (s.get("at"), s.get("tries")) != claimed):
+                    g.abort = "it has a result, or was given up"   # its result came over a handover (Playtests.take_inbox)
+                if out_task.done() and g.abort in (None, REPLACED):
+                    break
                 if g.abort or time.monotonic() - t0 > GAME_TIMEOUT_S:
                     proc.kill()
                     await out_task
