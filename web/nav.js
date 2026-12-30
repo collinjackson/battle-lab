@@ -18,7 +18,6 @@
     ]],
     ['Play', [
       ['plan', '/plan', 'Plan a turn', 'Try a turn from your AWBW game in the browser'],
-      ['campaign', '/campaign', 'Campaign', 'Co-op campaign against bots (beta)', 'Beta'],
     ]],
     ['Data', [
       ['stats', '/stats', 'Stats', 'The AWBW replay archive in numbers'],

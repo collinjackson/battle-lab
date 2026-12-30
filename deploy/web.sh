@@ -9,6 +9,9 @@ HERE=${0:A:h:h}
 RELAY=${RELAY:-$(gcloud run services describe battle-lab --project ${PROJECT:-comtower} --region ${REGION:-us-central1} --format 'value(status.url)')}
 [[ $RELAY == https://* ]] || { echo "no relay URL" >&2; exit 1; }
 $HERE/tools/vendor_libaw.sh
+for f in libaw_wasm.js libaw_wasm_bg.wasm; do   # /plan and /campaign can't start without the engine
+  [[ -s $HERE/vendor/libaw/web/pkg/$f ]] || { echo "web.sh: $f is missing: set LIBAW to a libaw checkout with web/pkg built" >&2; exit 1; }
+done
 WATER=$HERE/web/awbw-water.json   # AWBW sprite-sheet coordinates: made locally, never committed
 grep -q '"version": *3[,}]' $WATER 2>/dev/null || python3 -I $HERE/tools/awbw_water.py   # remade when missing or made by an older awbw_water.py (VERSION)
 OUT=$HERE/deploy/out/battle-lab          # kept between runs: it holds the .vercel link
