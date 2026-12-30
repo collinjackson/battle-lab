@@ -24,6 +24,8 @@
   .mtabs [data-pane="moves"], #s-hp, #s-camera, #s-cloud, #s-render { display: none; }
   label.row:has(#s-hp), label.row:has(#s-camera), label.row:has(#s-cloud), label.row:has(#s-render) { display: none; }
   main.ed { grid-template-columns: minmax(0, 1fr) 360px; }
+  /* Side by side, the page is the window's height and a long pane scrolls (lab.css lets a page with a footer grow instead, which pushed the map down). */
+  @media (min-width: 901px) { body:has(> main.ed) { height: 100vh; height: 100dvh; min-height: 0; } }
   #stage { overflow: hidden; }
   /* One row of tools: icons for the less common ones, compact selects, undo/redo and zoom grouped;
      where even that doesn't fit (a phone), the row scrolls sideways instead of wrapping. */
