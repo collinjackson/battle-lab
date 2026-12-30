@@ -4,7 +4,7 @@ their keys, without asking anyone. The records and every limit are in server/api
   GET  /playtest/api/my-bots     {"user": {"login"} | null, "open", "max", "bots": [{"name", "hidden", "enabled", "held",
                                  "state" ("up", "down" or "off"), "key": {"hint", "issued"} | null, "source" (a link or null), "contact" (or null), "created"}]}
   POST /playtest/api/my-bots     {"do": "add", "name", "hidden", "source", "contact" (both optional)} | {"do": "details", "name"[, "source"][, "contact"]} ("": none) |
-                                 {"do": "rotate" | "hide" | "show" | "on" | "off" | "delete", "name"}
+                                 {"do": "rename", "name", "to"} | {"do": "rotate" | "hide" | "show" | "on" | "off" | "delete", "name"}
                                  a bot that runs here (server/modules.py): {"do": "add", ..., "module": {"repo", "tag", "file", "license"}} |
                                  {"do": "version", "name", "module"}; its "bots" entry has "module": {"playing", "last"}
                                  -> the same as GET, with "key" (add, rotate): this answer is the only place it is shown
@@ -23,7 +23,7 @@ import twitch_session
 from api_bots import BOTS, Refusal
 from modules import LICENSES, Problem, fields
 
-OWNER = ("add", "rotate", "hide", "show", "on", "off", "delete", "details", "version")
+OWNER = ("add", "rotate", "hide", "show", "on", "off", "delete", "details", "version", "rename")
 BODY = 2048
 PER_MINUTE = 30         # changes asked for, by one account; the daily limits count those made
 
@@ -76,12 +76,15 @@ def routes(app, bots, api, session, modules=None, clock=time.monotonic):
             b = json.loads(raw) if len(raw) <= BODY else None
         except ValueError:
             b = None
-        if not isinstance(b, dict) or b.get("do") not in OWNER or not isinstance(b.get("name"), str) or not isinstance(b.get("hidden", False), bool) or not all(isinstance(b.get(k, ""), str) for k in ("source", "contact")):
+        if not isinstance(b, dict) or b.get("do") not in OWNER or not isinstance(b.get("name"), str) or not isinstance(b.get("hidden", False), bool) or not all(isinstance(b.get(k, ""), str) for k in ("source", "contact", "to")):
             return answer({"error": "Bad request."}, 400)
         m = b.get("module")
         if b["do"] == "version" or m is not None:
             return await version(u, b, m)
         try:
+            if b["do"] == "rename":
+                await bots.rename(b["name"], b.get("to", ""), None, account=u)
+                return page(u)
             _, key = await bots.change(b["do"], b["name"], None, hidden=b.get("hidden", False), account=u, source=b.get("source"), contact=b.get("contact"))
         except Refusal as e:
             return answer({"error": str(e)}, e.status)

@@ -2023,7 +2023,8 @@ class Playtests:
                 away = [o for o in self.session_bots(rec) if not self.bots.get(o)["enabled"] or min(api.silent(o), self.clock() - rec["created"]) >= SESSION_WAIT_S] if api else []
                 waiting = [s for s in rec["slots"] if s["state"] == "pending"]
                 if away and waiting:
-                    await self._drop(rec, waiting, f"{away[0]} stayed offline." if self.bots.get(away[0])["enabled"] else f"{away[0]} was deleted by its owner.")
+                    await self._drop(rec, waiting, f"{away[0]} stayed offline." if self.bots.get(away[0])["enabled"] else
+                                     f"{away[0]} was {'renamed' if self.runner.api_bots.named_before(away[0]) else 'deleted'} by its owner.")
 
     async def _drop(self, rec, slots, why):
         for s in slots:
@@ -2050,6 +2051,10 @@ class Playtests:
         """An outside bot's games being played now, in every playtest and by every worker: the claimed games of the
         records themselves, so nothing is left to give back when one ends or the relay restarts."""
         return sum(1 for r in self.recs.values() if name in outside_of(r) for s in r["slots"] if s["state"] == "claimed")
+
+    def unfinished(self, name):
+        """Whether an outside bot has a game being played or waiting."""
+        return any(name in outside_of(r) and any(s["state"] in ("claimed", "pending") for s in r["slots"]) for r in self.recs.values())
 
     def _outside_free(self, name, cap=True):
         """Whether an outside bot may start another game now: enabled, under its daily and at-once

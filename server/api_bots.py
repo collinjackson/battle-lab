@@ -11,10 +11,11 @@ Store playtest/api-bots.json, written only through _write():
                  "module": true (it runs here: server/modules.py; it has no key),
                  "contact" (how to reach its owner; private: only its owner and the operator are ever shown it),
                  "held": "bot" | "account" (Battle Lab turned it off, or blocked its account: its owner can't turn it on),
+                 "was" (its names before; like a deleted bot's, only its account can use them again),
                  "deleted" (when; the record stays, so that only its account can use the name again)}},
    "closed": true while nobody may add a bot at /bots,
    "blocked": {TWITCH ID: {"at", "by"}},
-   "today": {"day", "new" (bots added at /bots), "accounts": {TWITCH ID: {"new", "keys", "changes"}}}}
+   "today": {"day", "new" (bots added at /bots), "accounts": {TWITCH ID: {"new", "keys", "changes", "renames"}}}}
 A key is random, shown once when issued, and kept only as its hash. How a bot plays (maps, caps) is its
 entry in playtest_bots.Registry, under the same name; add() makes both.
 
@@ -31,7 +32,7 @@ Operator route (bearer EXHIBITION_TOKEN; tools/bot-api-admin.py):
                                        -> {"ok", "bot"[, "key" (add, rotate)]}
 A hidden bot is off the public list and plays only its owner's playtests and the operator's.
 """
-import asyncio, hashlib, hmac, json, re, secrets, time
+import asyncio, contextlib, hashlib, hmac, json, re, secrets, time
 
 from aiohttp import web
 
@@ -40,8 +41,8 @@ FRESH_S = 60            # another instance's change is seen within this
 LOG = 200
 DO = ("add", "on", "off", "hide", "show", "rotate", "revoke", "delete", "details")
 # One account, at /bots: bots it has (off ones too), bots it adds in a day, keys it replaces in a day, changes of any
-# kind in a day, names it has ever used. ALL_NEW: bots added in a day by everyone together. Days are UTC.
-BOTS, NEW, KEYS, CHANGES, NAMES, ALL_NEW = 3, 3, 10, 60, 12, 30
+# kind in a day, names it has ever used. ALL_NEW: bots added in a day by everyone together. RENAMES: an account's in a day. Days are UTC.
+BOTS, NEW, KEYS, CHANGES, NAMES, ALL_NEW, RENAMES = 3, 3, 10, 60, 12, 30, 3
 # Not inside a new bot's name, whatever its case, dashes or look-alike digits (skeleton): our bots, others' bots, staff.
 OURS = ("flakbot", "juggermaster", "creedfish", "commanderwars", "jakeman", "battlelab", "official", "admin", "operator", "moderator", "verified")
 # Not a word of it (the parts between dashes) either.
@@ -121,6 +122,10 @@ def name_taken(name, others):
     return f"{name} is too close to another bot's name" if any(o and skeleton(o) == s for o in others) else None
 
 
+def names_of(bot):
+    return [bot["name"], *bot.get("was", ())]
+
+
 def digest(key):
     # Plain SHA-256 is enough: the keys are 32 random bytes, not passwords.
     return hashlib.sha256(key.encode()).hexdigest()
@@ -140,6 +145,7 @@ class ApiBots:
         self.store, self.reg, self.clock, self.log = store, registry, clock, log
         self.doc, self.bots, self.read_at = {"bots": {}}, {}, None
         self.lock = asyncio.Lock()
+        self.runner = None      # playtest_bots.HostedRunner: the playtests and connections a rename has to look at
 
     def _read(self):
         """(the document, generation). A file that can't be read raises, so it is never written over."""
@@ -177,6 +183,9 @@ class ApiBots:
     def named(self, name):
         return next((b for b in self.bots.values() if b["name"] == name), None)
 
+    def named_before(self, name):
+        return any(name in b.get("was", ()) for b in self.bots.values())
+
     def of(self, uid):
         """An account's bots, without the deleted ones."""
         return [b for b in self.bots.values() if uid and b.get("account") == str(uid) and not b.get("deleted")]
@@ -205,7 +214,7 @@ class ApiBots:
     def _others(self):
         """Every name outside these records that a new one could be taken for."""
         import playtest as pt
-        mine = {b["name"] for b in self.bots.values()}
+        mine = {n for b in self.bots.values() for n in names_of(b)}
         return [*TAKEN, *pt.HOUSE_BOTS, *(h["label"] for h in pt.HOUSE_BOTS.values()), *pt.FLAKBOTS, *(f["name"] for f in pt.FLAKBOTS.values()),
                 *(e.get(k) for e in self.reg.doc["bots"].values() if e["name"] not in mine for k in ("name", "label", "awbw"))]
 
@@ -233,6 +242,10 @@ class ApiBots:
             if a["keys"] >= KEYS:
                 raise Refusal(429, f"You can replace {KEYS} keys a day. Try again after 00:00 UTC.")
             a["keys"] += 1
+        if do == "rename":
+            if a.get("renames", 0) >= RENAMES:
+                raise Refusal(429, f"You can rename {RENAMES} times a day. Try again after 00:00 UTC.")
+            a["renames"] = a.get("renames", 0) + 1
         if a["changes"] >= CHANGES:
             raise Refusal(429, "Too many changes today. Try again after 00:00 UTC.")
         a["changes"] += 1
@@ -268,11 +281,7 @@ class ApiBots:
                         raise ValueError(f"{name} is taken")
                     if old and old.get("held"):
                         raise Refusal(403, f"Battle Lab turned {name} off.")
-                    if not old and uid and sum(b.get("account") == uid for b in bots.values()) >= NAMES:
-                        raise Refusal(409, f"You have used {NAMES} names. Use one of them again.")
-                    why = name_taken(name, [*others, *(b["name"] for b in bots.values() if b is not old)])
-                    if why:
-                        raise ValueError(why)
+                    self._may_have(bots, name, uid, others, old)
                 elif not bot or uid and bot.get("account") != uid or bot.get("deleted"):
                     raise Refusal(404, f"no bot called {name}")
                 if do != "add" and bot.get("module") and do in ("rotate", "revoke"):
@@ -288,6 +297,7 @@ class ApiBots:
                     bot.pop("module", None)
                     if module:
                         bot["module"] = True
+                    self._let_go(bots, name, bot)
                     bots[bot["id"]] = bot
                 for b in bots.values() if uid else ():
                     if b.get("account") == uid:
@@ -325,6 +335,77 @@ class ApiBots:
         self.log(f"bot api: {name}: {do} by {by}{f' (account {uid})' if uid else ''}")
         return bot, key
 
+    @staticmethod
+    def _may_have(bots, name, uid, others, *own):
+        """Refuses a name for a bot of this account (None: the operator's). own: records that don't stand in its way."""
+        used = {n for b in bots.values() if uid and b.get("account") == uid for n in names_of(b)}
+        if uid and name not in used and len(used) >= NAMES:
+            raise Refusal(409, f"You have used {NAMES} names. Use one of them again.")
+        theirs = [n for b in bots.values() if not any(b is o for o in own) for n in names_of(b)
+                  if n == b["name"] or not uid or b.get("account") != uid]      # an account's own old names are free to it
+        why = name_taken(name, [*others, *theirs])
+        if why:
+            raise ValueError(why)
+
+    @staticmethod
+    def _let_go(bots, name, bot):
+        """An old name that one of the account's bots takes again is that bot's now."""
+        for b in bots.values():
+            if b is not bot and name in b.get("was", ()):
+                b["was"].remove(name)
+
+    async def rename(self, name, to, by, account=None):
+        """Gives a bot another name; its record, key, settings and today's games stay. Refused while it has a game: a
+        playtest knows its bots by name. Finished ones keep the old name. account: as for change."""
+        uid = str(account["id"]) if account else None
+        self.reg.check({"name": to, "author": "-", "mode": "session"})
+        run = self.runner
+        if run:
+            await run.modules.load()
+        # The playtests' lock: no game of the bot's is asked for or starts meanwhile.
+        async with run.pt.lock if run else contextlib.nullcontext(), self.lock:
+            others = self._others()
+            busy = run and run.pt.unfinished(name)
+
+            def work(doc, now):
+                bots = doc["bots"]
+                bot = next((b for b in bots.values() if b["name"] == name), None)
+                if not bot or uid and bot.get("account") != uid or bot.get("deleted"):
+                    raise Refusal(404, f"no bot called {name}")
+                if uid and bot.get("held"):
+                    raise Refusal(403, f"Battle Lab turned {name} off.")
+                if to == name:
+                    raise ValueError(f"It's called {name} already.")
+                mine = bot.get("account")
+                old = next((b for b in bots.values() if b["name"] == to and b.get("deleted") and mine and b.get("account") == mine), None)      # deleted, and its name used again
+                if old and old.get("held"):
+                    raise Refusal(403, f"Battle Lab turned {to} off.")
+                self._may_have(bots, to, mine, others, bot, old)
+                why = f"{name} has a game being played or waiting. Rename it when its playtests are done." if busy else bot.get("module") and run and run.modules.keeps_name(name)
+                if why:
+                    raise Refusal(409, why)
+                if uid:
+                    self._spend(doc, now, uid, "rename")
+                was = [*bot.get("was", []), name]
+                if old:
+                    was += old.get("was", [])
+                    del bots[old["id"]]
+                self._let_go(bots, to, bot)
+                bot.update(name=to, was=[n for n in dict.fromkeys(was) if n != to], updated=now)
+                if uid:
+                    bot["owner"] = str(account["login"])
+                bot["log"] = [*bot["log"], {"at": now, "by": "owner" if uid else by, "what": f"rename from {name}"}][-LOG:]
+                return bot
+            bot = await self._write(work)
+            self.reg.rename(name, to)
+            if run:
+                run.api.renamed(name, to)
+            self._enter(bot)
+            if run and bot.get("module"):
+                await run.modules.rename(name, to)
+        self.log(f"bot api: {name}: renamed {to} by {'owner' if uid else by}{f' (account {uid})' if uid else ''}")
+        return bot
+
     def _enter(self, bot, entry=None):
         """The bot's registry entry, brought in line with its record. A deleted bot's stays, turned off, for the
         credit in its old playtests."""
@@ -337,6 +418,11 @@ class ApiBots:
                "hidden": bot.get("hidden", was.get("hidden", False))}
         if self.reg.check(new) != was:
             self.reg.upsert(new)
+        for n in bot.get("was", ()):    # under its old names, for its old playtests: off, and with the source link it has now
+            e = self.reg.get(n)
+            old = e and {**e, "enabled": False, "hidden": new["hidden"], "author": new["author"], **({} if module else {"link": new["link"]})}
+            if e and self.reg.check(old) != e:
+                self.reg.upsert(old)
 
     async def block(self, on, by, name=None, uid=None):
         """Blocks an account (its bots go off, without their source links, and it can change nothing) or lets it back; its Twitch id, or by a bot
@@ -396,6 +482,8 @@ def routes(app, bots, worker_token=None):
             if do in ("open", "close"):
                 await bots.set_closed(do == "close", by)
                 return answer({"ok": True, "closed": do == "close"})
+            if do == "rename":
+                return answer({"ok": True, "bot": shown(await bots.rename(name, str(b.get("to") or ""), by))})
             bot, key = await bots.change(do, name, by, b.get("owner"), b.get("caps"), b.get("rules"), b.get("hidden", False), source=b.get("source"), contact=b.get("contact"))
         except ValueError as e:
             return answer({"error": str(e)}, 400)

@@ -52,6 +52,9 @@ The page is web/bots.html, its routes server/my_bots.py, and every rule and limi
   3 bots an account (off ones count), 3 new ones a day, 10 keys replaced, 60 changes, 12 names ever, and 30 new bots a day in
   all. An account's bots together play one game at a time (`Playtests.account_free`).
 - A deleted bot's record stays, without a key, so that only its account can use the name again.
+- A rename (`ApiBots.rename`) keeps the record's id, key and settings and moves today's games with it. It is refused while a
+  playtest that isn't finished has the bot, since playtests know bots by name. Finished ones keep the old name, which stays in
+  the record's `was`, reserved like a deleted bot's. 3 a day an account; `tools/bot-api-admin.py rename NAME NEW_NAME` has no limit.
 - Names: `name_taken` refuses ones close to another bot's, reserved words and slurs (kept as hashes).
 - A source link is the owner's claim: we don't check or fetch it, and nothing calls the bot open source or verified because of it.
   `source_link` takes only a repository's page on five code hosts. Playtests keep no copy, so changing or clearing one changes

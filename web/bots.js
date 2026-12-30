@@ -50,6 +50,11 @@ const sourceField = (value = '') => {
   x.setAttribute('autocapitalize', 'none');
   return x;
 };
+const nameField = (value = '') => {
+  const x = el('input', { type: 'text', name: 'bot', required: true, minLength: 2, maxLength: 31, pattern: '[a-z0-9][a-z0-9\\-]+', title: 'Lower-case letters, digits and dashes', autocomplete: 'off', spellcheck: false, value });
+  x.setAttribute('autocapitalize', 'none');
+  return x;
+};
 const contactField = (value = '') => el('input', { type: 'text', name: 'contact', maxLength: 80, autocomplete: 'off', value });
 const details = (source, contact) => [source && el('label', {}, 'Is your bot open source? Link to its code (optional)', source),
   el('label', {}, 'How can we reach you? Your Discord name or similar (optional)', contact, el('span', { className: 'muted', textContent: 'Only you and the people who run Battle Lab can see this.' }))].filter(Boolean);
@@ -87,7 +92,24 @@ function versionForm(b) {
   return f;
 }
 
+function nameForm(b) {
+  const x = nameField(b.name), no = el('button', { className: 'btn', type: 'button', textContent: 'Cancel' });
+  no.onclick = () => { EDIT = null; ERR.textContent = ''; draw(); };
+  const f = el('form', { className: 'f edit' }, el('label', {}, 'New name (lower-case letters, digits and dashes)', x),
+    el('p', { className: 'muted', textContent: `${b.module ? 'Its versions stay' : 'Its key keeps working'}. Finished playtests keep the old name, and only you can use that name again.` }),
+    el('div', { className: 'row' }, el('button', { className: 'btn go', type: 'submit', textContent: 'Rename' }), no));
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const to = x.value;
+    if (await change({ do: 'rename', name: b.name, to })) return;
+    const g = document.querySelector('form.edit');
+    if (g) { g.elements.bot.value = to; g.querySelector('.row').before(ERR); g.elements.bot.focus(); }
+  };
+  return f;
+}
+
 function editForm(b) {
+  if (WHICH === 'name') return nameForm(b);
   if (b.module && WHICH === 'version') return versionForm(b);
   const x = b.module ? null : sourceField(b.source ?? ''), c = contactField(b.contact ?? ''), no = el('button', { className: 'btn', type: 'button', textContent: 'Cancel' });
   no.onclick = () => { EDIT = null; draw(); };
@@ -120,6 +142,7 @@ function card(b) {
       act(b.hidden ? 'List it' : 'Hide it', { do: b.hidden ? 'show' : 'hide' }),
       b.held ? null : act(b.enabled ? 'Turn off' : 'Turn on', { do: b.enabled ? 'off' : 'on' }, b.enabled && b.state === 'up' ? `Turn ${b.name} off? A game it’s playing ends.` : ''),
       ...(EDIT === b.name ? [] : b.module ? [b.held ? null : edit(b, 'New version', 'version'), edit(b, 'Edit contact', 'contact')] : [edit(b, 'Edit details')]),
+      EDIT === b.name || b.held ? null : edit(b, 'Rename', 'name'),
       act('Delete', { do: 'delete' }, b.module ? `Delete ${b.name}? A game it’s playing ends. Versions that passed their checks stay in the public record. Only you can use the name again.` : `Delete ${b.name}? Its key stops working and a game it’s playing ends. Only you can use the name again.`, 'danger')));
 }
 
@@ -133,8 +156,7 @@ function edit(b, text, which = '') {
 function addForm() {
   if (!D.open) return el('div', { className: 'card' }, el('p', { textContent: 'New bots are closed for now.' }));
   if (D.bots.length >= D.max) return el('p', { className: 'muted', textContent: `You have ${D.max} bots, the most an account can have. Delete one to add another.` });
-  const name = el('input', { type: 'text', name: 'bot', required: true, minLength: 2, maxLength: 31, pattern: '[a-z0-9][a-z0-9\\-]+', title: 'Lower-case letters, digits and dashes', autocomplete: 'off', spellcheck: false });
-  name.setAttribute('autocapitalize', 'none');
+  const name = nameField();
   const hidden = el('input', { type: 'checkbox', name: 'hidden' });
   const contact = contactField(), go = el('button', { className: 'btn go', type: 'submit' });
   const reach = el('label', {}, 'How can we reach you? Your Discord name or similar (optional)', contact, el('span', { className: 'muted', textContent: 'Only you and the people who run Battle Lab can see this.' }));

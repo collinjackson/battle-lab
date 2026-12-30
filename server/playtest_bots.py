@@ -316,6 +316,24 @@ class Registry:
         self.log(f"playtest bots: {entry['name']} registered ({entry['author']})")
         return entry
 
+    def rename(self, name, to):
+        """A bot's entry, today's games and games played under its new name. The old entry stays, turned off, for the
+        credit in its old playtests, and so does the old name's count for the day: a bot given that name starts from it."""
+        e = self.doc["bots"].get(name)
+        if e:
+            new = self.check({k: v for k, v in {**e, "name": to}.items() if k != "token_secret"})
+            self.doc["bots"].update({to: new, name: {**e, "enabled": False}})
+        g = self.doc["usage"].get("games") or {}
+        if name in g:
+            g[to] = max(g[name], g.get(to, 0))
+        self.doc["played"].pop(to, None)
+        if name in self.doc["played"]:
+            self.doc["played"][to] = self.doc["played"].pop(name)
+        self.health.pop(to, None)
+        if name in self.health:
+            self.health[to] = self.health.pop(name)
+        self.save()
+
     def remove(self, name):
         if self.doc["bots"].pop(name, None) is None:
             return False
@@ -677,6 +695,7 @@ class HostedRunner:
         self.api_bots = api_bots.ApiBots(registry.store, registry, log=log)
         self.api = bot_api.BotApi(pt, registry, self.api_bots, bin_path, terrain, units, co_table, log=log)   # session mode
         registry.session_state = self.api.state
+        self.api_bots.runner = self
         import modules
         self.modules = modules.Modules(registry.store, registry, log=log)   # module mode: open-source bots that run here
         registry.modules_open = self.modules.open

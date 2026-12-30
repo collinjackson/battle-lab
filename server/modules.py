@@ -368,6 +368,18 @@ class Modules:
         if any(s["bot"] == name and not s.get("retired") for s in self.doc["subs"].values()):
             await self._write(lambda doc, now: [s.update(retired=True, **({"status": "dropped"} if s["status"] in ("queued", "checking") else {})) for s in doc["subs"].values() if s["bot"] == name])
 
+    def keeps_name(self, name):
+        """Why a bot that runs here can't be renamed now, or None."""
+        subs = [s for s in self.doc["subs"].values() if s["bot"] == name and not s.get("retired")]
+        if any(s.get("approved") for s in subs):
+            return f"{name} is approved for ranked games under this name. Ask us to rename it."
+        return f"A version of {name} is being checked. Rename it when that's done." if any(s["status"] in ("queued", "checking") for s in subs) else None
+
+    async def rename(self, name, to):
+        """A bot's versions, under its new name."""
+        await self._write(lambda doc, now: [s.update(bot=to) for s in doc["subs"].values() if s["bot"] == name and not s.get("retired")])
+        self.enter(to)
+
     # ---------- checking ----------
     async def tick(self):
         """Starts the next check, one at a time, and saves the month's cost."""

@@ -363,6 +363,96 @@ def test_a_contact_is_private(tmp_path):
     world(test, tmp_path)
 
 
+def test_renaming(tmp_path):
+    async def test(w):
+        async def to(uid, name, new):
+            s, d, _ = await w.do(uid, "rename", name, to=new)
+            return s, d.get("error")
+        link = "https://github.com/ann/bot"
+        key = (await w.do("71", "add", "first-bot", source=link, contact="ann#1", hidden=True))[1]["key"]
+        before = dict(w.bots.named("first-bot"))
+        assert await w.me(key) == 200
+        for _ in range(18):
+            w.reg.count_game("first-bot")
+        w.reg.count_played("first-bot")
+        assert await to("71", "first-bot", "second-bot") == (200, None)
+        b = w.bots.named("second-bot")
+        kept = lambda x: {k: v for k, v in x.items() if k not in ("name", "was", "updated", "log")}
+        assert kept(b) == kept(before) and b["was"] == ["first-bot"] and w.bots.named("first-bot") is None
+        assert await w.me(key) == 200 and [x["name"] for x in (await w.mine("71"))["bots"]] == ["second-bot"] and (await w.mine("71"))["bots"][0]["state"] == "up"
+        assert w.reg.used_today("second-bot") == 18 and w.reg.doc["played"] == {"second-bot": 1}
+        new, old = w.reg.get("second-bot"), w.reg.get("first-bot")
+        assert new["enabled"] and new["hidden"] and new["caps"]["per_day"] == 20 and new["token_secret"].endswith("second-bot") and not old["enabled"] and old["hidden"]
+        # Its old name: nobody else's, near misses too. Its own again, with the day's games.
+        for name in ("first-bot", "firstbot", "f1rst-bot", "secondbot"):
+            s, d, _ = await w.do("72", "add", name)
+            assert s == 400 and "too close" in d["error"], name
+        await w.do("72", "add", "bobs-bot")
+        assert (await to("72", "bobs-bot", "first-bot"))[0] == 400 and (await to("72", "second-bot", "x-bot"))[0] == 404
+        # Dashes only, back again, and no more today. A refused rename isn't counted.
+        assert (await to("71", "second-bot", "second-bot"))[0] == 400
+        for bad in ("Second-bot", "x", "flakbot-9", "greedy", "bobsbot", "", "a b"):
+            assert (await to("71", "second-bot", bad))[0] == 400, bad
+        assert await to("71", "second-bot", "secondbot") == (200, None) and await to("71", "secondbot", "first-bot") == (200, None)
+        assert w.bots.named("first-bot")["was"] == ["second-bot", "secondbot"] and w.reg.get("first-bot")["enabled"] and w.reg.used_today("first-bot") == 18
+        assert (await to("71", "first-bot", "third-bot"))[0] == 429
+        w.late[0] += 86400
+        # A changed source link shows on the old names' playtests too.
+        await w.do("71", "details", "first-bot", source="")
+        assert not w.reg.get("second-bot").get("link") and "first-bot" not in pt.SOURCES and "second-bot" not in pt.SOURCES
+        # A name of its own that another of its bots had, or a deleted one.
+        assert (await w.do("71", "add", "secondbot"))[0] == 200 and "secondbot" not in w.bots.named("first-bot")["was"] and w.reg.get("secondbot")["enabled"]
+        await w.do("71", "delete", "secondbot")
+        assert await to("71", "first-bot", "secondbot") == (200, None)
+        assert [b["name"] for b in w.bots.bots.values() if b.get("account") == "71"] == ["secondbot"] and await w.me(key) == 200
+        # One Battle Lab turned off keeps its name, and so does a deleted one.
+        await w.admin(do="off", name="secondbot")
+        assert (await to("71", "secondbot", "fresh"))[0] == 403
+        assert await w.admin(do="rename", name="secondbot", to="by-hand-name") == (200, {"ok": True, "bot": api_bots.shown(w.bots.named("by-hand-name"))})
+        assert w.bots.named("by-hand-name")["log"][-1]["by"] == "operator" and (await w.admin(do="rename", name="by-hand-name", to="bobs-bot"))[0] == 400 and (await w.admin(do="rename", name="nobody", to="new"))[0] == 400
+        assert (await w.do("5", "add", "secondbot"))[0] == 400
+    world(test, tmp_path)
+
+
+def test_one_name_for_two_renames(tmp_path):
+    async def test(w):
+        for uid in ("71", "72", "73"):
+            await w.do(uid, "add", f"bot-of-{uid}")
+        got = await asyncio.gather(*(w.do(uid, "rename", f"bot-of-{uid}", to="wanted") for uid in ("71", "72")), w.do("73", "add", "wanted"))
+        assert sorted(s for s, _, _ in got) == [200, 400, 400] and sum(b["name"] == "wanted" for b in w.bots.bots.values()) == 1
+        # Two relays, each with its own view of the records.
+        def another():
+            r = pb.Registry(w.p.store, pt.FUNDS, w.p.cos, pt.MAX_SIDE, pt.MAX_AREA, log=lambda *a: None)
+            return api_bots.ApiBots(w.p.store, r, clock=w.bots.clock, log=lambda *a: None)
+        two = [(another(), b) for b in list(w.bots.bots.values()) if b["name"] != "wanted"][:2]
+        got = await asyncio.gather(*(a.rename(b["name"], "prize", None, account={"id": b["account"], "login": "x"}) for a, b in two), return_exceptions=True)
+        assert sum(isinstance(g, dict) for g in got) == 1 and sum(b["name"] == "prize" for b in json.loads(w.p.store.read(api_bots.NAME))["bots"].values()) == 1
+    world(test, tmp_path)
+
+
+def test_no_rename_during_a_playtest(tmp_path):
+    async def test(w):
+        key = (await w.do("71", "add"))[1]["key"]
+        assert await w.me(key) == 200
+        r = w.p.recs["r1"] = rec("r1", "my-bot", state="pending")
+        for state in ("pending", "claimed"):
+            r["slots"][0]["state"] = state
+            s, d, _ = await w.do("71", "rename", to="new-name")
+            assert s == 409 and "game being played or waiting" in d["error"]
+            assert (await w.do("72", "rename", to="new-name"))[0] == 404     # said to its owner only
+        r["slots"][0]["state"] = "done"
+        w.runner.api.seats["g"] = seat = SimpleNamespace(bot="my-bot", over={}, updated=0)
+        # A playtest can't be added between the check and the change.
+        await w.p.lock.acquire()
+        asked = asyncio.ensure_future(w.do("71", "rename", to="new-name"))
+        await asyncio.sleep(0.1)
+        assert not asked.done()
+        w.p.lock.release()
+        assert (await asked)[0] == 200 and seat.bot == "new-name"
+        del w.runner.api.seats["g"]
+    world(test, tmp_path)
+
+
 def test_the_page():
     page, script = (WEB / "bots.html").read_text(), (WEB / "bots.js").read_text()
     inline = re.findall(r"<script>(.*?)</script>", page, re.S)

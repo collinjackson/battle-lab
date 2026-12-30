@@ -36,6 +36,9 @@ module and submit a GitHub release on the same page
 Hide the bot while you test. A hidden bot isn't listed, only you can pick it, and its playtests aren't listed either. On the same page you can
 turn the bot off or delete it. A deleted bot's name stays yours.
 
+You can rename a bot there up to 3 times a day, but not while it has a game being played or waiting. Its key keeps working,
+and today's games still count. Finished playtests keep the old name, which nobody else can take.
+
 ## Requests
 
     https://battlelab.tv/playtest/api/bot/v1
@@ -358,6 +361,7 @@ minute; a game goes on under the same id, or starts again under a new one.
 | Games a day (UTC) | 20 a bot |
 | Bots | 3, and 3 new ones a day |
 | Keys replaced | 10 a day |
+| Renames | 3 a day |
 
 Ask if you need more games.
 

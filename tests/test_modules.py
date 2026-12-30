@@ -304,6 +304,22 @@ def test_approval_and_withdrawal_are_the_operators(tmp_path):
     lab(test, tmp_path)
 
 
+def test_renaming_a_bot_that_runs_here(tmp_path):
+    async def test(w):
+        await w.do("71", "add", module=MOD)
+        s, d, _ = await w.do("71", "rename", to="tank-rush")
+        assert s == 409 and "being checked" in d["error"]
+        await w.check()
+        assert (await w.do("71", "rename", to="tank-rush"))[0] == 200
+        b = (await w.mine("71"))["bots"][0]
+        assert b["name"] == "tank-rush" and b["state"] == "up" and b["module"]["playing"]["sha256"] == SHA
+        assert [e["name"] for e in w.reg.public()] == ["tank-rush"] and w.reg.get("tank-rush")["module"] == SHA and w.m.public()[0]["bot"] == "tank-rush"
+        await w.modadmin(do="approve", name="tank-rush", sha256=SHA, how="attested")
+        s, d, _ = await w.do("71", "rename", "tank-rush", to="tank-rush-2")
+        assert s == 409 and "ranked" in d["error"]
+    lab(test, tmp_path)
+
+
 BOX = [os.environ.get(k) for k in ("BOT_RUNNER_BIN", "BOT_RUNNER_MODULE")]     # libaw-arena's runner/, built, and a real bot's module
 
 

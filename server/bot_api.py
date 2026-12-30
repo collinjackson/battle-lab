@@ -347,6 +347,16 @@ class BotApi:
         b = self._record(name)
         return self.silent(name) >= GONE_S or bool(b and not (b["enabled"] and b["key"]))
 
+    def renamed(self, name, to):
+        """Its connection goes on under the new name: when it called, its requests this minute, its finished games."""
+        for d in (self.seen, self.requests, self.records):
+            if name in d:
+                d[to] = d[name]
+        self.seen.pop(name, None)
+        for s in self.seats.values():
+            if s.bot == name:
+                s.bot = to
+
     def state(self, name):
         """For the public list: "off" (turned off: not listed), "up" or "down"."""
         b = self._record(name)
