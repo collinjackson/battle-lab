@@ -69,6 +69,17 @@ plus `"outside"` when it can play an outside seat and `"outside2"` when it can p
 - the VM worker (`"offline"`): any lineup of its bots. With the Cloud Run backend, only lineups Cloud
   Run can't play (a VM-only bot, or an outside seat).
 
+**Games at once.** `caps.at_once` is the most games of an outside bot being played at any moment, in all playtests and
+by every worker together. It should be no more than its server plays at once: a game too many waits for its moves and
+loses its turns. The rest wait in the queue, and the playtest's page says so. The count is the claimed games in the
+records, so a game that ends, fails or is cancelled frees its place, and so does one whose worker has been silent for 20
+minutes. Change it any time (it counts from the next game on):
+
+```sh
+curl -sS "$RELAY/playtest/admin/bots" -H "$OP" | jq '.bots.NAME | .caps.at_once = 4' |
+  curl -sS -X POST "$RELAY/playtest/admin/bots" -H "$OP" -H 'Content-Type: application/json' -d @-
+```
+
 An outside seat in a worker's game is still the bot's own caps (`at_once`, `per_day`) and health. The
 worker sends each of that seat's decisions to `POST /playtest/work/act?id=ID&n=N&seat=K` (worker token; K is the player, needed when both are outside bots; the
 body as an HTTP seat's request: `state`, `powers`, `dives`, `banned`), and the relay asks the bot

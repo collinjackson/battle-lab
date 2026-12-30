@@ -156,6 +156,9 @@ TEAM_MAX_AREA = int(os.environ.get("PLAYTEST_TEAM_MAX_AREA", "2500"))
 LONG_LANES, LONG_MINUTES = 1, 8
 SET_MINUTES = int(os.environ.get("PLAYTEST_SET_MINUTES", "240"))   # a set on more than two armies takes at most this long, by team_minutes
 CLAIM_TTL = {"offline": 200 * 60, "cloudrun": 200 * 60, "stream": 3 * 3600, "hosted": 200 * 60}   # offline: past the worker's 180-min game timeout
+# A worker's game with an outside bot asks the relay for that bot's every move, so one that has asked for and reported
+# nothing this long is dead (its worker crashed): it goes back in the queue, and the bot has its place back.
+OUTSIDE_TTL = 20 * 60
 TRIES = 3
 BACKEND = os.environ.get("PLAYTEST_BACKEND", "vm")
 CLOUDRUN_JOB = os.environ.get("PLAYTEST_CLOUDRUN_JOB", "projects/awbw-eval-1162/locations/us-central1/jobs/playtest-game")
@@ -1236,6 +1239,11 @@ class Playtests:
             why = list(dict.fromkeys(s["why"] for s in rec["slots"] if s.get("why")))
             if any(s["state"] == "pending" for s in rec["slots"]):
                 why += [f"{o} is offline. Games wait up to an hour for it to come back." for o in self.session_bots(rec) if not self.runner.api.online(o)]
+                for o in sorted(outside_of(rec)):
+                    e = self.bots.get(o) if self.bots else None
+                    if e and self.playing(o) >= e["caps"]["at_once"]:
+                        k = e["caps"]["at_once"]
+                        why.append(f"{e.get('awbw') or e.get('label') or o} plays {k} game{'s' if k > 1 else ''} at a time on Battle Lab. The rest wait here until one ends.")
             if why:
                 out["notice"] = " ".join(why)
         if rec["status"] == "queued":
@@ -1606,7 +1614,10 @@ class Playtests:
     def _expire(self, now):
         for rec in self.recs.values():
             for s in rec["slots"]:
-                if s["state"] == "claimed" and now - max(s.get("at") or 0, s.get("heard") or 0) > CLAIM_TTL.get(s.get("by"), 5400):
+                ttl = CLAIM_TTL.get(s.get("by"), 5400)
+                if s.get("by") in ("offline", "stream") and outside_of(rec):
+                    ttl = min(ttl, OUTSIDE_TTL)
+                if s["state"] == "claimed" and now - max(s.get("at") or 0, s.get("heard") or 0) > ttl:
                     s["tries"] += 1
                     if s.get("by") == "stream" and not background(rec):
                         rec["feature"]["state"] = "offline"
@@ -1708,8 +1719,8 @@ class Playtests:
                     continue
                 if worker != "hosted" and not self._fits(rec, worker, house, can_outside):
                     continue
-                if worker == "hosted" and not self.account_free(bot):
-                    continue
+                if worker == "hosted" and not self._outside_free(bot):
+                    continue   # its games anywhere count, not only the relay's own (HostedRunner.tick counts those)
                 if big_run(rec) and not budget_open:
                     continue
                 for s in rec["slots"]:
@@ -1800,8 +1811,7 @@ class Playtests:
         if not e:
             return False
         r = self.idle_reserve
-        running = sum(1 for x in self.recs.values() if name in outside_of(x) for s in x["slots"] if s["state"] == "claimed")
-        return (running + 1 <= e["caps"]["at_once"] - r.get("at_once", 1)
+        return (self.playing(name) + 1 <= e["caps"]["at_once"] - r.get("at_once", 1)
                 and self.bots.used_today(name) + 1 <= e["caps"]["per_day"] - r.get("per_day", 10))
 
     def session_bots(self, rec):
@@ -1867,6 +1877,11 @@ class Playtests:
         mates = self.runner.api_bots.housemates(name)
         return sum(1 for r in self.recs.values() if mates & outside_of(r) for s in r["slots"] if s["state"] == "claimed") < e["caps"]["at_once"]
 
+    def playing(self, name):
+        """An outside bot's games being played now, in every playtest and by every worker: the claimed games of the
+        records themselves, so nothing is left to give back when one ends or the relay restarts."""
+        return sum(1 for r in self.recs.values() if name in outside_of(r) for s in r["slots"] if s["state"] == "claimed")
+
     def _outside_free(self, name):
         """Whether an outside bot may start another game now: enabled, under its daily and at-once
         caps, and not known to be down."""
@@ -1875,8 +1890,7 @@ class Playtests:
             return False
         if self.bots.used_today(name) >= e["caps"]["per_day"]:
             return False
-        running = sum(1 for r in self.recs.values() if name in outside_of(r) for s in r["slots"] if s["state"] == "claimed")
-        if running >= e["caps"]["at_once"]:
+        if self.playing(name) >= e["caps"]["at_once"]:
             return False
         if e.get("mode") == "session":
             return bool(self.runner and self.runner.api.online(name)) and self.account_free(name)
@@ -1896,6 +1910,7 @@ class Playtests:
         if not s or s["state"] != "claimed" or not outside_of(rec) or not self.runner:
             return None, "no such game"
         import bot_api, modules, playtest_bots
+        s["heard"] = int(self.clock())
         names = outside_of(rec)
         if len(names) > 1:
             if not self._seat_ok(rec, seat):
@@ -1917,7 +1932,7 @@ class Playtests:
                 return None, why    # the game ended or its worker asked anew meanwhile: not the bot's doing
         else:
             action, why = await self.runner.ask(modules.Modules.pinned(entry, rec), playtest_bots.act_body(body, game_key(pid, n, s), entry["think_ms"]))
-        s["calls"] = s.get("calls", 0) + 1
+        s["calls"], s["heard"] = s.get("calls", 0) + 1, int(self.clock())
         if action is None:
             s["strikes"] = s.get("strikes", 0) + 1
             st = body.get("state") if isinstance(body.get("state"), dict) else None
