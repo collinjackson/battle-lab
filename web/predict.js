@@ -21,13 +21,13 @@ function kindLabel(e) {
   return e.ranked ? '' : `needs ${RES.config?.min_games ?? 50} games`;
 }
 
-function table(rows, ranked) {
-  if (!rows.length) return el('p', { className: 'muted', textContent: ranked ? 'No entries yet. Be the first: enter a model below.' : 'None yet.' });
+function table(rows) {
+  if (!rows.length) return el('p', { className: 'muted', textContent: 'None yet.' });
   const head = el('tr', {}, ...['#', 'Entrant', 'Games', 'Log loss ± SE', 'Brier', 'Faults', 'Entered'].map((h, i) => el('th', { className: i >= 2 && i <= 5 ? 'n' : '', textContent: h })));
   const body = rows.map((e, i) => {
     const by = Object.entries(e.by_source || {}).map(([s, v]) => `${s === 'awbw' ? 'human' : s} ${v.games}: ${f3(v.log_loss)}`).join(' · ');
     const tr = el('tr', { className: e.name === SEL ? 'sel' : '' },
-      el('td', { textContent: ranked ? String(i + 1) : '' }),
+      el('td', { textContent: e.games ? String(i + 1) : '' }),
       el('td', {}, el('b', { textContent: e.name }), e.author ? el('span', { className: 'pmeta', textContent: ` by ${e.author}` }) : null,
         el('div', { className: 'pmeta', textContent: [kindLabel(e), e.note].filter(Boolean).join(' · ') }),
         by ? el('div', { className: 'pmeta', textContent: by }) : null,
@@ -80,8 +80,11 @@ function draw() {
   const ranked = ents.filter((e) => e.ranked).sort((a, b) => a.log_loss - b.log_loss);
   const rest = ents.filter((e) => !e.ranked).sort((a, b) => (a.kind === 'entry') - (b.kind === 'entry') || (a.log_loss ?? 9) - (b.log_loss ?? 9));
   if (!SEL) SEL = (ranked[0] || rest.find((e) => e.games) || {}).name;
-  $('ranked').replaceChildren(table(ranked, true));
-  $('exhib').replaceChildren(table(rest, false));
+  // With no ranked entry yet, the baselines and exhibition entries are the scoreboard.
+  $('rankedsec').hidden = !ranked.length;
+  $('exhibhead').textContent = ranked.length ? 'Reference and exhibition (not ranked)' : 'Scoreboard';
+  $('ranked').replaceChildren(table(ranked));
+  $('exhib').replaceChildren(table(rest));
   calibration(ents.find((e) => e.name === SEL));
   $('mingames').textContent = RES.config?.min_games ?? 50;
   const g = RES.games || [];
