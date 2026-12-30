@@ -267,7 +267,7 @@ function lbxDraw() {
   $('xlbv').hidden = !shown.length;
   $('xlbv').innerHTML = shown.length ? `<b class="verified">Verified</b>: sealed by its author, sandboxed by the arena, and anyone can check its games' signed transcripts: ` +
     shown.map((e) => `<a href="${esc(e.verified.transcripts)}" target="_blank" rel="noopener">${esc(e.title)}</a>`).join(', ') + '.' +
-    ' Each ranked game\'s referee record is published too: <a href="https://github.com/collinjackson/libaw-arena/blob/main/docs/verified-bots.md#rerunning-a-game" target="_blank" rel="noopener">rerun one</a>.' : '';
+    ' Each ranked game\'s referee record is published too, so you can <a href="https://github.com/collinjackson/libaw-arena/blob/main/docs/verified-bots.md#rerunning-a-game" target="_blank" rel="noopener">verify it yourself</a>.' : '';
 }
 // Hosted bots' games (on their owners' servers, so nothing shows the moves are the bot's own): only
 // counted, never rated, in their own table under the ladder (tools/exhibition_board.py's "unranked").
