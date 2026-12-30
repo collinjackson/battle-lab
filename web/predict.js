@@ -58,7 +58,7 @@ function table(rows) {
 
 function calibration(e) {
   const box = el('div', { className: 'chart' }, el('h4', { textContent: title(e) }), el('p', { className: 'muted', style: 'margin:0 0 6px;font-size:.78rem', textContent: `${e.games.toLocaleString()} games · log loss ${f3(e.log_loss)}` }));
-  const pts = (e?.calibration || []).filter((b) => b.predicted != null && b.weight > 0);
+  const pts = (e?.calibration || []).filter((b) => b.predicted != null && b.weight >= 10);   // fewer than 10 games' worth is mostly luck
   const W = 320, H = 300, L = 36, B = 30, T = 8, R = 8;
   const x = (p) => L + p * (W - L - R), y = (p) => H - B - p * (H - B - T);
   const s = svg('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `${title(e)}: predicted chance against how often those sides won` });
