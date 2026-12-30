@@ -47,8 +47,6 @@ The site has three sections.
 
 - **Campaign** (`/campaign`): a single-player mission for new players against a bot, played in the
   browser with libaw. See [docs/campaign.md](docs/campaign.md).
-- **Plan this turn** (`/plan`): try out a turn from one of your AWBW games in the browser.
-  Nothing is sent to AWBW.
 
 Settings (the gear) change the board's art, theme, sound and move arrows. More on every page:
 [docs/pages.md](docs/pages.md).

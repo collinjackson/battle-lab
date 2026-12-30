@@ -114,6 +114,8 @@ The optional path arrows and cursor follow
 
 ## Plan this turn
 
+Not linked for now (2026-12-30): the menu and the Spectate page's button leave it out until the page is simpler.
+
 - **Plan this turn** (`/plan`, from the button under the Spectate page's board for an AWBW game,
   finished or live, never fog): the turn at the moment the viewer shows, with the exact state, in
   libaw's planner (engine in the browser): the player to move acts, the others pass or libaw's

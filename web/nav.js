@@ -16,9 +16,6 @@
       ['editor', '/editor', 'Edit', 'Make AWBW maps'],
       ['playtest', '/maps/playtest', 'Playtest', 'Bots try out a map'],
     ]],
-    ['Play', [
-      ['plan', '/plan', 'Plan a turn', 'Try a turn from your AWBW game in the browser'],
-    ]],
     ['Build', [
       ['bots', '/bots', 'Bots', 'Add your own bot, and manage its keys and games'],
     ]],
