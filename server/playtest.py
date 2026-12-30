@@ -1895,7 +1895,7 @@ class Playtests:
     @staticmethod
     def turn_of(rec):
         """A set's place in line: users' before the Arena's before idle ones, short before big runs, then the oldest."""
-        return (2 if rec.get("idle") else 1 if rec.get("arena") else 0, big_run(rec), rec["created"], rec["id"])
+        return (2 if rec.get("idle") else 1 if rec.get("arena") else 0, big_run(rec), rec["created"])
 
     def _kept_for_older(self, name, rec, now):
         """Whether this bot's free places all go to older users' sets waiting for it, which another player takes (the
