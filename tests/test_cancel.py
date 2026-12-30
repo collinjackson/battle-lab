@@ -257,10 +257,10 @@ def test_a_game_the_relay_plays_stops_and_a_bot_api_seat_is_aborted(tmp_path, mo
     async def test(w):
         task = await w.start()
         for _ in range(200):
-            if any(g["phase"] == "PLAYING" for g in (await w.bot.ok("GET", "/games"))["games"]):
+            if any(g["currentPlayerId"] for g in (await w.bot.ok("GET", "/games"))["games"]):
                 break
             await asyncio.sleep(0.05)
-        (g,), proc = (await w.bot.ok("GET", "/games"))["games"], next(iter(w.runner.games.values())).proc
+        (g, _), proc = (await w.bot.ok("GET", "/games"))["games"], next(iter(w.runner.games.values())).proc
         assert w.p.playing("caller") == 1 and w.runner.running("caller") == 1 and proc.returncode is None
         await w.p.cancel(w.pid, requester=True)
         assert all(s.over["reason"] == "ABORTED" and s.over["winner"] is None for s in w.api.seats.values())

@@ -186,3 +186,13 @@ def test_a_relay_replaced_during_the_step(tmp_path, monkeypatch):
         q.load()
         assert [s["state"] for s in q.recs[rec["id"]]["slots"]] == ["pending", "pending"]
     world(test, tmp_path, monkeypatch, setup_idle_s=5)
+
+
+def test_a_deleted_bots_playtest_harms_no_other(tmp_path, monkeypatch):
+    async def test(w):
+        rec, err = await fresh(w, ["Max", T2])
+        assert err is None
+        del w.reg.doc["bots"]["caller"]
+        assert not any(w.p._picks(rec, s["n"], i) for s in rec["slots"] for i in (0, 1))
+        await w.p.claim("offline", rules=("funds", "fog", "units"), bots=["greedy", "search", "outside", "outside2"])      # no error
+    world(test, tmp_path, monkeypatch, setup_idle_s=5)

@@ -1806,7 +1806,7 @@ class Playtests:
     def _picks(self, rec, n, i):
         """Whether player i + 1 of game n is a bot of the bot API, which goes through the CO step."""
         o = seat_spec(rec, n, i + 1).get("outside") if len(teams_of(rec)) == 2 else None
-        return bool(o) and (self.bots.get(o) if self.bots else {} or {}).get("mode") == "session"
+        return bool(o) and ((self.bots.get(o) if self.bots else None) or {}).get("mode") == "session"     # None: deleted since
 
     def offer_of(self, co, rules, names):
         """The COs on offer for one of a playtest's "cos": those of a "Bot's choice" that each of these bots plays, else the CO itself."""
@@ -1837,7 +1837,7 @@ class Playtests:
 
     def _waits_for_pick(self, rec, s):
         """Whether a game waits for the CO its pair's other game will have: ours, on a side left to the other bot."""
-        if s.get("cos") or not any(not self._picks(rec, s["n"], i) for i in co_pick.choices(rec["cos"])):
+        if s.get("cos") or not any(not self._picks(rec, s["n"], i) for i in co_pick.choices(rec.get("cos") or [])):
             return False
         pair = next((x for x in rec["slots"] if x["n"] == s["n"] ^ 1), None)
         return bool(pair) and not pair.get("cos") and pair["state"] in ("pending", "claimed")
@@ -1883,7 +1883,7 @@ class Playtests:
             if self._steps.get((pid, n)) is step:
                 self._steps.pop((pid, n))
         rec = self.recs.get(pid)
-        s = rec["slots"][n] if rec else {}
+        s = rec["slots"][n] if rec and 0 <= n < len(rec["slots"]) else {}
         if s.get("step") and s["state"] == "claimed" and self.opened.is_set():
             await self.hand_back(pid, [n])
         return s.get("state") == "claimed" and not s.get("step")
@@ -2350,7 +2350,7 @@ class Playtests:
         """BotApi.ask's ctx for a game that a worker plays."""
         r, api = rules_of(rec), self.runner.api
         return {"pid": rec["id"], "n": s["n"], "at": s["at"], "seeds": self.seat_seeds(s), "funds": r["funds"], "max_days": rec.get("max_days") or MAX_DAYS,
-                "banned": r["banned"], "lab_units": r.get("lab_units") or [], "deletes": False, "turn_s": api.turn_s, "action_s": api.worker_action_s}
+                "banned": r["banned"], "lab_units": r.get("lab_units") or [], "deletes": False, "turn_s": api.turn_s}
 
     async def log_strikes(self, pid, n, rows):
         """Strikes onto playtest/strikes/ID.jsonl (private: GET /playtest/admin/strikes only)."""

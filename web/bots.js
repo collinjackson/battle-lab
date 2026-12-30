@@ -135,7 +135,7 @@ function testLines(t) {
   out.push(!t.moves ? 'It connected, and only ended its turns.' : `Connected. It took its lease and submitted ${t.actions} legal actions${kinds.length ? `: ${kinds.join(', ')}` : ''}.`);
   for (const r of t.refused) out.push(`Refused on day ${r.day}${r.times > 1 ? `, ${r.times} times` : ''}: ${r.did}. ${r.why} (${r.code})`);
   if (t.co) out.push(t.co.steps ? `It took part in picking its CO: ${t.co.picked}.` : `It didn’t pick a CO, so it played ${t.co.picked}. That’s allowed.`);
-  out.push(`Slowest action: ${secs(t.slowest.action)} (limit ${t.slowest.actionLimit} s). Slowest turn: ${secs(t.slowest.turn)} (limit ${t.slowest.turnLimit} s).${t.late ? ` ${t.late === 1 ? 'One answer' : `${t.late} answers`} came too late.` : ''}`);
+  out.push(`Slowest action: ${secs(t.slowest.action)}. Slowest turn: ${secs(t.slowest.turn)} (limit ${t.slowest.turnLimit} s).${t.late ? ` ${t.late === 1 ? 'One answer' : `${t.late} answers`} came too late.` : ''}`);
   const s = t.seed;
   if (s) {
     out.push({ uses: 'Uses botSeed. Reruns will repeat its moves.', same: 'Played the same way in all three games, also with a new botSeed.',

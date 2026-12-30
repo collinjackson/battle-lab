@@ -10,12 +10,11 @@ from urllib.parse import unquote
 from aiohttp import web
 
 PREFIX = "/playtest/api/bot/v1"
-TURN_S = float(os.environ.get("PLAYTEST_SESSION_TURN_S", "180"))
-WORKER_ACTION_S = float(os.environ.get("PLAYTEST_SESSION_WORKER_ACTION_S", "75"))   # under the worker's own 90 s for one answer
+TURN_S = float(os.environ.get("PLAYTEST_SESSION_TURN_S", "300"))     # the worker waits 330 s for one answer: keep this under it
 # What a playtest with a session bot bans unless its request says otherwise.
 BANS = ("Black Bomb", "Mega Tank", "Piperunner", "Stealth", "Carrier", "Black Boat")
 ONLINE_S = 90
-GONE_S = 180            # a bot in a game that has asked nothing for this long is gone, and the game ends
+GONE_S = 330            # a bot in a game that has asked nothing for this long is gone, and the game ends
 GONE = "went offline"
 LEASE_S, HEARTBEAT_S = 60, 15
 # A game's CO step (BotApi.setup): how long it waits for a bot that has a choice or has begun the step, and for one that does nothing.
@@ -344,7 +343,7 @@ class BotApi:
     def __init__(self, pt, registry, bots, bin_path, terrain, units, co_table, clock=time.time, log=print):
         self.pt, self.reg, self.bots, self.bin = pt, registry, bots, bin_path
         self.terrain, self.units, self.co_table, self.clock, self.log = terrain, units, co_table, clock, log
-        self.turn_s, self.worker_action_s, self.settle_s, self.per_minute = TURN_S, WORKER_ACTION_S, SETTLE_S, PER_MINUTE
+        self.turn_s, self.settle_s, self.per_minute = TURN_S, SETTLE_S, PER_MINUTE
         self.setup_s, self.setup_idle_s = SETUP_S, SETUP_IDLE_S
         self.seats = {}         # game id -> Seat
         self.seen = {}          # bot -> time of its last request
@@ -391,7 +390,7 @@ class BotApi:
     async def ask(self, entry, ctx, body):
         """One referee request, answered by the bot's submission: (contract action, None), or (None, why).
         ctx: {"pid", "n", "at" (when this play of the game was claimed), "funds", "max_days", "lab_units",
-        "deletes", "turn_s", "action_s" (the most one answer may take)}; body: the referee's request."""
+        "deletes", "turn_s"}; body: the referee's request."""
         state = body.get("state")
         if not isinstance(state, dict) or not isinstance(state.get("gameState"), dict):
             return None, "no position"
@@ -420,7 +419,7 @@ class BotApi:
             s.turn_started, s.deadline = now, time.monotonic() + ctx["turn_s"]
         fut = s.fut = asyncio.get_running_loop().create_future()
         s.touch(now)
-        until = time.monotonic() + max(0.01, min(ctx["action_s"], s.deadline - time.monotonic()))
+        until = time.monotonic() + max(0.01, s.deadline - time.monotonic())
         while not fut.done():
             left, gone = until - time.monotonic(), self.gone(entry["name"])
             if left <= 0 or gone:

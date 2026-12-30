@@ -30,7 +30,7 @@ It is an adapter on the outside-bot path, not another referee.
   10 of those in a row a game with the bot on both seats goes back to the queue.
 - A bot is online for 90 seconds after any request. The page lists one that isn't as offline, and a playtest with
   it is refused. Games already asked for wait an hour (`SESSION_WAIT_S`), then end unplayed.
-- A bot that asks nothing for 180 seconds during a game (`GONE_S`), or is turned off, ends that game. It isn't played
+- A bot that asks nothing for 330 seconds during a game (`GONE_S`), or is turned off, ends that game. It isn't played
   again, and the playtest's page says why.
 - With `PLAYTEST_CLOUD_OUTSIDE=1` each game has its own Cloud Run task (docs/playtest-bots.md). Otherwise the VM's worker plays one of these games at a time (`SESSION_LANES`), so a slow bot leaves its other lane free. At
   most 6 such playtests wait in the queue (`SESSION_QUEUE`), and a bot takes no more than its games for the day.
@@ -45,9 +45,8 @@ relay takes over. "Bot's choice: Tier N" in a playtest's `cos` offers tier N and
 (`server/co-tiers.json`, made by `deploy/relay.sh` and never committed; `server/co_pick.py`). With one bot API bot, a game where ours has that
 side waits for the pair's other game and plays the CO picked there.
 
-Time limits: 180 s a turn (`PLAYTEST_SESSION_TURN_S`), which is what the API says. In games the worker
-referees, one action may also take 75 s at most (`PLAYTEST_SESSION_WORKER_ACTION_S`), because the worker
-gives up on a single answer after 90 s.
+Time limits: 300 s a turn (`PLAYTEST_SESSION_TURN_S`), which is what the API says. The worker
+gives up on a single answer after 330 s, so the turn must stay under that.
 
 ## Your bots (/bots)
 

@@ -121,7 +121,7 @@ def test_a_bot_that_never_answers(tmp_path, monkeypatch):
     async def test(w):
         t = await one_test(w, type("Idle", (), {"play": lambda self: asyncio.sleep(60)})())
         assert t["state"] == "stopped" and t["actions"] == 0 and t["late"] == bot_tests.LATE and "seed" not in t
-    world(test, tmp_path, monkeypatch, worker_action_s=0.5)
+    world(test, tmp_path, monkeypatch, turn_s=0.5)
 
 
 def test_comparing():

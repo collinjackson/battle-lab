@@ -148,7 +148,7 @@ class Test:
         out = {"at": self.at, "state": state, "game": len(self.plays), "games": 3, **({"why": why} if why else {}),
                "actions": len(done), "moves": sum(m["did"] != "END_TURN" for m in done), "kinds": kinds,
                "refused": list(self.refusals.values()), "late": sum(p.late for p in self.plays),
-               "slowest": {"action": round(max((m["s"] for m in moves), default=0), 1), "actionLimit": bot_api.WORKER_ACTION_S,
+               "slowest": {"action": round(max((m["s"] for m in moves), default=0), 1),
                            "turn": round(max(turns.values(), default=0), 1), "turnLimit": bot_api.TURN_S}}
         if self.co:
             out["co"] = {"picked": self.co, "steps": self.steps}
@@ -289,7 +289,7 @@ class BotTests:
     def ctx(self, t, p):
         api = self.runner.api
         return {"pid": f"test{t.at:x}", "n": len(t.plays) - 1, "at": p.at, "play": p, "test": t, "seeds": {1: p.seed, 2: p.seed}, "funds": 1000, "max_days": DAY + DAYS - 1,
-                "lab_units": [], "deletes": False, "turn_s": api.turn_s, "action_s": api.worker_action_s}
+                "lab_units": [], "deletes": False, "turn_s": api.turn_s}
 
     async def act(self, key, body):
         """The referee's request for the tested bot's next action: (action, why)."""
@@ -307,7 +307,7 @@ class BotTests:
             if why == bot_api.GONE:
                 self.stop(t, "Your bot went offline.")
             elif sum(x.late for x in t.plays) >= LATE:
-                self.stop(t, f"Your bot took more than {api.worker_action_s:g} seconds for an action, twice.")
+                self.stop(t, f"Your bot took more than {api.turn_s:g} seconds for a turn, twice.")
         return action, why
 
     def stop(self, t, why):

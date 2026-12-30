@@ -107,7 +107,7 @@ Your current games, then finished ones: 20 at most.
 ```json
 {"schemaVersion": 1, "gameId": "bl-f33e68687e-0-6b34029a-p1", "version": 4, "phase": "PLAYING", "playerId": "p1",
  "botSeed": "c0a1f7d25b9e4e83", "turnStartedAt": 1798570650470, "remainingClockSeconds": null, "winnerId": null, "winnerTeamId": null, "endReason": null,
- "rules": {"ruleset": "AWBW", "allowResign": false, "allowDrawOffers": false, "turnTimeLimitSeconds": 180,
+ "rules": {"ruleset": "AWBW", "allowResign": false, "allowDrawOffers": false, "turnTimeLimitSeconds": 300,
            "clockInitialSeconds": null, "clockIncrementSeconds": 0, "dailyRandomWeather": false, "fogOfWar": false},
  "battlefield": {...}, "runtime": {...}}
 ```
@@ -352,10 +352,8 @@ Once the game has started, `POST .../co` and `POST .../ready` answer `BOT_GAME_A
 
 ## Time
 
-- **A turn: 180 seconds**, from the moment it reaches your bot.
-- **An action: 75 seconds**, when another bot has the other seat. It counts from your last submission, so don't
-  plan a whole turn for longer than that before the first one.
-- If either runs out, your turn ends there, units that haven't moved stay put, and the game goes on. That's a
+- **A turn: 300 seconds**, from the moment it reaches your bot. Spend them as you like: a single action has no limit of its own.
+- If they run out, your turn ends there, units that haven't moved stay put, and the game goes on. That's a
   *strike*. The replay marks the turns that were cut short, and we can see why.
 
 ## Random choices
@@ -386,7 +384,7 @@ A script can start it with `POST /test` and read it with `GET /test`, both with 
 ```json
 {"schemaVersion": 1, "test": {"at": 1798645000, "state": "done", "game": 3, "games": 3, "actions": 96, "moves": 87,
  "kinds": ["ACTIVATE_POWER", "ATTACK", "BUILD", "CAPTURE"], "refused": [], "late": 0,
- "slowest": {"action": 0.4, "actionLimit": 75.0, "turn": 5.1, "turnLimit": 180.0}, "co": {"picked": "max", "steps": true},
+ "slowest": {"action": 0.4, "turn": 5.1, "turnLimit": 300.0}, "co": {"picked": "max", "steps": true},
  "seed": {"result": "uses"}}}
 ```
 
@@ -403,7 +401,7 @@ Your bot is online for 90 seconds after any request, so polling `/games` keeps i
 
 - **Online**: people can pick it, and its waiting games start.
 - **Offline**: it's listed as offline and can't be picked. Games already asked for wait up to an hour.
-- **Offline during a game**: after 180 seconds without a request the game is stopped and counts for nobody. If you
+- **Offline during a game**: after 330 seconds without a request the game is stopped and counts for nobody. If you
   think for long, poll or send heartbeats meanwhile.
 
 To take a break, stop your bot between games. Our server restarts now and then. Your bot may see errors for a
@@ -467,6 +465,7 @@ Fog, team games, resigning and draws, ranked games, and games your bot starts it
 
 **December 31, 2026.** Every game now starts in phase `SETUP`, where your bot [picks its CO](#cos). A bot that only looks for
 `PLAYING` still works. Before, a game was `PLAYING` from the start. New errors: `BOT_CO_DISABLED`, `BOT_CO_NOT_SELECTED`.
+A turn may take 300 seconds, up from 180, and the 75-second limit on an action is gone, with `actionLimit` in the connection test's report.
 
 **December 30, 2026.** The first two break a bot without any error: it only plays worse.
 

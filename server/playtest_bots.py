@@ -1048,7 +1048,7 @@ class HostedRunner:
             wait_s = entry["think_ms"] / 1000 + GRACE_S
             if entry.get("mode") == "session":
                 g.session = {"pid": pid, "n": n, "at": rec["slots"][n]["at"], "seeds": self.pt.seat_seeds(rec["slots"][n]), "funds": job.get("funds", 1000), "max_days": job.get("max_days", 30),
-                             "lab_units": job.get("lab_units") or [], "deletes": True, "turn_s": self.api.turn_s, "action_s": self.api.turn_s}
+                             "lab_units": job.get("lab_units") or [], "deletes": True, "turn_s": self.api.turn_s}
                 wait_s = self.api.turn_s
             armies = (rec.get("map") or {}).get("armies") or []
             claimed = (rec["slots"][n].get("at"), rec["slots"][n].get("tries")) if rec.get("slots") else None

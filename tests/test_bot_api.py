@@ -375,7 +375,7 @@ def test_a_silent_bots_turn_ends_with_a_strike(tmp_path, monkeypatch):
     world(test, tmp_path, monkeypatch, days=2, turn_s=1)
 
 
-def test_one_action_in_a_workers_game_has_its_own_limit(tmp_path, monkeypatch):
+def test_a_workers_game_gives_the_bot_its_turns_time(tmp_path, monkeypatch):
     async def test(w):
         """A game with another bot in the other seat, as the playtest worker plays it (Playtests.outside_act)."""
         await w.p.cancel(w.pid)
@@ -387,18 +387,18 @@ def test_one_action_in_a_workers_game_has_its_own_limit(tmp_path, monkeypatch):
         start = pb.start_turn(job["map"], rec["map"]["armies"], job["cos"], 1000, w.runner.terrain, w.runner.units, w.runner.co_table)
         asked = asyncio.ensure_future(w.p.outside_act(rec["id"], 0, {"state": start, "player_id": 1, "powers": True, "banned": job["banned"]}, "1"))
         p, o = await w.bot.turn()
-        assert o["rules"]["turnTimeLimitSeconds"] == 180 and [g["currentPlayerId"] for g in (await w.other.ok("GET", "/games"))["games"]] in (["p1"], [None])
+        assert o["rules"]["turnTimeLimitSeconds"] == 1 and [g["currentPlayerId"] for g in (await w.other.ok("GET", "/games"))["games"]] in (["p1"], [None])
         assert await asked == (None, "no answer in time")
         assert [s["kind"] for s in w.p.strikes_of(rec["id"])] == ["late"]
         # The worker's word on the result ends it for the bot too, and a request still open is no strike.
-        w.api.worker_action_s = 30
+        w.api.turn_s = 30
         asked = asyncio.ensure_future(w.p.outside_act(rec["id"], 0, {"state": start, "player_id": 1, "powers": True, "banned": job["banned"]}, "1"))
         await w.bot.turn()
         await w.p.fail(rec["id"], 0, "stopped")
         o = await w.bot.ok("GET", p + "/observation")
         assert (o["phase"], o["winnerId"], o["endReason"]) == ("GAME_OVER", None, "ABORTED")
         assert (await asked)[0] is None and len(w.p.strikes_of(rec["id"])) == 1
-    world(test, tmp_path, monkeypatch, worker_action_s=1)
+    world(test, tmp_path, monkeypatch, turn_s=1)
 
 
 def test_the_request_budget(tmp_path, monkeypatch):
@@ -743,5 +743,5 @@ def test_the_guide_names_everything():
     code = Path(bot_api.__file__).read_text()
     for name in {*re.findall(r'"(BOT_[A-Z_]+|PAYLOAD_TOO_LARGE)"', code)} - {"BOT_CO_DISABLED"} | {*re.findall(r'"type": "([A-Z_]+)"', code)} | {*bot_api.UNIT.values(), *bot_api.PROPERTY.values(), *bot_api.REASON.values()}:
         assert f"`{name}`" in GUIDE, name
-    for n in (bot_api.PER_MINUTE, f"{bot_api.AT_ONCE} at once", f"{bot_api.TURN_S:g} seconds", f"{bot_api.WORKER_ACTION_S:g} seconds", f"{bot_api.GONE_S} seconds"):
+    for n in (bot_api.PER_MINUTE, f"{bot_api.AT_ONCE} at once", f"{bot_api.TURN_S:g} seconds", f"{bot_api.GONE_S} seconds"):
         assert str(n) in GUIDE, n
