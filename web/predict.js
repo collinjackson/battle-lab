@@ -7,7 +7,19 @@ const svg = (tag, attrs = {}) => { const e = document.createElementNS(NS, tag); 
 const API = '/predict/api';
 const f3 = (x) => (x == null ? '–' : x.toFixed(3));
 const day = (s) => (s ? String(s).slice(0, 10) : '–');
-let RES = null, SEL = null;
+let RES = null;
+// Our own entrants in plain words; anyone else's keep the name and note they were entered with.
+const OURS = {
+  'income-share': ['Income formula', "Each side's share of income, army value, funds and properties"],
+  'asset-share': ['Army formula', "Each side's share of army value plus funds"],
+  house: ['Arena market maker', 'The formula that sets the Arena market\u2019s prices, from army, funds, properties, units and the day'],
+  uniform: ['Coin flip', 'Even odds every turn'],
+  'desk: claude': ['Claude', 'A rough guess at what it thinks, from the side it bet on and how much. One bet per Arena game'],
+  'desk: gpt': ['GPT', 'A rough guess at what it thinks, from the side it bet on and how much. One bet per Arena game'],
+  'desk: gemini': ['Gemini', 'A rough guess at what it thinks, from the side it bet on and how much. One bet per Arena game'],
+};
+const ours = (e) => (e.kind === 'entry' ? null : OURS[e.name]);
+const title = (e) => ours(e)?.[0] ?? e.name;
 
 async function getJSON(url, opts) {
   const r = await fetch(url, { cache: 'no-store', credentials: 'same-origin', ...opts });
@@ -21,15 +33,18 @@ function kindLabel(e) {
   return e.ranked ? '' : `needs ${RES.config?.min_games ?? 50} games`;
 }
 
+const LOWER = new Set(['Log loss', 'Brier score']);
+const th = (h, num) => el('th', { className: num ? 'n' : '' }, h, LOWER.has(h) ? el('span', { className: 'low', textContent: 'lower is better' }) : null);
+
 function table(rows) {
   if (!rows.length) return el('p', { className: 'muted', textContent: 'None yet.' });
-  const head = el('tr', {}, ...['#', 'Entrant', 'Games', 'Log loss ± SE', 'Brier', 'Faults', 'Entered'].map((h, i) => el('th', { className: i >= 2 && i <= 5 ? 'n' : '', textContent: h })));
+  const head = el('tr', {}, ...['#', 'Model', 'Games', 'Log loss', 'Brier score', 'Faults', 'Entered'].map((h, i) => th(h, i >= 2 && i <= 5)));
   const body = rows.map((e, i) => {
     const by = Object.entries(e.by_source || {}).map(([s, v]) => `${s === 'awbw' ? 'human' : s} ${v.games}: ${f3(v.log_loss)}`).join(' · ');
-    const tr = el('tr', { className: e.name === SEL ? 'sel' : '' },
+    return el('tr', {},
       el('td', { textContent: e.games ? String(i + 1) : '' }),
-      el('td', {}, el('b', { textContent: e.name }), e.author ? el('span', { className: 'pmeta', textContent: ` by ${e.author}` }) : null,
-        el('div', { className: 'pmeta', textContent: [kindLabel(e), e.note].filter(Boolean).join(' · ') }),
+      el('td', {}, el('b', { textContent: title(e), title: e.name }), !ours(e) && e.author ? el('span', { className: 'pmeta', textContent: ` by ${e.author}` }) : null,
+        el('div', { className: 'pmeta', textContent: ours(e)?.[1] ?? [kindLabel(e), e.note].filter(Boolean).join(' · ') }),
         by ? el('div', { className: 'pmeta', textContent: by }) : null,
         e.error ? el('div', { className: 'err', textContent: e.error }) : null),
       el('td', { className: 'n', textContent: String(e.games ?? 0) }),
@@ -37,26 +52,22 @@ function table(rows) {
       el('td', { className: 'n', textContent: f3(e.brier) }),
       el('td', { className: 'n', textContent: String(e.faults ?? 0) }),
       el('td', { textContent: day(e.submitted), title: e.sha256 ? `sha256 ${e.sha256}` : '' }));
-    tr.onclick = () => { SEL = e.name; draw(); };
-    return tr;
   });
   return el('table', { className: 't' }, el('thead', {}, head), el('tbody', {}, ...body));
 }
 
 function calibration(e) {
-  const box = $('calchart');
-  box.querySelector('svg')?.remove(); box.querySelector('.tip')?.remove(); box.querySelector('.cnote')?.remove();
-  $('caltitle').textContent = e ? `Calibration: ${e.name}` : 'Calibration';
+  const box = el('div', { className: 'chart' }, el('h4', { textContent: title(e) }), el('p', { className: 'muted', style: 'margin:0 0 6px;font-size:.78rem', textContent: `${e.games.toLocaleString()} games · log loss ${f3(e.log_loss)}` }));
   const pts = (e?.calibration || []).filter((b) => b.predicted != null && b.weight > 0);
   const W = 320, H = 300, L = 36, B = 30, T = 8, R = 8;
   const x = (p) => L + p * (W - L - R), y = (p) => H - B - p * (H - B - T);
-  const s = svg('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'Calibration plot' });
+  const s = svg('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `${title(e)}: predicted chance against how often those sides won` });
   for (const g of [0, 0.25, 0.5, 0.75, 1]) {
     s.append(svg('line', { x1: L, x2: W - R, y1: y(g), y2: y(g), class: 'grid' }));
     s.append(Object.assign(svg('text', { x: L - 6, y: y(g) + 4, 'text-anchor': 'end' }), { textContent: `${g * 100}%` }));
     s.append(Object.assign(svg('text', { x: x(g), y: H - B + 16, 'text-anchor': 'middle' }), { textContent: `${g * 100}%` }));
   }
-  s.append(Object.assign(svg('text', { x: (L + W - R) / 2, y: H - 2, 'text-anchor': 'middle' }), { textContent: 'predicted' }));
+  s.append(Object.assign(svg('text', { x: (L + W - R) / 2, y: H - 2, 'text-anchor': 'middle' }), { textContent: 'said' }));
   s.append(svg('line', { x1: x(0), y1: y(0), x2: x(1), y2: y(1), stroke: 'var(--muted)', 'stroke-width': 1, 'stroke-dasharray': '4 4' }));
   if (pts.length) {
     s.append(svg('polyline', { points: pts.map((b) => `${x(b.predicted)},${y(b.observed)}`).join(' '), fill: 'none', stroke: 'var(--accent, #3b6fd4)', 'stroke-width': 2 }));
@@ -65,27 +76,28 @@ function calibration(e) {
     for (const b of pts) {
       const c = svg('circle', { cx: x(b.predicted), cy: y(b.observed), r: 4 + 4 * Math.sqrt(b.weight / maxw), fill: 'var(--accent, #3b6fd4)', stroke: 'var(--panel)', 'stroke-width': 2 });
       const hit = svg('circle', { cx: x(b.predicted), cy: y(b.observed), r: 14, fill: 'transparent' });
-      hit.onmouseenter = () => { tip.hidden = false; tip.textContent = `predicted ${(b.predicted * 100).toFixed(0)}% · won ${(b.observed * 100).toFixed(0)}% · ${b.weight.toFixed(1)} games' worth`; tip.style.left = `${(x(b.predicted) / W) * 100}%`; tip.style.top = `${(y(b.observed) / H) * 100}%`; };
+      hit.onmouseenter = () => { tip.hidden = false; tip.textContent = `said ${(b.predicted * 100).toFixed(0)}% · won ${(b.observed * 100).toFixed(0)}% · ${b.weight.toFixed(1)} games' worth`; tip.style.left = `${(x(b.predicted) / W) * 100}%`; tip.style.top = `${(y(b.observed) / H) * 100}%`; };
       hit.onmouseleave = () => { tip.hidden = true; };
       s.append(c, hit);
     }
     box.append(s, tip);
   } else {
-    box.append(s, el('p', { className: 'muted cnote', textContent: 'No games scored yet.' }));
+    box.append(s);
   }
+  return box;
 }
 
 function draw() {
   const ents = RES.entrants || [];
   const ranked = ents.filter((e) => e.ranked).sort((a, b) => a.log_loss - b.log_loss);
   const rest = ents.filter((e) => !e.ranked).sort((a, b) => (a.kind === 'entry') - (b.kind === 'entry') || (a.log_loss ?? 9) - (b.log_loss ?? 9));
-  if (!SEL) SEL = (ranked[0] || rest.find((e) => e.games) || {}).name;
   // With no ranked entry yet, the baselines and exhibition entries are the scoreboard.
   $('rankedsec').hidden = !ranked.length;
   $('exhibhead').textContent = ranked.length ? 'Reference and exhibition (not ranked)' : 'Scoreboard';
   $('ranked').replaceChildren(table(ranked));
   $('exhib').replaceChildren(table(rest));
-  calibration(ents.find((e) => e.name === SEL));
+  // One chart each, best score first. The coin flip has only one answer, so there's nothing to chart.
+  $('charts').replaceChildren(...[...ranked, ...rest].filter((e) => e.games && e.name !== 'uniform').map(calibration));
   $('mingames').textContent = RES.config?.min_games ?? 50;
   const g = RES.games || [];
   const human = g.filter((x) => x.source === 'awbw').length, arena = g.length - human;
@@ -103,9 +115,9 @@ function backtest() {
   $('btnote').textContent = `${bt.note} ${bt.games.length} games.`;
   const rows = (bt.entrants || []).map((e) => ({ e, h: (e.by_source || {}).awbw })).filter((r) => r.h && r.h.games)
     .sort((a, b) => a.h.log_loss - b.h.log_loss);
-  const head = el('tr', {}, ...['Model', 'Games', 'Log loss ± SE', 'Brier ± SE'].map((h, i) => el('th', { className: i ? 'n' : '', textContent: h })));
+  const head = el('tr', {}, ...['Model', 'Games', 'Log loss', 'Brier score'].map((h, i) => th(h, i > 0)));
   $('bttable').replaceChildren(el('table', { className: 't' }, el('thead', {}, head), el('tbody', {}, ...rows.map(({ e, h }) => el('tr', {},
-    el('td', {}, el('b', { textContent: e.name }), el('span', { className: 'pmeta', textContent: ` ${kindLabel(e)}` })),
+    el('td', {}, el('b', { textContent: title(e), title: e.name })),
     el('td', { className: 'n', textContent: String(h.games) }),
     el('td', { className: 'n' }, f3(h.log_loss), el('span', { className: 'se', textContent: ` ± ${f3(h.log_loss_se)}` })),
     el('td', { className: 'n' }, f3(h.brier), el('span', { className: 'se', textContent: ` ± ${f3(h.brier_se)}` })))))));

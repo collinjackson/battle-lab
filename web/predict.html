@@ -20,14 +20,13 @@
   table.t th, table.t td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
   table.t th { font-size: .72rem; color: var(--muted); text-transform: uppercase; letter-spacing: .4px; }
   table.t td.n { text-align: right; } table.t th.n { text-align: right; }
-  table.t tr.sel td { background: color-mix(in srgb, var(--accent, #3b6fd4) 10%, transparent); }
-  table.t tr { cursor: pointer; }
+  table.t th { vertical-align: bottom; } .low { display: block; font-weight: 400; text-transform: none; letter-spacing: 0; }
   .se { color: var(--muted); font-size: .78rem; }
   .pmeta { display: block; font-size: .74rem; color: var(--muted); white-space: normal; overflow-wrap: anywhere; margin-top: 2px; }
   span.pmeta { display: inline; }
   table.t { table-layout: auto; } table.t td:nth-child(2) { max-width: 460px; }
-  .grid2 { display: grid; grid-template-columns: minmax(280px, 360px) 1fr; gap: 14px; align-items: start; }
-  @media (max-width: 760px) { .grid2 { grid-template-columns: 1fr; } }
+  @media (max-width: 640px) { #ranked :is(th, td):nth-child(n+5), #exhib :is(th, td):nth-child(n+5), #bttable :is(th, td):nth-child(n+4) { display: none; } }   /* a phone: rank, name, games and score */
+  .charts { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
   .chart { position: relative; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
   .chart h4 { margin: 0 0 2px; font-size: .9rem; }
   .chart svg { display: block; width: 100%; height: auto; overflow: visible; }
@@ -52,10 +51,9 @@
 </header>
 <main class="pr">
   <h2>Who predicts AWBW games best? <span class="exp">Experiment</span></h2>
-  <p class="lead">Win-chance models read the board before every turn and give each side's chance of winning. They run
-    sandboxed (WebAssembly with no network and no clock), so they can't look up results, and they're scored only on
-    games that finished <b>after</b> they were entered: human games on Advance Wars By Web and bot games in the Arena.
-    Lower log loss is better; even odds score 0.693.</p>
+  <p class="lead">Before every turn, each model looks at the board and says how likely each side is to win. Only games that
+    ended after a model was entered count, so none of them can know the result. The score is log loss: lower is
+    better, and calling every game a coin flip scores 0.693.</p>
   <p class="muted" id="stamp"></p>
 
   <div id="rankedsec" hidden><h3>Ranked</h3><div id="ranked"></div></div>
@@ -63,15 +61,17 @@
   <h3 id="exhibhead">Scoreboard</h3>
   <div id="exhib"></div>
 
+  <h3>When a model says 70%, does that side win 70% of the time?</h3>
+  <p class="muted" style="margin:0 0 8px">Across is the chance the model gave; up is how often those sides won. On the dashed line, the two match. Flatter than the line means the model is too sure of itself. Bigger dots hold more predictions.</p>
+  <div class="charts" id="charts"></div>
+
   <div id="backtest" hidden>
     <h3>Pre-launch backtest <span class="pmeta">(not a leaderboard)</span></h3>
     <p class="muted" id="btnote"></p>
     <div id="bttable"></div>
   </div>
 
-  <div class="grid2" style="margin-top:16px">
-    <div class="chart" id="calchart"><h4 id="caltitle">Calibration</h4><p class="muted" style="margin:0 0 6px;font-size:.78rem">Predicted chance vs how often those sides won. On the diagonal is perfectly calibrated.</p></div>
-    <div class="card" style="margin:0">
+  <div class="card">
       <b>How it's scored</b>
       <ul class="rules">
         <li>Every turn: log loss, −ln p(winner), and Brier. A game's score is its turns' mean; an entrant's is the mean over games, ± one standard error.</li>
@@ -80,7 +80,6 @@
         <li>Reference models are sandboxed baselines; exhibition entries aren't sandboxed and are shown for comparison.</li>
       </ul>
       <p class="muted" style="margin:6px 0 0">Spec and baselines: <a href="https://github.com/collinjackson/battle-lab/blob/main/docs/predict-abi.md">docs/predict-abi.md</a> · data: <a href="/predict/api/results.json">results.json</a></p>
-    </div>
   </div>
 
   <h3>Enter a model</h3>
