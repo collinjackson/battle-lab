@@ -80,6 +80,14 @@ curl -sS "$RELAY/playtest/admin/bots" -H "$OP" | jq '.bots.NAME | .caps.at_once 
   curl -sS -X POST "$RELAY/playtest/admin/bots" -H "$OP" -H 'Content-Type: application/json' -d @-
 ```
 
+**Cancelling.** The person who asked for a playtest can cancel it from its page while it is queued or running
+(`POST /playtest/api/p/ID/cancel`); the operator can too, there or with `POST /playtest/work/cancel?id=ID`. Finished games
+keep their results and replays. Games not started are never played. A game being played counts for nobody, and its bots'
+places are free at once: the relay's own games stop, and a bot API bot sees `ABORTED`. A game that a worker (the VM's, a
+Cloud Run task, the stream) is playing runs on there, and its result is refused. The playtest then counts toward the
+person's day as a set of the games that were started, or not at all if none was; the bots' daily counts have only started
+games anyway.
+
 **Whose turn.** A bot's free place goes to the set that has waited longest, whichever player takes it (the relay's own
 runner or the VM worker): the others pass until it has its game. It is not kept for a set that couldn't start now (its
 player is gone, or its other bot is full or down), and at most 15 minutes at a time, after which one game of another set
@@ -318,7 +326,7 @@ operator's: a bot being set up, tested through operator playtests. `token_secret
 - Playtests of up to 8 games are free, as before. 10 to 100 games (even) cost 1 credit per game
   above 8. A bot in the lineup may set its own (`free_games`, `credit_per_game`, above): the
   Commander Wars AI is free up to 16 games and half a credit a game above. The credits are taken when the playtest is asked for, and given back for games that
-  weren't played (failed or cancelled).
+  weren't played (failed or cancelled). When its requester cancels a set, a game being played then isn't given back.
 - Credits are per Twitch login and granted only by the operator. There is no way to buy them.
 - A login can also get a monthly allowance (`"monthly": n` on the same route): on its first use each
   month (UTC) the balance is filled back up to n, never lowered. `"monthly": 0` stops it.

@@ -674,6 +674,7 @@ class Game:
         self.fails = []     # each failed call's reason, in order (the referee's "error" strikes)
         self.abort = None
         self.session = None     # session mode: bot_api.BotApi.ask's ctx
+        self.proc = None        # the referee
 
 
 def modules_at_once():
@@ -760,6 +761,17 @@ class HostedRunner:
         that has ended goes on to its result."""
         for g in self.games.values():
             g.abort = g.abort or REPLACED
+
+    def cancelled(self, pid):
+        """A playtest was cancelled: its games here stop now, and a bot API bot's seat in any game of it ends (ABORTED)."""
+        for g in self.games.values():
+            if g.job["id"] == pid:
+                g.abort = g.abort or "the playtest was cancelled"
+                if g.proc and g.proc.returncode is None:
+                    g.proc.kill()       # play() cleans up
+        for s in list(self.api.seats.values()):
+            if s.ctx["pid"] == pid:
+                self.api._check(s)
 
     async def loop(self, every=15):
         await self.pt.opened.wait()
@@ -1025,6 +1037,7 @@ class HostedRunner:
                 env["MATCH_FOG"] = "1"
             proc = await asyncio.create_subprocess_exec(self.bin, "--match", start, *seats, "1", str(job.get("max_days", 30)), str(job["seed"]),
                                                         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, env=env)
+            g.proc = proc
             out_task = asyncio.ensure_future(proc.communicate())
             t0, last_progress = time.monotonic(), time.monotonic()
             while not out_task.done():

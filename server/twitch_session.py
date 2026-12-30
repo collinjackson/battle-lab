@@ -64,6 +64,13 @@ def own_origin():
     return (os.environ.get("PLAYTEST_ORIGIN") or "https://battlelab.tv").rstrip("/")
 
 
+def from_own_page(r):
+    """Whether a change was sent by this site's own pages. The cookie is host-only and SameSite=Lax, which leaves two ways for
+    another page to send it with a change: a page on a subdomain (the same site), and a future change of the cookie. So a
+    change must also carry this site's own Origin, which no other page can send, and a JSON body, which no plain form can."""
+    return r.headers.get("Origin") == own_origin() and r.headers.get("Sec-Fetch-Site", "same-origin") == "same-origin" and r.content_type == "application/json"
+
+
 def setup(app, secret, client_id=None, client_secret=None, origin=None, log=print):
     """Adds the routes; returns session(request) -> {"id", "login"} or None."""
     origin = (origin or own_origin()).rstrip("/")

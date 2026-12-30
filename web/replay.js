@@ -300,7 +300,9 @@ function pollGame(url) {
     if (LIVE.ended) return;
     if (!document.hidden) {
       try {
-        const d = await fetch(url, { cache: 'no-store' }).then((x) => x.json());
+        const x = await fetch(url, { cache: 'no-store' });
+        if (x.status === 410) { LIVE.ended = true; liveState('over', 'This game was canceled.'); return; }   // its playtest was
+        const d = await x.json();
         if ((d.turns?.length ?? 0) >= (LIVE.doc?.turns?.length ?? 0)) { LIVE.doc = d; LIVE.dirty = true; liveApply(); }
         if (d.meta?.day && SRC) { SRC.r.days = d.meta.day; }
         if (!d.meta?.live) { LIVE.ended = true; liveState('over', 'The game is over: every turn is here.'); return; }

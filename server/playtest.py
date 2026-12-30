@@ -92,6 +92,8 @@ Signed in (the session cookie, server/twitch_session.py):
                                     playtest and its replays answer 404 to anyone but the requester
                                     (their Twitch session) and the operator (the worker token).
                                     The old "feature": false still means unlisted.
+  POST /playtest/api/p/ID/cancel    its requester (or the worker token) stops a queued or running playtest: {"ok", "message"
+                                    when there was nothing to stop}. GET p/ID.json says "can_cancel": true to the requester.
 Playtest records and replays live only in the relay's private store (never a public bucket path):
 these routes are the only way to them.
 
@@ -103,7 +105,7 @@ estimate is under its cap, and after every smaller playtest waiting. The report'
 seat's win rate with a 95% (Wilson) interval, and whether the sample separates the seats.
 
 Limits: DAILY per Twitch account a UTC day (a set of more than 4 games counts as 2: cost()), IP_DAILY per address (a backstop), and at most
-QUEUE_CAP playtests waiting to start. Records: playtest/p/ID.json, replays playtest/g/ID-N.json.gz,
+QUEUE_CAP playtests waiting to start. A cancelled playtest counts only for the games that were started (_uncount). Records: playtest/p/ID.json, replays playtest/g/ID-N.json.gz,
 day counts playtest/limits/DAY.json. Only the requester's Twitch id and login are kept.
 
 Strikes (a bot's reply refused: illegal, late or an error) are private; a replay's turn and the slot's
@@ -116,7 +118,7 @@ from pathlib import Path
 
 from aiohttp import web
 
-import turn_notes
+import turn_notes, twitch_session
 
 GAMES = (2, 4, 6, 8)
 # The page's expected duration: the worker's lanes (flakbot-playtest PLAYTEST_PARALLEL) play a set's games
@@ -1786,13 +1788,31 @@ class Playtests:
                 if changed:
                     await asyncio.get_running_loop().run_in_executor(None, self._save, rec)
 
-    def _refund(self, rec):
-        """Credits back for a big run's games that weren't played (at most what it cost)."""
+    def _uncount(self, rec, begun):
+        """A cancelled playtest counts toward its requester's day as one of the games that were started (begun), or not at
+        all. An account gets DAILY back a day at most, and the address's count (a backstop) stays, so that asking and
+        cancelling can't go on without end. Whether the day's counts changed."""
+        who = str((rec.get("by") or {}).get("twitch_id"))
+        if background(rec) or who == "operator" or today(rec["created"]) != today(self.clock()):
+            return False
+        lim = self._limits()
+        given = lim.setdefault("back", {})
+        back = min(cost(rec["games"]) - (cost(begun) if begun else 0), DAILY - given.get(who, 0), lim["user"].get(who, 0))
+        if back <= 0:
+            return False
+        lim["user"][who] -= back
+        given[who] = given.get(who, 0) + back
+        return True
+
+    def _refund(self, rec, used=None):
+        """Credits back for a big run's games that weren't played (at most what it cost). used: the games paid for, when
+        not only those played to the end."""
         paid = rec.get("credits") or 0
         if not paid or rec.get("refunded") is not None or not self.credits:
             return
         rate = (rec.get("pricing") or {}).get("credit_per_game", 1)
-        back = min(paid, int(sum(1 for s in rec["slots"] if s["state"] != "done") * rate))
+        used = sum(1 for s in rec["slots"] if s["state"] == "done") if used is None else used
+        back = min(paid, int((len(rec["slots"]) - used) * rate))
         rec["refunded"] = back
         if back:
             self.credits.refund((rec.get("by") or {}).get("login"), back, f"playtest {rec['id']}: {back} games not played")
@@ -1871,7 +1891,7 @@ class Playtests:
             rec, s = pick
             for o in outside_of(rec):
                 self._kept.pop(o, None)
-            s.update(state="claimed", by=worker, at=now)
+            s.update(state="claimed", by=worker, at=now, begun=True)   # begun: kept if it goes back in the queue (_uncount)
             for k in ("cuts", "struck"):   # an earlier try's
                 s.pop(k, None)
             if worker != "hosted" and self.bots:
@@ -2134,11 +2154,13 @@ class Playtests:
             action, why = await api.ask(entry, ctx, body)
             if why == bot_api.GONE:
                 await self.give_up(pid, n, entry["name"])
-            elif action is None and (why == "asked again" or s["state"] != "claimed"):
-                return None, why    # the game ended or its worker asked anew meanwhile: not the bot's doing
+            elif action is None and why == "asked again":
+                return None, why    # its worker asked anew meanwhile: not the bot's doing
         else:
             again = {"ask": ask, "handed": handed} if ask else {}
             action, why = await self.runner.ask(modules.Modules.pinned(entry, rec), playtest_bots.act_body(body, game_key(pid, n, s), entry["think_ms"]), **again)
+        if s["state"] != "claimed":
+            return None, why or "no such game"      # it ended or was cancelled meanwhile: nothing here is the bot's doing
         s["calls"], s["heard"] = s.get("calls", 0) + 1, int(self.clock())
         if action is None:
             s["strikes"] = s.get("strikes", 0) + 1
@@ -2371,24 +2393,36 @@ class Playtests:
                 await loop.run_in_executor(None, self._save, rec)
         return True, None
 
-    async def cancel(self, pid):
-        """The operator stops a playtest: games not played are marked cancelled, and nothing more is
-        handed out or taken for it."""
+    async def cancel(self, pid, requester=False):
+        """A playtest is stopped, by the operator or its requester: finished games stay as they are, the others are marked
+        cancelled, and nothing more is handed out or taken for it. A game being played ends for its bots now if this relay
+        plays it; a worker plays on, and its result is refused. Credits come back for games not finished; for a requester,
+        not for one being played. False: nothing to stop."""
         async with self.lock:
             rec = self.recs.get(pid)
             if not rec or not self.opened.is_set():
                 return False
+            begun = sum(1 for s in rec["slots"] if s.get("begun") or s["state"] != "pending" or s.get("tries"))
+            used = sum(1 for s in rec["slots"] if s["state"] in ("done", "claimed"))
             for s in rec["slots"]:
                 if s["state"] in ("pending", "claimed"):
                     s.update(state="cancelled", by=None, at=None)
             rec.update(status="cancelled", finished=int(self.clock()))
-            self._refund(rec)
+            self._refund(rec, used if requester else None)
             if rec["feature"]["state"] in ("waiting", "live"):
                 rec["feature"]["state"] = "offline"
-            await asyncio.get_running_loop().run_in_executor(None, self._save, rec)
+            loop = asyncio.get_running_loop()
+            await loop.run_in_executor(None, self._save, rec)
             self.recs.pop(pid, None)
             self.done_cache[pid] = rec
-        self.log(f"playtest {pid}: cancelled")
+            if self._uncount(rec, begun):
+                try:
+                    await loop.run_in_executor(None, self.store.write, f"playtest/limits/{self.limits[0]}.json", json.dumps(self.limits[1]))
+                except Exception as e:      # it is cancelled all the same; the counts are written again with the next request
+                    self.log(f"playtest {pid}: day counts: {type(e).__name__}: {str(e)[:120]}")
+        if self.runner:
+            self.runner.cancelled(pid)
+        self.log(f"playtest {pid}: cancelled" + (" by its requester" if requester else ""))
         return True
 
     async def fail(self, pid, n, error):
@@ -2564,7 +2598,31 @@ def routes(app, pt, session, worker_token=None, signin_ready=lambda: False):
             asyncio.get_running_loop().run_in_executor(None, pt.restat, rec)
         await pt.old_cuts(rec)
         note = await asyncio.get_running_loop().run_in_executor(None, pt.rerun_note, rec)
-        return _json({**pt.public(rec), **({"rerun_map_changed": note} if note is not None else {})})
+        return _json({**pt.public(rec), **({"rerun_map_changed": note} if note is not None else {}),
+                      **({"can_cancel": True} if asked_by(rec, session(r)) and rec["status"] in ("queued", "running") else {})})
+
+    def asked_by(rec, user):
+        return bool(user) and not background(rec) and str(user["id"]) == str((rec.get("by") or {}).get("twitch_id"))
+
+    async def cancel_own(r):
+        op, u = worker_ok(r), session(r)
+        if not op and not twitch_session.from_own_page(r):
+            return _json({"error": "Use the playtest's page."}, 403)
+        if not op and not u:
+            return _json({"error": "Sign in with Twitch first."}, 401)
+        pid = r.match_info["pid"]
+        find = lambda: asyncio.get_running_loop().run_in_executor(None, pt.get, pid)   # noqa: E731
+        rec = await find() if ID.match(pid) else None
+        if not rec or not may_see(rec, u, op):
+            return _json({"error": "no such playtest"}, 404)
+        if not op and not asked_by(rec, u):
+            return _json({"error": "Only the person who asked for this playtest can cancel it."}, 403)
+        if await pt.cancel(pid, requester=not op):
+            return _json({"ok": True})
+        rec = await find()
+        if not rec or rec["status"] in ("queued", "running"):   # a handover began meanwhile
+            return _json({"error": "Battle Lab is restarting. Try again in a minute."}, 503)
+        return _json({"ok": True, "message": "This playtest was already canceled." if rec["status"] == "cancelled" else "This playtest has already finished."})
 
     async def game(r):
         pid, n = r.match_info["pid"], r.match_info["n"]
@@ -2575,6 +2633,8 @@ def routes(app, pt, session, worker_token=None, signin_ready=lambda: False):
             raise web.HTTPNotFound()
         private = visibility_of(rec) == "private"
         sl = rec["slots"][int(n)] if int(n) < len(rec.get("slots") or []) else None
+        if sl and sl.get("state") == "cancelled":
+            return _json({"error": "This game was canceled."}, 410)     # as far as it got when it was stopped
         live = not sl or sl.get("state") not in ("done", "fault")   # a game in progress (or cut short): never cached
         data = await asyncio.get_running_loop().run_in_executor(None, pt.store.read_bytes, f"playtest/g/{pid}-{int(n)}.json.gz")
         if not data:
@@ -2701,6 +2761,7 @@ def routes(app, pt, session, worker_token=None, signin_ready=lambda: False):
     app.router.add_get("/playtest/api/recent", recent)
     app.router.add_get("/playtest/api/p/{pid}.json", get_one)
     app.router.add_get("/playtest/api/p/{pid}/game/{n}.json", game)
+    app.router.add_post("/playtest/api/p/{pid}/cancel", when_open(cancel_own))
     app.router.add_post("/playtest/work/claim", when_open(claim))
     app.router.add_post("/playtest/work/result", result)
     app.router.add_post("/playtest/work/fail", when_open(fail))

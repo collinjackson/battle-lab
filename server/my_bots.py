@@ -9,10 +9,8 @@ their keys, without asking anyone. The records and every limit are in server/api
                                  {"do": "version", "name", "module"}; its "bots" entry has "module": {"playing", "last"}
                                  -> the same as GET, with "key" (add, rotate): this answer is the only place it is shown
 
-Who is asking is the session cookie's Twitch id, never something in the body. The cookie is host-only and
-SameSite=Lax, which leaves two ways for another page to send it with a change: a page on a subdomain (the same
-site), and a future change of the cookie. So a change must also carry this site's own Origin, which no other page can send,
-and a JSON body, which no plain form can.
+Who is asking is the session cookie's Twitch id, never something in the body, and a change is taken only from this site's own
+pages (twitch_session.from_own_page).
 """
 import json, time
 from collections import deque
@@ -29,7 +27,6 @@ PER_MINUTE = 30         # changes asked for, by one account; the daily limits co
 
 
 def routes(app, bots, api, session, modules=None, clock=time.monotonic):
-    origin = twitch_session.own_origin()
     asked = {}      # Twitch id -> when it asked
 
     def answer(doc, status=200):
@@ -63,7 +60,7 @@ def routes(app, bots, api, session, modules=None, clock=time.monotonic):
         return page(session(r))
 
     async def change(r):
-        if r.headers.get("Origin") != origin or r.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin" or r.content_type != "application/json":
+        if not twitch_session.from_own_page(r):
             return answer({"error": "Use the page at battlelab.tv/bots."}, 403)
         u = session(r)
         if not u:

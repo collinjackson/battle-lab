@@ -559,7 +559,7 @@ const oddsText = (o, names) => {
 };
 
 // ---------- the lists ----------
-const STATUS = { queued: 'Queued', running: 'Running', done: 'Finished', failed: 'Failed', cancelled: 'Cancelled' };
+const STATUS = { queued: 'Queued', running: 'Running', done: 'Finished', failed: 'Failed', cancelled: 'Canceled' };
 const visPill = (v) => el('span', { className: 'pill', textContent: (v || 'public')[0].toUpperCase() + (v || 'public').slice(1) });
 function listCard(id, title, rows, head) {
   if (!rows.length) return;
@@ -888,6 +888,36 @@ function playersHead(p) {
     : sameCo(p) ? [row(0)] : teamsOf(p).map((_, i) => row(i))));
 }
 
+// Cancel playtest, for the person who asked for it, while it's queued or being played (p.can_cancel): a button, then a
+// question in its place. One element, kept while the page is drawn again, so an open question stays open.
+const CANCEL = { box: el('div', { className: 'cancel' }), p: null, asking: false, busy: false, said: '' };
+let refresh = async () => {};   // set by playtestPage(): asks for the playtest again and draws it
+function cancelBox(p) {
+  const { box } = CANCEL, live = p.can_cancel;
+  CANCEL.p = p;
+  if (!live) CANCEL.asking = false;
+  const button = (text, onclick, go) => el('button', { type: 'button', className: `btn${go ? ' go' : ''}`, textContent: text, onclick, disabled: CANCEL.busy });
+  const ask = (on) => { CANCEL.asking = on; CANCEL.said = ''; cancelBox(CANCEL.p); box.querySelector('button')?.focus(); };
+  const playing = p.slots.filter((s) => s.state === 'claimed').length;
+  const kids = !live ? [] : !CANCEL.asking ? [button('Cancel playtest', () => ask(true))]
+    : [el('span', { textContent: `Cancel this playtest?${playing ? ` The ${playing === 1 ? 'game' : `${playing} games`} being played won’t count.` : ''}` }),
+      button('Keep it', () => ask(false)), button(CANCEL.busy ? 'Canceling…' : 'Yes, cancel it', stop, true)];
+  if (CANCEL.said) kids.push(el('span', { role: 'status', textContent: CANCEL.said }));
+  const had = [...box.querySelectorAll('button')].indexOf(document.activeElement);
+  box.replaceChildren(...kids);
+  if (had >= 0) box.querySelectorAll('button')[had]?.focus();
+  box.hidden = !kids.length;
+  return box;
+}
+async function stop() {
+  CANCEL.busy = true; cancelBox(CANCEL.p);
+  const { ok, d } = await getJSON(`${API}/p/${encodeURIComponent(CANCEL.p.id)}/cancel`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(() => ({ ok: false, d: {} }));
+  CANCEL.busy = false; CANCEL.asking = !ok;
+  CANCEL.said = ok ? d.message ?? '' : d.error || 'That didn’t work. Try again.';
+  cancelBox(CANCEL.p);
+  if (ok) await refresh().catch(() => {});
+}
+
 function render(p) {
   const out = $('result');
   out.hidden = false;
@@ -921,7 +951,7 @@ function render(p) {
     : p.status === 'queued' ? ['Queued', p.queue_place ? `number ${p.queue_place} in line` : '']
     : p.status === 'running' ? ['Playing', `${done} of ${p.games} games done`]
     : p.status === 'done' ? ['Finished', `${done} of ${p.games} games${p.finished ? ` · ${when(p.finished)}` : ''}`]
-    : p.status === 'cancelled' ? ['Cancelled', `${done} of ${p.games} games played`]
+    : p.status === 'cancelled' ? ['Canceled', `${done} of ${p.games} games played`]
     : ['Failed', p.error || 'The games couldn’t be played'];
   const statusStat = el('div', { className: `stat status-stat${p.status === 'running' ? ' running' : ''}` },
     el('div', { className: 'k', textContent: 'Status' }),
@@ -945,7 +975,7 @@ function render(p) {
         dr ? el('div', { className: 's', textContent: `${dr} drawn` }) : null),
       stat('Average ending day', String(r.avg_day), `days: ${r.days.join(', ')}`));
   }
-  parts.push(row, ...extra);
+  parts.push(row, ...extra, cancelBox(p));
   if (r?.bots) parts.push(botsCard(p, r, names, partial));
   if (r?.players) parts.push(playersCard(p, r, partial));
   if (r?.seats && !r.bots && (p.games > 8 || r.games > 8)) parts.push(seatsCard(r, names, partial));
@@ -970,7 +1000,7 @@ function render(p) {
     const tidy = (r) => r.replace(/^Day limit \((\d+)\):?\s*/i, (_, d) => `day ${d} limit, `).replace(/,?\s*(a )?draw$/i, '').replace(/,\s*$/, '');
     const why = s.reason && !/\bwins$|\([AB]\)|\bresigns?$/i.test(s.reason) ? ` · ${tidy(s.reason)}` : '';
     const res = s.state === 'done' ? (s.winner ? `${who[Number(s.winner) - 1]} wins${why}` : `Draw${why}`)
-      : s.state === 'claimed' ? (s.by === 'stream' ? 'Playing live in the Arena' : `Playing${oddsText(s.live_odds, who)}`) : s.state === 'fault' ? `${s.fault.text}: game stopped, not counted` : s.state === 'failed' ? 'Couldn’t be played' : s.state === 'cancelled' ? 'Cancelled' : 'Waiting';
+      : s.state === 'claimed' ? (s.by === 'stream' ? 'Playing live in the Arena' : `Playing${oddsText(s.live_odds, who)}`) : s.state === 'fault' ? `${s.fault.text}: game stopped, not counted` : s.state === 'failed' ? 'Couldn’t be played' : s.state === 'cancelled' ? 'Canceled' : 'Waiting';
     const replay = `/replay?game=${encodeURIComponent(`/playtest/api/p/${p.id}/game/${s.n}.json`)}&kind=arena`;
     const link = s.state === 'done' || (s.state === 'fault' && s.fault.day) ? el('a', { href: replay, textContent: 'Replay' })
       : s.state === 'claimed' && s.by === 'stream' ? el('a', { href: '/arena', textContent: 'Watch live' })
@@ -990,18 +1020,28 @@ function render(p) {
   }
   parts.splice(gamesAt, 0, el('div', { className: 'card', style: 'margin-top:12px' }, gamesHead, games, ...(cutLine ? [cutLine] : [])));
   parts.push(el('p', { className: 'muted pt-foot' }, el('a', { href: '/maps/playtest', textContent: 'Playtest another map' })));
+  const focused = CANCEL.box.contains(document.activeElement) ? document.activeElement : null;   // moving it loses that
   out.replaceChildren(...parts);
+  focused?.focus();
 }
 
 async function playtestPage(id) {
-  let last = '';
+  let last = '', over = false;
+  const ask = () => getJSON(`${API}/p/${encodeURIComponent(id)}.json`);
+  const ENDED = ['done', 'failed', 'cancelled'];
+  refresh = async () => {
+    const { ok, d } = await ask();
+    if (!ok) return;
+    over = ENDED.includes(d.status); last = JSON.stringify(d); render(d);
+  };
   for (;;) {
-    const { ok, status, d } = await getJSON(`${API}/p/${encodeURIComponent(id)}.json`);
+    const { ok, status, d } = await ask();
+    if (over) return;   // cancelled here while this was asked for
     if (!ok) { $('result').hidden = false; $('result').replaceChildren(el('h2', { textContent: status === 404 ? 'No such playtest' : 'Couldn’t load this playtest' }), status === 404 ? el('p', { className: 'muted', textContent: 'Private playtests open only for the account that requested them.' }) : '', el('p', {}, el('a', { href: '/maps/playtest', textContent: 'Playtest a map' }))); if (status === 404) return; }
     else {
       const key = JSON.stringify(d);
       if (key !== last) { last = key; render(d); }
-      if (d.status === 'done' || d.status === 'failed' || d.status === 'cancelled') return;
+      if (ENDED.includes(d.status)) return;
     }
     await new Promise((ok2) => setTimeout(ok2, d?.slots?.some((s) => s.state === 'claimed') ? 10000 : 15000));
   }
