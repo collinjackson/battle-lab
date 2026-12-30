@@ -17,7 +17,8 @@ Options: --relay URL (default https://battlelab.tv), --parallel N (requests hand
 """
 import argparse, json, os, secrets, shlex, subprocess, sys, threading, time, urllib.error, urllib.parse, urllib.request
 
-VERSION = "1"
+VERSION = "2"
+LATE_S = 5              # Battle Lab takes an answer a little after the deadline
 POLL_WAIT = 20          # seconds the relay holds a poll open when there's nothing to do
 MAX_LINE = 1 << 20      # the longest reply line read from the bot
 
@@ -61,7 +62,26 @@ class Relay:
         return self._post("poll", {}, POLL_WAIT + 15, wait=POLL_WAIT, **({"slot": slot} if slot else {}))
 
     def reply(self, rid, doc):
-        return self._post("reply", doc, 30, id=rid)
+        return self._post("reply", doc, 10, id=rid)
+
+    def answer(self, rid, doc, until, stop):
+        """Send an answer until Battle Lab says it has it (or no longer wants it), or `until` (time.monotonic()): one lost on
+        the way would cost your bot its turn. Sent twice, it counts once."""
+        pause = 0.5
+        while True:
+            try:
+                status, _ = self.reply(rid, doc)
+                if status < 500 and status != 429:
+                    return status == 200
+                why = f"Battle Lab answered {status}"
+            except (OSError, ValueError) as e:
+                why = type(e).__name__
+            if time.monotonic() + pause > until or stop.is_set():
+                log(f"couldn't send the answer ({why})")
+                return False
+            log(f"sending the answer again in {pause} s ({why})")
+            stop.wait(pause)
+            pause = min(pause * 2, 5)
 
 
 class CommandBot:
@@ -117,7 +137,7 @@ class UrlBot:
 
 def serve(relay, bot, stop, verbose=False, slot=None):
     """Poll, ask the bot, reply, until stop is set. 401 (wrong token or bot name) ends it."""
-    backoff = 1
+    backoff, last = 1, (None, None)     # last: the last request's id and your bot's answer
     while not stop.is_set():
         try:
             status, doc = relay.poll(slot)
@@ -140,16 +160,17 @@ def serve(relay, bot, stop, verbose=False, slot=None):
         if not req:
             continue
         rid = req.pop("id")
-        t0 = time.monotonic()
-        try:
-            action = bot.ask(req, req.get("deadline_ms", req.get("think_ms", 10000)) / 1000)
-            out = {"action": action}
-        except Exception as e:   # the bot's failure is a strike on the relay's side: say so, don't crash
-            out = {"error": f"{type(e).__name__}: {str(e)[:200]}"}
-        try:
-            relay.reply(rid, out)
-        except (OSError, ValueError) as e:
-            log(f"couldn't send the answer ({type(e).__name__})")
+        req.pop("again", None)
+        t0, limit = time.monotonic(), req.get("deadline_ms", req.get("think_ms", 10000)) / 1000
+        if rid == last[0]:      # the same request again: its answer was lost. Your bot isn't asked twice.
+            out = last[1]
+        else:
+            try:
+                out = {"action": bot.ask(req, limit)}
+            except Exception as e:   # the bot's failure is a strike on the relay's side: say so, don't crash
+                out = {"error": f"{type(e).__name__}: {str(e)[:200]}"}
+            last = (rid, out)
+        relay.answer(rid, out, max(t0 + limit, time.monotonic()) + LATE_S, stop)
         if verbose:
             log(f"{req.get('game')}: {out.get('action', out.get('error'))} in {int((time.monotonic() - t0) * 1000)} ms")
     return True

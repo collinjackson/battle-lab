@@ -634,6 +634,7 @@ class Connected:
         self.waiting = {}      # request id -> future (the act() call waiting on it)
         self.polled = 0.0      # when the worker last asked for work (time.time())
         self.taken = set()     # request ids a worker was handed
+        self.answered = []     # the last request ids answered: the same answer sent again is no error
         # A worker's poll may name its slot (?slot=: one of its threads, unique to the process). A
         # request handed to a slot stays its own until answered: if that slot polls again first, the
         # hand-over never reached it (a proxy in front of the relay retried the poll, or the answer
@@ -763,13 +764,18 @@ class HostedRunner:
             return web.json_response({"error": "bad request"}, status=400)
         e = g.entry
         t0 = time.monotonic()
-        if e.get("mode") == "session":
-            action, why = await self.api.ask(e, g.session, body)
-        elif e.get("mode") == "module":
-            action, why = await self.modules.ask(e, act_body(body, g.game, e["think_ms"]))
-        else:
-            ask = self._ask_worker if e.get("mode") == "connect" else self._ask_http
-            action, why = await ask(e, g, act_body(body, g.game, e["think_ms"]))
+        try:
+            if e.get("mode") == "session":
+                action, why = await self.api.ask(e, g.session, body)
+            elif e.get("mode") == "module":
+                action, why = await self.modules.ask(e, act_body(body, g.game, e["think_ms"]))
+            else:
+                ask = self._ask_worker if e.get("mode") == "connect" else self._ask_http
+                action, why = await ask(e, g, act_body(body, g.game, e["think_ms"]))
+        except Exception as x:      # this relay's error, not the bot's: no strike, and the game is played again
+            self.log(f"playtest {g.job['id']}: game {g.job['n']}: {type(x).__name__}: {str(x)[:200]}")
+            g.abort = g.abort or f"the relay failed ({type(x).__name__})"
+            return web.json_response({"error": "the relay failed"}, status=503)
         g.calls += 1
         g.ms += int((time.monotonic() - t0) * 1000)
         if action is None:
@@ -855,7 +861,8 @@ class HostedRunner:
                 if rid in c.waiting and not c.waiting[rid].done() and deadline > time.monotonic():
                     self.log(f"playtest bots: {entry['name']}: request {rid} handed to slot again (its poll never got it)")
                     c.slots[slot] = held
-                    return {"id": rid, **body, "deadline_ms": int((deadline - time.monotonic() - GRACE_S) * 1000)}
+                    # "again": not a new decision, nor a refusal of its answer, which never got here (a proxy on the way failed).
+                    return {"id": rid, **body, "again": True, "deadline_ms": int((deadline - time.monotonic() - GRACE_S) * 1000)}
             if len(c.slots) > 64:   # slots of workers long gone
                 for k in [k for k, (r, _, _) in c.slots.items() if r not in c.waiting]:
                     c.slots.pop(k, None)
@@ -881,9 +888,12 @@ class HostedRunner:
         for k in [k for k, (r, _, _) in c.slots.items() if r == rid]:
             c.slots.pop(k, None)
         fut = c.waiting.get(rid)
+        if rid in c.answered:
+            return True
         if not fut or fut.done():
             return False
         fut.set_result(doc)
+        c.answered = [*c.answered[-63:], rid]
         return True
 
     # one game -------------------------------------------------------------
@@ -1092,11 +1102,14 @@ def routes(app, registry, credits, worker_token=None, runner=None, session=lambd
         return _json({"ok": True, "login": login, "balance": bal, **({"monthly": mo_now} if mo_now else {})})
 
     async def worker_auth(r):
-        """The connect-mode bot named by ?bot=, if the bearer is its token."""
+        """The connect-mode bot named by ?bot=, if the bearer is its token. 503 when the token can't be read just now: a
+        401 stops the bot's worker."""
         entry = registry.get(r.query.get("bot", ""))
         if not entry or entry.get("mode") != "connect" or runner is None:
             return None
         tok = await runner.tokens.get(entry)
+        if not tok:
+            raise web.HTTPServiceUnavailable(text=json.dumps({"error": "try again"}), content_type="application/json", headers={"Retry-After": "5"})
         got = r.headers.get("Authorization", "")
         return entry if tok and hmac.compare_digest(got.encode(), f"Bearer {tok}".encode()) else None
 
