@@ -130,3 +130,115 @@ def test_the_relays_own_error_is_no_strike(tmp_path):
             assert (await c.post("/playtest/hosted/k/act", json={"state": {}})).status == 503
         assert g.failed == 0 and not g.fails and "the relay failed" in g.abort      # play() stops the game: it goes back in the queue
     run(go())
+
+
+# ---------- a decision in a game a worker plays, over a handover ----------
+
+from test_handover import relay as next_relay  # noqa: E402
+import playtest as pt  # noqa: E402
+
+ASK = "0123456789abcdef"
+
+
+async def worker_game(tmp_path, monkeypatch, mode="connect"):
+    monkeypatch.setenv("PLAYTEST_BOT_TOKEN_STUB", TOKEN)
+    p, t, reg = setup(tmp_path)
+    reg.upsert({**ENTRY, "mode": mode, "think_ms": 5000})
+    rec, err = await p.create({"id": "operator", "login": "op"}, "1.1.1.1", {"map": "7", "games": 2, "bots": ["stub", "flakbot"], "cos": ["Andy", "Sami"]})
+    assert err is None, err
+    p.runner = pb.HostedRunner(p, reg, "", 0, None, pb.Tokens(), {}, {}, {}, log=lambda *a: None)
+    j = await p.claim("offline", rules=pt.ALL_RULES, bots=["search", "outside"])
+    return p, t, j["id"], j["n"]
+
+
+def app_of(p):
+    a = web.Application(client_max_size=8 << 20)
+    pt.routes(a, p, lambda r: None, worker_token="op")
+    return a
+
+
+async def replaced(p, t):
+    q = next_relay(p.store, p, t)
+    q.runner = pb.HostedRunner(q, q.bots, "", 0, None, pb.Tokens(), {}, {}, {}, log=lambda *a: None)
+    return q
+
+
+@pytest.mark.parametrize("when", ["thinking", "answered early", "not handed out"])
+def test_a_decision_over_a_handover_is_asked_once(tmp_path, monkeypatch, when):
+    async def go():
+        p, t, pid, n = await worker_game(tmp_path, monkeypatch)
+        url, op = f"/playtest/work/act?id={pid}&n={n}&ask={ASK}", {"Authorization": "Bearer op"}
+        entry = p.bots.get("stub")
+        async with TestClient(TestServer(app_of(p))) as c1:
+            r = asyncio.ensure_future(c1.post(url, json={"state": {"d": 1}}, headers=op))
+            await asyncio.sleep(0.05)
+            if when != "not handed out":
+                assert (await p.runner.poll(entry, 1, "a"))["id"] == ASK
+            q = await replaced(p, t)
+            await p.close()
+            r = await r
+            assert r.status == 503 and (await r.json())["handed"] is (when != "not handed out")
+            assert not p.get(pid)["slots"][n].get("strikes")
+        await q.reopen()
+        async with TestClient(TestServer(app_of(q))) as c2:
+            if when == "answered early":        # before the worker has asked the new relay
+                assert q.runner.answer(entry, ASK, {"action": MOVE}) is False
+            r = asyncio.ensure_future(c2.post(url + f"&handed={0 if when == 'not handed out' else 1}", json={"state": {"d": 1}}, headers=op))
+            got = await q.runner.poll(entry, 0.3, "b")      # another of the bot's threads
+            if when == "not handed out":
+                assert got["id"] == ASK and "again" not in got
+            else:
+                assert got is None                          # it isn't asked anew
+            if when != "answered early":
+                assert q.runner.answer(entry, ASK, {"action": MOVE})
+            r = await r
+            assert r.status == 200 and await r.json() == MOVE
+            assert not q.get(pid)["slots"][n].get("strikes")
+    run(go())
+
+
+def test_a_relay_that_died_unheard_has_the_question_marked(tmp_path, monkeypatch):
+    monkeypatch.setattr(pb, "HANDED_S", 0.2)
+
+    async def go():
+        p, t, pid, n = await worker_game(tmp_path, monkeypatch)
+        entry = p.bots.get("stub")
+        r = asyncio.ensure_future(p.outside_ask(pid, n, {"state": {"d": 1}}, None, ASK, "?"))
+        assert await p.runner.poll(entry, 0.1, "a") is None     # first a while for an answer already on its way
+        got = await p.runner.poll(entry, 1, "a")
+        assert got["id"] == ASK and got["again"] is True
+        p.runner.answer(entry, ASK, {"action": MOVE})
+        assert await r == (MOVE, None, None)
+    run(go())
+
+
+def test_the_same_decision_asked_twice_of_one_relay(tmp_path, monkeypatch):
+    """The worker's connection broke: the first question still waits for the bot, or has its answer."""
+    async def go():
+        p, t, pid, n = await worker_game(tmp_path, monkeypatch)
+        entry = p.bots.get("stub")
+        ask = lambda k=ASK, h=None: asyncio.ensure_future(p.outside_ask(pid, n, {"state": {"d": 1}}, None, k, h))     # noqa: E731
+        a, b = ask(), ask(h="?")
+        got = await p.runner.poll(entry, 1, "a")
+        assert await p.runner.poll(entry, 0.1, "b") is None
+        p.runner.answer(entry, got["id"], {"action": MOVE})
+        assert await a == await b == await ask(h="?") == (MOVE, None, None)
+        assert p.get(pid)["slots"][n]["calls"] == 1
+        c = ask("f" * 16)       # the next decision, on the same board: a refused action asked anew
+        assert (await p.runner.poll(entry, 1, "a"))["id"] == "f" * 16
+        c.cancel()
+    run(go())
+
+
+def test_the_bots_worker_answers_once_for_all_its_threads():
+    import time
+    d, asked, got = bw.Decisions(), [], []
+
+    def ask():
+        asked.append(1)
+        time.sleep(0.2)
+        return {"action": MOVE}
+    ts = [threading.Thread(target=lambda: got.append(d.answer("x", ask))) for _ in range(4)]
+    [x.start() for x in ts], [x.join() for x in ts]
+    assert len(asked) == 1 and got == [{"action": MOVE}] * 4
+    assert d.answer("y", lambda: 2) == 2

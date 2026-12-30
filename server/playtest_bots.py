@@ -622,6 +622,7 @@ def act_body(referee_body, game, think_ms):
             "banned": [str(x) for x in b.get("banned") or []], "think_ms": think_ms}
 
 
+HANDED_S, EARLY_S = 20, 120   # _ask_worker, answer: a decision asked for across two relays
 REPLACED = "the relay was replaced"   # Game.abort, from HostedRunner.stop
 
 
@@ -634,6 +635,7 @@ class Connected:
         self.waiting = {}      # request id -> future (the act() call waiting on it)
         self.polled = 0.0      # when the worker last asked for work (time.time())
         self.taken = set()     # request ids a worker was handed
+        self.early = {}        # request id -> its answer, for a decision this relay hasn't been asked yet (asked by the one before it)
         self.answered = []     # the last request ids answered: the same answer sent again is no error
         # A worker's poll may name its slot (?slot=: one of its threads, unique to the process). A
         # request handed to a slot stays its own until answered: if that slot polls again first, the
@@ -792,11 +794,14 @@ class HostedRunner:
         g.in_a_row = 0
         return web.json_response(action)
 
-    async def ask(self, entry, body):
+    async def ask(self, entry, body, ask=None, handed=None):
         """One act v1 request to an outside bot for a game a worker plays (playtest.Playtests.outside_act:
-        an in-house bot against it), by the same hosted/connect path as this runner's own games."""
+        an in-house bot against it), by the same hosted/connect path as this runner's own games.
+        ask: the decision's own id; handed: _ask_worker."""
         if entry.get("mode") == "connect":
-            return await self._ask_worker(entry, None, body)
+            return await self._ask_worker(entry, None, body, ask, handed)
+        if handed is not None:
+            body = {**body, "again": True}
         if entry.get("mode") == "module":
             return await self.modules.ask(entry, body)
         if self.http is None:   # not the lease holder's runner loop: a session of its own
@@ -829,18 +834,29 @@ class HostedRunner:
         except Exception:   # unreachable: never the exception text (it may hold the URL)
             return None, "unreachable"
 
-    async def _ask_worker(self, e, g, body):
-        """A connect-mode request: queued for the bot's worker, answered within think_ms + GRACE_S."""
+    async def _ask_worker(self, e, g, body, ask=None, handed=None):
+        """A connect-mode request: queued for the bot's worker, answered within think_ms + GRACE_S.
+        ask: the decision's id, the same however often it is asked for. handed: None the first time; on another try, whether
+        the bot's worker got it from the relay before this one: "1" (its answer comes here: wait for it), "0" (it didn't),
+        "?" (not known: wait HANDED_S for it, then hand it out marked "again")."""
         c = self.conn(e["name"])
-        rid = secrets.token_hex(8)
+        rid = ask or secrets.token_hex(8)
         fut = asyncio.get_running_loop().create_future()
         c.waiting[rid] = fut
-        await c.queue.put((rid, body, time.monotonic() + e["think_ms"] / 1000 + GRACE_S))
+        until, late = time.monotonic() + e["think_ms"] / 1000 + GRACE_S, None
+        if rid in c.early:
+            fut.set_result(c.early.pop(rid)[1])
+        elif handed == "?":
+            late = asyncio.get_running_loop().call_later(HANDED_S, c.queue.put_nowait, (rid, {**body, "again": True}, until))
+        elif handed != "1":
+            await c.queue.put((rid, body, until))
         try:
             reply = await asyncio.wait_for(fut, e["think_ms"] / 1000 + GRACE_S)
         except asyncio.TimeoutError:   # late if its worker took the request or was just here (polled is time.time())
             return None, ("no answer in time" if rid in c.taken or time.time() - c.polled < HEALTH_TTL else "unreachable")
         finally:
+            if late:
+                late.cancel()
             c.waiting.pop(rid, None)
             c.taken.discard(rid)
         if not isinstance(reply, dict) or "action" not in reply:
@@ -888,9 +904,13 @@ class HostedRunner:
         for k in [k for k, (r, _, _) in c.slots.items() if r == rid]:
             c.slots.pop(k, None)
         fut = c.waiting.get(rid)
-        if rid in c.answered:
+        if rid in c.answered and (not fut or fut.done()):
             return True
-        if not fut or fut.done():
+        if not fut:     # kept a while: the relay before this one may have asked, and the game's worker is about to ask here
+            now = time.monotonic()
+            c.early = {k: v for k, v in [*c.early.items(), (rid, (now, doc))][-32:] if now - v[0] < EARLY_S}
+            return False
+        if fut.done():
             return False
         fut.set_result(doc)
         c.answered = [*c.answered[-63:], rid]

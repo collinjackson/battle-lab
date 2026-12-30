@@ -15,9 +15,9 @@ action as the reply body):
 Options: --relay URL (default https://battlelab.tv), --parallel N (requests handled at once, default
 1; each has its own copy of --cmd), --verbose.
 """
-import argparse, json, os, secrets, shlex, subprocess, sys, threading, time, urllib.error, urllib.parse, urllib.request
+import argparse, concurrent.futures, json, os, secrets, shlex, subprocess, sys, threading, time, urllib.error, urllib.parse, urllib.request
 
-VERSION = "2"
+VERSION = "3"
 LATE_S = 5              # Battle Lab takes an answer a little after the deadline
 POLL_WAIT = 20          # seconds the relay holds a poll open when there's nothing to do
 MAX_LINE = 1 << 20      # the longest reply line read from the bot
@@ -135,9 +135,29 @@ class UrlBot:
             return json.loads(r.read(MAX_LINE + 1))
 
 
-def serve(relay, bot, stop, verbose=False, slot=None):
+class Decisions:
+    """The answers of the last questions, shared by the worker's threads: a question that comes again, even to another
+    thread, while your bot still thinks or after its answer was lost, gets the same answer. Your bot isn't asked twice."""
+
+    def __init__(self, keep=64):
+        self.keep, self.lock, self.d = keep, threading.Lock(), {}
+
+    def answer(self, rid, ask):
+        with self.lock:
+            f = self.d.get(rid)
+            mine = f is None
+            if mine:
+                f = self.d[rid] = concurrent.futures.Future()
+                while len(self.d) > self.keep:
+                    self.d.pop(next(iter(self.d)))
+        if mine:
+            f.set_result(ask())
+        return f.result()
+
+
+def serve(relay, bot, stop, verbose=False, slot=None, decisions=None):
     """Poll, ask the bot, reply, until stop is set. 401 (wrong token or bot name) ends it."""
-    backoff, last = 1, (None, None)     # last: the last request's id and your bot's answer
+    backoff, decisions = 1, decisions or Decisions()
     while not stop.is_set():
         try:
             status, doc = relay.poll(slot)
@@ -162,14 +182,13 @@ def serve(relay, bot, stop, verbose=False, slot=None):
         rid = req.pop("id")
         req.pop("again", None)
         t0, limit = time.monotonic(), req.get("deadline_ms", req.get("think_ms", 10000)) / 1000
-        if rid == last[0]:      # the same request again: its answer was lost. Your bot isn't asked twice.
-            out = last[1]
-        else:
+
+        def ask():
             try:
-                out = {"action": bot.ask(req, limit)}
+                return {"action": bot.ask(req, limit)}
             except Exception as e:   # the bot's failure is a strike on the relay's side: say so, don't crash
-                out = {"error": f"{type(e).__name__}: {str(e)[:200]}"}
-            last = (rid, out)
+                return {"error": f"{type(e).__name__}: {str(e)[:200]}"}
+        out = decisions.answer(rid, ask)
         relay.answer(rid, out, max(t0 + limit, time.monotonic()) + LATE_S, stop)
         if verbose:
             log(f"{req.get('game')}: {out.get('action', out.get('error'))} in {int((time.monotonic() - t0) * 1000)} ms")
@@ -190,7 +209,8 @@ def main(argv=None):
     relay = Relay(a.relay, a.bot, read_token(a.token_file))
     stop = threading.Event()
     run = secrets.token_hex(4)   # this process's slots: unique, so two machines never share one
-    threads = [threading.Thread(target=serve, args=(relay, CommandBot(a.cmd) if a.cmd else UrlBot(a.url), stop, a.verbose, f"{run}-{i}"), daemon=True)
+    decisions = Decisions()
+    threads = [threading.Thread(target=serve, args=(relay, CommandBot(a.cmd) if a.cmd else UrlBot(a.url), stop, a.verbose, f"{run}-{i}", decisions), daemon=True)
                for i in range(max(1, a.parallel))]
     for t in threads:
         t.start()

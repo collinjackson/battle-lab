@@ -168,6 +168,7 @@ OUTSIDE_SLOW_TTL = 60 * 60
 # it is kept in INBOX first, and taken in by whichever relay leads.
 HOLD_S = 45
 INBOX = "playtest/inbox/"
+HANDOVER = "the relay is being replaced: ask again"
 SHUT = "this relay has been replaced"
 # Oldest set first, whoever plays it: a free place of an outside bot is kept for the oldest set waiting for it while that
 # set's own player is there, but at most this long at a time (its player may be busy with a long game).
@@ -1015,6 +1016,8 @@ class Playtests:
         self.opened = asyncio.Event()
         self.opened.set()
         self._reopening = False
+        self.closing = asyncio.Event()  # set with closed: what waits for a bot that now talks to the next relay lets go
+        self.asks = {}          # (playtest, game, seat) -> (the id of its last decision, the task asking for it): outside_ask
         self.closed = False     # for good: this relay was deposed
         self.refresh = []       # what else to read again on reopen (the registry, the schedulers)
         self._kept = {}         # outside bot -> (the older set its free place is kept for, since when)
@@ -1047,6 +1050,7 @@ class Playtests:
     async def close(self):
         """This relay is being replaced: changes under way are saved, and none starts after them."""
         self.closed = True
+        self.closing.set()
         self.opened.clear()
         async with self.lock, self.strike_lock:
             pass
@@ -2064,7 +2068,39 @@ class Playtests:
         h = self.bots.health.get(name)
         return not (h and not h[1] and self.clock() - h[0] < 120)
 
-    async def outside_act(self, pid, n, body, seat=None):
+    async def outside_ask(self, pid, n, body, seat=None, ask=None, handed=None):
+        """outside_act for a worker that names its decisions (ask, an id): asked for again, after an answer or a connection was
+        lost, one gets the same answer and the bot isn't asked twice. handed: on another try, what the worker knows of the
+        first (playtest_bots._ask_worker). None when this relay is being replaced and the bot already talks to the
+        next one, with whether the bot has the question: (None, HANDOVER, True or False)."""
+        key, old = (pid, n, seat), None
+        if ask:
+            old = self.asks.get(key)
+            if old and old[0] != ask:
+                old = None
+        task = old[1] if old else asyncio.ensure_future(self.outside_act(pid, n, body, seat, ask, handed))
+        if ask:
+            if len(self.asks) > 200:
+                self.asks = {k: v for k, v in self.asks.items() if not v[1].done()}
+            self.asks[key] = (ask, task)
+        gone = asyncio.ensure_future(self.closing.wait())
+        await asyncio.wait({task, gone}, return_when=asyncio.FIRST_COMPLETED)
+        gone.cancel()
+        if not task.done():
+            rec = self.recs.get(pid)
+            names = outside_of(rec) if rec else set()
+            name = next(iter(names), None) if len(names) < 2 or not self._seat_ok(rec, seat) else seat_spec(rec, n, seat).get("outside")
+            if ((self.bots.get(name) if self.bots else None) or {}).get("mode") in ("connect", "session"):
+                had = bool(ask and ask in self.runner.conn(name).taken)
+                task.cancel()
+                return None, HANDOVER, had
+        try:
+            return (*await asyncio.shield(task), None)
+        except Exception:
+            self.asks.pop(key, None)    # this relay's error: asked for again, it is asked again
+            raise
+
+    async def outside_act(self, pid, n, body, seat=None, ask=None, handed=None):
         """One decision of an outside seat (seat: the player, 1 or 2; needed only when both players are
         outside bots) in a game a worker plays (POST /playtest/work/act): the
         request goes to the bot as act v1, through the relay's hosted/connect path (self.runner,
@@ -2096,7 +2132,8 @@ class Playtests:
             elif action is None and (why == "asked again" or s["state"] != "claimed"):
                 return None, why    # the game ended or its worker asked anew meanwhile: not the bot's doing
         else:
-            action, why = await self.runner.ask(modules.Modules.pinned(entry, rec), playtest_bots.act_body(body, game_key(pid, n, s), entry["think_ms"]))
+            again = {"ask": ask, "handed": handed} if ask else {}
+            action, why = await self.runner.ask(modules.Modules.pinned(entry, rec), playtest_bots.act_body(body, game_key(pid, n, s), entry["think_ms"]), **again)
         s["calls"], s["heard"] = s.get("calls", 0) + 1, int(self.clock())
         if action is None:
             s["strikes"] = s.get("strikes", 0) + 1
@@ -2443,7 +2480,7 @@ def routes(app, pt, session, worker_token=None, signin_ready=lambda: False):
         """A route that changes the records: it waits out a handover between two relays, else 503 (ask again)."""
         async def held(r):
             if not await pt.wait_open():
-                return _json({"error": "Battle Lab is restarting. Try again in a minute."}, 503)
+                return _json({"error": "Battle Lab is restarting. Try again in a minute.", "asked": False}, 503)
             return await handler(r)
         return held
 
@@ -2601,7 +2638,11 @@ def routes(app, pt, session, worker_token=None, signin_ready=lambda: False):
             body = None
         if pid is None or not isinstance(body, dict):
             return _json({"error": "id, n and a JSON body"}, 400)
-        action, why = await pt.outside_act(pid, n, body, r.query.get("seat"))
+        ask, handed = r.query.get("ask", ""), r.query.get("handed")
+        action, why, had = await pt.outside_ask(pid, n, body, r.query.get("seat"), ask if re.fullmatch(r"[0-9a-f]{16,40}", ask) else None,
+                                                handed if handed in ("0", "1", "?") else None)
+        if why is HANDOVER:
+            return _json({"error": why, "handed": had}, 503)
         return _json(action) if action else _json({"error": why or "no action"}, 502)
 
     async def strikes_admin(r):

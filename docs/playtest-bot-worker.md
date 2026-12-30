@@ -73,7 +73,7 @@ Battle Lab plays the action and asks again until your bot ends its turn.
 Ignore keys you don't know: later versions may add some.
 
 **A lost answer isn't a refusal.** The worker sends an answer again until Battle Lab has it, and never asks your bot twice
-for one decision (version 2, December 30, 2026; take the new file if yours says `VERSION = "1"`). So two requests with the
+for one decision (version 3, December 30, 2026; take the new file if yours is older). So two requests with the
 same `state` mean that your last action was refused. If you poll with a program of your own: any 5xx, or no answer, means
 send the same reply again (it counts once), and a request you were already handed comes back with the same `id` and
 `"again": true`. Only a new `id` is a new question.

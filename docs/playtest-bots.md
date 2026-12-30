@@ -95,7 +95,10 @@ worker sends each of that seat's decisions to `POST /playtest/work/act?id=ID&n=N
 body as an HTTP seat's request: `state`, `powers`, `dives`, `banned`), and the relay asks the bot
 through the same hosted or connect path as its own games (`HostedRunner.ask`, act v1, the bot's
 token). It answers with the action, or 502 `{"error"}`, which the worker's referee counts as a
-strike. The relay logs each such failure (Strikes, below). An illegal action is judged by the worker's
+strike. The relay logs each such failure (Strikes, below). With `&ask=` (the decision's own id, 16 to 40
+hex digits) a request sent again after a 5xx or a lost connection gets the same answer, and the bot isn't asked twice. A
+relay that is replaced while the bot thinks answers 503 `{"handed": true|false}`, whether the bot has the question. The
+worker sends that on as `&handed=1` or `0` (`?` when it doesn't know), and the next relay waits for the bot's answer. An illegal action is judged by the worker's
 own referee, so the worker reports those to `POST /playtest/admin/strikes?id=ID&n=N`.
 
 **A bot that fails.** An open bot that makes an illegal move, runs out of its compute allowance or crashes

@@ -7,7 +7,9 @@
 #   deploy/relay.sh          (BUILD_ONLY=1: build the image locally and stop)
 # It refuses while a playtest somebody asked for is playing or waiting, or when it can't tell (tools/playtests_running.py):
 # the games the relay plays itself would start again from day 1. INTERRUPT_PLAYTESTS=1 deploys all the same, for an urgent
-# fix or rollback. (IMAGE=... deploys an image that is already built, e.g. the last good one, and builds nothing.)
+# fix or rollback. It also refuses when a setting would go missing: deploy/hosted-bots.env (not committed: copy it from the
+# checkout that deployed last) or anything the live relay has and this deploy wouldn't set. DROP_SETTINGS=1 deploys without.
+# (IMAGE=... deploys an image that is already built, e.g. the last good one, and builds nothing.)
 # awbw-replay (Rust) is built only when the libaw files it's made from change: its image is tagged
 # battle-lab-replay:<hash of them>, and a deploy whose hash is already built only builds the Python
 # image, on Cloud Build's default machine (no wait for a bigger one). The gcloud lookups and IAM
@@ -25,6 +27,11 @@ quiet_or_exit() {   # before anything is built, and again just before the new re
   local said; said=$(python3 -I $HERE/tools/playtests_running.py gs://$BUCKET/battle-lab) && { echo "relay.sh: $said" >&2; return }
   if [[ ${INTERRUPT_PLAYTESTS:-} == 1 ]]; then echo "relay.sh: $said. Deploying all the same (INTERRUPT_PLAYTESTS=1)" >&2; return; fi
   echo "relay.sh: not deployed: ${said:-the check for running playtests failed}" >&2; rm -rf $CTX; exit 3
+}
+settings_or_exit() {   # $@: what is missing, by name only: an address or a token is never printed
+  (( $# )) || return 0
+  if [[ ${DROP_SETTINGS:-} == 1 ]]; then echo "relay.sh: deploying without: $* (DROP_SETTINGS=1)" >&2; return; fi
+  echo "relay.sh: not deployed: missing: $*. DROP_SETTINGS=1 deploys without" >&2; rm -rf $CTX; exit 4
 }
 waitall() { local p; for p in $JOBS; do wait $p; done; JOBS=() }
 
@@ -55,6 +62,7 @@ if [[ -z ${BUILD_ONLY:-} ]]; then
   { gcloud run services list --project $P --region $R --format 'value(metadata.name,status.url)' > $CTX/services.txt 2>/dev/null || : } &
   SAI_P=${SEARCH_AI_PROJECT:-awbw-eval-1162} SAI_SECRET=search-ai-act-token
   { gcloud secrets describe $SAI_SECRET --project $SAI_P --format 'value(name)' > $CTX/sai.txt 2>/dev/null || : } &
+  { gcloud run services describe $SVC --project $P --region $R --format json > $CTX/live.json 2>/dev/null || : } &
   { gcloud artifacts docker images describe $REPLAY --project $P >/dev/null 2>&1 && touch $CTX/have-replay || : } &
 fi
 
@@ -128,7 +136,7 @@ if [[ $SAI_URL == https://* && -n $SAI_REF ]]; then
   SECRETS+=("SEARCH_AI_TOKEN=${SAI_REF}:latest")
   ENVS+=("SEARCH_AI_URL=$SAI_URL")
 else
-  echo "relay.sh: no Search AI (endpoint or secret missing): practice plays the greedy bot" >&2
+  settings_or_exit "Search AI ($([[ -n $SAI_URL ]] && echo its token || echo its address: deploy/hosted-bots.env))"
 fi
 # The Arena Market (server/market.py, docs/market.md): the Twitch app for sign-in (client id and
 # secret) and the key that signs the sign-in's state, each from Secret Manager when it exists.
@@ -156,6 +164,17 @@ RUNNER_URL=$(service_url bot-runner)
 # in this project (playtest-bot-NAME, docs/playtest-bots.md); PLAYTEST_MONTHLY_USD caps big runs' compute.
 ENVS+=("PLAYTEST_BOT_SECRET_PROJECT=$P" "PLAYTEST_MONTHLY_USD=${PLAYTEST_MONTHLY_USD:-30}")
 ENVS+=("PLAYTEST_BACKEND=${PLAYTEST_BACKEND:-cloudrun}" "PLAYTEST_LANES=${PLAYTEST_LANES:-8}" "PLAYTEST_GAME_MINUTES=${PLAYTEST_GAME_MINUTES:-20}")
+# Every setting the live relay has must be set again. No answer about the live relay is a refusal too, unless there is none yet.
+GONE=($(python3 -I - $CTX/live.json "${(@)ENVS%%=*}" "${(@)SECRETS%%=*}" <<'PY'
+import json, sys
+try:
+    env = json.load(open(sys.argv[1]))["spec"]["template"]["spec"]["containers"][0].get("env") or []
+    print(*sorted({e["name"] for e in env} - set(sys.argv[2:])))
+except (OSError, ValueError, KeyError, IndexError):
+    print("(the live relay's settings couldn't be read)")
+PY
+))
+[[ -s $CTX/services.txt && -z $(service_url $SVC) ]] || settings_or_exit $GONE
 if (( ${#SECRETS[@]} )); then SECRETS=(--set-secrets "${(j:,:)SECRETS}"); fi
 # Build with BuildKit + registry layer caches (cloudbuild.yaml), then deploy the image. awbw-replay
 # only when its image isn't there yet, on an 8-CPU machine (Rust); otherwise the default machine,

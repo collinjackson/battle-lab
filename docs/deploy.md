@@ -17,6 +17,9 @@ connected.
   `BUILD_ONLY=1` builds the image locally and stops.
   It refuses while a playtest somebody asked for is playing or waiting, or when it can't read every record
   (`tools/playtests_running.py`), before the build and again before the new relay starts.
+- It also refuses when a setting would go missing: `deploy/hosted-bots.env` (not committed; copy it from the checkout that
+  deployed last), a secret, or anything else the live relay has. It names the setting, never its value.
+  `DROP_SETTINGS=1` deploys without it.
 - To roll back: `IMAGE=<the last good image> deploy/relay.sh` starts that image and builds nothing. It asks the same
   question first; `INTERRUPT_PLAYTESTS=1` goes ahead whatever the answer, for when it can't wait.
 - A deleted revision's instance can linger while a WebSocket is open (up to the 3600 s request
