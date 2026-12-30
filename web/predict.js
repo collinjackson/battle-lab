@@ -14,9 +14,9 @@ const OURS = {
   'asset-share': ['Army formula', "Each side's share of army value plus funds"],
   house: ['Arena market maker', 'The formula that sets the Arena market\u2019s prices, from army, funds, properties, units and the day'],
   uniform: ['Coin flip', 'Even odds every turn'],
-  'desk: claude': ['Claude', 'A rough guess at what it thinks, from the side it bet on and how much. One bet per Arena game'],
-  'desk: gpt': ['GPT', 'A rough guess at what it thinks, from the side it bet on and how much. One bet per Arena game'],
-  'desk: gemini': ['Gemini', 'A rough guess at what it thinks, from the side it bet on and how much. One bet per Arena game'],
+  'desk: claude': ['Claude', 'Its own odds, given once at the start of each Arena game, before it sees the market\u2019s price'],
+  'desk: gpt': ['GPT', 'Its own odds, given once at the start of each Arena game, before it sees the market\u2019s price'],
+  'desk: gemini': ['Gemini', 'Its own odds, given once at the start of each Arena game, before it sees the market\u2019s price'],
 };
 const ours = (e) => (e.kind === 'entry' ? null : OURS[e.name]);
 const title = (e) => ours(e)?.[0] ?? e.name;

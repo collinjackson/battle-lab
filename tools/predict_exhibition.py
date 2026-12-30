@@ -4,12 +4,9 @@ beside the sandboxed ones but never ranked (libaw-arena's `arena predict score -
 
   house         The Arena Market's market maker (server/house.py) on every turn. It was fit on Arena
                 games up to its fit date, so it counts only for games after that (HOUSE_SUBMITTED).
-  desk: SEAT    The model desk's picks (desk/model_desk.py's log, var/desk.jsonl): one pick a game,
-                made live before the result. A pick of side S at price p staking g gold (at most
-                200) is read as P(S) = p + (1 - p) x g / 400: the price it paid, moved toward
-                certain by how much it staked, at most halfway. A rough reading of a bet as a
-                probability, which is why it's an exhibition. A pick with the seat's own estimate
-                (stated before the median open, model_desk.py) is read as that estimate.
+  desk: SEAT    The model desk's own odds (desk/model_desk.py's log): one answer a game, given before
+                the seat has seen a price and before the result. A bet without them isn't counted:
+                the desk bets on whatever looks underpriced, so its bets don't say who it thinks wins.
 
     python3 tools/predict_exhibition.py --boards BOARDS.jsonl [--desk desk.jsonl] [--prior OLD.json] --out EXHIBITION.json
 
@@ -27,8 +24,7 @@ sys.path.insert(0, str(ROOT / "server"))
 import house  # noqa: E402
 
 HOUSE_SUBMITTED = "2026-12-14T00:00:00Z"   # COEF_NOTE: fit 2026-12-13 on the Arena's games until then
-DESK_SUBMITTED = "2026-12-01T00:00:00Z"    # each pick is made live, before its game's result
-MAX_BET = 200
+DESK_SUBMITTED = "2026-12-23T00:00:00Z"    # the first games the desk gave its own odds on
 
 
 def tables(libaw_data):
@@ -39,10 +35,6 @@ def tables(libaw_data):
 def house_probs(board, units, terrain):
     sb = {"day": board.get("day"), "player": board.get("player"), "start": board.get("state") or {}}
     return house.win_probs(sb, units, terrain)
-
-
-def desk_prob(price, gold):
-    return min(1.0, price + (1.0 - price) * max(0, min(MAX_BET, gold)) / (2.0 * MAX_BET))
 
 
 def main():
@@ -56,7 +48,8 @@ def main():
     units, terrain = tables(a.libaw_data)
 
     prior = json.loads(Path(a.prior).read_text()) if a.prior and Path(a.prior).exists() else {"predictions": []}
-    preds = {(p["entrant"], str(p["game"]), p["turn"]): p for p in prior.get("predictions", [])}
+    preds = {(p["entrant"], str(p["game"]), p["turn"]): p for p in prior.get("predictions", [])
+             if p.get("stated") or not p["entrant"].startswith("desk: ")}   # older desk rows were read from bets
 
     # Per game: the first board's names and sides (for reading the desk's picks).
     first = {}
@@ -89,21 +82,20 @@ def main():
             if len(hit) != 1:
                 continue
             est = rec.get("estimate") if isinstance(rec.get("estimate"), dict) else {}
-            if rec.get("side") in est:   # the seat's own win chance, stated before the median open
-                q = float(est[rec["side"]])
-            else:
-                q = desk_prob(float(rec.get("price") or 0.5), float(rec.get("gold") or 0))
+            if rec.get("side") not in est:
+                continue
+            q = min(1.0, max(0.0, float(est[rec["side"]])))
             others = [s["key"] for s in sides if s["key"] != hit[0]]
             probs = {hit[0]: q, **{k: (1 - q) / len(others) for k in others}}
             name = f"desk: {rec.get('seat')}"
             seats.add(name)
-            preds[(name, m.group(1), 1)] = {"entrant": name, "game": m.group(1), "turn": 1, "probs": probs}
+            preds[(name, m.group(1), 1)] = {"entrant": name, "game": m.group(1), "turn": 1, "probs": probs, "stated": True}
 
     entrants = [{"name": "house", "author": "Battle Lab", "kind": "exhibition", "submitted": HOUSE_SUBMITTED,
                  "note": "the Arena Market's market maker (server/house.py): assets, properties, units, day", "source": "https://github.com/collinjackson/battle-lab/blob/main/server/house.py"}]
     for s in sorted(seats):
         entrants.append({"name": s, "author": "Battle Lab", "kind": "exhibition", "submitted": DESK_SUBMITTED,
-                         "note": "a language model's live bet, read as a probability (one per Arena game)",
+                         "note": "a language model's own odds, given once a game before it sees a price",
                          "source": "https://github.com/collinjackson/battle-lab/blob/main/desk/model_desk.py"})
     Path(a.out).write_text(json.dumps({"entrants": entrants, "predictions": list(preds.values())}))
     print(f"exhibition: {len(entrants)} entrants, {len(preds)} predictions")

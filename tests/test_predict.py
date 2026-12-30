@@ -104,3 +104,25 @@ def test_upload_needs_signin_and_daily_limit(tmp_path):
             assert (await c.post("/predict/api/submit?name=m9", data=m)).status == 429
             assert (await c.post("/predict/api/submit?name=uniform", data=module())).status in (409, 429)
     asyncio.run(go())
+
+
+def test_desk_counts_only_its_own_odds(tmp_path):
+    """A bet isn't a prediction: the desk buys what looks underpriced, so only its stated odds count."""
+    import json
+    import subprocess
+    import sys
+    from pathlib import Path
+    root = Path(__file__).resolve().parent.parent
+    board = {"names": {"1": "Ann", "2": "Bob"}, "sides": [{"key": "A", "players": [1]}, {"key": "B", "players": [2]}],
+             "day": 1, "player": 1, "state": {}}
+    (tmp_path / "boards.jsonl").write_text("".join(json.dumps({"game": g, "turn": 1, "board": board}) + "\n" for g in (11, 12)))
+    bet = {"seat": "gpt", "side": "Ann", "price": 0.1, "gold": 100}
+    (tmp_path / "desk.jsonl").write_text(json.dumps({**bet, "game": "Arena game #11: Ann vs Bob"}) + "\n" + json.dumps(
+        {**bet, "game": "Arena game #12: Ann vs Bob", "estimate": {"Ann": 0.3, "Bob": 0.7}}) + "\n")
+    old = {"entrant": "desk: gpt", "game": "9", "turn": 1, "probs": {"A": 0.5, "B": 0.5}}
+    (tmp_path / "old.json").write_text(json.dumps({"predictions": [old, {**old, "game": "10", "stated": True}]}))
+    subprocess.run([sys.executable, str(root / "tools/predict_exhibition.py"), "--boards", str(tmp_path / "boards.jsonl"),
+                    "--desk", str(tmp_path / "desk.jsonl"), "--prior", str(tmp_path / "old.json"), "--out", str(tmp_path / "out.json")], check=True)
+    got = {p["game"]: p["probs"] for p in json.loads((tmp_path / "out.json").read_text())["predictions"] if p["entrant"] == "desk: gpt"}
+    assert set(got) == {"10", "12"}
+    assert got["12"] == {"A": 0.3, "B": 0.7}
