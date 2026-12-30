@@ -214,11 +214,18 @@ class LocalStore:
         return sorted(f"{prefix}{f.name}" for f in base.glob("*.json")) if base.is_dir() else []
 
 
+def in_loop():
+    try:
+        return bool(asyncio.get_running_loop())
+    except RuntimeError:
+        return False
+
+
 class GcsStore:
     def __init__(self, url):
         from google.cloud import storage
-        from google.api_core.exceptions import NotFound, PreconditionFailed
-        self.NotFound, self.PreconditionFailed = NotFound, PreconditionFailed
+        from google.api_core.exceptions import NotFound, PreconditionFailed, TooManyRequests
+        self.NotFound, self.PreconditionFailed, self.TooManyRequests = NotFound, PreconditionFailed, TooManyRequests
         bucket, _, prefix = url[5:].partition("/")
         self.b, self.prefix = storage.Client().bucket(bucket), prefix.strip("/")
 
@@ -232,8 +239,19 @@ class GcsStore:
         except self.NotFound:
             return None
 
+    def _put(self, name, data, kind):
+        """Written whole. One object takes about one write a second: past that Google refuses it, and it is tried again
+        after a pause, unless this is the event loop, which nobody may hold up."""
+        for pause in (0.5, 1, 2, 4, 0):
+            try:
+                return self._blob(name).upload_from_string(data, content_type=kind)
+            except self.TooManyRequests:
+                if not pause or in_loop():
+                    raise
+                time.sleep(pause)
+
     def write(self, name, text):
-        self._blob(name).upload_from_string(text, content_type="application/json")
+        self._put(name, text, "application/json")
 
     def read_bytes(self, name):
         try:
@@ -243,7 +261,7 @@ class GcsStore:
 
     def write_bytes(self, name, data):
         # Opaque bytes (no Content-Encoding), so a download gets them as stored.
-        self._blob(name).upload_from_string(data, content_type="application/octet-stream")
+        self._put(name, data, "application/octet-stream")
 
     def delete(self, name):
         bl = self._blob(name)

@@ -187,6 +187,7 @@ CLOUD_OUTSIDE = os.environ.get("PLAYTEST_CLOUD_OUTSIDE", "0") == "1"
 CLOUD_EXTRA_USD, CLOUD_USD_S = float(os.environ.get("PLAYTEST_CLOUD_EXTRA_USD", "10")), float(os.environ.get("PLAYTEST_CLOUD_USD_S", "0.000038"))
 CLOUD_EXTRA_S = 90 * 60
 CLOUD_START_S = 20          # a container's start and end, around the time its game is claimed
+LIVE_SAVE_S = 10            # a playtest's record is written for its games' days at most this often
 CLOUD_REST_S = 10 * 60      # after Cloud Run couldn't start a game, the VM's worker has them all for this long
 ALL_RULES = ("funds", "fog", "units", "teams")   # teams: a map of more than two armies, in two teams or more
 FFA = "ffa"   # and free for all: a bot's rule only (the worker's "teams" covers both)
@@ -1028,6 +1029,7 @@ class Playtests:
         self.opened.set()
         self._reopening = False
         self.closing = asyncio.Event()  # set with closed: what waits for a bot that now talks to the next relay lets go
+        self._replays, self._live_saved = {}, {}        # progress(): (playtest, game) -> its replay's lock; playtest -> when its record was last saved
         self.asks = {}          # (playtest, game, seat) -> (the id of its last decision, the task asking for it): outside_ask
         self.closed = False     # for good: this relay was deposed
         self.refresh = []       # what else to read again on reopen (the registry, the schedulers)
@@ -1174,6 +1176,7 @@ class Playtests:
         return set(want) <= up if want else up
 
     def _save(self, rec):
+        self.cloud.save()
         self.store.write(f"playtest/p/{rec['id']}.json", json.dumps(rec))
         self.index[rec["id"]] = summary_of(rec)
 
@@ -1852,8 +1855,9 @@ class Playtests:
         if back:
             self.credits.refund((rec.get("by") or {}).get("login"), back, f"playtest {rec['id']}: {back} games not played")
 
-    async def claim(self, worker, game=None, rules=(), bot=None, bots=None, arena=False, avoid=(), idle=False):
-        """rules: the options the worker can play ("funds", "fog"); a playtest needing others waits for
+    async def claim(self, worker, game=None, rules=(), bot=None, bots=None, arena=False, avoid=(), idle=False, save=True):
+        """save: False when the caller claims several and then calls claimed(), which writes them down together.
+        rules: the options the worker can play ("funds", "fog"); a playtest needing others waits for
         a worker that can (a worker from before the options sends none and gets standard ones only).
         bot: the hosted bot the worker plays (worker "hosted"); every other worker plays in-house bots,
         bots (HOUSE_BOTS variant ids; None: the search AI only, as workers from before the choice), and gets
@@ -1933,7 +1937,7 @@ class Playtests:
                 s.pop(k, None)
             if worker != "hosted" and self.bots:
                 for o in outside_of(rec):   # an outside seat played by this worker: the bot's daily count
-                    await asyncio.get_running_loop().run_in_executor(None, self.bots.count_game, o)
+                    await asyncio.get_running_loop().run_in_executor(None, self.bots.count_game, o, save)
             if background(rec):
                 s["game"] = game   # the Arena game id it is played as
                 if rec.get("idle") and game is not None:
@@ -1947,11 +1951,26 @@ class Playtests:
             if rec["status"] == "queued":
                 rec.update(status="running", started=now)
             if self.budget:
-                await asyncio.get_running_loop().run_in_executor(None, self.budget.charge, "idle" if rec.get("idle") else "arena" if rec.get("arena") else worker)
+                await asyncio.get_running_loop().run_in_executor(None, self.budget.charge, "idle" if rec.get("idle") else "arena" if rec.get("arena") else worker, save)
             job = await asyncio.get_running_loop().run_in_executor(None, self._job, rec, s, worker == "stream")
-            await asyncio.get_running_loop().run_in_executor(None, self._save, rec)
+            if save:
+                await asyncio.get_running_loop().run_in_executor(None, self._save, rec)
         self.log(f"playtest {rec['id']}: game {s['n']} to {worker}")
         return job
+
+    async def claimed(self, pids):
+        """Writes down what claim(save=False) gave out of these playtests, each file once."""
+        def work():
+            for rec in recs:
+                self._save(rec)
+            if self.budget:
+                self.budget.save()
+            if self.bots and any(outside_of(r) for r in recs):
+                self.bots.save()
+        async with self.lock:
+            recs = [self.recs[p] for p in pids if p in self.recs]
+            if recs and self.opened.is_set():
+                await asyncio.get_running_loop().run_in_executor(None, work)
 
     @staticmethod
     def turn_of(rec):
@@ -2087,7 +2106,7 @@ class Playtests:
 
     async def _drop(self, rec, slots, why):
         for s in slots:
-            await asyncio.get_running_loop().run_in_executor(None, self.cloud.ended, rec, s)
+            self.cloud.ended(rec, s)
             s.update(state="failed", by=None, at=None, last_error=why, why=why)
         over = self._finish_if_done(rec)
         await asyncio.get_running_loop().run_in_executor(None, self._save, rec)
@@ -2339,7 +2358,7 @@ class Playtests:
         stats = await asyncio.get_running_loop().run_in_executor(None, game_stats, doc, self.kinds, self.costs, kept.get("teams"))
         if not stats:
             return False, "the storyboard has no turns"
-        async with self.lock:
+        async with self._replay_lock(pid, n), self.lock:
             if self._shut():
                 return False, SHUT
             rec = self.recs.get(pid)
@@ -2353,8 +2372,8 @@ class Playtests:
                 stats["strikes"] = s.get("strikes", 0)
                 if self.bots:
                     for o in outside_of(rec):
-                        self.bots.count_played(o)
-            await asyncio.get_running_loop().run_in_executor(None, self.cloud.ended, rec, s)
+                        await loop.run_in_executor(None, self.bots.count_played, o)
+            self.cloud.ended(rec, s)
             s.update(state="done", stats=stats, at=int(self.clock()), cuts=cuts, **({"builds": builds} if builds else {}))
             if n == 0 and rec["feature"]["state"] == "live":
                 rec["feature"]["state"] = "done"
@@ -2373,7 +2392,7 @@ class Playtests:
         that reason (state "fault"), its replay kept as far as it got. It never enters the report: no win for
         the other bot, nothing on the seats. Not played again: the same seeds would fail the same way."""
         seat, kind, day = (str(f.get("seat")), f.get("kind"), f.get("day")) if isinstance(f, dict) else (None, None, None)
-        async with self.lock:
+        async with self._replay_lock(pid, n), self.lock:
             if self._shut():
                 return False, SHUT
             rec = self.recs.get(pid)
@@ -2387,7 +2406,7 @@ class Playtests:
             if data:
                 data, cuts = await loop.run_in_executor(None, self._noted, rec, s, data, None)
                 await loop.run_in_executor(None, self.store.write_bytes, f"playtest/g/{pid}-{n}.json.gz", no_train_doc(rec, without_strikes(data)))
-            await asyncio.get_running_loop().run_in_executor(None, self.cloud.ended, rec, s)
+            self.cloud.ended(rec, s)
             s.update(state="fault", at=int(self.clock()), cuts=cuts, fault={"seat": seat, "kind": kind, "day": day if isinstance(day, int) else None}, **({"builds": builds} if builds else {}))
             fin = self._finish_if_done(rec)
             text = self.fault_text(rec, s)
@@ -2421,21 +2440,34 @@ class Playtests:
         day = (doc.get("meta") or {}).get("day") or (turns[-1].get("start") or {}).get("day")
         odds = (doc.get("meta") or {}).get("odds")   # the worker's win model output, {"1": p, "2": p}
         odds = {k: round(float(v), 3) for k, v in odds.items() if k in {str(i + 1) for i in range(MAX_ARMIES)} and isinstance(v, (int, float))} if isinstance(odds, dict) else None
-        async with self.lock:
+        loop = asyncio.get_running_loop()
+        async with self._replay_lock(pid, n):       # not self.lock: many games upload at once, and nothing else waits for them
             rec = self.recs.get(pid)
             s = rec["slots"][n] if rec and 0 <= n < len(rec["slots"]) else None
             if not s or s["state"] != "claimed" or not self.opened.is_set():
                 return False, "no such game being played"
             if s.get("by") == "offline":
                 self.worker_seen()
-            s["heard"] = int(self.clock())   # still played: a long game's claim lasts as long as its progress comes
-            loop = asyncio.get_running_loop()
+            s["heard"], claim = int(self.clock()), s.get("at")   # still played: a long game's claim lasts as long as its progress comes
             data, cuts = await loop.run_in_executor(None, self._noted, rec, s, data, strikes, True)
             await loop.run_in_executor(None, self.store.write_bytes, f"playtest/g/{pid}-{n}.json.gz", no_train_doc(rec, without_strikes(data)))
-            if s.get("live_day") != day or s.get("live_odds") != odds or s.get("cuts", []) != cuts:
-                s.update(live_day=day, live_odds=odds, cuts=cuts)
-                await loop.run_in_executor(None, self._save, rec)
+            if s["state"] != "claimed" or s.get("at") != claim:
+                return False, "no such game being played"       # stopped meanwhile
+            new = s.get("live_day") != day or s.get("live_odds") != odds or s.get("cuts", []) != cuts
+            s.update(live_day=day, live_odds=odds, cuts=cuts)
+        # The page reads the record in memory; a new relay learns the day from the game's next progress.
+        if new and self.clock() - self._live_saved.get(pid, 0) >= LIVE_SAVE_S:
+            self._live_saved[pid] = self.clock()
+            async with self.lock:
+                if self.recs.get(pid) is rec and self.opened.is_set():
+                    await loop.run_in_executor(None, self._save, rec)
         return True, None
+
+    def _replay_lock(self, pid, n):
+        """Held while a game's replay is written, so that a snapshot never lands on top of its result. Taken before self.lock."""
+        self._live_saved = {p: t for p, t in self._live_saved.items() if p in self.recs}
+        self._replays = {k: x for k, x in self._replays.items() if k[0] in self.recs or x.locked()}
+        return self._replays.setdefault((pid, n), asyncio.Lock())
 
     async def cancel(self, pid, requester=False):
         """A playtest is stopped, by the operator or its requester: finished games stay as they are, the others are marked
@@ -2450,7 +2482,7 @@ class Playtests:
             used = sum(1 for s in rec["slots"] if s["state"] in ("done", "claimed"))
             for s in rec["slots"]:
                 if s["state"] in ("pending", "claimed"):
-                    await asyncio.get_running_loop().run_in_executor(None, self.cloud.ended, rec, s)
+                    self.cloud.ended(rec, s)
                     s.update(state="cancelled", by=None, at=None)
             rec.update(status="cancelled", finished=int(self.clock()))
             self._refund(rec, used if requester else None)
@@ -2479,7 +2511,7 @@ class Playtests:
             s["tries"] += 1
             if s.get("by") == "stream" and not background(rec):
                 rec["feature"]["state"] = "offline"
-            await asyncio.get_running_loop().run_in_executor(None, self.cloud.ended, rec, s, True)
+            self.cloud.ended(rec, s, failed=True)
             s.update(state="pending" if s["tries"] < TRIES else "failed", by=None, at=None, last_error=str(error)[:200])
             fin = self._finish_if_done(rec)
             await asyncio.get_running_loop().run_in_executor(None, self._save, rec)
@@ -2496,7 +2528,7 @@ class CloudExtra:
     playtest/compute/cloud-MONTH.json, by the time each took from its claim)."""
 
     def __init__(self, pt):
-        self.pt, self.months, self.rest = pt, {}, 0
+        self.pt, self.months, self.rest, self.unsaved = pt, {}, 0, False
 
     @staticmethod
     def extra(rec):
@@ -2539,7 +2571,7 @@ class CloudExtra:
 
     def ended(self, rec, s, failed=False):
         """A game stops being played (call before its slot changes): its time counts. After a failure the VM's worker plays the
-        set's other tries. Blocking."""
+        set's other tries. Then save()."""
         if s.get("by") != "cloudrun" or s.get("state") != "claimed" or not self.extra(rec):
             return
         if failed:
@@ -2549,7 +2581,14 @@ class CloudExtra:
             return
         took = max(0, min(int(self.pt.clock()) - int(s.get("at") or 0), CLOUD_EXTRA_S)) + CLOUD_START_S
         d.update(usd=round(d["usd"] + took * CLOUD_USD_S, 6), games=d["games"] + 1, seconds=d["seconds"] + took)
-        self.pt.store.write(f"playtest/compute/cloud-{m}.json", json.dumps(d))
+        self.unsaved = True
+
+    def save(self):
+        """Writes the count down, if ended() changed it. Blocking."""
+        if self.unsaved:
+            self.unsaved = False
+            m, d = self._month()
+            self.pt.store.write(f"playtest/compute/cloud-{m}.json", json.dumps(d))
 
 
 class CloudRunner:
@@ -2566,13 +2605,18 @@ class CloudRunner:
     async def tick(self):
         got = []
         while self.in_flight() < self.max:
-            j = await self.pt.claim("cloudrun", rules=ALL_RULES, bots=CLOUD_BOTS + ((OUTSIDE, OUTSIDE2) if CLOUD_OUTSIDE else ()))
+            j = await self.pt.claim("cloudrun", rules=ALL_RULES, bots=CLOUD_BOTS + ((OUTSIDE, OUTSIDE2) if CLOUD_OUTSIDE else ()), save=False)
             if not j:
                 break
             got.append((j["id"], j["n"]))
         by = {}
         for pid, n in got:
             by.setdefault(pid, []).append(n)
+        if by:
+            try:
+                await self.pt.claimed(by)
+            except Exception as e:   # the games still start; their next save writes the same
+                self.log(f"playtests {list(by)}: claims not saved: {type(e).__name__}: {str(e)[:120]}")
         for pid, ns in by.items():
             try:
                 rec = self.pt.recs.get(pid)

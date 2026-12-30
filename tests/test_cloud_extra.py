@@ -96,3 +96,74 @@ def test_off_nothing_changes(tmp_path, monkeypatch):
         assert started == [] and (await p.claim("offline", **{**VM, "bots": [*VM["bots"], "greedy"]}))["id"] == a["id"]
         assert "busy" not in (p.public(p.get(a["id"])).get("notice") or "")
     run(go())
+
+
+def test_a_sets_files_are_written_once_as_it_starts(tmp_path):
+    """Google takes about one write a second to a file."""
+    async def go():
+        p, t, reg, cr, started = ready(tmp_path)
+        a, err = await p.create(ADA, "ip", {"map": "7", "games": 4, "visibility": "unlisted", "bots": ["greedy", NAME]})
+        assert err is None, err
+        wrote, write = [], p.store.write
+        p.store.write = lambda name, text: (wrote.append(name), write(name, text))
+        await cr.tick()
+        assert started and len(wrote) == len(set(wrote)), wrote
+        kept = json.loads(p.store.read(f"playtest/p/{a['id']}.json"))
+        assert [s["state"] for s in kept["slots"]] == ["claimed"] * 4
+        wrote.clear()
+        await p.cancel(a["id"], requester=True)
+        assert sum(n.startswith("playtest/compute/cloud-") for n in wrote) == 1
+    run(go())
+
+
+def test_games_upload_at_once_and_hold_nobody_up(tmp_path):
+    async def go():
+        import threading
+        p, t, reg, cr, started = ready(tmp_path)
+        a, _ = await p.create(ADA, "ip", {"map": "7", "games": 2, "visibility": "unlisted", "bots": ["greedy", NAME]})
+        await cr.tick()
+        both, go_on, write = threading.Barrier(3), threading.Event(), p.store.write_bytes
+
+        def slow(name, data):
+            both.wait(5); go_on.wait(5); write(name, data)
+        p.store.write_bytes = slow
+        ups = [asyncio.create_task(p.progress(a["id"], n, game(), [])) for n in (0, 1)]
+        await asyncio.get_running_loop().run_in_executor(None, both.wait, 5)     # both are writing at the same time
+        assert await asyncio.wait_for(p.claim("offline", **VM), 2) is None       # and the lock is free
+        assert (await asyncio.wait_for(p.cancel(a["id"], requester=True), 2)) is not None
+        go_on.set()
+        assert [ok for ok, _ in await asyncio.gather(*ups)] == [False, False]    # stopped meanwhile
+        assert all(s["state"] == "cancelled" and "live_day" not in s for s in p.get(a["id"])["slots"])
+    run(go())
+
+
+def test_a_refused_write_is_tried_again_off_the_event_loop(monkeypatch):
+    import app
+
+    class Busy(Exception):
+        pass
+
+    class Blob:
+        left, tries = 0, 0
+
+        def upload_from_string(self, *a, **k):
+            Blob.tries += 1
+            if Blob.left:
+                Blob.left -= 1
+                raise Busy()
+    s = app.GcsStore.__new__(app.GcsStore)
+    s.TooManyRequests, s._blob = Busy, lambda name: Blob()
+    monkeypatch.setattr(app.time, "sleep", lambda x: None)
+    Blob.left = 3
+    s.write("a", "{}")
+    assert Blob.tries == 4
+    Blob.left = 9
+    with pytest.raises(Busy):
+        s.write("a", "{}")
+
+    async def on_the_loop():
+        Blob.left, Blob.tries = 1, 0
+        with pytest.raises(Busy):
+            s.write("a", "{}")
+        assert Blob.tries == 1
+    run(on_the_loop())

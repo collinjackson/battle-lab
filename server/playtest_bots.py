@@ -353,13 +353,14 @@ class Registry:
         u = self.doc["usage"]
         return (u.get("games") or {}).get(name, 0) if u.get("day") == today(self.clock()) else 0
 
-    def count_game(self, name):
+    def count_game(self, name, save=True):
         d = today(self.clock())
         if self.doc["usage"].get("day") != d:
             self.doc["usage"] = {"day": d, "games": {}}
         g = self.doc["usage"]["games"]
         g[name] = g.get(name, 0) + 1
-        self.save()
+        if save:
+            self.save()
 
     def uncount_game(self, name):
         """A game counted that never started."""
@@ -542,11 +543,15 @@ class Budget:
         """Whether big runs may start games this month."""
         return self._doc()["usd"] < self.cap
 
-    def charge(self, worker):
+    def charge(self, worker, save=True):
         d = self._doc()
         d["usd"] = d["usd"] + GAME_USD.get(worker, 0.0)
         d["games"][worker] = d["games"].get(worker, 0) + 1
-        self.store.write(f"playtest/compute/{self.cache[0]}.json", json.dumps(d))
+        if save:
+            self.save()
+
+    def save(self):
+        self.store.write(f"playtest/compute/{self.cache[0]}.json", json.dumps(self._doc()))
 
     def public(self):
         now = datetime.fromtimestamp(self.clock(), timezone.utc)
