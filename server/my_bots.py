@@ -28,6 +28,13 @@ BODY = 2048
 PER_MINUTE = 30         # changes asked for, by one account; the daily limits count those made
 
 
+def state_of(b, api, modules):
+    """A bot's "up", "down" or "off", wherever it runs."""
+    if b.get("module") and modules:
+        return "off" if not b["enabled"] else "up" if modules.open() and modules.playing(b["name"], b.get("account")) else "down"
+    return api.state(b["name"])
+
+
 def routes(app, bots, api, session, modules=None, clock=time.monotonic, tests=None):
     asked = {}      # Twitch id -> when it asked
 
@@ -37,13 +44,8 @@ def routes(app, bots, api, session, modules=None, clock=time.monotonic, tests=No
     async def page(u, **more):
         mine = sorted(bots.of(u["id"]), key=lambda b: b["created"]) if u else []
         return answer({"user": {"login": u["login"]} if u else None, "open": not bots.doc.get("closed"), "max": BOTS, "max_games": GAMES, "modules": bool(modules and modules.on), "licenses": LICENSES if modules and modules.on else [],
-                       "bots": [{"name": called(b), "hidden": bool(b.get("hidden")), "enabled": b["enabled"], "held": bool(b.get("held")), "state": state(b), **({"module": modules.shown(b)} if b.get("module") and modules else {}),
+                       "bots": [{"name": called(b), "hidden": bool(b.get("hidden")), "enabled": b["enabled"], "held": bool(b.get("held")), "state": state_of(b, api, modules), **({"module": modules.shown(b)} if b.get("module") and modules else {}),
                                  "key": {"hint": b["key"]["hint"], "issued": b["key"]["issued"]} if b["key"] else None, "test": await tests.shown(b) if tests and b["key"] else None, "games": ((bots.reg.get(b["name"]) or {}).get("caps") or {}).get("at_once", 1), "source": b.get("source"), "contact": b.get("contact"), "created": b["created"]} for b in mine], **more})
-
-    def state(b):
-        if b.get("module") and modules:
-            return "off" if not b["enabled"] else "up" if modules.open() and modules.playing(b["name"], b.get("account")) else "down"
-        return api.state(b["name"])
 
     def too_many(uid):
         now = clock()

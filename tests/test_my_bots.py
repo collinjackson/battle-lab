@@ -320,8 +320,12 @@ def test_a_source_link_is_its_owners_and_leaves_no_copy(tmp_path):
         assert (await w.admin(do="details", name="my-bot", source=""))[0] == 200 and old() is None and (await w.do("71", "details", source=link))[0] == 403
         assert (await w.admin(do="on", name="my-bot"))[0] == 200 and (await w.do("71", "details", source=link))[0] == 200 and old() == link
         await w.admin(do="block", name="my-bot")
-        assert old() is None and w.bots.named("my-bot").get("source") is None
-        await w.admin(do="unblock", name="my-bot"), await w.do("71", "on"), await w.do("71", "details", source=link)
+        assert old() is None and w.reg.get("my-bot")["link"] is None and w.bots.named("my-bot")["source"] == link       # kept, and not shown
+        await w.bots.line_up()      # a relay starting
+        assert old() is None
+        await w.admin(do="unblock", name="my-bot")
+        assert old() == link and w.bots.named("my-bot")["enabled"] is False
+        await w.do("71", "on")
         assert old() == link and (await w.do("71", "delete"))[0] == 200 and old() is None
         assert (await w.do("71", "add"))[1]["bots"][0]["source"] is None
         assert (await w.admin(do="add", name="by-hand", owner="x", source=other))[0] == 200 and w.reg.get("by-hand")["link"] == other

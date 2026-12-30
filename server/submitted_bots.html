@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Battle Lab · Submitted bots</title>
+<meta name="robots" content="noindex, nofollow">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/lab.css">
+<link rel="stylesheet" href="/theme-classic.css">
+<script src="/playtest/api/admin/bots/page.js" type="module"></script>
+<style>
+  main { display: block; flex: 0 0 auto; max-width: 760px; min-width: 0; width: 100%; box-sizing: border-box; margin: 0 auto; padding: 16px 16px 96px; }
+  h2 { margin: 0 0 4px; }
+  h3 { margin: 0; font-size: 1.05rem; overflow-wrap: anywhere; min-width: 0; }
+  a { color: var(--link); }
+  .muted { color: var(--muted); }
+  .chips, .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .btn { display: inline-flex; align-items: center; min-height: 40px; padding: 6px 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: inherit; font: inherit; font-size: .9rem; font-weight: 600; cursor: pointer; }
+  .btn[aria-pressed=true], .btn.go { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+  .btn.danger { color: var(--down); }
+  .btn[disabled] { opacity: .5; cursor: not-allowed; }
+  .bot { border: 1px solid var(--line); background: var(--panel); border-radius: 10px; padding: 12px 14px; margin: 12px 0; min-width: 0; overflow-wrap: anywhere; }
+  .bot.new { border-left: 4px solid var(--accent); }
+  .bot p { margin: 6px 0; line-height: 1.45; }
+  .top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+  .tag { font-size: .78rem; font-weight: 600; padding: 2px 8px; border-radius: 99px; background: var(--chip); }
+  .tag.up { color: var(--up); }
+  .tag.bad { color: var(--down); }
+  .tag.new { background: var(--accent); color: var(--accent-ink); }
+  .src a { font-weight: 600; }
+  .small { font-size: .88rem; }
+  .version { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 6px; }
+  .ask { border: 2px solid var(--down); border-radius: 8px; padding: 8px 12px; margin-top: 10px; }
+  .err { color: var(--down); margin-top: 10px; }
+  .err:empty { display: none; }
+</style>
+</head>
+<body>
+<header><h1><a href="/">Battle Lab</a></h1></header>
+<main>
+  <h2>Submitted bots</h2>
+  <div id="err" class="err" role="alert"></div>
+  <div id="app"></div>
+</main>
+</body>
+</html>

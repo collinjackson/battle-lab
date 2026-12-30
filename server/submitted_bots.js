@@ -1,0 +1,134 @@
+// The bots people have submitted (server/submitted_bots.py), for whoever runs Battle Lab. Names, contacts and links are
+// other people's words: they only ever become text, and a link only if it is https.
+const DATA = '/playtest/api/admin/bots/data', VISIT = 'battle-lab-submitted-bots', BREAK_S = 1800;   // looks closer together than BREAK_S are one visit
+const $ = (id) => document.getElementById(id);
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter((k) => k)); return e; };
+const day = (t) => new Date(t * 1000).toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' });
+const time = (t) => new Date(t * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+const count = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
+const tag = (text, cls = '') => el('span', { className: `tag ${cls}`, textContent: text });
+let D = null, since = Infinity, only = 'all', asking = null, busy = false;   // asking: {id, do, ...}, the action being confirmed
+
+try {
+  const t = localStorage.getItem('battle-lab-theme'), r = document.documentElement, P = { os: 'light', yc: 'light', bm: 'dark', ge: 'dark', bh: 'dark', nord: 'dark', tokyo: 'dark', classic: 'light' };
+  if (t === 'light' || t === 'dark') r.dataset.theme = t; else if (P[t]) { r.dataset.theme = P[t]; r.dataset.palette = t; }
+} catch { /* no storage */ }
+
+function outside(url, text = url.replace(/^https:\/\//, '')) {
+  let ok = false;
+  try { ok = new URL(url).protocol === 'https:'; } catch { /* not a link */ }
+  return ok ? el('a', { href: url, target: '_blank', rel: 'noopener noreferrer nofollow', textContent: `${text} ↗` }) : text;
+}
+
+/** What is new: added after the last visit. The first visit has nothing to compare with. */
+function visited(now) {
+  try {
+    const v = JSON.parse(localStorage.getItem(VISIT) || 'null') ?? { before: now, at: now };
+    if (now - v.at > BREAK_S) v.before = v.at;
+    v.at = now;
+    localStorage.setItem(VISIT, JSON.stringify(v));
+    since = v.before;
+  } catch { /* no storage: nothing is marked */ }
+}
+const fresh = (x) => (x.created ?? x.at) > since;
+
+async function ask(body) {
+  try {
+    const r = await fetch(DATA, { cache: 'no-store', credentials: 'same-origin', ...(body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}) });
+    if (r.status === 404) return { error: 'You’re signed out. Sign in at battlelab.tv/bots, then reload.' };
+    const d = await r.json();
+    return r.ok ? d : { error: d.error || 'That didn’t work. Reload the page and try again.' };
+  } catch { return { error: 'Battle Lab can’t be reached. Try again.' }; }
+}
+
+async function act() {
+  if (busy) return;
+  busy = true;
+  document.querySelectorAll('.ask button').forEach((b) => { b.disabled = true; });
+  const was = asking, d = await ask({ do: was.do, id: was.id });
+  busy = false;
+  $('err').textContent = d.error || '';
+  if (d.error) $('err').scrollIntoView({ block: 'nearest' }); else D = d;
+  close(was);
+}
+
+function close(was) {
+  asking = null;
+  draw();
+  (document.querySelector(`[data-key="${CSS.escape(`${was.do} ${was.id}`)}"]`) ?? document.querySelector(`[data-bot="${CSS.escape(was.bot)}"]`))?.focus();
+}
+
+/** A button that asks first, in the page. */
+function action(bot, id, what, text, sure, about, cls = '') {
+  const b = el('button', { className: `btn ${cls}`, type: 'button', textContent: text });
+  b.setAttribute('aria-label', `${text}: ${about}`);
+  b.dataset.key = `${what} ${id}`;
+  b.onclick = () => { asking = { id, do: what, bot: bot.id, text, sure }; draw(); document.querySelector('.ask .no').focus(); };
+  return b;
+}
+function row(id, ...buttons) {
+  if (asking?.id !== id) return buttons.some(Boolean) ? el('div', { className: 'row' }, ...buttons) : null;
+  const no = el('button', { className: 'btn no', type: 'button', textContent: 'Cancel' }), yes = el('button', { className: 'btn go', type: 'button', textContent: asking.text });
+  no.onclick = () => close(asking);
+  yes.onclick = act;
+  return el('div', { className: 'ask', role: 'group' }, el('p', { textContent: asking.sure }), el('div', { className: 'row' }, yes, no));
+}
+
+const STATUS = { queued: 'Waiting for its test', checking: 'Being tested', passed: 'Passed its test', failed: 'Failed its test', error: 'Couldn’t be tested', dropped: 'Replaced before its test', withdrawn: 'Withdrawn' };
+function version(b, v) {
+  const name = `${b.name} ${v.tag}`;
+  const approval = v.approved ? `Approved ${day(v.approved)}` : v.playing ? 'Waiting for approval' : '';
+  return el('div', { className: 'version' },
+    el('div', { className: 'top' }, el('strong', {}, 'Version ', outside(`${v.repo}/releases/tag/${encodeURIComponent(v.tag)}`, v.tag)), tag(STATUS[v.status] ?? v.status, { passed: 'up', failed: 'bad', error: 'bad', withdrawn: 'bad' }[v.status]),
+      approval && tag(approval), v.playing && tag('Current'), v.retired && tag('Retired'), fresh(v) && tag('New', 'new')),
+    v.why ? el('p', { className: 'small', textContent: v.why }) : null,
+    el('p', { className: 'small muted' }, `${v.file}, ${Math.ceil(v.size / 1024)} KB · ${v.license} (GitHub says ${v.found}) · submitted ${day(v.at)} · `, outside(`${v.repo}/tree/${v.commit}`, `code at ${v.commit.slice(0, 7)}`)),
+    row(v.id,
+      v.status === 'error' && !v.retired ? action(b, v.id, 'retry', 'Test again', `Test ${b.name} again?`, name) : null,
+      v.status !== 'withdrawn' ? action(b, v.id, 'withdraw', 'Withdraw', `Withdraw ${name}? It isn’t played, listed or served any more, and this module can’t be submitted again. This can’t be undone.`, name, 'danger') : null));
+}
+
+function seen(b) {
+  if (b.module) return '';
+  if (!b.seen) return `not seen since the server started, ${time(D.since)}`;
+  const m = Math.floor((D.now - b.seen) / 60);
+  return `last seen ${m < 1 ? 'just now' : m < 60 ? `${m} min ago` : time(b.seen)}`;
+}
+
+function card(b) {
+  const source = b.source ?? b.versions[0]?.repo;
+  const state = b.deleted ? 'Deleted' : !b.enabled ? (b.held ? 'Turned off by Battle Lab' : 'Off') : b.state === 'up' ? 'Online' : b.module ? 'Not playing' : b.key ? 'Offline' : 'No key';
+  const by = b.account ? outside(`https://www.twitch.tv/${encodeURIComponent(b.owner)}`, b.owner) : `${b.owner || 'nobody'}, added by Battle Lab`;
+  const head = el('h3', { textContent: b.name, tabIndex: -1 });
+  head.dataset.bot = b.id;
+  return el('div', { className: `bot ${fresh(b) ? 'new' : ''}` },
+    el('div', { className: 'top' }, head, fresh(b) && tag('New', 'new'), tag(state, state === 'Online' ? 'up' : b.held ? 'bad' : ''), tag(b.module ? 'WebAssembly' : 'API'), b.hidden && tag('Hidden'), b.blocked && tag('Account blocked', 'bad')),
+    el('p', { className: 'src' }, ...(source ? ['Source: ', outside(source)] : [el('span', { className: 'muted', textContent: 'No source link' })])),
+    el('p', {}, 'By ', by, b.contact ? ` · Contact: ${b.contact}` : ''),
+    b.was.length ? el('p', { className: 'small', textContent: `Earlier names: ${b.was.join(', ')}` }) : null,
+    el('p', { className: 'small muted', textContent: [`Added ${day(b.created)}`, b.deleted ? `deleted ${day(b.deleted)}` : seen(b), `${count(b.today, 'game')} today, ${b.played} in all`].filter(Boolean).join(' · ') }),
+    b.playtests.length ? el('p', { className: 'small' }, 'Public playtests: ', ...b.playtests.flatMap((p, i) => [i ? ', ' : '', el('a', { href: `/maps/playtest?id=${encodeURIComponent(p.id)}`, textContent: p.map || p.id })])) : null,
+    ...b.versions.map((v) => version(b, v)),
+    row(b.id,
+      b.deleted || b.blocked ? null : b.enabled ? action(b, b.id, 'off', 'Turn off', `Turn ${b.name} off? A game it’s playing ends, and its author can’t turn it back on.`, b.name) : action(b, b.id, 'on', 'Turn on', `Turn ${b.name} on?`, b.name),
+      b.deleted ? null : b.hidden ? action(b, b.id, 'show', 'List it', `List ${b.name}? Anyone can pick it for a playtest.`, b.name) : action(b, b.id, 'hide', 'Hide it', `Hide ${b.name}? Only its author can pick it. They can list it again.`, b.name),
+      !b.account ? null : b.blocked ? action(b, b.id, 'unblock', 'Unblock account', `Unblock ${b.owner}? Their bots stay off until they turn them on.`, b.name)
+        : action(b, b.id, 'block', 'Block account', `Block ${b.owner}? All their bots go off, their API bots’ source links are hidden, and they can’t add or change any. Unblocking shows the links again.`, b.name, 'danger')));
+}
+
+const FILTERS = { all: ['All', () => true], new: ['New', (b) => fresh(b) || b.versions.some(fresh)], source: ['Source link', (b) => b.source || b.versions.length], module: ['WebAssembly', (b) => b.module] };
+function draw() {
+  const chips = Object.entries(FILTERS).map(([k, [text, is]]) => {
+    const c = el('button', { className: 'btn', type: 'button', textContent: `${text} ${D.bots.filter(is).length}` });
+    c.setAttribute('aria-pressed', only === k);
+    c.dataset.only = k;
+    c.onclick = () => { only = k; asking = null; draw(); document.querySelector(`[data-only="${k}"]`).focus(); };
+    return c;
+  });
+  const bots = D.bots.filter(FILTERS[only][1]);
+  $('app').replaceChildren(el('div', { className: 'chips', role: 'group', ariaLabel: 'Show' }, ...chips), ...(bots.length ? bots.map(card) : [el('p', { className: 'muted', textContent: 'None.' })]));
+}
+
+const first = await ask();
+if (first.error) $('err').textContent = first.error;
+else { D = first; visited(D.now); draw(); }

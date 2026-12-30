@@ -447,8 +447,9 @@ class ApiBots:
         was = self.reg.get(bot["name"])
         if not was or was["mode"] != mode:      # a name used again for the other kind starts afresh
             was = {"name": bot["name"], "mode": mode}
+        blocked = bot.get("account") in (self.doc.get("blocked") or {})     # its source link is kept, and not shown
         module = mode == "module"      # a module's link and version are modules.Modules.enter's; it is off when its record is
-        new = {**was, **(entry or {}), "name": bot["name"], "label": bot.get("label"), "author": bot["owner"] or was.get("author"), "enabled": not bot.get("deleted") and (bot["enabled"] or not module), "link": was.get("link") if module and not entry else bot.get("source"),
+        new = {**was, **(entry or {}), "name": bot["name"], "label": bot.get("label"), "author": bot["owner"] or was.get("author"), "enabled": not bot.get("deleted") and (bot["enabled"] or not module), "link": was.get("link") if module and not entry else None if blocked else bot.get("source"),
                "hidden": bot.get("hidden", was.get("hidden", False))}
         if not module:
             caps = {"at_once": 1, "per_day": PER_DAY_WAS, **(new.get("caps") or {})}
@@ -472,8 +473,8 @@ class ApiBots:
                     self._enter(b)
 
     async def block(self, on, by, name=None, uid=None):
-        """Blocks an account (its bots go off, without their source links, and it can change nothing) or lets it back; its Twitch id, or by a bot
-        of its. Unblocked, its bots stay off until it turns them on."""
+        """Blocks an account (its bots go off, their source links aren't shown, and it can change nothing) or lets it back; its Twitch id, or
+        by a bot of its. Unblocked, the links are shown again, and its bots stay off until it turns them on."""
         async with self.lock:
             def work(doc, now):
                 who = str(uid) if uid else (next((b for b in doc["bots"].values() if b["name"] == bot_id(name)), None) or {}).get("account")
@@ -489,12 +490,11 @@ class ApiBots:
                         continue
                     if on:
                         b.update(enabled=False, held=b.get("held") or "account")
-                        b.pop("source", None)
                     elif b.get("held") == "account":
                         del b["held"]
                 return who
             who = await self._write(work)
-            for b in self.of(who) if on else ():
+            for b in self.of(who):
                 self._enter(b)
         self.log(f"bot api: account {who} {'blocked' if on else 'unblocked'} by {by}")
         return who

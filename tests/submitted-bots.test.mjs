@@ -1,0 +1,107 @@
+// The page of submitted bots (server/submitted_bots.html and .js), in a real browser with the relay stubbed (playtest-browser.mjs)
+// and the relay's own headers. The bots are made up.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import test from 'node:test';
+import { PHONE, WEB, shot, site, skip } from './playtest-browser.mjs';
+
+const server = (f) => readFileSync(join(WEB, '../server', f), 'utf8');
+const AT = '/playtest/api/admin/bots', CSP = /"Content-Security-Policy": "([^"]+)"/.exec(server('submitted_bots.py'))[1];
+const NOW = 1798545600, H = 3600, D = 24 * H;
+const bot = (id, name, more = {}) => ({ id, name, was: [], owner: 'pixelpusher', account: true, module: false, source: null, contact: null, created: NOW - 9 * D, seen: null, state: 'down', today: 0, played: 0,
+  enabled: true, held: false, hidden: false, blocked: false, deleted: null, key: true, versions: [], playtests: [], ...more });
+const version = (id, tag, status, more = {}) => ({ id, repo: 'https://github.com/example/tank-rush', tag, file: 'tank-rush.wasm', license: 'MIT', found: 'MIT', commit: 'ab12cd34'.repeat(5), sha256: 'f'.repeat(64), size: 412000,
+  at: NOW - 2 * H, status, why: null, playing: false, retired: false, approved: null, ...more });
+const BOTS = [
+  bot('b1', 'Sami-Rush', { was: ['robo-98'], source: 'https://github.com/example/sami-rush', contact: 'pixel#1234 on Discord', created: NOW - 3 * H, seen: NOW - 60, state: 'up', today: 6, played: 41, playtests: [{ id: '0123456789', map: 'Caustic Finale', created: 1 }, { id: '0123456788', map: 'Amber Valley', created: 1 }] }),
+  bot('b2', 'tank-rush', { module: true, key: false, owner: 'nellfan', state: 'up', created: NOW - 2 * D, today: 2, played: 12, versions: [version('m2', 'v2', 'error', { why: 'The checker isn’t answering. We’ll look into it.' }), version('m1', 'v1', 'passed', { playing: true, at: NOW - 2 * D })] }),
+  bot('b3', 'slow-poke', { hidden: true, seen: NOW - 5 * H }),
+  bot('b4', 'spam-bot', { owner: 'spammer', enabled: false, held: true, blocked: true, state: 'off' }),
+  bot('b5', 'house-pet', { account: false, owner: 'A friend' })];
+
+async function open(browser, at, view, bots, answer = (w) => ({ json: w.now })) {
+  const c = await browser.newContext(view), p = await c.newPage();
+  const w = { p, now: { now: NOW, since: NOW - D, bots }, posts: [], bad: [] };
+  p.on('dialog', (d) => { w.bad.push('dialog'); d.dismiss(); });
+  p.on('pageerror', (e) => w.bad.push(e.message));
+  p.on('console', (m) => m.type() === 'error' && w.bad.push(m.text()));
+  p.on('request', (q) => new URL(q.url()).origin !== at && w.bad.push(q.url()));
+  await p.route((u) => u.pathname.startsWith(AT), (r) => {
+    const q = r.request(), path = new URL(q.url()).pathname, headers = { 'content-security-policy': CSP };
+    if (path === AT) return r.fulfill({ body: server('submitted_bots.html'), contentType: 'text/html', headers });
+    if (path === `${AT}/page.js`) return r.fulfill({ body: server('submitted_bots.js'), contentType: 'text/javascript', headers });
+    if (q.method() !== 'POST') return r.fulfill({ json: w.now });
+    w.posts.push(q.postDataJSON());
+    return r.fulfill(answer(w));
+  });
+  w.card = (name) => p.locator('.bot', { has: p.getByRole('heading', { name, exact: true }) });
+  w.go = async () => { await p.goto(at + AT); await p.locator('.chips').waitFor(); };
+  await w.go();
+  return w;
+}
+const visit = (w, before) => w.p.evaluate((v) => localStorage.setItem('battle-lab-submitted-bots', JSON.stringify(v)), { before, at: before });
+
+test('what it shows, on a phone and a desktop', { skip }, () => site(async (browser, at) => {
+  for (const [name, view] of [['phone', PHONE], ['desktop', { viewport: { width: 1280, height: 900 } }]]) {
+    const w = await open(browser, at, view, BOTS);
+    assert.equal(await w.p.locator('.tag.new').count(), 0, 'a first visit has nothing to compare with');
+    await visit(w, NOW - D);
+    await w.go();
+    assert.equal(await w.p.locator('.chips').innerText().then((t) => t.replace(/\s+/g, ' ')), 'All 5 New 2 Source link 2 WebAssembly 1');
+    assert.match(await w.card('Sami-Rush').innerText(), /Online[^]*Source: github.com\/example\/sami-rush[^]*Contact: pixel#1234[^]*Earlier names: robo-98[^]*last seen 1 min ago · 6 games today, 41 in all[^]*Caustic Finale, Amber Valley/);
+    assert.match(await w.card('tank-rush').innerText(), /Couldn’t be tested[^]*isn’t answering[^]*Passed its test\s*Waiting for approval/);
+    assert.equal(await w.card('spam-bot').getByRole('button').allInnerTexts().then(String), 'Hide it,Unblock account');
+    assert.equal(await w.card('house-pet').getByRole('button').allInnerTexts().then(String), 'Turn off,Hide it');
+    for (const a of await w.p.locator('.bot a[href^="https:"]').all()) assert.equal(await a.getAttribute('rel'), 'noopener noreferrer nofollow');
+    assert.ok(await w.p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'nothing sticks out');
+    if (process.env.SHOTS) await w.p.screenshot({ path: join(process.env.SHOTS, `submitted-${name}.png`), fullPage: true });
+    await w.p.getByRole('button', { name: 'New 2' }).click();
+    assert.equal(await w.p.locator('.bot').count(), 2);
+    await w.go();
+    assert.equal(await w.p.locator('.tag.new').count(), 2, 'a reload is the same visit');
+    assert.deepEqual(w.bad, []);
+  }
+}));
+
+test('every action asks first, in the page', { skip }, () => site(async (browser, at) => {
+  const w = await open(browser, at, PHONE, BOTS, (w) => {
+    if (w.posts.length === 2) return { status: 400, json: { error: 'No <b>luck</b>.' } };
+    w.now = { ...w.now, bots: w.now.bots.map((b) => (b.id === 'b1' ? { ...b, enabled: false, held: true } : b)) };
+    return { json: w.now };
+  });
+  const card = w.card('Sami-Rush'), btn = (name) => card.getByRole('button', { name });
+  await btn('Turn off: Sami-Rush').tap();
+  assert.equal(await w.p.evaluate(() => document.activeElement.textContent), 'Cancel');
+  await shot(w.p, 'submitted-confirm');
+  await btn('Cancel').tap();
+  assert.equal(await w.p.evaluate(() => document.activeElement.textContent), 'Turn off');
+  assert.equal(w.posts.length, 0);
+  await btn('Turn off: Sami-Rush').tap();
+  await btn('Turn off').tap();
+  await card.getByText('Turned off by Battle Lab').waitFor();
+  await btn('Block account: Sami-Rush').tap();
+  await card.getByText('Unblocking shows the links again.').waitFor();
+  await btn('Block account').tap();
+  await w.p.getByText('No <b>luck</b>.').waitFor();
+  await w.card('tank-rush').getByRole('button', { name: 'Withdraw: tank-rush v1' }).tap();
+  await w.card('tank-rush').getByRole('button', { name: 'Withdraw', exact: true }).tap();
+  await w.p.locator('.ask').waitFor({ state: 'detached' });
+  assert.deepEqual(w.posts, [{ do: 'off', id: 'b1' }, { do: 'block', id: 'b1' }, { do: 'withdraw', id: 'm1' }]);
+  assert.equal(await w.p.getByRole('button', { name: /approve/i }).count(), 0);
+}));
+
+test('hostile text in every field is only text', { skip }, () => site(async (browser, at) => {
+  const x = '"><img src=x onerror="document.title=\'owned\'"><script>document.title="owned"</script>', js = 'javascript:document.title="owned"';
+  const w = await open(browser, at, PHONE, [
+    bot('b1"]', x, { was: [x], owner: x, source: js, contact: x, playtests: [{ id: `x&y=${x}`, map: x, created: 1 }], versions: [version('m1"]', x, x, { repo: js, file: x, license: x, found: x, commit: x, why: x })] }),
+    bot('b2', 'b2', { account: false, owner: x, source: 'data:text/html,<script>1</script>' }), bot('b3', 'b3', { source: 'http://example.com/a' })]);
+  await w.p.locator('button', { hasText: 'Turn off' }).first().tap();
+  await w.p.locator('.ask .no').tap();
+  assert.equal(await w.p.title(), 'Battle Lab · Submitted bots');
+  assert.equal(await w.p.locator('#app img, #app script, #app [onerror]').count(), 0);
+  for (const h of await w.p.locator('#app a').evaluateAll((all) => all.map((a) => a.href))) assert.ok(h.startsWith('https://www.twitch.tv/') || h.startsWith(`${at}/maps/playtest?id=`), h);
+  assert.ok((await w.p.locator('.bot').first().innerText()).includes(x), 'shown as written');
+  assert.ok(await w.p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  assert.deepEqual(w.bad, []);
+}));

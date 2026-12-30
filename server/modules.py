@@ -472,16 +472,19 @@ class Modules:
         return action, None if action else "not an action"
 
     # ---------- what is shown ----------
+    @staticmethod
+    def why(s):
+        """What went wrong with a version's checks, or None."""
+        why = WHY.get(s.get("code")) if s["status"] == "failed" else "The checker isn't answering. We'll look into it." if s["status"] == "error" else None
+        return why + f" It was playing {OPPONENTS[s['against']]}, day {s.get('day')}." if why and s.get("against") in OPPONENTS else why
+
     def shown(self, bot):
         """A bot's versions, for its owner: the one it plays and the last one submitted."""
         subs = [s for s in self.of(bot) if s["status"] != "withdrawn"]
         now, last = self.playing(bot["name"], bot.get("account")), subs[-1] if subs else None
 
         def one(s):
-            why = WHY.get(s.get("code")) if s["status"] == "failed" else "The checker isn't answering. We'll look into it." if s["status"] == "error" else None
-            if why and s.get("against") in OPPONENTS:
-                why += f" It was playing {OPPONENTS[s['against']]}, day {s.get('day')}."
-            return {**{k: s[k] for k in ("repo", "tag", "file", "license", "commit", "sha256", "status", "at")}, "why": why,
+            return {**{k: s[k] for k in ("repo", "tag", "file", "license", "commit", "sha256", "status", "at")}, "why": self.why(s),
                     "ahead": sum(x["status"] in ("queued", "checking") and x["at"] < s["at"] for x in self.doc["subs"].values()) if s["status"] == "queued" else 0}
         return {"playing": one(now) if now else None, "last": one(last) if last else None}
 

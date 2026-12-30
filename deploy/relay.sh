@@ -143,8 +143,9 @@ fi
 # Without the Twitch pair, sign-in answers 503 and the market shows odds only. The Twitch pair also polls the
 # channel's viewers (server/analytics.py). ANALYTICS_KEY (battle-lab-analytics-key) opens GET /analytics/summary
 # for /stats/traffic; without it that answers 404. TOURNAMENT_KEY (battle-lab-tournament-key) lets the operator
-# set tournament games and read their passwords (server/tournament.py).
-for pair in TWITCH_CLIENT_ID=market-twitch-client-id TWITCH_CLIENT_SECRET=market-twitch-client-secret MARKET_SECRET=market-secret ANALYTICS_KEY=battle-lab-analytics-key TOURNAMENT_KEY=battle-lab-tournament-key; do
+# set tournament games and read their passwords (server/tournament.py). OPERATOR_TWITCH_IDS (battle-lab-operator-twitch-ids):
+# who may open the page of submitted bots (server/submitted_bots.py), as Twitch user ids; without it nobody can.
+for pair in TWITCH_CLIENT_ID=market-twitch-client-id TWITCH_CLIENT_SECRET=market-twitch-client-secret MARKET_SECRET=market-secret ANALYTICS_KEY=battle-lab-analytics-key TOURNAMENT_KEY=battle-lab-tournament-key OPERATOR_TWITCH_IDS=battle-lab-operator-twitch-ids; do
   if has_secret ${pair#*=}; then
     bg gcloud secrets add-iam-policy-binding ${pair#*=} --project $P --member serviceAccount:$SA \
       --role roles/secretmanager.secretAccessor

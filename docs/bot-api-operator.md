@@ -61,9 +61,9 @@ The page is web/bots.html, its routes server/my_bots.py, and every rule and limi
 - Names: `name_taken` refuses ones close to another bot's, reserved words and slurs (kept as hashes).
 - A source link is the owner's claim: we don't check or fetch it, and nothing calls the bot open source or verified because of it.
   `source_link` takes only a repository's page on five code hosts. Playtests keep no copy, so changing or clearing one changes
-  old ones too. `tools/bot-api-admin.py source NAME` clears it, `block` clears all of an account's, and `list` shows them:
+  old ones too. `tools/bot-api-admin.py source NAME` clears it, `block` hides an account's until `unblock`, and `list` shows them:
   owners to contact about ranked games.
-- A contact is private: `list` and its owner's own page are the only places that show it, no log has it, and deleting the bot
+- A contact is private: `list`, the page of submitted bots and its owner's own page are the only places that show it, no log has it, and deleting the bot
   deletes it (the bucket's soft delete keeps older copies of the file for 7 days). `contact NAME` clears it.
 - A change needs the session cookie, this site's own `Origin` and a JSON body. The key is in that one answer, sent `no-store`.
 - `tools/bot-api-admin.py close` stops new bots at once, without a deploy; `open` allows them again.
@@ -71,6 +71,17 @@ The page is web/bots.html, its routes server/my_bots.py, and every rule and limi
   turns off every bot of an account and lets it change nothing.
 - A relay from before this page drops `closed`, `blocked` and `today` from the file if the tool changes a bot there.
   The bots of a blocked account stay off.
+
+## The page of submitted bots
+
+`https://battlelab.tv/playtest/api/admin/bots` (server/submitted_bots.py) lists every submitted bot, newest first, with its author,
+contact, source, versions and public playtests. It can turn a bot off or on, hide or list it, block or unblock its account, and
+withdraw or retest a version. Approval for ranked games stays in `tools/hosted-bots-admin.py`, which checks the build first.
+
+- Sign in with Twitch at /bots, then open the address. Everyone else gets a 404, and so do you after 30 days, until you sign in again.
+- Who may open it is `OPERATOR_TWITCH_IDS`: Twitch user ids (numbers, not names), with spaces between them. deploy/relay.sh reads
+  it from the secret `battle-lab-operator-twitch-ids`; without that secret nobody can open the page. The ids are never committed.
+- "Last seen" starts again when the relay does.
 
 ## Setting a bot up by hand
 
