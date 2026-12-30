@@ -521,7 +521,9 @@ def test_names_that_capitals_make_look_alike(tmp_path):
         assert api_bots.name_taken(a, [b]) and api_bots.name_taken(b, [a]), (a, b)
     for n in ("FlakBot", "FIakBot-9", "JakeMan", "My-Mod", "MyMod", "SupportBot"):
         assert api_bots.name_taken(n, []), n
-    assert api_bots.name_taken("Modern-Art", []) is None
+    # A capital starting a word gets nothing innocent refused, whoever the bot's own old name belongs to.
+    for n in ("Modern-Art", "RoboDevJ-098", "RoboDev", "DevBot", "TankBot"):
+        assert api_bots.name_taken(n, []) is None, n
     assert pb.bot_id("TankBot-098") == "tankbot-098" and pb.bot_id(None) == ""
     for n in ("\u212aelvin", "Zo\u00eb", "a b", "-Bot", "Bot\n"):
         with pytest.raises(ValueError):
