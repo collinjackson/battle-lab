@@ -61,13 +61,19 @@ export function regTag(e, name, cls = 'tag') {
   return `<a${cls ? ` class="${cls}"` : ''} href="${esc(e.href)}" target="_blank" rel="noopener" title="${esc(`${e.title}${e.owner ? ` by ${e.owner}` : ''}: its libaw-arena registry entry`)}">${esc(e.title)}</a>`;
 }
 
+// A sealed bot's older build on the leaderboard ({ version, old }): its number. '' for every other row.
+export const regVersion = (x) => (x?.old && Number.isInteger(x.version) ? ` <small class="ver" title="An older sealed build, with its own games and rating">version ${x.version} (old)</small>` : '');
+
 // "Verified" (linked to its registry entry, which holds its commitment) and a link to its signed
 // transcripts; for a hosted bot that isn't verified, "unranked". Empty for anything else.
-export function regBadge(e, { transcripts = true } = {}) {
+// `row`: a leaderboard row, which names the sealed build that played it. An older build's badge gives
+// its own commitment, not the entry's current one (nor its date).
+export function regBadge(e, { transcripts = true, row = null } = {}) {
   if (!e) return '';
   if (!e.verified) return ' <span class="unranked" title="A hosted bot on its owner\'s server: nothing shows its moves are its own, so its games are unranked">unranked</span>';
   const v = e.verified;
-  const t = `Verified${v.since ? ` since ${v.since}` : ''}: sealed by its author (commitment ${v.commitment.slice(0, 19)}…) and sandboxed by the arena under an approved loader, so its games are ranked. Opens its registry entry.`;
+  const own = row?.old && row.commitment ? String(row.commitment) : null;
+  const t = `Verified${v.since && !own ? ` since ${v.since}` : ''}: sealed by its author (commitment ${(own ?? v.commitment).slice(0, 19)}…) and sandboxed by the arena under an approved loader, so its games are ranked. Opens its registry entry.`;
   return ` <a class="verified" href="${esc(e.href)}" target="_blank" rel="noopener" title="${esc(t)}">Verified</a>` +
     (transcripts ? ` <a class="vtx" href="${esc(v.transcripts)}" target="_blank" rel="noopener" title="The signed transcripts of its verified games: anyone can check them with libaw-arena's verify">transcripts</a>` : '');
 }

@@ -7,7 +7,7 @@ import { portraitCache } from './seat-card.js';
 import { isDark } from './controls.js';
 import { commentary, linesFrom } from './commentary.js';
 import { brainTeamNames, brainTag, brainInfo, brainLabel, brainRegistry } from './recap-text.js';
-import { loadRegistry, regTag, regBadge, regInfo, regButton } from './registry.js';
+import { loadRegistry, regTag, regBadge, regInfo, regButton, regVersion } from './registry.js';
 import { seasonFetch } from './season.js';
 
 const $ = (id) => document.getElementById(id);
@@ -20,7 +20,7 @@ loadRegistry().then((m) => { REG = m; if (lastPlayers) hooks.players(...lastPlay
 // search AI) has no badge on its seats: the house plays it, not the sandbox.
 const regOf = (x) => (x?.registry ? REG.get(x.registry) ?? null : null);
 const regName = (x) => regOf(x)?.title ?? x.registry;
-const brainCell = (x, cls = '') => (x.registry ? regTag(regOf(x), regName(x), cls) + regBadge(regOf(x), { transcripts: false }) : brainTag(x.engine, cls));
+const brainCell = (x, cls = '') => (x.registry ? regTag(regOf(x), regName(x), cls) + regVersion(x) + regBadge(regOf(x), { transcripts: false, row: x }) : brainTag(x.engine, cls));
 // A seat's brain tag, unless it repeats the seat's name: a named bot (an idle playtest's
 // "JuggerMaster_BOT" seat, engine "JuggerMaster_BOT by Eurgg", or "FlakBot") keeps only its credit.
 const seatBrain = (p) => {

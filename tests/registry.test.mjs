@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
-import { parseLoaders, parseRegistry, loadRegistry, regBadge, regButton, regInfo, regTag } from '../web/registry.js';
+import { parseLoaders, parseRegistry, loadRegistry, regBadge, regButton, regInfo, regTag, regVersion } from '../web/registry.js';
 
 const A = 'sha256:' + 'a'.repeat(64), B = 'sha256:' + 'b'.repeat(64), C = 'sha256:' + 'c'.repeat(64);
 const LOADERS = `# comment ${B}\n\n${A}  ${'1'.repeat(40)}  2026-12-08  First loader\n  # ${C}\nnot-a-digest x\n`;
@@ -75,4 +75,14 @@ const ARENA = new URL('../../libaw-arena/', import.meta.url);
 test('libaw-arena checkout: search-ai is verified', { skip: !existsSync(new URL('bots.json', ARENA)) }, () => {
   const r = parseRegistry(readFileSync(new URL('bots.json', ARENA), 'utf8'), readFileSync(new URL('sealed/LOADERS', ARENA), 'utf8'));
   assert.ok(r.get('search-ai')?.verified, 'search-ai verified');
+});
+
+test('an older sealed build says so, keeps its badge and names its own commitment', () => {
+  const e = parseRegistry(BOTS, LOADERS).get('ok'), old = { registry: 'ok', commitment: B, version: 1, old: true }, now = { registry: 'ok', commitment: C, version: 2 };
+  assert.match(regVersion(old), />version 1 \(old\)</);
+  for (const x of [now, { registry: 'ok' }, {}, null, { old: true, version: '<b>' }]) assert.equal(regVersion(x), '');
+  const b = regBadge(e, { transcripts: false, row: old });
+  assert.match(b, />Verified</);
+  assert.ok(b.includes(B.slice(0, 19)) && !b.includes(C.slice(0, 19)) && !b.includes('since'));   // the entry's date is the current build's
+  assert.equal(regBadge(e, { row: now }), regBadge(e));
 });
