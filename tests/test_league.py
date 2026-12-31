@@ -379,7 +379,8 @@ def test_the_runner_says_how_it_is(tmp_path):
         assert w.g.health() == "ok"
         w.late[0] = G.SILENT_S + 1
         assert w.g.health() == "silent"
-        assert (await say(notes=["sealed/ is behind"]))[0] == 200 and w.g.health() == "ok"
+        assert (await say(notes=["sealed/ is behind"]))[0] == 200 and w.g.health() == "behind"
+        assert (await say())[0] == 200 and w.g.health() == "ok"
         assert (await say(problem="another libaw"))[0] == 200 and w.g.health() == "stopped" and any("another libaw" in x for x in w.logs)
         d = (await w.call("GET", "/admin", key=ADMIN))[1]
         assert d["health"] == "stopped" and d["runner"]["problem"] == "another libaw"
