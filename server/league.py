@@ -18,7 +18,7 @@ A game that failed for no fault of a bot (its machine, the referee, a transcript
 
 Money: sealed seats are paid by the minute (the runner says for how long). usd_month is shared out by the day: near it every bot gets fewer
 games, and none starts that could take the month past it even at its longest (SEAT_MAX_S). At most launches_day sealed seats start in a day, games played again
-included. Once a bot's ± is SETTLED_PM or less it starts settled_day games a day, but others may still pick it. Open bots cost nothing here, and go on.
+included; the matchmaker leaves TEST_STARTS of them for newly entered bots. Once a bot's ± is SETTLED_PM or less it starts settled_day games a day, but others may still pick it. Open bots cost nothing here, and go on.
 
 Store: playtest/league.json {"season", "leagues", "seasons", "config", "bots": {ID: ladder.row() and league_rules'}, "results", "serial", "queue": {GAME ID: game},
 "games": the latest, "recent": map ids, "spent": {"month", "usd", "day", "before" (this month's, before today), "launches" (today's)}, "seat_s": the latest sealed seats' seconds, "ends": how rated games
@@ -73,6 +73,7 @@ CONFIG = {
 }
 SEAMS = (113, 114)
 REHEARSAL = 50_000_000  # rehearsals are numbered from here, far past the league's games
+TEST_STARTS = 4         # of the day's starts, those the matchmaker leaves for the tests of bots that are entered (server/signup.py)
 LOST_MAX = 2            # machines lost under one bot in a season, after which it is paused: a bot could be doing that itself
 SILENT_S = 1800         # the runner says every few minutes that it's there
 
@@ -189,15 +190,15 @@ class League:
     def usd(self, seconds):
         return seconds / 3600 * self.config["seat_usd_h"]
 
-    def affords(self, seats):
-        """Whether a pair with this many sealed seats fits: under today's share of what is left of the month by what a seat usually costs, and
+    def affords(self, seats, spare=0):
+        """Whether a pair with this many sealed seats fits, and leaves `spare` of the day's starts: under today's share of what is left of the month by what a seat usually costs, and
         under the whole of it if every seat under way lasted as long as it can."""
         if not seats:
             return True
         s, t = self.spent(), time.gmtime(self.clock())
         left = calendar.monthrange(t.tm_year, t.tm_mon)[1] - t.tm_mday + 1
         open_ = sum(x["kind"] == "sealed" for g in self.doc["queue"].values() for x in g["seats"]) + 2 * seats
-        if s["launches"] + sum(x["kind"] == "sealed" for g in self.doc["queue"].values() if g["state"] == "waiting" for x in g["seats"]) + 2 * seats > self.config["launches_day"]:
+        if s["launches"] + sum(x["kind"] == "sealed" for g in self.doc["queue"].values() if g["state"] == "waiting" for x in g["seats"]) + 2 * seats > self.config["launches_day"] - spare:
             return False
         usual = self.usd(statistics.mean(self.doc["seat_s"] or [SEAT_GUESS_S]))
         return s["usd"] + open_ * usual <= s["before"] + (self.config["usd_month"] - s["before"]) / left and s["usd"] + open_ * self.usd(SEAT_MAX_S) <= self.config["usd_month"]
@@ -226,7 +227,7 @@ class League:
             r = L.middle(self.doc["bots"])
             me.update(r=r, start=[r, L.START_RD])
         sealed = lambda x: all_[x]["kind"] == "sealed"
-        them = [w for w, x in all_.items() if w != who and self.ready(w, x) and (x["author"].casefold() != e["author"].casefold() or e.get("house") and x.get("house")) and self.affords(sealed(who) + sealed(w))]
+        them = [w for w, x in all_.items() if w != who and self.ready(w, x) and (x["author"].casefold() != e["author"].casefold() or e.get("house") and x.get("house")) and self.affords(sealed(who) + sealed(w), TEST_STARTS if self.signup else 0)]
         rows = {w: self.doc["bots"].get(w) or L.row(w) for w in (who, *them)}
         other = L.choose(who, rows, them, self.clock(), self.rng)
         if not other:
