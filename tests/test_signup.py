@@ -358,3 +358,51 @@ def test_a_held_bot_and_its_switch(tmp_path, monkeypatch):
         assert "my-bot" not in w.g.entrants()
         assert (await w.do("71", "enter", "jugger-x", blocks=paste(*blocks(n=2, c="b"))))[0] in (404, 409)
     ranked(test, tmp_path, league="1", per_owner=50, per_day=50)
+
+
+def test_an_author_gets_what_an_operator_gets(tmp_path):
+    """Once signup is open to all: the same answers, and so the same page (web/bots.js draws nothing else), at every step."""
+    async def test(w):
+        seen_, whose = {}, {"71": ("my-bot", "a", "b"), ME: ("our-bot", "d", "e")}
+        assert not {"71"} & w.s.operators and ME in w.s.operators
+        for uid, (name, c, c2) in whose.items():
+            got = seen_[uid] = []
+
+            of = str.maketrans("abde", "1267")
+
+            def plain(d):
+                t = json.dumps(d, sort_keys=True)
+                for a, b in ((name, "BOT"), (hx(c), "C1"), (hx(c2), "C2"), (hx(c.translate(of)), "E1"), (hx(c2.translate(of)), "E2"), (f"login-{uid}", "WHO")):
+                    t = t.replace(a, b)
+                return t
+
+            async def step(what, do=None, **more):
+                if do:
+                    s, d, _ = await w.do(uid, do, name, **more)
+                    got.append((what, s, d.get("error")))
+                m = await w.mine(uid)
+                x = next((x for x in m["bots"] if x["name"] == name), {})
+                got.append((what, plain(m["signup"]), plain(x.get("ranked")), x.get("hidden"), x.get("held")))
+            mark = lambda n, k: [{**b, "verified": {**b["verified"], "ciphertext": hx(k.translate(of))}} if "verified" in b else b for b in blocks(name, n, k)]
+            good, two = paste(*mark(1, c)), paste(*mark(2, c2))
+            await step("made", "add", login=f"login-{uid}")
+            await step("one block", "enter", blocks=json.dumps(mark(1, c)[0]))
+            await step("pasted", "enter", blocks=good)
+            e = await w.s.entry()
+            await step("checking")
+            await w.told(e, "testing")
+            await step("testing")
+            await step("too early", "enter", blocks=two)
+            await w.told(e, "failed", code="slow")
+            await step("failed")
+            await step("again", "enter", blocks=good)
+            await w.told(await w.s.entry(), "entered")
+            await step("in")
+            for do in ("pause", "resume", "withdraw"):
+                await step(do, do)
+            await step("the same version", "enter", blocks=good)
+            await step("a new one", "enter", blocks=two)
+            await step("out", "withdraw")
+            assert (await w.do(uid, "pause", "our-bot" if uid == "71" else "my-bot"))[0] == 404     # nobody's but one's own
+        assert seen_["71"] == seen_[ME] and [x[1] for x in seen_["71"] if len(x) == 3] == [200, 400, 200, 409, 200, 200, 200, 200, 409, 200, 200]
+    ranked(test, tmp_path, league="1", per_day=20)
