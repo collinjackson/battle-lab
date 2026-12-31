@@ -406,3 +406,20 @@ def test_an_author_gets_what_an_operator_gets(tmp_path):
             assert (await w.do(uid, "pause", "our-bot" if uid == "71" else "my-bot"))[0] == 404     # nobody's but one's own
         assert seen_["71"] == seen_[ME] and [x[1] for x in seen_["71"] if len(x) == 3] == [200, 400, 200, 409, 200, 200, 200, 200, 409, 200, 200]
     ranked(test, tmp_path, league="1", per_day=20)
+
+
+def test_an_entry_whose_offer_was_lost_is_offered_again(tmp_path):
+    async def test(w):
+        await w.do("71", "add")
+        await w.enter()
+        e = await w.s.entry()
+        assert await w.s.entry() is None
+        for _ in range(2):
+            w.late[0] += S.UNHEARD_S
+            assert await w.s.entry() == e and await w.s.entry() is None
+        assert w.s.doc["tests"]["all"] == w.s.doc["tests"]["owners"]["71"] == 1       # one test
+        assert await w.told(e, "testing") == 200
+        w.late[0] += S.UNHEARD_S
+        assert await w.s.entry() is None        # it has it
+        assert await w.told(e, "entered") == 200
+    ranked(test, tmp_path)

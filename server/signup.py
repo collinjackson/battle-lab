@@ -40,6 +40,7 @@ from playtest_bots import NEVER_ARENA
 NAME = "playtest/ranked-entries.json"
 OPEN = os.environ.get("RANKED_SIGNUP", "0")
 SILENT_S = 3 * 3600
+UNHEARD_S = 300         # an entry that was offered to the runner and that it has said nothing of is offered again
 PASTED, LOG = 8000, 100     # characters
 ASKED = 20                  # submissions a day by an account, taken or not
 # The loaders a bot may be sealed for (libaw-arena's sealed/LOADERS). Not the first one: it signs no times, and a sealed bot has a time limit.
@@ -229,6 +230,9 @@ class Signup:
         await self.bots.all()
         lost = []
 
+        def offer(x, s):
+            return {"id": s["id"], "attempt": s["attempt"], "owner": owner_of(x), "bot": x["id"], "version": s["version"], "verified": s["verified"], "launch": s["launch"]}
+
         def work(doc, now):
             lost.clear()
             c, t = doc["config"], self._today(doc, now)
@@ -237,6 +241,11 @@ class Signup:
                 if s and s["state"] in ("checking", "testing") and now - s["since"] > SILENT_S:
                     lost.append(x["id"])
                     self._again(doc, x, now)
+            for x in doc["bots"].values():      # the runner says "testing" at once: the answer that offered it was lost
+                s = x["next"]
+                if s and s["state"] == "checking" and now - s.get("offered", s["since"]) >= UNHEARD_S and not x["blocked"] and self.record(x):
+                    s["offered"] = now
+                    return offer(x, s)
             busy = [x["account"] for x in doc["bots"].values() if x["next"] and x["next"]["state"] in ("checking", "testing")]
             if t["all"] >= c["per_day"] or not self.league.affords(1 + len(busy)):
                 return None
@@ -247,8 +256,8 @@ class Signup:
                 t["all"] += 1
                 if s["attempt"] == 1:
                     t["owners"][who] = t["owners"].get(who, 0) + 1
-                s.update(state="checking", since=now)
-                return {"id": s["id"], "attempt": s["attempt"], "owner": owner_of(x), "bot": x["id"], "version": s["version"], "verified": s["verified"], "launch": s["launch"]}
+                s.update(state="checking", since=now, offered=now)
+                return offer(x, s)
             return None
         async with self.lock:
             out = await self._write(work)
