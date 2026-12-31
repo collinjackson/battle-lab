@@ -269,7 +269,7 @@ def test_the_instance_with_the_traffic_takes_over_within_one_revision():
             if b.leading():
                 took = s
                 break
-        assert took and took <= 90
+        assert took and took <= 45
         assert a.state == "deposed" and not a.may_write()
         # Requests coming back to the old one, for good: it asks to be started afresh, once.
         calls = []
@@ -364,4 +364,53 @@ def test_health_fails_when_the_serving_instance_does_not_lead(tmp_path):
             await c.get("/season.json")
             assert ld.served is not None
             ld.state = "leader"
+    asyncio.run(run())
+
+
+def test_an_answer_is_late_only_where_requests_still_come():
+    """2026-12-31: minutes after a deploy Cloud Run sent every request to a new instance for a minute and a half while the
+    first still played: a bot's answer went to the new one, and the first would have ended its turn."""
+    async def run():
+        clock = Clock()
+
+        async def sleep(s):
+            clock.t += s
+        h = lease.Heard(clock, sleep)
+        fut = asyncio.get_running_loop().create_future()
+        assert await h.late(fut, clock.t - 1)               # no lease (a local run): late is late
+        h.on, end = True, clock.t + 10
+        for _ in range(11):
+            clock.t += 1
+            h.request()
+        assert h.sure(end) and await h.late(fut, end)       # requests kept coming, the answer didn't
+        end = clock.t + 10                                  # now they stop
+        clock.t += 60
+        assert not h.sure(end)
+        h.request()                                         # back: the bot gets a moment to say it again
+        assert not h.sure(end)
+        for _ in range(6):
+            clock.t += 1
+            h.request()
+        assert h.sure(end)
+        end, t = clock.t + 10, clock.t
+        assert await h.late(fut, end) and clock.t - t <= 10 + h.MOST_S + 1   # never without end
+
+        async def answered(_):
+            fut.set_result(1)
+        h.sleep = answered
+        assert await h.late(fut, clock.t) is False          # it came meanwhile
+    asyncio.run(run())
+
+
+def test_our_own_referees_calls_are_not_traffic(tmp_path):
+    from aiohttp.test_utils import TestClient, TestServer
+
+    async def run():
+        app = appmod.make_app(store=appmod.make_store(str(tmp_path)), background=False)
+        async with TestClient(TestServer(app)) as c:
+            await c.post("/playtest/hosted/none", json={})
+            assert app["leader"].served is None
+            await c.get("/exhibition.json")
+            assert app["leader"].served is not None
+        assert app["playtest_runner"].heard is app["leader"].heard is app["playtest_runner"].api.heard
     asyncio.run(run())

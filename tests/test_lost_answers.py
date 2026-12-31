@@ -242,3 +242,28 @@ def test_the_bots_worker_answers_once_for_all_its_threads():
     [x.start() for x in ts], [x.join() for x in ts]
     assert len(asked) == 1 and got == [{"action": MOVE}] * 4
     assert d.answer("y", lambda: 2) == 2
+
+
+def test_no_strike_for_an_answer_that_went_to_another_relay(tmp_path, monkeypatch):
+    """Requests stopped coming here while the bot thought: its turn isn't ended, and the next relay takes its answer."""
+    import time
+    monkeypatch.setattr(pb, "GRACE_S", 0)
+
+    async def go():
+        p, t, pid, n = await worker_game(tmp_path, monkeypatch)
+        entry = p.bots.get("stub")
+        entry["think_ms"] = 200
+        h = pb.lease.Heard()
+        h.on = True
+        p.runner.listen_to(h)
+        r = asyncio.ensure_future(p.outside_ask(pid, n, {"state": {"d": 1}}, None, ASK))
+        assert (await p.runner.poll(entry, 1, "a"))["id"] == ASK
+        await asyncio.sleep(0.6)
+        assert not r.done()                 # past its time, but nobody could have told this relay
+        await p.close()
+        assert (await r)[2] is True and not p.get(pid)["slots"][n].get("strikes")
+        p2 = asyncio.ensure_future(p.runner._ask_worker(entry, None, {"state": {}}, "b" * 16))
+        await asyncio.sleep(0.3)
+        h.last = time.monotonic()           # requests come, the answer doesn't: late
+        assert (await asyncio.wait_for(p2, 2))[0] is None
+    run(go())

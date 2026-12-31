@@ -58,6 +58,7 @@ from pathlib import Path
 
 from aiohttp import ClientSession, ClientTimeout, web
 
+import lease
 from bot_api import GONE
 
 FREE_GAMES = 8
@@ -718,6 +719,7 @@ class HostedRunner:
     def __init__(self, pt, registry, bin_path, port, http, tokens, terrain, units, co_table, log=print, max_games=None):
         self.pt, self.reg, self.bin, self.port, self.http, self.tokens = pt, registry, bin_path, port, http, tokens
         self.terrain, self.units, self.co_table, self.log = terrain, units, co_table, log
+        self.heard = lease.Heard()      # the leader's (listen_to)
         self.max = int(os.environ.get("PLAYTEST_HOSTED_MAX", "4")) if max_games is None else max_games
         self.games = {}     # key -> Game
         self.tasks = set()
@@ -879,6 +881,10 @@ class HostedRunner:
         g.in_a_row = 0
         return web.json_response(action)
 
+    def listen_to(self, heard):
+        """An answer isn't late while requests may be going to another instance."""
+        self.heard = self.api.heard = heard
+
     async def ask(self, entry, body, ask=None, handed=None):
         """One act v1 request to an outside bot for a game a worker plays (playtest.Playtests.outside_act:
         an in-house bot against it), by the same hosted/connect path as this runner's own games.
@@ -936,9 +942,10 @@ class HostedRunner:
         elif handed != "1":
             await c.queue.put((rid, body, until))
         try:
-            reply = await asyncio.wait_for(fut, e["think_ms"] / 1000 + GRACE_S)
-        except asyncio.TimeoutError:   # late if its worker took the request or was just here (polled is time.time())
-            return None, ("no answer in time" if rid in c.taken or time.time() - c.polled < HEALTH_TTL else "unreachable")
+            await asyncio.wait({fut}, timeout=max(0, until - time.monotonic()))
+            if await self.heard.late(fut, until):   # late if its worker took the request or was just here (polled is time.time())
+                return None, ("no answer in time" if rid in c.taken or time.time() - c.polled < HEALTH_TTL else "unreachable")
+            reply = fut.result()
         finally:
             if late:
                 late.cancel()
@@ -1075,6 +1082,7 @@ class HostedRunner:
                 g.session = {"pid": pid, "n": n, "at": rec["slots"][n]["at"], "seeds": self.pt.seat_seeds(rec["slots"][n]), "funds": job.get("funds", 1000), "max_days": job.get("max_days", 30),
                              "lab_units": job.get("lab_units") or [], "deletes": True, "turn_s": self.api.turn_s}
                 wait_s = self.api.turn_s
+            wait_s += lease.Heard.MOST_S
             armies = (rec.get("map") or {}).get("armies") or []
             claimed = (rec["slots"][n].get("at"), rec["slots"][n].get("tries")) if rec.get("slots") else None
             with open(start, "w") as f:

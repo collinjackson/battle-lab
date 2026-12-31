@@ -358,6 +358,7 @@ class BotApi:
         self.tables = None
         self.league = self.signup = None      # server/league.py's League, server/signup.py's Signup (both optional): how a bot gets into ranked play, on /bots
         self.ladder = self.practice = None      # server/ladder.py's Ladder, server/practice.py's Practice (optional): each keeps the version a bot says it is
+        self.heard = None       # the lease's Heard (HostedRunner.listen_to): whether requests still come to this relay
         self.started = clock()  # nobody is gone for what this relay hasn't been up to hear
 
     # the referee's side ---------------------------------------------------
@@ -427,7 +428,12 @@ class BotApi:
         s.touch(now)
         until = time.monotonic() + max(0.01, s.deadline - time.monotonic())
         while not fut.done():
-            left, gone = until - time.monotonic(), self.gone(entry["name"])
+            left, silent = until - time.monotonic(), self.silent(entry["name"]) - GONE_S
+            if self.heard and (left <= 0 or silent >= 0):
+                # Its answer, or its calls, may be going to the relay after this one.
+                if not await self.heard.late(fut, until if left <= 0 else time.monotonic() - silent):
+                    break
+            gone = self.gone(entry["name"])
             if left <= 0 or gone:
                 fut.cancel()
                 s.bump()

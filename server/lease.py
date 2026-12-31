@@ -38,7 +38,8 @@ import uuid
 
 NAME = "leader.json"
 TTL, RENEW, WAIT_POLL = 60.0, 15.0, 3.0   # WAIT_POLL: how often a new holder looks for "stopped"
-QUIET = 45.0          # a holder without a request for this long, while we get them, has lost its traffic
+QUIET = 20.0          # a holder without a request for this long, while we get them, has lost its traffic
+FOLLOW = 5.0          # how often an instance that gets requests but doesn't lead looks at the lease
 IO_TIMEOUT = 10.0     # one store request of the lease's
 CLOSE_S = 5.0         # how long a deposed holder's on_closing may take: well inside its lease, which the new holder waits out
 ALARM = 120.0         # /health fails when the instance answering hasn't led for this long
@@ -48,6 +49,36 @@ def revision_number(rev):
     """Cloud Run's revision number from K_REVISION (battle-lab-00116-xyz -> 116), else 0."""
     m = re.search(r"-(\d+)-[a-z0-9]+$", rev or "")
     return int(m.group(1)) if m else 0
+
+
+class Heard:
+    """When requests reached this instance. Cloud Run may move every request to a new instance while this one still plays games
+    (within one revision too, minutes after a deploy), so an answer that is late here may have gone there."""
+    GAP_S, MOST_S = 5.0, 100.0      # a silence longer than this may be such a move; the most a late answer is waited for because of one
+
+    def __init__(self, clock=time.monotonic, sleep=asyncio.sleep):
+        self.clock, self.sleep = clock, sleep
+        self.on = False         # whether another instance can get our requests at all (Leader.enabled)
+        self.last = clock()
+        self.back = None        # when requests last came again after a silence
+
+    def request(self):
+        now = self.clock()
+        if now - self.last > self.GAP_S:
+            self.back = now
+        self.last = now
+
+    def sure(self, until):
+        """Whether an answer sent by `until` would have come here: requests have come since then, and not just after a silence."""
+        now = self.clock()
+        return (not self.on or now > until + self.MOST_S
+                or self.last > until and (self.back is None or now - self.back > self.GAP_S))
+
+    async def late(self, fut, until):
+        """fut hasn't ended by `until`: whether it is late, once that is sure. False: it has ended after all."""
+        while not fut.done() and not self.sure(until):
+            await self.sleep(0.25)
+        return not fut.done()
 
 
 class Fenced(RuntimeError):
@@ -93,6 +124,8 @@ class Leader:
         self.lead_at = 0.0           # when a takeover may start its jobs
         self.waiting_for = None      # the old holder, until it has stopped or its lease is over
         self.born = self.not_leading_since = clock()
+        self.heard = Heard()
+        self.heard.on = self.enabled
         self.served = None           # when we last got a request
         self.serving_since = None    # ... and since when they have come without a gap of `quiet` s
         self.deposed_by = None
@@ -113,7 +146,8 @@ class Leader:
         return self.state == "leader"
 
     def saw_request(self):
-        """A request reached this instance (every one but /health)."""
+        """A request reached this instance (every one but /health and its own)."""
+        self.heard.request()
         now = self.clock()
         if self.served is None or now - self.served > self.quiet:
             self.serving_since = now
@@ -248,6 +282,8 @@ class Leader:
             wait = self.renew
             if self.lead_at > self.clock():
                 wait = min(wait, self.wait_poll)
+            elif self.state == "follower" and self.served is not None and self.clock() - self.served < self.quiet:
+                wait = min(wait, FOLLOW)
             await self.sleep(wait)
 
     async def tick(self):

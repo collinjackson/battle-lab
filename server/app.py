@@ -1993,7 +1993,7 @@ async def config_js(r):
 @web.middleware
 async def cors(request, handler):
     """The page is served from elsewhere (Vercel): let it read the board and the season."""
-    if request.path != "/health":
+    if request.path != "/health" and not request.path.startswith("/playtest/hosted/"):   # that one is our own referee's, whoever has the traffic
         request.app["leader"].saw_request()   # which instance has the traffic (server/lease.py)
     resp = await handler(request)
     if request.path.endswith(".json") or request.path == "/health" or request.path.startswith(("/practice/bot/", "/practice/count", "/stream-mode", "/stream-picks", "/campaign/run", "/analytics/", "/music/vote", "/market/v1/", "/market/preview/v1/", "/market/agent/", "/tournament/")):
@@ -2204,6 +2204,7 @@ def make_app(store=None, background=True):
     app["playtest"].budget = playtest_bots.Budget(app["hub"].store)
     app["playtest_runner"] = playtest_bots.HostedRunner(app["playtest"], ptb, BIN, int(os.environ.get("PORT", "8080")), None,
                                                         playtest_bots.Tokens(), terrain, unit_table, co_table, log=log)
+    app["playtest_runner"].listen_to(app["leader"].heard)
     playtest_bots.routes(app, ptb, app["playtest"].credits, worker_token=EXHIBITION_TOKEN, runner=app["playtest_runner"], session=session)
     app["playtest"].runner = app["playtest_runner"]   # outside seats in workers' games (POST /playtest/work/act)
     # The Arena's games from playtests (server/arena_schedule.py): small bot vs bot sets on featurable maps and

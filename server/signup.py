@@ -61,7 +61,7 @@ CODES = {"bundle": "We can’t read your sealed bot. Seal it again and paste bot
          "idle": "Your bot only ended its turns. Run the check command, fix it and seal again.",
          "place": "We can’t use that bucket, key or pool. Seal it in a Google Cloud project of your own.",
          "limit": "Too many tests today. Paste both blocks again after 00:00 UTC.",
-         "ours": "The test failed twice on our side. Paste both blocks again, or ask rulesdoc on Discord."}
+         "ours": "The test failed twice because of a fault on our side, not in your bot. Paste the same two blocks to try again; this one doesn’t count toward your tests today. If it happens again, ask rulesdoc on Discord."}
 
 
 def owner_of(line):
