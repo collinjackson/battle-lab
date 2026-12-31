@@ -69,14 +69,18 @@ STYLE = ("Use everything you're given: the board, the map, the COs and the bots'
 SEATS = [   # seat name (public label), OpenRouter model, betting style
     ("claude", "anthropic/claude-sonnet-5.5", STYLE),
     ("gpt", "openai/gpt-6.1-terra", STYLE),
-    ("gemini", "google/gemini-4-hydrogen", STYLE),
+    ("gemini", "google/gemini-helium", STYLE),
 ]
+# Which briefing a logged estimate came from (tools/predict_exhibition.py scores each apart).
+# 2 (2026-12-31): no win model before the game starts; Gemini's seat is Helium.
+BRIEF = 2
 
 INTRO = """You sit on a betting desk for Battle Lab's Arena, where computer bots play Advance Wars-style \
 games against each other. """
 EDGES = """What is not an edge: early differences that come from turn order. The side that moves first collects \
 income first, so on day 1 or 2 one side often shows more funds or a unit more; the maps are built so that \
-evens out. Don't bet on that, and don't cite it as a reason. Likewise equal properties on a symmetric map \
+evens out. A map may also give the side that moves later an extra starting unit, to make up for moving second: \
+that is not an edge either. Don't bet on that, and don't cite it as a reason. Likewise equal properties on a symmetric map \
 say nothing.
 
 What is an edge: the CO matchup on this map (powers, which units the terrain favours: sea, air, roads, \
@@ -101,7 +105,7 @@ side every game: stake 10 to {max_bet} gold, more when you are surer.
 SYSTEM_EST = INTRO + """Before anyone bets on the game about to start, give your own estimate of each \
 side's chance to win, in percent (the sides' chances add up to 100). No bet yet. The House opens the \
 market at the average of the desk's estimates, and then each seat bets against that price, so say what you \
-really think, not what the win model says.
+really think.
 
 """ + EDGES
 SCHEMA_EST = {
@@ -251,8 +255,9 @@ def briefing(state, results, prices=True):
 
 
 def _briefing(state, results, prices=True):
-    """What a seat reads of an Arena game. prices=False (the estimates): the win model's odds but not
-    the market's price, which the estimates are about to set."""
+    """What a seat reads of an Arena game. prices=False (the estimates): not the market's price, which
+    the estimates are about to set. The win model's odds only once the game is under way: it reads the
+    board, and a starting board says next to nothing about who wins."""
     m = state["market"]
     model = {o["outcome_id"]: o["p"] for o in state.get("model") or []}
     meta = m.get("metadata") or {}
@@ -262,10 +267,12 @@ def _briefing(state, results, prices=True):
              f"Rules: {json.dumps(meta.get('rules'))}"] + \
             ([f"About the bots and game: {json.dumps(extra)}"] if extra else []) + [
              f"Phase: {state.get('phase')} (prematch = not started yet)", "Sides:"]
-    for o in m["outcomes"]:
-        lines.append(f"  outcome_id {o['id']}: {o['name']}: " + (f"price {o['price'] * 100:.1f}c, " if prices else "")
-                     + f"win model {model.get(o['id'], 0) * 100:.1f}c")
     st = state.get("stats")
+    under_way = state.get("phase") != "prematch" and ((st or {}).get("day") or 1) > 1
+    for o in m["outcomes"]:
+        odds = ([f"price {o['price'] * 100:.1f}c"] if prices else []) + \
+            ([f"win model {model[o['id']] * 100:.1f}c"] if under_way and o["id"] in model else [])
+        lines.append(f"  outcome_id {o['id']}: {o['name']}" + (": " + ", ".join(odds) if odds else ""))
     if st:
         lines.append(f"Board: day {st.get('day')} of {st.get('maxDays')}")
         for p in st.get("players", []):
@@ -525,7 +532,7 @@ def round_(api_key, state, results, budget, live_orders, venue="arena", open_bea
                 fav = max(price, key=price.get)
                 rec = {"at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"), "venue": venue, "market_id": m["id"],
                        "game": m["title"], "seat": seat, "model": model, "outcome_id": fav, "side": names[fav], "gold": 0,
-                       "skipped": True, "reason": SKIP_REASON, "price": price[fav],
+                       "skipped": True, "reason": SKIP_REASON, "price": price[fav], "brief": BRIEF,
                        "estimate": {names[k]: round(v, 4) for k, v in est[seat].items()},
                        "open": {names[k]: round(v, 4) for k, v in price.items()}}
                 picks.append(rec)
@@ -573,6 +580,7 @@ def round_(api_key, state, results, budget, live_orders, venue="arena", open_bea
                "price": next(o["price"] for o in m["outcomes"] if o["id"] == pick["outcome_id"]),
                "cost_usd": cost}
         if opened:
+            rec["brief"] = BRIEF
             rec["estimate"] = {names[k]: round(v, 4) for k, v in est[seat].items()}
             rec["open"] = {names[k]: round(v, 4) for k, v in price.items()}
         if show:   # shown on the stream with its reason, nothing traded

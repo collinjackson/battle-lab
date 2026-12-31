@@ -281,3 +281,28 @@ def test_seat_lines_from_their_own_account_or_prefixed(monkeypatch):
 
 def test_house_bots_named_as_viewers_see_them():
     assert md.house_names("brain: search AI vs Learned AI; research AI") == "brain: FlakBot 53 (a search bot) vs FlakBot 13 (a neural-network bot); research AI"
+
+
+def test_no_win_model_before_the_game_starts():
+    m = {"title": "Arena game #1: A vs B", "outcomes": [{"id": 1, "name": "A", "price": 0.4}, {"id": 2, "name": "B", "price": 0.6}], "metadata": {"map_name": "M"}}
+    st = {"market": m, "phase": "prematch", "model": [{"outcome_id": 1, "p": 0.137}, {"outcome_id": 2, "p": 0.863}],
+          "stats": {"day": 1, "maxDays": 20, "players": [{"username": "A", "team": "1", "co": "Andy", "funds": 3000, "unitCount": 0, "properties": 3},
+                                                         {"username": "B", "team": "2", "co": "Max", "funds": 0, "unitCount": 1, "properties": 3}]}}
+    results = [{"title": "Arena game #0: A vs B", "winning_outcome": {"name": "A"}}]
+    for prices in (True, False):
+        for phase in ("prematch", "live"):      # its first day under way: still a starting board
+            text = md.briefing(dict(st, phase=phase), results, prices=prices)
+            assert "win model" not in text and "13.7" not in text and "86.3" not in text
+            assert ("price 40.0c" in text) == prices
+            assert "CO Max): funds 0, units 1, properties 3" in text and "A 1-0" in text
+    live = md.briefing(dict(st, phase="live", stats=dict(st["stats"], day=6)), results)
+    assert "outcome_id 2: B: price 60.0c, win model 86.3c" in live
+    assert "extra starting unit" in md.SYSTEM_EST and "extra starting unit" in md.SYSTEM_BET
+
+
+def test_gemini_seat_and_the_log_says_which_briefing(monkeypatch, tmp_path):
+    assert dict((s, m) for s, m, _ in md.SEATS)["gemini"] == "google/gemini-helium"
+    st, sent, asked = desk_env(monkeypatch, tmp_path, {"claude": 62, "gpt": 55, "gemini": 40})
+    st["phase"] = "prematch"
+    picks = md.round_("k", st, [], md.Budget(), True, open_bearer="op")
+    assert [p["brief"] for p in picks] == [2, 2, 2] and all("win model" not in u for _, _, u in asked)
