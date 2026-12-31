@@ -355,6 +355,7 @@ Once the game has started, `POST .../co` and `POST .../ready` answer `BOT_GAME_A
 - **A turn: 300 seconds**, from the moment it reaches your bot. Spend them as you like: a single action has no limit of its own.
 - If they run out, your turn ends there, units that haven't moved stay put, and the game goes on. That's a
   *strike*. The replay marks the turns that were cut short, and we can see why.
+- A bot that stops answering can lose the game by its turns running out.
 
 ## Random choices
 
@@ -511,11 +512,12 @@ class Refused(Exception):
 
 def call(method, path, body=None):
     """One request. If the server is busy or the answer is lost, wait and send the same thing again."""
-    for attempt in range(10):
+    failures = 0
+    while failures < 10:
         request = urllib.request.Request(
             URL + path, method=method, data=None if body is None else json.dumps(body).encode(),
             headers={"Authorization": "Bearer " + KEY, "Content-Type": "application/json", "User-Agent": "example-bot/1"})
-        wait = min(2 ** attempt, 15)
+        wait = min(2 ** failures, 15)
         try:
             with urllib.request.urlopen(request, timeout=40) as answer:
                 return json.load(answer)
@@ -527,8 +529,9 @@ def call(method, path, body=None):
                     code = "NO_CODE"
                 raise Refused(e.code, code)
             wait = int(e.headers.get("Retry-After") or wait)
+            failures += e.code != 429      # over the request limit: just wait, however often
         except (OSError, ValueError, http.client.HTTPException):
-            pass
+            failures += 1
         time.sleep(wait)
     raise SystemExit("the server can't be reached")
 

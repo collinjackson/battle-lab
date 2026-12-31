@@ -1,6 +1,6 @@
 """The bot API (server/bot_api.py, docs/bot-api.md): a bot of registry mode "session" plays by picking from the
 legal actions it is offered. Games go through libaw's real referee; the bot here is a few lines."""
-import asyncio, gzip, json, os, re, sys, time
+import asyncio, gzip, io, json, os, re, sys, time, urllib.error, urllib.request
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -737,6 +737,30 @@ def test_the_guides_bot_reads_a_plain_move_with_or_without_its_wait(monkeypatch)
         bot["options"] = lambda game, version, query, **args: opts if query == "UNIT" else []
         pick = bot["choose"]("/games/g", seen, set())
         assert (pick and int(pick["optionId"])) == chosen, offered
+
+
+def test_the_guides_bot_waits_out_the_request_limit(monkeypatch):
+    """Over the limit it waits as often as it's told to; a server that can't be reached ends it."""
+    monkeypatch.setenv("BATTLE_LAB_BOT_KEY", "k")
+    bot = {"__name__": "guide"}
+    exec(GUIDE.split("## A whole bot")[1].split("```python\n")[1].split("```")[0], bot)
+    limit, waits = 25, []
+
+    def urlopen(request, timeout):
+        if len(waits) < limit:
+            raise urllib.error.HTTPError(request.full_url, 429, "", {"Retry-After": "3"}, io.BytesIO(b"{}"))
+        return io.BytesIO(b'{"games": []}')
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(time, "sleep", waits.append)
+    assert bot["call"]("GET", "/games") == {"games": []} and waits == [3] * limit
+
+    def lost(request, timeout):
+        raise OSError
+    waits.clear()
+    monkeypatch.setattr(urllib.request, "urlopen", lost)
+    with pytest.raises(SystemExit):
+        bot["call"]("GET", "/games")
+    assert waits == [1, 2, 4, 8, 15, 15, 15, 15, 15, 15]
 
 
 def test_the_guide_names_everything():
