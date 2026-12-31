@@ -349,6 +349,42 @@ def test_a_seat_lost_twice_loses(tmp_path):
         world(test, tmp_path / str(i))
 
 
+def test_a_bot_that_loses_two_machines_in_a_season_is_paused(tmp_path):
+    async def test(w):
+        job, seat = await one_sealed(w)
+        for attempt in (1, 2):
+            assert w.g.doc["paused"] == {}
+            assert (await w.play(job, status="void", winner=None, lost=seat, seats={}))[0] == 200
+            job = await w.claim()
+        name = w.g.doc["games"][0]["seats"][seat - 1]["who"]
+        assert list(w.g.doc["paused"]) == [name] and w.g.health() == "paused" and any("is paused" in x for x in w.logs)
+        await w.g.tick()
+        assert not any(name in g["who"] for g in w.g.doc["queue"].values()) and w.g.doc["queue"]       # the others play on
+        admin = lambda b: w.call("POST", "/admin", b, ADMIN)
+        assert (await admin({"resume": ["nobody"]}))[0] == 400
+        d = (await admin({"resume": [name]}))[1]
+        assert d["paused"] == {} and d["lost"] == {} and w.g.health() == "ok"
+        # One lost machine in each of two seasons pauses nobody.
+        w.g._count_lost(name, {"season": "2027-01", "id": 90, "attempt": 1})
+        w.g._count_lost(name, {"season": "2027-02", "id": 91, "attempt": 1})
+        assert w.g.doc["paused"] == {} and len(w.g.doc["lost"][name]) == 1
+    world(test, tmp_path)
+
+
+def test_a_loss_on_fuel(tmp_path):
+    async def test(w):
+        await w.g.tick()
+        f = lambda **more: {"limit": 10, "lost": True, "used": {"1": 11}, **more}
+        job = await w.claim()
+        for bad in (5, f(limit="x"), f(lost=1), f(used={"3": 1}), f(used={"1": -1})):
+            assert (await w.play(job, winner=2, fuel=bad))[0] == 409
+        assert (await w.play(job, winner=None, fuel=f()))[0] == 409
+        assert (await w.play(job, winner=2, fuel=f()))[0] == 200
+        assert (await w.play(await w.claim(), winner=2, fuel=f(lost=False)))[0] == 200
+        assert [g["fuel"] for g in (await w.call("GET", "/api/league.json"))[1]["games"]] == [False, True]
+    world(test, tmp_path)
+
+
 def test_a_loss_on_time(tmp_path):
     async def test(w):
         await w.g.tick()

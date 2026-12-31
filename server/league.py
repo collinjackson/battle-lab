@@ -32,10 +32,12 @@ Operator (bearer EXHIBITION_TOKEN): GET and POST /league/admin, a partial config
   POST /league/work/file?id=&attempt=&name=     one of FILES, sent before the result
   POST /league/work/result  {"id", "attempt", "status": "played" | "forfeit" | "void", "winner": 1 | 2 | null, "day", "reason", "randomness",
                              "time": {"limit_ms", "lost": the loser's time ran out, "used_ms": {"1": ..., "2": ...}}, for a game with a time limit,
+                             "fuel": {"limit", "lost", "used": {"1": ...}}, the same for open bots, whose limit is fuel,
                              "limit": it ended at the day limit, "standing": {"1": [properties, army value], "2": ...} at its end,
                              "seats": {"1": {"verified", "commitment", "seconds"}}} (the sealed ones)
                              "unsigned": true, in a forfeit whose loser signed no transcript that shows it; "lost": 1 | 2, in a void: the seat whose machine was out of reach.
-                             A game is played again once; if the same seat's machine is lost again, that seat loses."""
+                             A game is played again once; if the same seat's machine is lost again, that seat loses.
+                             LOST_MAX lost machines in a season pause a sealed bot, until the operator sends {"resume": [ID]} to /league/admin. /health says "paused"."""
 import asyncio, calendar, hmac, json, os, random, re, statistics, time
 
 from aiohttp import web
@@ -66,6 +68,7 @@ CONFIG = {
     "pool": [36927, 77060, 61748, 82950, 80184], "cos": L.CONFIG["cos"],
 }
 SEAMS = (113, 114)
+LOST_MAX = 2            # machines lost under one bot in a season, after which it is paused: a bot could be doing that itself
 SILENT_S = 1800         # the runner says every few minutes that it's there
 
 
@@ -124,7 +127,7 @@ class League:
         self.maps = {}          # map id -> its record, once looked at
         self.runner = {"at": clock(), "problem": None, "notes": []}     # what it last said
         self.doc = {"season": None, "leagues": [{"name": CONFIG["leagues"][0], "line": None}], "seasons": [], "config": dict(CONFIG), "bots": {}, "results": [], "serial": 0, "queue": {}, "games": [],
-                    "recent": [], "spent": None, "seat_s": [], "ends": []}
+                    "recent": [], "spent": None, "seat_s": [], "ends": [], "lost": {}, "paused": {}}
 
     @property
     def config(self):
@@ -154,9 +157,12 @@ class League:
         r, d = self.row(who), P.today(self.clock())
         r["today"], r["day"] = max(0, (r["today"] if r["day"] == d else 0) + n), d
 
+    def off(self, who, e):
+        return bool(e.get("off")) or who in self.doc["paused"]
+
     def ready(self, who, e):
         # Greedy holds everyone's scale, so it isn't held to a number of games: it costs nothing.
-        return not e.get("off") and (who == GREEDY or self.today(who) + 2 <= self.config["per_day"] and not any(who in g["who"] for g in self.doc["queue"].values()))
+        return not self.off(who, e) and (who == GREEDY or self.today(who) + 2 <= self.config["per_day"] and not any(who in g["who"] for g in self.doc["queue"].values()))
 
     def starts(self, who, e):
         """Whether this bot gets a pair of its own now, rather than wait to be picked."""
@@ -238,7 +244,7 @@ class League:
                     self._void(g, "The runner was never heard of again.")
             all_ = self.entrants()
             for g in list(self.doc["queue"].values()):
-                if g["state"] == "waiting" and (g["season"] != L.month(now) or any(w not in all_ or all_[w].get("off") for w in g["who"])):
+                if g["state"] == "waiting" and (g["season"] != L.month(now) or any(w not in all_ or self.off(w, all_[w]) for w in g["who"])):
                     self._drop(g)
             if await self._turn() and self.config["on"]:
                 await self._start(all_)
@@ -272,6 +278,14 @@ class League:
         del self.doc["queue"][str(g["id"])]
         for w in g["who"]:
             self._count(w, -1)
+
+    def _count_lost(self, who, g):
+        """One more machine lost under this bot. At LOST_MAX in a season it plays no more games until the operator has looked."""
+        n = self.doc["lost"].setdefault(who, [])
+        n[:] = [x for x in n if x["season"] == g["season"]] + [{"season": g["season"], "game": g["id"], "attempt": g["attempt"], "at": int(self.clock())}]
+        if len(n) >= LOST_MAX and who not in self.doc["paused"]:
+            self.doc["paused"][who] = {"at": int(self.clock()), "games": [f"{x['game']}-{x['attempt']}" for x in n]}
+            self.log(f"league: {who} is paused: {len(n)} machines lost under it this season")
 
     def _void(self, g, reason):
         self.log(f"league: game {g['id']} is void: {reason}")
@@ -322,6 +336,10 @@ class League:
                                       and isinstance(time_.get("used_ms"), dict) and all(k in ("1", "2") and num(x, 864e5) for k, x in time_["used_ms"].items())
                                       and not (time_["lost"] and (d["status"] != "played" or not d.get("winner")))):
             return False, "a time"
+        fuel = d.get("fuel")
+        if fuel is not None and not (isinstance(fuel, dict) and num(fuel.get("limit"), 1e15) and isinstance(fuel.get("lost"), bool) and isinstance(fuel.get("used"), dict)
+                                     and all(k in ("1", "2") and num(x, 1e15) for k, x in fuel["used"].items()) and not (fuel["lost"] and (d["status"] != "played" or not d.get("winner")))):
+            return False, "a fuel"
         async with self.lock:
             if not self.pt.opened.is_set():
                 return False, P.SHUT
@@ -335,6 +353,8 @@ class League:
                     s["usd"] = round(s["usd"] + self.usd(took), 6)
                     self.doc["seat_s"] = [*self.doc["seat_s"], took][-40:]
             lost = d.get("lost") if d["status"] == "void" and d.get("lost") in (1, 2) and not isinstance(d["lost"], bool) else None
+            if lost is not None and g["seats"][lost - 1]["kind"] == "sealed":
+                self._count_lost(g["who"][lost - 1], g)
             again = lost is not None and g["attempt"] == 2 and g.get("lost") == lost
             if again:
                 d = {**d, "status": "forfeit", "winner": 3 - lost, "unsigned": True}
@@ -369,7 +389,7 @@ class League:
             self.doc["bots"][w].update(r=x["r"], rd=x["rd"])
             R.place(self.doc["bots"][w], self.doc["leagues"])
         game = {"id": g["id"], "attempt": g["attempt"], "season": g["season"], "map": g["map"]["name"], "at": now, "day": d.get("day"), "winner": winner, "forfeit": 3 - winner if d["status"] == "forfeit" else None,
-                "round": g["round"], "time": d.get("time"), "unsigned": d.get("unsigned") is True, "seats": [{"who": w, "co": x["co"], "version": f"v{x['version']}", "kind": x["kind"]} for w, x in zip(who, g["seats"])]}
+                "round": g["round"], "time": d.get("time"), "fuel": d.get("fuel"), "unsigned": d.get("unsigned") is True, "seats": [{"who": w, "co": x["co"], "version": f"v{x['version']}", "kind": x["kind"]} for w, x in zip(who, g["seats"])]}
         for i, (w, r) in enumerate(zip(who, two)):
             r["against"].setdefault(who[1 - i], [0, 0, 0])[1 if winner is None else 0 if winner == i + 1 else 2] += 1
             v = L.Ladder._current(r)
@@ -427,10 +447,10 @@ class League:
         return {"games": len(self.doc["ends"]), "limit": len(at), "draws": sum(not e[4] for e in at), "smaller_army_won": sum(e[6][e[4] - 1] < e[6][2 - e[4]] for e in won), "army_known": len(won)}
 
     def health(self):
-        """"ok", "off" (no new games), "stopped" or "silent"; "behind": games go on, but the runner's tools need an update soon. Why: /league/admin. For whoever watches."""
+        """"ok", "off" (no new games), "stopped" or "silent"; "paused": a bot lost too many machines and waits for the operator; "behind": games go on, but the runner's tools need an update soon. Why: /league/admin. For whoever watches."""
         if not self.config["on"]:
             return "off"
-        return "stopped" if self.runner["problem"] else "silent" if self.clock() - self.runner["at"] > SILENT_S else "behind" if self.runner["notes"] else "ok"
+        return "stopped" if self.runner["problem"] else "silent" if self.clock() - self.runner["at"] > SILENT_S else "paused" if self.doc["paused"] else "behind" if self.runner["notes"] else "ok"
 
     # what people see ------------------------------------------------------
     def title(self, who):
@@ -444,12 +464,12 @@ class League:
         # A bot that is placed again stays in its old league until that's done.
         league = r["league"] or r.get("was") or (self.doc["leagues"][L.league_at(rating, self.doc["leagues"])]["name"] if rated else None)
         return {"id": e["id"], "name": e["title"], "author": e["author"], "kind": e["kind"], "version": f"v{e['version']}", "league": league, "rating": rating if rated else None, "pm": pm if rated else None,
-                "games": r["played"], "placement": [of - min(left, of), of] if not r["placed"] and who != GREEDY else None, "off": bool(e.get("off"))}
+                "games": r["played"], "placement": [of - min(left, of), of] if not r["placed"] and who != GREEDY else None, "off": self.off(who, e)}
 
     def _game(self, g):
         there, end = self.entrants(), next((e for e in reversed(self.doc["ends"]) if e[0] == g["id"]), None)
         return {**{k: g[k] for k in ("id", "attempt", "map", "at", "day", "winner", "forfeit", "round")}, "limit": {"props": end[5]} if end and end[3] else None,
-                "unsigned": g.get("unsigned", False), "time": round(t["limit_ms"] / 60_000, 1) if (t := g.get("time")) and t["lost"] else None,
+                "fuel": bool((g.get("fuel") or {}).get("lost")), "unsigned": g.get("unsigned", False), "time": round(t["limit_ms"] / 60_000, 1) if (t := g.get("time")) and t["lost"] else None,
                 "seats": [{"id": x["who"].removeprefix(L.OURS), "name": self.title(x["who"]), "gone": x["who"] not in there, **{k: x[k] for k in ("co", "version", "kind")}} for x in g["seats"]]}
 
     def public(self):
@@ -557,13 +577,21 @@ def routes(app, league, worker_token=None, token=TOKEN):
             if not league.on:
                 return answer({"error": "LEAGUE isn't set"}, 409)
             try:
-                cfg = clean_config(await r.json(), league.config, league.pt.cos)
+                body = await r.json()
+                back = body.pop("resume", []) if isinstance(body, dict) else []
+                ids = {w.removeprefix(L.OURS): w for w in league.doc["paused"]}
+                if not isinstance(back, list) or any(not isinstance(x, str) or x not in ids for x in back):
+                    raise ValueError(f"resume: ids of paused bots: {sorted(ids)}")
+                cfg = clean_config(body, league.config, league.pt.cos)
             except ValueError as e:
                 return answer({"error": str(e)}, 400)
             async with league.lock:
                 league.doc["config"] = cfg
+                for x in back:      # it plays again, and its count begins anew
+                    league.doc["paused"].pop(ids[x], None)
+                    league.doc["lost"].pop(ids[x], None)
                 await league._write(league.doc)
-        return answer({"open": league.public_on, "trial": league.trial, "config": league.config, "queue": league.doc["queue"], "spent": league.doc["spent"], "health": league.health(), "runner": league.runner,
+        return answer({"open": league.public_on, "trial": league.trial, "config": league.config, "queue": league.doc["queue"], "spent": league.doc["spent"], "health": league.health(), "runner": league.runner, "paused": league.doc["paused"], "lost": league.doc["lost"],
                        "limits": league.limits(), "ends": league.doc["ends"]})
 
     add = app.router.add_get
