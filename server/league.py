@@ -235,7 +235,9 @@ class League:
         if not other:
             return None
         late = self.doc["recent"][-(len(maps) - 1):] if len(maps) > 1 else []
-        m = min(maps, key=lambda m: (m["id"] in late, self.rng.random()))
+        # First a map that this bot had least lately, then one that the league hasn't just had.
+        had = [g["map"] for g in self.row(who)["recent"][:2 * len(maps)]]
+        m = min(maps, key=lambda m: (had.count(m["name"]), m["id"] in late, self.rng.random()))
         two, cos, now = [who, other], [self.rng.choice(self.config["cos"]) for _ in range(2)], int(self.clock())
         self.rng.shuffle(two)
         rnd = (now + DRAND_WAIT_S - DRAND_START) // DRAND_S + 2

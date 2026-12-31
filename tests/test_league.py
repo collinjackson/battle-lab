@@ -504,3 +504,15 @@ def test_a_claimed_game_whose_answer_was_lost_is_offered_again(tmp_path):
         assert (again["id"], again["attempt"], again["seats"]) == (a["id"], 1, a["seats"]) and w.g.spent()["launches"] == n + sum(x["kind"] == "sealed" for x in b["seats"].values())
         assert (await w.play(again))[0] == 200 and (await ask(have="x"))[0] == 400
     world(test, tmp_path)
+
+
+def test_a_bot_goes_round_the_maps(tmp_path):
+    async def test(w):
+        w.g._maps = lambda: [{"id": i, "v": "1", "name": f"M{i}"} for i in range(5)]
+        maps, now = w.g._maps(), []
+        w.g.row("bob")["recent"] = [{"map": f"M{i}"} for i in (3, 3, 1, 1, 0, 0, 4, 4)]
+        w.g.doc["recent"] = [2, 1, 0, 4]
+        assert w.g._pair("bob", maps, w.g.entrants())[0]["map"]["id"] == 2      # the league has just had it, but this bot hasn't
+        w.g.row("bob")["recent"] = []
+        assert w.g._pair("bob", maps, w.g.entrants())[0]["map"]["id"] == 3
+    world(test, tmp_path)
