@@ -126,6 +126,7 @@ import playtest_bots  # noqa: E402
 import arena_schedule  # noqa: E402
 import idle_playtests  # noqa: E402
 import ladder  # noqa: E402
+import practice  # noqa: E402
 import council  # noqa: E402
 import diplomacy  # noqa: E402
 import featured  # noqa: E402
@@ -2227,10 +2228,20 @@ def make_app(store=None, background=True):
         if app["ladder"].on:
             app["leader"].job("ladder", once_open(app["ladder"].loop))
     app.on_startup.append(start_ladder)
+    # Practice games against our bots (server/practice.py): off without PRACTICE=1.
+    app["practice"] = practice.Practice(app["playtest"], ptb, log=log)
+    app["practice"].load()
+    app["playtest"].practice = app["playtest_runner"].api.practice = app["practice"]
+    practice.routes(app, app["practice"], worker_token=EXHIBITION_TOKEN)
+
+    async def start_practice(app):
+        if app["practice"].on:
+            app["leader"].job("practice", once_open(app["practice"].loop))
+    app.on_startup.append(start_practice)
     app["hub"].playtest_of = app["playtest"].stream_tag
     # The records change only while this relay leads, from when it has read them again (Playtests.reopen).
     pt = app["playtest"]
-    pt.refresh = [ptb.load, app["arena_schedule"].load, app["idle_playtests"].load, app["ladder"].load]
+    pt.refresh = [ptb.load, app["arena_schedule"].load, app["idle_playtests"].load, app["ladder"].load, app["practice"].load]
     if app["leader"].enabled:
         pt.hold()
 
@@ -2267,6 +2278,8 @@ def make_app(store=None, background=True):
     app.router.add_get("/map-playtest.js", page_file("map-playtest.js"))
     app.router.add_get("/bots", page_file("bots.html"))     # Your bots: keys for the bot API (server/my_bots.py)
     app.router.add_get("/bots.js", page_file("bots.js"))
+    app.router.add_get("/bots/{name}", page_file("bot.html"))   # one bot's practice results (server/practice.py)
+    app.router.add_get("/bot.js", page_file("bot.js"))
     for path in ("/ladder", "/ladder/{name}", "/ladder/season/{season}"):
         app.router.add_get(path, page_file("ladder.html"))
     app.router.add_get("/ladder.js", page_file("ladder.js"))

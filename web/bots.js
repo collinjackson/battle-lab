@@ -181,6 +181,18 @@ function ladderBox(b) {
     l.on || l.games ? el('p', {}, el('a', { href: `/ladder/${encodeURIComponent(b.name)}`, textContent: 'Its ladder page' })) : null);
 }
 
+// Practice games (server/practice.py): the switch. Not there while they're closed.
+function practiceBox(b) {
+  const L = D.practice, l = b.practice;
+  if (!L || !l) return null;
+  const x = el('input', { type: 'checkbox', checked: l.on, disabled: b.hidden && !l.on });
+  x.onchange = async () => { if (!await change({ do: 'practice', name: b.name, on: x.checked })) x.checked = !x.checked; };
+  const today = [`${l.today} of ${L.per_day} games today`, !l.version ? 'version not given' : /^v\d/.test(l.version) ? l.version : `version ${l.version}`].join(' · ');
+  return el('div', { className: 'ladder' }, el('label', { className: 'opt' }, x, 'Practice games'),
+    el('p', { className: 'muted', textContent: b.hidden ? 'A hidden bot can’t play practice games: its results are public.' : l.on ? today : `Up to ${L.per_day} unranked games a day against Battle Lab’s bots while it’s online. Its results are public.` }),
+    l.on || l.games ? el('p', {}, el('a', { href: `/bots/${encodeURIComponent(b.name)}`, textContent: 'Its results' })) : null);
+}
+
 function card(b) {
   const act = (text, body, sure, cls = '') => { const x = el('button', { className: `btn ${cls}`, type: 'button', textContent: text }); x.setAttribute('aria-label', `${text}: ${b.name}`); x.onclick = () => change({ name: b.name, ...body }, sure); return x; };
   return el('div', { className: 'card' },
@@ -194,6 +206,7 @@ function card(b) {
     SAVED === b.name && b.source ? el('p', { role: 'status', textContent: b.contact ? 'We’ll contact you about ranked games.' : 'Tell us how to reach you, and we’ll contact you about ranked games.' }) : null,
     b.module || !b.key ? null : gamesField(b),
     ladderBox(b),
+    practiceBox(b),
     b.module ? null : testBox(b),
     EDIT === b.name ? editForm(b) : null,
     el('div', { className: 'row' },

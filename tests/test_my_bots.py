@@ -534,6 +534,25 @@ def test_names_that_capitals_make_look_alike(tmp_path):
             pb.Registry(appmod.LocalStore(tmp_path), pt.FUNDS, ["Andy"], pt.MAX_SIDE, pt.MAX_AREA).check({"name": n, "author": "-", "mode": "session"})
 
 
+def test_the_practice_switch(tmp_path):
+    import practice
+    async def test(w):
+        await w.do("71", "add")
+        assert (await w.mine("71"))["practice"] is None and (await w.do("71", "practice", on=True))[0] == 409
+        for on, open_ in (("0", False), ("trial", False), ("1", True)):
+            w.runner.api.practice = practice.Practice(w.p, w.reg, clock=w.p.clock, on=on)
+            d = await w.mine("71")
+            assert bool(d["practice"]) is open_ and bool(d["bots"][0]["practice"]) is open_
+            assert (await w.do("71", "practice", on=True))[0] == (200 if open_ else 409), on
+        d = await w.mine("71")
+        assert d["practice"] == {"per_day": 12} and d["bots"][0]["practice"] == {"on": True, "today": 0, "games": 0, "version": None} and d["ladder"] is None
+        assert (await w.do("72", "practice", on=False))[0] == 404 and (await w.do("71", "practice", on="yes"))[0] == 400
+        await w.do("71", "practice", on=False), await w.do("71", "hide")
+        s, d, _ = await w.do("71", "practice", on=True)
+        assert s == 409 and "practice games and results are public" in d["error"]
+    world(test, tmp_path)
+
+
 def test_the_ladders_switch(tmp_path):
     import ladder
     async def test(w):

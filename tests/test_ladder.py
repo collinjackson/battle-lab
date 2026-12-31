@@ -15,6 +15,7 @@ import bot_api
 import ladder as L
 import playtest as pt
 import playtest_bots as pb
+from practice import Practice, routes as practice_routes
 
 JAN = calendar.timegm((2027, 1, 10, 12, 0, 0))
 FEB = calendar.timegm((2027, 2, 1, 0, 0, 0))
@@ -22,8 +23,8 @@ OURS = ("greedy", "search", "commanderwars-counterpoint")
 NEAR = {"pool": [7], "ours": [{"bot": "greedy"}]}
 
 
-def world(test, tmp_path, monkeypatch, bots=("ann-bot", "bob-bot"), on="1", config=None, at=JAN, join=True):
-    """w: .L the ladder, .p the playtests, .bots {name: Bot}, .ids, .late (seconds to add to the clock), .tick(), .claim()."""
+def world(test, tmp_path, monkeypatch, bots=("ann-bot", "bob-bot"), on="1", config=None, at=JAN, join=True, practice="0"):
+    """w: .L the ladder, .P practice, .p the playtests, .bots {name: Bot}, .ids, .late (seconds to add to the clock), .tick(), .claim()."""
     data = _libaw_data()
     terrain, units, cos = (json.loads((data / f).read_text()) for f in ("terrain.json", "units.json", "cos.json"))
     for k, v in {"CLOUD_OUTSIDE": True, "CLOUD_BOTS": OURS, "SESSION_LANES": 8}.items():
@@ -42,16 +43,19 @@ def world(test, tmp_path, monkeypatch, bots=("ann-bot", "bob-bot"), on="1", conf
         runner.api.setup_idle_s = 0.05
         lad = p.ladder = runner.api.ladder = L.Ladder(p, reg, clock=clock, log=p.log, rng=random.Random(1), on=on)
         lad.load()
+        prac = p.practice = runner.api.practice = Practice(p, reg, clock=clock, log=p.log, rng=random.Random(1), on=practice)
+        prac.load()
         if config is not None:
             lad.doc["config"] = {**L.CONFIG, "quiet_every": 0, "sets": 10, **config}
         monkeypatch.setattr(p, "kept_map", lambda mid: (FIELD, None) if mid == 7 else (None, None))
         relay = web.Application()
         pb.routes(relay, reg, p.credits, worker_token=ADMIN, runner=runner)
         L.routes(relay, lad, worker_token=ADMIN)
+        practice_routes(relay, prac, worker_token=ADMIN)
         async with TestServer(relay, host="127.0.0.1") as rs, ClientSession() as http:
             runner.http, runner.port = http, rs.port
             root = str(rs.make_url("")).rstrip("/")
-            w = SimpleNamespace(L=lad, p=p, reg=reg, runner=runner, api=runner.api, change=runner.api_bots.change, logs=logs, late=late, bots={}, ids={}, http=http, root=root)
+            w = SimpleNamespace(L=lad, P=prac, p=p, reg=reg, runner=runner, api=runner.api, change=runner.api_bots.change, logs=logs, late=late, bots={}, ids={}, http=http, root=root)
 
             async def add(name, owner=None, join=True):
                 rec, key = await w.change("add", name, "test", owner=owner or name.split("-")[0])

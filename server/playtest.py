@@ -1034,7 +1034,7 @@ class Playtests:
         self.limits = None      # (day, {"user": {id: n}, "ip": {hash: n}})
         self.cloud = CloudExtra(self)
         self.bots = self.credits = self.budget = None   # server/playtest_bots.py's Registry, Credits, Budget (optional)
-        self.ladder = None      # server/ladder.py's Ladder (optional)
+        self.ladder = self.practice = None      # server/ladder.py's Ladder, server/practice.py's Practice (optional)
         self.runner = None      # playtest_bots.HostedRunner: outside seats in games a worker plays (outside_act)
         # Closed while another relay may be writing the records (hold, reopen, close).
         self.opened = asyncio.Event()
@@ -2018,7 +2018,7 @@ class Playtests:
                     continue
                 if rec.get("arena") and not (worker == "stream" and arena and budget_open and str(rec["map"]["id"]) not in avoid):
                     continue   # the Arena's sets: the stream only, while the month's compute lasts
-                if rec.get("ladder") and not (worker == "cloudrun" and budget_open and self.ladder and self.ladder.on):
+                if rec.get("ladder") and not (worker == "cloudrun" and budget_open and self.ladder_of(rec) and self.ladder_of(rec).on):
                     continue   # the ladder's: Cloud Run only, while it's on
                 if not needs(rec) <= set(rules or ()):
                     continue
@@ -2060,8 +2060,8 @@ class Playtests:
             s.update(state="claimed", by=worker, at=now, begun=True)   # begun: kept if it goes back in the queue (_uncount)
             for k in ("cuts", "struck", "step"):   # an earlier try's
                 s.pop(k, None)
-            if rec.get("ladder") and self.ladder:
-                s["versions"] = self.ladder.versions(rec)
+            if self.ladder_of(rec):
+                s["versions"] = self.ladder_of(rec).versions(rec)
             self._begin_step(rec, s)
             if worker != "hosted" and self.bots:
                 for o in outside_of(rec):   # an outside seat played by this worker: the bot's daily count
@@ -2194,6 +2194,11 @@ class Playtests:
         """The bots of this playtest that connect over the bot API."""
         return sorted(o for o in outside_of(rec) if self.bots and (self.bots.get(o) or {}).get("mode") == "session")
 
+    def ladder_of(self, rec):
+        """Whose set this is: the ladder's or practice (None: neither, or it isn't there)."""
+        x = rec.get("ladder")
+        return (self.practice if x.get("practice") else self.ladder) if x else None
+
     def session_refusal(self, outs, games):
         """Why a set with these outside bots can't be asked for now, as (status, sentence), or None."""
         for o in outs:
@@ -2216,8 +2221,8 @@ class Playtests:
             rec = self.recs.get(pid)
             s = rec["slots"][n] if rec and 0 <= n < len(rec["slots"]) else None
             if s and s["state"] == "claimed" and self.opened.is_set():
-                if rec.get("ladder") and self.ladder:
-                    self.ladder.left(rec, s, name)
+                if self.ladder_of(rec):
+                    self.ladder_of(rec).left(rec, s, name)
                 await self._drop(rec, [s], f"{OUTSIDE_NAMES.get(name, name)} went offline during a game.")
 
     async def no_place(self, pid, n):
@@ -2377,8 +2382,8 @@ class Playtests:
                 await self.give_up(pid, n, entry["name"])
             elif action is None and why == "asked again":
                 return None, why    # its worker asked anew meanwhile: not the bot's doing
-            if rec.get("ladder") and self.ladder and s["state"] == "claimed":
-                self.ladder.heard(rec, s, entry["name"], body, self.seat_seeds(s), action)
+            if self.ladder_of(rec) and s["state"] == "claimed":
+                self.ladder_of(rec).heard(rec, s, entry["name"], body, self.seat_seeds(s), action)
         else:
             again = {"ask": ask, "handed": handed} if ask else {}
             action, why = await self.runner.ask(modules.Modules.pinned(entry, rec), playtest_bots.act_body(body, game_key(pid, n, s), entry["think_ms"]), **again)

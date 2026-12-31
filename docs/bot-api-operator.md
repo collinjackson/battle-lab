@@ -101,6 +101,19 @@ and nothing is written.
   the relay waits for the games under way. If it stops halfway, the next one does it again from the same ratings.
 - `tools/ladder_sim.py` plays made-up bots by the same rules. Run it before changing a number.
 
+## Practice games
+
+server/practice.py: unranked games between an API bot and our own bots, for bots whose owner turned them on at /bots. `/bots/NAME` (web/bot.html,
+web/bot.js) has the bot's results against each of ours for each of its versions. No rating, and no list of bots. Off until the relay has `PRACTICE=1`.
+
+- `PRACTICE=trial` runs them for the operator only, as `LADDER=trial` does: bots join by `tools/bot-api-admin.py practice NAME on`, and the page's data
+  needs the bearer token. Its files are `playtest/practice-trial...`. A relay deploy that doesn't give `PRACTICE` keeps the live relay's.
+- A set is two games on one map and two COs, the bots swapping seats, on Cloud Run only, after everyone else's.
+- Up to 12 games a day for each bot. They're paid from `LADDER_USD`, a day's share at a time: past the month's share so far, no set starts until the next day (UTC).
+- A game its bot left is shown as unfinished, neither won nor lost. A game that failed for a reason of ours isn't counted.
+- `GET` and `POST /playtest/admin/practice` (bearer `EXHIBITION_TOKEN`) read and change `on`, `ours`, `per_day`, `sets`, `max_days`, `pool` and `cos`.
+- Everything is in `playtest/practice.json`.
+
 ## The page of submitted bots
 
 `https://battlelab.tv/playtest/api/admin/bots` (server/submitted_bots.py) lists every submitted bot, newest first, with its author,

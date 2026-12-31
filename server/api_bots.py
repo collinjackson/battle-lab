@@ -13,6 +13,7 @@ Store playtest/api-bots.json, written only through _write():
                  "held": "bot" | "account" (Battle Lab turned it off, or blocked its account: its owner can't turn it on),
                  "games" (how many it plays at once, 1 to GAMES: its owner's choice; none: its registry entry's caps),
                  "ladder": {"on"} (its owner's switch for the unverified ladder, server/ladder.py; none: off),
+                 "practice": {"on"} (the same for practice games, server/practice.py),
                  "was" (its names before; like a deleted bot's, only its account can use them again),
                  "deleted" (when; the record stays, so that only its account can use the name again)}},
    "closed": true while nobody may add a bot at /bots,
@@ -30,7 +31,7 @@ Operator route (bearer EXHIBITION_TOKEN; tools/bot-api-admin.py):
                                        {"do": "on" | "off" | "hide" | "show" | "rotate" | "revoke" | "delete", "name"}
                                        {"do": "details", "name"[, "source": a link][, "contact"]}      "" clears one
                                        {"do": "games", "name", "games": 1 to 4}
-                                       {"do": "ladder", "name", "on": true | false}      server/ladder.py
+                                       {"do": "ladder", "name", "on": true | false}      server/ladder.py; "practice" likewise, server/practice.py
                                        {"do": "block" | "unblock", "name" (a bot of the account) or "account" (its Twitch id)}
                                        {"do": "open" | "close"}      adding bots at /bots      ("by": who asked, for the log)
                                        -> {"ok", "bot"[, "key" (add, rotate)]}
@@ -46,7 +47,7 @@ NAME = "playtest/api-bots.json"
 FRESH_S = 60            # another instance's change is seen within this
 LOG = 200
 GAMES, PER_DAY, PER_DAY_WAS = 4, 60, 20      # games at once a bot's owner may choose; games a day of a bot added at /bots, and before Dec 30, 2026
-DO = ("add", "on", "off", "hide", "show", "rotate", "revoke", "delete", "details", "games", "ladder")
+DO = ("add", "on", "off", "hide", "show", "rotate", "revoke", "delete", "details", "games", "ladder", "practice")
 # One account, at /bots: bots it has (off ones too), bots it adds in a day, keys it replaces in a day, changes of any
 # kind in a day, names it has ever used. ALL_NEW: bots added in a day by everyone together. RENAMES: an account's in a day. Days are UTC.
 BOTS, NEW, KEYS, CHANGES, NAMES, ALL_NEW, RENAMES = 3, 3, 10, 60, 12, 30, 3
@@ -287,7 +288,7 @@ class ApiBots:
             raise ValueError("do: " + ", ".join(DO))
         if do == "games" and (isinstance(games, bool) or not isinstance(games, int) or not 1 <= games <= GAMES):
             raise ValueError(f"games at once: 1 to {GAMES}")
-        if do == "ladder" and not isinstance(on, bool):
+        if do in ("ladder", "practice") and not isinstance(on, bool):
             raise ValueError("on: true or false")
         uid = str(account["id"]) if account else None
         typed, name = name, bot_id(name)
@@ -355,13 +356,14 @@ class ApiBots:
                     if bot.get("module"):
                         raise Refusal(409, f"{nm} runs on Battle Lab, which sets how many games it plays.")
                     bot["games"] = games
-                if do == "ladder":
-                    why = None if not on else (f"{nm} runs on Battle Lab. The ladder is for bots that connect over the bot API." if bot.get("module") else
-                                               f"{nm} is hidden. List it first: ladder games and ratings are public." if bot.get("hidden") and uid else
+                if do in ("ladder", "practice"):
+                    these, shown = ("The ladder is", "ladder games and ratings") if do == "ladder" else ("Practice games are", "practice games and results")
+                    why = None if not on else (f"{nm} runs on Battle Lab. {these} for bots that connect over the bot API." if bot.get("module") else
+                                               f"{nm} is hidden. List it first: {shown} are public." if bot.get("hidden") and uid else
                                                f"{nm} plays playtests only." if NEVER_ARENA.search(name) else None)
                     if why:
                         raise Refusal(409, why)
-                    bot["ladder"] = {"on": on}
+                    bot[do] = {"on": on}
                 if do in ("on", "off"):
                     bot["enabled"] = do == "on"
                 elif do in ("hide", "show"):
@@ -369,6 +371,7 @@ class ApiBots:
                 elif do == "delete":
                     bot.update(enabled=False, deleted=now)
                     bot.pop("ladder", None)
+                    bot.pop("practice", None)
                 if not uid and do == "on":
                     bot.pop("held", None)
                 elif not uid and do in ("off", "revoke"):

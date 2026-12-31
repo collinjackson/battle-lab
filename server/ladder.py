@@ -680,7 +680,7 @@ class Ladder:
             for who in rec["ladder"]["who"]:
                 b = None if ours(who) else self.bot(who)
                 if not ours(who) and (not b or not self.joined(b) or self.api.silent(b["name"]) >= AWAY_S):
-                    await self.pt.drop_waiting(pid, "A bot left the ladder or went offline before this game.")
+                    await self.pt.drop_waiting(pid, "A bot left or went offline before this game.")
                     break
 
     # what games came to ---------------------------------------------------

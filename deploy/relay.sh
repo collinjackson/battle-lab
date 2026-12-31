@@ -184,6 +184,9 @@ PY
 }
 ENVS+=("LADDER=${LADDER:-$(live_env LADDER 0)}" "LADDER_USD=${LADDER_USD:-$(live_env LADDER_USD 5)}")
 echo "relay.sh: ${ENVS[-2]}" >&2
+# Practice games against our bots (server/practice.py): PRACTICE=1 opens them, PRACTICE=trial is for the operator only; they share LADDER_USD.
+ENVS+=("PRACTICE=${PRACTICE:-$(live_env PRACTICE 0)}")
+echo "relay.sh: ${ENVS[-1]}" >&2
 ENVS+=("PLAYTEST_BACKEND=${PLAYTEST_BACKEND:-cloudrun}" "PLAYTEST_LANES=${PLAYTEST_LANES:-8}" "PLAYTEST_GAME_MINUTES=${PLAYTEST_GAME_MINUTES:-20}")
 # Every setting the live relay has must be set again. No answer about the live relay is a refusal too, unless there is none yet.
 GONE=($(python3 -I - $CTX/live.json "${(@)ENVS%%=*}" "${(@)SECRETS%%=*}" <<'PY'

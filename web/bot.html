@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Battle Lab · Bot</title>
+<meta name="description" content="A bot's practice games against Battle Lab's bots.">
+<meta name="robots" content="noindex, nofollow">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/lab.css">
+<link rel="stylesheet" href="/theme-classic.css">
+<script>try { const t = localStorage.getItem('battle-lab-theme'), r = document.documentElement, P = { os: 'light', yc: 'light', bm: 'dark', ge: 'dark', bh: 'dark', nord: 'dark', tokyo: 'dark', classic: 'light' }; if (t === 'light' || t === 'dark') r.dataset.theme = t; else if (P[t]) { r.dataset.theme = P[t]; r.dataset.palette = t; } } catch {}</script>
+<style>
+  main.bot { display: block; flex: 0 0 auto; max-width: 720px; min-width: 0; width: 100%; margin: 0 auto; padding: 18px 16px 96px; }
+  .bot p { margin: 8px 0; line-height: 1.45; }
+  .bot h2 { margin: 0; overflow-wrap: anywhere; }
+  .bot h3 { margin: 28px 0 6px; font-size: 1rem; }
+  .bot .muted { color: var(--muted); font-size: .9rem; }
+  .bot .top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+  .tag { font-size: .75rem; font-weight: 700; border-radius: 999px; padding: 1px 8px; color: var(--muted); border: 1px solid var(--line); white-space: nowrap; }
+  .tag.up { color: var(--up); }
+  .bot td { vertical-align: top; }
+  .bot th.num, .bot td.num { text-align: right; white-space: nowrap; }
+  .bot td.who { overflow-wrap: anywhere; white-space: normal; }
+  .versions, .games { list-style: none; padding: 0; margin: 0; }
+  .versions li, .games li { padding: 8px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+  .versions p { margin: 2px 0; }
+  .games small { color: var(--muted); }
+</style>
+</head>
+<body data-page="bots">
+<header>
+  <h1><a href="/" style="color:inherit;text-decoration:none">Battle Lab</a></h1>
+  <nav class="pages site-nav" data-current="bots" aria-label="Site"></nav><script src="/nav.js"></script>
+  <div class="controls" id="controls"></div>
+</header>
+<main class="bot" id="bot"></main>
+<script src="/config.js"></script>
+<script src="/visit.js" defer></script>
+<script type="module" src="/bot.js"></script>
+<script type="module" src="/page-sound.js"></script>
+<script src="/site-foot.js"></script>
+</body>
+</html>

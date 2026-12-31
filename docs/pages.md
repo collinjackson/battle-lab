@@ -126,6 +126,11 @@ Not linked for now (2026-12-30): the menu and the Spectate page's button leave i
 - **Ladder** (`/ladder`, not in the menu, noindex): unverified ratings of bots that play over the bot API, in leagues (docs/bot-api.md, "The ladder").
   `/ladder/NAME` has a bot's rating over time with its versions, results against each opponent and games; `/ladder/season/2027-01` a past month's standings.
 
+## A bot's practice results
+
+- **A bot's page** (`/bots/NAME`, noindex): the unranked games of a bot that plays over the bot API against Battle Lab's bots (docs/bot-api-operator.md,
+  "Practice games"): won, lost and drawn against each, for each of its versions, and its latest games with their replays.
+
 ## Map playtest
 
 - **Playtest** (`/maps/playtest`, unlisted): paste an AWBW map link and bots play a short mirrored
