@@ -279,6 +279,12 @@ def test_the_runner_and_the_operator(tmp_path, monkeypatch):
         await act(w, ME, "rank-unblock", r["id"])
         assert "my-bot" in w.g.entrants()
         # Held: ready, and nowhere to be seen.
-        w.s.doc["bots"]["my-bot"]["held"] = True
+        await w.s.hold("my-bot", True, "op")
+        assert [e["id"] for e in w.s.entrants(held=True)] == ["my-bot"] and w.g.held().keys() == {"my-bot"} and w.s.keep()
         assert "my-bot" not in w.g.entrants() and w.s.public("my-bot") is None and not w.g.page("my-bot")
+        await w.s.hold("my-bot", False, "op")
+        assert "my-bot" in w.g.entrants() and not w.g.held()
+        for name in ("my-bot", "other"):        # it isn't held, or isn't there
+            with pytest.raises(ValueError):
+                await w.s.hold(name, False, "op")
     ranked(test, tmp_path)
