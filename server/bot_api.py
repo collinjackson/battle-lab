@@ -352,6 +352,7 @@ class BotApi:
         self.records = {}       # bot -> its api_bots record, as of its last request
         self.procs = asyncio.Semaphore(2)
         self.tables = None
+        self.league = None      # server/league.py's League (optional): /bots says how to get in once it's open
         self.ladder = self.practice = None      # server/ladder.py's Ladder, server/practice.py's Practice (optional): each keeps the version a bot says it is
         self.started = clock()  # nobody is gone for what this relay hasn't been up to hear
 

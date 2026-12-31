@@ -126,6 +126,7 @@ import playtest_bots  # noqa: E402
 import arena_schedule  # noqa: E402
 import idle_playtests  # noqa: E402
 import ladder  # noqa: E402
+import league  # noqa: E402
 import practice  # noqa: E402
 import council  # noqa: E402
 import diplomacy  # noqa: E402
@@ -2238,10 +2239,20 @@ def make_app(store=None, background=True):
         if app["practice"].on:
             app["leader"].job("practice", once_open(app["practice"].loop))
     app.on_startup.append(start_practice)
+    # The league of open-source and sealed bots (server/league.py): off without LEAGUE=1.
+    app["league"] = league.League(app["playtest"], log=log)
+    app["league"].load()
+    app["playtest_runner"].api.league = app["league"]
+    league.routes(app, app["league"], worker_token=EXHIBITION_TOKEN)
+
+    async def start_league(app):
+        if app["league"].on:
+            app["leader"].job("league", once_open(app["league"].loop))
+    app.on_startup.append(start_league)
     app["hub"].playtest_of = app["playtest"].stream_tag
     # The records change only while this relay leads, from when it has read them again (Playtests.reopen).
     pt = app["playtest"]
-    pt.refresh = [ptb.load, app["arena_schedule"].load, app["idle_playtests"].load, app["ladder"].load, app["practice"].load]
+    pt.refresh = [ptb.load, app["arena_schedule"].load, app["idle_playtests"].load, app["ladder"].load, app["practice"].load, app["league"].load]
     if app["leader"].enabled:
         pt.hold()
 
@@ -2283,6 +2294,9 @@ def make_app(store=None, background=True):
     for path in ("/ladder", "/ladder/{name}", "/ladder/season/{season}"):
         app.router.add_get(path, page_file("ladder.html"))
     app.router.add_get("/ladder.js", page_file("ladder.js"))
+    for path in ("/league", "/league/{id}", "/league/season/{season}"):
+        app.router.add_get(path, page_file("league.html"))
+    app.router.add_get("/league.js", page_file("league.js"))
     # Win-chance models (server/predict.py, /predict, unlisted): the nightly scoring's results, and uploads
     # by Twitch sign-in, open when playtest requests are (the same sign-in).
     app["predict"] = predict.Predict(app["hub"].store, log=log)

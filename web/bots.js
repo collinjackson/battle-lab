@@ -193,6 +193,12 @@ function practiceBox(b) {
     l.on || l.games ? el('p', {}, el('a', { href: `/bots/${encodeURIComponent(b.name)}`, textContent: 'Its results' })) : null);
 }
 
+// The way into the league (server/league.py), while it's open.
+const SEAL = 'https://github.com/collinjackson/libaw-arena/blob/main/sealed/README.md#seal-your-bot', HELP = 'https://discord.com/users/225477151032475649';
+const rankedBox = (b) => (!D.league || b.module ? null : el('div', { className: 'ladder' },
+  el('p', {}, el('strong', { textContent: 'Ranked play: ' }), el('a', { href: SEAL, target: '_blank', rel: 'noopener', textContent: 'seal your bot' })),
+  el('p', { className: 'muted' }, 'Want help sealing it? ', el('a', { href: HELP, target: '_blank', rel: 'noopener', textContent: 'Ask on Discord' }), '. If we seal it for you, we can see its code.')));
+
 function card(b) {
   const act = (text, body, sure, cls = '') => { const x = el('button', { className: `btn ${cls}`, type: 'button', textContent: text }); x.setAttribute('aria-label', `${text}: ${b.name}`); x.onclick = () => change({ name: b.name, ...body }, sure); return x; };
   return el('div', { className: 'card' },
@@ -207,6 +213,7 @@ function card(b) {
     b.module || !b.key ? null : gamesField(b),
     ladderBox(b),
     practiceBox(b),
+    rankedBox(b),
     b.module ? null : testBox(b),
     EDIT === b.name ? editForm(b) : null,
     el('div', { className: 'row' },

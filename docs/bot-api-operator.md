@@ -116,6 +116,21 @@ web/bot.js) has the bot's results against each of ours for each of its versions.
 - `GET` and `POST /playtest/admin/practice` (bearer `EXHIBITION_TOKEN`) read and change `on`, `ours`, `per_day`, `sets`, `max_days`, `pool` and `cos`.
 - Everything is in `playtest/practice.json`.
 
+## The league
+
+server/league.py: rated games between bots whose code runs on the arena's machines. The relay picks the pairs, counts results and shows `/league`; the
+arena's runner plays the games. Off until the relay has `LEAGUE=1`; `LEAGUE=trial` is for the operator only, in its own files (`playtest/league-trial...`).
+
+- The runner's bearer token is the secret `battle-lab-league-token` (`LEAGUE_TOKEN`). It opens `/league/work/...` and nothing else.
+- `GET` and `POST /league/admin` (bearer `EXHIBITION_TOKEN`) read and change its settings (`CONFIG`), part by part. `entrants` is the list of bots: keep it
+  in step with libaw-arena's `bots.json`. `usd_month` (80) is what sealed seats may cost in a month, by the minutes the runner reports.
+- `launches_day` (24) is how many sealed seats may start in a day, games played again included: raise it as sealed bots join, 6 for each. Once a bot's ± is 60 or
+  less it starts `settled_day` (2) games a day instead of `per_day` (6), but others may still pick it.
+- **A new version**: raise the entrant's `version`. It plays 6 placement games again, at most once in 7 days. **Sealed again for a new loader**: change
+  only its `commitment`. Nothing changes for the bot, and nobody can check that it is the same program: that is its author's word.
+- A bot takes a break with `"off": true`. Removing it from the list also removes its page; its games stay in the ratings of others.
+- `tools/league_sim.py` shows what updating often is worth. Run it before changing server/league_rules.py.
+
 ## The page of submitted bots
 
 `https://battlelab.tv/playtest/api/admin/bots` (server/submitted_bots.py) lists every submitted bot, newest first, with its author,

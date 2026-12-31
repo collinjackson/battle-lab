@@ -8,8 +8,8 @@ const GUIDE = 'https://github.com/collinjackson/battle-lab/blob/main/docs/bot-ap
 export const against = (x) => `${x.won}-${x.lost}${x.drawn ? `, ${x.drawn} drawn` : ''}`;
 export const versionText = (v) => (!v ? 'version not given' : /^v\d/.test(v) ? v : `version ${v}`);
 export const count = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
-const day = (t) => new Date(t * 1000).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' });
-const short = (t) => new Date(t * 1000).toLocaleDateString([], { month: 'short', day: 'numeric' });
+export const day = (t) => new Date(t * 1000).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' });
+export const short = (t) => new Date(t * 1000).toLocaleDateString([], { month: 'short', day: 'numeric' });
 export const replayOf = (g) => `/replay?game=${encodeURIComponent(`/playtest/api/p/${g.id}/game/${g.n}.json`)}&kind=arena`;
 
 /** What a game came to, in words. g.winner and g.forfeit: a seat, 1 or 2. */
@@ -66,13 +66,13 @@ export function plot(history, changes, W, H = 220) {
     band: `M${history.map((p) => at(p, p[1] + p[2])).join('L')}L${[...history].reverse().map((p) => at(p, p[1] - p[2])).join('L')}Z` };
 }
 
-const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.flat().filter((k) => k != null && k !== '')); return e; };
+export const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.flat().filter((k) => k != null && k !== '')); return e; };
 const svg = (tag, attrs = {}, text) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text != null) e.textContent = text; return e; };
-const link = (href, text, more = {}) => el('a', { href, textContent: text, ...more });
+export const link = (href, text, more = {}) => el('a', { href, textContent: text, ...more });
 const page = (name) => `/ladder/${encodeURIComponent(name)}`;
 const unverified = () => el('span', { className: 'tag', textContent: 'Unverified' });
 
-function chart(d) {
+export function chart(d) {
   const root = el('div', { className: 'chart' });
   const draw = () => {
     const W = Math.max(280, Math.round(root.clientWidth)), p = plot(d.history, d.changes, W), last = d.history.at(-1);
@@ -109,8 +109,8 @@ const gameItem = (g, me) => el('li', {},
 const games = (list, me) => el('ul', { className: 'games' }, ...list.map((g) => gameItem(g, me)));
 
 const table = (last, ...bodies) => el('table', {}, el('thead', {}, el('tr', {}, el('th', { className: 'rank', textContent: '#' }), el('th', { textContent: 'Bot' }), el('th', { className: 'num', textContent: 'Rating' }), el('th', { className: 'num', textContent: last }))), ...bodies);
-const heading = (text, small) => el('tr', { className: 'league' }, el('th', { colSpan: 4, scope: 'rowgroup' }, text, small ? el('small', { textContent: ` ${small}` }) : ''));
-const rating = (r) => el('td', { className: 'num' }, String(r.rating), r.pm ? el('small', { textContent: ` ±${r.pm}` }) : '');
+export const heading = (text, small) => el('tr', { className: 'league' }, el('th', { colSpan: 4, scope: 'rowgroup' }, text, small ? el('small', { textContent: ` ${small}` }) : ''));
+export const rating = (r) => el('td', { className: 'num' }, String(r.rating), r.pm ? el('small', { textContent: ` ±${r.pm}` }) : '');
 
 function list(d) {
   const row = (r, i) => el('tr', { className: r.ours ? 'ours' : '' },

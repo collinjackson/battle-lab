@@ -149,7 +149,7 @@ fi
 # for /stats/traffic; without it that answers 404. TOURNAMENT_KEY (battle-lab-tournament-key) lets the operator
 # set tournament games and read their passwords (server/tournament.py). OPERATOR_TWITCH_IDS (battle-lab-operator-twitch-ids):
 # who may open the page of submitted bots (server/submitted_bots.py), as Twitch user ids; without it nobody can.
-for pair in TWITCH_CLIENT_ID=market-twitch-client-id TWITCH_CLIENT_SECRET=market-twitch-client-secret MARKET_SECRET=market-secret ANALYTICS_KEY=battle-lab-analytics-key TOURNAMENT_KEY=battle-lab-tournament-key OPERATOR_TWITCH_IDS=battle-lab-operator-twitch-ids; do
+for pair in TWITCH_CLIENT_ID=market-twitch-client-id TWITCH_CLIENT_SECRET=market-twitch-client-secret MARKET_SECRET=market-secret ANALYTICS_KEY=battle-lab-analytics-key TOURNAMENT_KEY=battle-lab-tournament-key OPERATOR_TWITCH_IDS=battle-lab-operator-twitch-ids LEAGUE_TOKEN=battle-lab-league-token; do
   if has_secret ${pair#*=}; then
     bg gcloud secrets add-iam-policy-binding ${pair#*=} --project $P --member serviceAccount:$SA \
       --role roles/secretmanager.secretAccessor
@@ -187,6 +187,10 @@ echo "relay.sh: ${ENVS[-2]}" >&2
 # Practice games against our bots (server/practice.py): PRACTICE=1 opens them, PRACTICE=trial is for the operator only; they share LADDER_USD.
 ENVS+=("PRACTICE=${PRACTICE:-$(live_env PRACTICE 0)}")
 echo "relay.sh: ${ENVS[-1]}" >&2
+# The league (server/league.py): LEAGUE=1 opens it, LEAGUE=trial is for the operator only. Its runner's token is the secret battle-lab-league-token.
+ENVS+=("LEAGUE=${LEAGUE:-$(live_env LEAGUE 0)}")
+echo "relay.sh: ${ENVS[-1]}" >&2
+[[ ${ENVS[-1]} == LEAGUE=0 ]] || has_secret battle-lab-league-token || { echo "relay.sh: ${ENVS[-1]} needs the secret battle-lab-league-token (its runner's), which doesn't exist" >&2; exit 1; }
 ENVS+=("PLAYTEST_BACKEND=${PLAYTEST_BACKEND:-cloudrun}" "PLAYTEST_LANES=${PLAYTEST_LANES:-8}" "PLAYTEST_GAME_MINUTES=${PLAYTEST_GAME_MINUTES:-20}")
 # Every setting the live relay has must be set again. No answer about the live relay is a refusal too, unless there is none yet.
 GONE=($(python3 -I - $CTX/live.json "${(@)ENVS%%=*}" "${(@)SECRETS%%=*}" <<'PY'

@@ -1,0 +1,348 @@
+"""The league (server/league.py, server/league_rules.py): who plays, what a result has to show, new versions, money and seasons. The runner is played by the test."""
+import asyncio, calendar, json, random
+from types import SimpleNamespace
+
+import pytest
+from aiohttp import ClientSession, web
+from aiohttp.test_utils import TestServer
+
+from test_bot_api import ADMIN, FIELD
+from test_playtest_bots import _bin, _libaw_data, run
+import app as appmod
+import ladder as L
+import league as G
+import league_rules as R
+import playtest as pt
+
+JAN, DAY = calendar.timegm((2027, 1, 10, 12, 0, 0)), 86400
+SHA = "a" * 64
+KEY = "league-key"
+
+
+def entrant(name, kind="open", **more):
+    return {"id": name, "title": name.title(), "author": name, "kind": kind, "version": 1, "commitment" if kind == "sealed" else "sha256": SHA, **more}
+
+
+FOUR = [entrant("greedy", house=True, author="Battle Lab"), entrant("ann"), entrant("bob", "sealed"), entrant("cat", "sealed")]
+
+
+def world(test, tmp_path, entrants=FOUR, on="1", at=JAN, **config):
+    data = _libaw_data()
+    terrain, units, cos = (json.loads((data / f).read_text()) for f in ("terrain.json", "units.json", "cos.json"))
+
+    async def go():
+        late, logs = [0], []
+        clock = lambda: at + late[0]
+        p = pt.Playtests(appmod.LocalStore(tmp_path), _bin(), fetch_map=None, terrain=terrain, cos=list(cos), backend="cloudrun", log=lambda *a: None, clock=clock)
+        p.kept_map = lambda mid: (FIELD, None) if mid == 7 else (None, None)
+        g = G.League(p, clock=clock, log=logs.append, rng=random.Random(1), on=on)
+        g.load()
+        g.doc["config"].update(pool=[7], entrants=G.clean_entrants(entrants), **config)
+        relay = web.Application(client_max_size=1 << 20)
+        G.routes(relay, g, worker_token=ADMIN, token=KEY)
+        async with TestServer(relay) as rs, ClientSession() as http:
+            async def call(method, path, body=None, key=None, data=None):
+                async with http.request(method, rs.make_url("/league" + path), json=body, data=data, headers={"Authorization": f"Bearer {key}"} if key else {}) as r:
+                    return r.status, await r.json()
+
+            async def claim(sealed=2):
+                return (await call("POST", "/work/claim", {"sealed": sealed}, KEY))[1]["job"]
+
+            async def play(job, winner=1, **more):
+                seats = {k: {"verified": True, "commitment": x["commitment"], "seconds": 660} for k, x in job["seats"].items() if x["kind"] == "sealed"}
+                return await call("POST", "/work/result", {"id": job["id"], "attempt": job["attempt"], "status": "played", "winner": winner, "day": 12, "seats": seats, **more}, KEY)
+
+            async def win(who, sealed=2):
+                """Plays out what waits: this bot wins its games."""
+                n = 0
+                while job := await claim(sealed):
+                    names = [x["bot"] for x in job["seats"].values()]
+                    s, d = await play(job, names.index(who) + 1 if who in names else 1)
+                    assert s == 200, d
+                    n += 1
+                return n
+
+            async def version(name, v, **more):
+                g.doc["config"]["entrants"] = [{**e, "version": v, **more} if e["id"] == name else e for e in g.config["entrants"]]
+            await asyncio.wait_for(test(SimpleNamespace(g=g, p=p, late=late, logs=logs, call=call, claim=claim, play=play, win=win, version=version, clock=clock)), 60)
+    run(go())
+
+
+# ---------- rules alone ----------
+
+LINES = [{"name": "A", "line": 1800}, {"name": "B", "line": 1500}, {"name": "C", "line": None}]
+
+
+def placed(rating, league, **more):
+    return {**L.row("x", rating), "rd": 30.0, "games": 60, "played": 60, "placed": True, "league": league, "stretches": [{"node": "x#0", "games": 60, "spread": 0}], **more}
+
+
+def test_a_new_version_is_placed_again_once_a_week():
+    r = placed(1850, "A")
+    R.stretch("x", r, {}, True, JAN)
+    assert not r["placed"] and r["need"] == 66 and r["stretches"][-1]["spread"] == R.AGAIN_SPREAD and r["league"] == "A"
+    r.update(r=1300.0, rd=80.0, played=65)
+    R.place(r, LINES)
+    assert not r["placed"] and r["league"] == "A"
+    r["played"] = 66
+    R.place(r, LINES)
+    assert r["placed"] and r["league"] == "C"      # two leagues down, in the middle of a season
+    R.stretch("x", r, {}, True, JAN + 6 * DAY)      # too soon: it keeps the league and the rating
+    assert r["placed"] and r["stretches"][-1]["spread"] == L.NEW_VERSION
+    R.stretch("x", r, {}, True, JAN + 7 * DAY)
+    assert not r["placed"] and r["need"] == 72
+    up = placed(1450, "C")
+    R.stretch("x", up, {}, True, JAN)
+    up.update(r=1900.0, played=66)
+    R.place(up, LINES)
+    assert up["league"] == "A"
+
+
+def test_a_rating_near_the_line_changes_no_league():
+    for rating, league in ((1790, "A"), (1755, "B"), (1810, "A"), (1845, "A")):
+        r = placed(1850, "A")
+        R.stretch("x", r, {}, True, JAN)
+        r.update(r=float(rating), rd=60.0, played=66)
+        R.place(r, LINES)
+        assert r["league"] == league, rating
+    r = placed(1700, "B")
+    R.place(r, LINES)
+    assert r["league"] == "B"
+    r["r"] = 1400.0
+    R.place(r, LINES)
+    assert r["league"] == "B"       # without a new version nobody goes down in a season
+
+
+def test_a_season_ends_in_the_middle_of_a_placement():
+    rows = {"ours:greedy": {**placed(1500, "C"), "rd": 0.0}, **{f"b{i}": placed(1200 + 60 * i, "B") for i in range(13)}}
+    R.stretch("b3", rows["b3"], {}, True, JAN)
+    rows["b3"]["played"] = 62
+    standings, after, leagues = R.season_over(rows, list(rows), L.CONFIG["leagues"])
+    assert after["b3"]["need"] == 4 and after["b4"]["need"] == L.AGAIN and len(standings) == 14 and len(leagues) == 2
+    assert after["ours:greedy"]["r"] == 1500 and after["ours:greedy"]["rd"] == 0 and any(x["who"] == "ours:greedy" and x["place"] for x in standings)
+
+
+def test_the_operators_list():
+    assert G.clean_entrants(FOUR) == FOUR
+    for bad in ({**FOUR[1], "id": "Ann"}, {**FOUR[2], "commitment": "x"}, {**FOUR[1], "version": 0}, {**FOUR[1], "title": "a\nb"}, entrant("juggermaster"), {**FOUR[1], "author": "JuggerMaster_BOT"}, {**FOUR[1], "source": "javascript:x"}, {**FOUR[1], "x": 1}):
+        with pytest.raises(ValueError):
+            G.clean_entrants([bad])
+    with pytest.raises(ValueError):
+        G.clean_entrants([FOUR[1], FOUR[1]])
+
+
+# ---------- on a relay ----------
+
+def test_off_by_default(tmp_path):
+    async def test(w):
+        assert G.OPEN == "0"
+        await w.g.tick()
+        assert w.g.doc["queue"] == {} and w.p.store.read("playtest/league.json") is None
+        for path in ("/api/league.json", "/api/bot/ann.json", "/api/season/2027-01.json", "/api/game/1-1/replay.json"):
+            assert (await w.call("GET", path))[0] == 404
+        assert (await w.call("POST", "/work/claim", {"sealed": 2}, KEY))[0] == 409 and (await w.call("POST", "/work/claim", {"sealed": 2}, ADMIN))[0] == 401
+        assert (await w.call("GET", "/admin", key=KEY))[0] == 401       # the runner's key is good for its own work only
+    world(test, tmp_path, on="0")
+
+
+def test_from_placement_to_a_league(tmp_path):
+    async def test(w):
+        for _ in range(3):
+            await w.g.tick()
+            await w.win("ann")
+        d = (await w.call("GET", "/api/bot/ann.json"))[1]
+        assert d["games"] == 6 and d["rating"] > 1600 and d["league"] == "C League" and d["placement"] is None and d["versions"][0]["label"] == "v1"
+        assert w.g.today(L.OURS + "greedy") == 18       # everyone's first games are against the one whose rating is known
+        await w.g.tick()
+        assert w.g.doc["queue"] == {}       # 6 games a day
+        d = (await w.call("GET", "/api/league.json"))[1]
+        assert d["rows"][0]["name"] == "Ann" and {x["name"] for x in d["rows"]} == {"Ann", "Bob", "Cat", "Greedy"} and next(x for x in d["rows"] if x["id"] == "greedy")["rating"] == 1500
+        assert (await w.call("GET", "/api/bot/nobody.json"))[0] == 404
+        g = G.League(w.p, clock=w.clock, on="1")
+        g.load()
+        assert g.doc["bots"] == json.loads(json.dumps(w.g.doc["bots"]))
+    world(test, tmp_path)
+
+
+def test_a_game_with_a_seat_that_isnt_verified_is_void_and_played_once_more(tmp_path):
+    async def test(w):
+        await w.g.tick()
+        w.g.doc["queue"] = {k: {**g, "state": "waiting"} for k, g in w.g.doc["queue"].items() if any(x["kind"] == "sealed" for x in g["seats"])}
+        assert await w.claim(sealed=0) is None
+        job = await w.claim()
+        seat = next(k for k, x in job["seats"].items() if x["kind"] == "sealed")
+        assert (await w.play(job, seats={}))[0] == 200 and w.g.doc["games"] == []
+        again = await w.claim()
+        assert (again["id"], again["attempt"], again["round"]) == (job["id"], 2, job["round"])
+        assert (await w.play(job))[0] == 409        # the first try's result, late
+        assert (await w.play(again, seats={seat: {"verified": True, "commitment": "b" * 64, "seconds": 5}}))[0] == 200
+        assert w.g.doc["games"] == [] and str(job["id"]) not in w.g.doc["queue"] and w.g.doc["results"] == []
+        for bad in ({"winner": 3}, {"status": "won"}, {"status": "forfeit", "winner": None}, {"seats": {"1": {"seconds": -5}}}):
+            other = await w.claim()
+            assert (await w.play(other, **bad))[0] == 409, bad
+            w.g.doc["queue"][str(other["id"])]["state"] = "waiting"
+        other = await w.claim()
+        assert (await w.play(other, winner=2, status="forfeit"))[0] == 200 and w.g.doc["games"][0]["forfeit"] == 1
+        assert (await w.play(other, winner=2))[0] == 409 and len(w.g.doc["games"]) == 1      # taken once
+    world(test, tmp_path)
+
+
+def test_a_new_version_and_the_same_one_sealed_again(tmp_path):
+    async def test(w):
+        for _ in range(3):
+            await w.g.tick()
+            await w.win("bob")
+        w.late[0] += DAY
+        await w.version("bob", 1, commitment="b" * 64)
+        await w.g.tick()
+        await w.win("bob")
+        d = (await w.call("GET", "/api/bot/bob.json"))[1]
+        assert d["placement"] is None and len(d["versions"]) == 1       # sealed again for a new loader: nothing changes
+        await w.version("bob", 2, note="Builds more Infantry.")
+        while (await w.call("GET", "/api/bot/bob.json"))[1]["games"] < 10:
+            await w.g.tick()
+            await w.win("ann")
+        d = (await w.call("GET", "/api/bot/bob.json"))[1]
+        assert d["placement"] == [2, 6] and d["league"] == "C League" and [v["label"] for v in d["versions"]] == ["v2", "v1"] and d["versions"][0]["note"] == "Builds more Infantry." and d["rating"]
+        assert d["opponents"][0]["won"] >= 6        # its old games stay
+    world(test, tmp_path)
+
+
+def test_one_authors_bots_never_meet_but_ours_do(tmp_path):
+    async def test(w):
+        for who in w.g.entrants():
+            w.g.row(who).update(games=60, played=60, placed=True)
+        for _ in range(30):
+            w.late[0] += DAY
+            await w.g.tick()
+            for g in w.g.doc["queue"].values():
+                assert set(g["who"]) != {"dan", "dora"}
+                seen.add(frozenset(g["who"]))
+            w.g.doc["queue"] = {}
+        assert frozenset(("jake", "ours:greedy")) in seen
+    seen = set()
+    world(test, tmp_path, entrants=[entrant("greedy", house=True, author="Us"), entrant("jake", house=True, author="Us"), entrant("dan", author="Dee"), entrant("dora", author="dee")])
+
+
+def test_money(tmp_path):
+    async def test(w):
+        g = w.g
+        await g.tick()
+        assert len(g.doc["queue"]) == 6
+        await w.win("ann")
+        assert g.doc["spent"]["usd"] == pytest.approx(4 * 660 / 3600 * 0.11, abs=1e-5)
+        g.doc["queue"] = {}
+        # January 10: 22 days left, $1.00 a day. What is left of a day isn't lost: it is shared by the days that follow.
+        g.config["usd_month"] = 22.0
+        g.doc["spent"].update(usd=0.97, before=0.0)
+        assert g.affords(1) is False and g.affords(0)
+        g.doc["spent"]["usd"] = 0.9
+        assert g.affords(1)
+        await g.tick()
+        assert g.doc["queue"] and sum(x["kind"] == "sealed" for x in [s for q in g.doc["queue"].values() for s in q["seats"]]) == 4
+        g.doc["queue"] = {}
+        g.doc["spent"]["usd"] = 1.0
+        for w_ in g.doc["bots"].values():
+            w_["today"] = 0
+        await g.tick()
+        assert g.doc["queue"] and all(x["kind"] == "open" for q in g.doc["queue"].values() for x in q["seats"])     # open bots go on
+        g.doc["queue"] = {}
+        g.doc["spent"].update(usd=21.5, before=0.0, day="x")
+        w.late[0] = 21 * DAY        # the 31st: no pair that could go past the month's limit if its seats lasted as long as they can
+        assert not g.affords(1) and g.spent()["before"] == 21.5
+        w.late[0] = 22 * DAY
+        assert g.spent()["usd"] == 0 and g.affords(2)
+    world(test, tmp_path)
+
+
+def test_a_runner_that_is_never_heard_of_again(tmp_path):
+    async def test(w):
+        await w.g.tick()
+        jobs = []
+        while job := await w.claim():
+            jobs.append(job)
+        w.late[0] += G.CLAIM_S + 1
+        await w.g.tick()
+        assert (await w.claim())["attempt"] == 2 and w.g.doc["spent"]["usd"] == pytest.approx(4 * 0.33)
+    world(test, tmp_path)
+
+
+def test_seats_and_the_days_ceiling(tmp_path):
+    async def test(w):
+        g = w.g
+        await g.tick()
+        two = [q for q in g.doc["queue"].values()]
+        both, one = two[0], two[2]
+        both.update(who=["bob", "cat"], id=1)
+        one.update(who=["bob", "ann"])
+        g.doc["queue"] = {str(q["id"]): q for q in (both, one)}
+        assert await w.claim(sealed=1) is None      # the first in line needs two seats: a later game doesn't take the free one
+        assert (await w.claim(sealed=2))["id"] == 1 and g.doc["spent"]["launches"] == 2
+        g.config["launches_day"] = 2
+        assert await w.claim() is None and not g.affords(1) and g.affords(0)
+        w.late[0] += DAY
+        assert (await w.claim())["id"] == one["id"] and not g.affords(1)
+        assert (await w.call("POST", "/work/claim", {"sealed": 1, "open": 1}, KEY))[0] == 400
+        one.update(state="waiting", who=["ann", "ours:greedy"])
+        assert (await w.call("POST", "/work/claim", {"sealed": 2, "open": False}, KEY))[1]["job"] is None and (await w.claim(0))["id"] == one["id"]
+    world(test, tmp_path)
+
+
+def test_a_settled_bot_starts_fewer_games(tmp_path):
+    async def test(w):
+        g, all_ = w.g, w.g.entrants()
+        g.row("ann").update(placed=True, rd=30.0, games=90, played=90)
+        assert g.starts("ann", all_["ann"])
+        g._count("ann", 2)
+        assert not g.starts("ann", all_["ann"]) and g.ready("ann", all_["ann"])      # but it can be picked
+        g.row("ann")["rd"] = 31.0
+        assert g.starts("ann", all_["ann"])
+    world(test, tmp_path)
+
+
+def test_files(tmp_path):
+    async def test(w):
+        await w.g.tick()
+        job = await w.claim()
+        q = f"?id={job['id']}&attempt=1&name="
+        assert (await w.call("POST", f"/work/file{q}replay.json", key=KEY, data=b'{"a": 1}'))[0] == 200
+        for path, key, status in ((q + "replay.json", ADMIN, 401), (q + "../x.json", KEY, 400), ("?id=999&attempt=1&name=record.json", KEY, 409)):
+            assert (await w.call("POST", "/work/file" + path, key=key, data=b"{}"))[0] == status, path
+        assert await w.call("GET", f"/api/game/{job['id']}-1/replay.json") == (200, {"a": 1})
+        assert (await w.call("GET", f"/api/game/{job['id']}-1/record.json"))[0] == 404
+    world(test, tmp_path)
+
+
+def test_a_new_season(tmp_path):
+    async def test(w):
+        for _ in range(3):
+            await w.g.tick()
+            await w.win("ann")
+        for r in w.g.doc["bots"].values():
+            r["played"] = 25
+        w.late[0] += DAY
+        await w.g.tick()
+        job = await w.claim()
+        w.late[0] += 21 * DAY       # into February, with a game still being played
+        w.g.doc["queue"][str(job["id"])]["since"] = w.clock()
+        await w.g.tick()
+        assert w.g.doc["season"] == "2027-01" and list(w.g.doc["queue"]) == [str(job["id"])]        # those that wait aren't played
+        await w.play(job)
+        await w.g.tick()
+        assert w.g.doc["season"] == "2027-02" and w.g.doc["queue"]
+        d = (await w.call("GET", "/api/season/2027-01.json"))[1]
+        assert d["rows"][0]["name"] == "Ann" and d["rows"][0]["place"] == 1 and "Greedy" in {x["name"] for x in d["rows"]}
+        assert (await w.call("GET", "/api/bot/ann.json"))[1]["past"][0]["season"] == "2027-01" and (await w.call("GET", "/api/bot/bob.json"))[1]["placement"] == [0, 2]
+    world(test, tmp_path)
+
+
+def test_a_trial_and_the_operators_route(tmp_path):
+    async def test(w):
+        assert (await w.call("GET", "/api/league.json"))[0] == 404 and (await w.call("GET", "/api/league.json", key=ADMIN))[0] == 200
+        assert (await w.call("POST", "/admin", {"per_day": 4}))[0] == 401
+        s, d = await w.call("POST", "/admin", {"per_day": 4, "usd_month": 20}, ADMIN)
+        assert s == 200 and d["config"]["per_day"] == 4 and d["config"]["usd_month"] == 20 and len(d["config"]["entrants"]) == 4 and d["config"]["pool"] == [7]
+        for bad in ({"usd_month": -1}, {"nope": 1}, {"entrants": [{}]}, {"pairs": 1.5}):
+            assert (await w.call("POST", "/admin", bad, ADMIN))[0] == 400, bad
+        assert w.p.store.read("playtest/league.json") is None and w.p.store.read("playtest/league-trial.json")
+    world(test, tmp_path, on="trial")
