@@ -82,7 +82,7 @@ def test_a_hanging_api_is_asked_ever_more_slowly_and_the_board_catches_up(hub, m
         await hub.on_state(state(9, 1))
         for _ in range(4000):
             await real(0.001)
-            if hub.board.get("game") == 9:
+            if hub.board.get("game") == 9 and hub.moved_at is None:      # the board shows first, then it has caught up
                 break
         t.cancel()
         assert hub.board["game"] == 9 and hub.moved_at is None and hub.walk_fails == 0 and hub.awbw()["down"] is None
