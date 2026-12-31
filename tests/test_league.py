@@ -315,6 +315,40 @@ def test_how_games_end_is_kept(tmp_path):
     world(test, tmp_path)
 
 
+async def one_sealed(w):
+    """A claimed game with a sealed bot, alone in the queue; and that bot's seat."""
+    await w.g.tick()
+    k, g = next((k, g) for k, g in w.g.doc["queue"].items() if any(x["kind"] == "sealed" for x in g["seats"]))
+    w.g.doc["queue"] = {k: {**g, "state": "waiting"}}
+    job = await w.claim()
+    return job, next(int(k) for k, x in job["seats"].items() if x["kind"] == "sealed")
+
+
+def test_a_bot_that_gives_no_answer_loses(tmp_path):
+    async def test(w):
+        job, seat = await one_sealed(w)
+        # The other bot wins though the silent one's loader signed nothing; but a sealed winner needs its own transcript.
+        assert (await w.play(job, winner=seat, status="forfeit", unsigned=True, seats={}))[0] == 200
+        assert w.g.doc["games"] == [] and w.g.doc["queue"][str(job["id"])]["attempt"] == 2
+        assert (await w.play(await w.claim(), winner=3 - seat, status="forfeit", unsigned=True, seats={}))[0] == 200
+        g = (await w.call("GET", "/api/league.json"))[1]["games"][0]
+        assert (g["winner"], g["forfeit"], g["unsigned"]) == (3 - seat, seat, True)
+        assert (await w.play(job, winner=3 - seat, status="forfeit", seats={}))[0] == 409       # taken once
+    world(test, tmp_path)
+
+
+def test_a_seat_lost_twice_loses(tmp_path):
+    for i, (first, second, counts) in enumerate(((0, 0, True), (0, 1, False), (0, None, False), (None, 0, False))):
+        async def test(w):
+            job, seat = await one_sealed(w)
+            who = lambda x: None if x is None else seat if x == 0 else 3 - seat
+            assert (await w.play(job, status="void", winner=None, lost=who(first), seats={}))[0] == 200
+            assert w.g.doc["games"] == [] and w.g.doc["queue"][str(job["id"])]["attempt"] == 2      # nobody loses the first time
+            assert (await w.play(await w.claim(), status="void", winner=None, lost=who(second), seats={}))[0] == 200
+            assert [(g["winner"], g["forfeit"], g["unsigned"]) for g in w.g.doc["games"]] == ([(3 - seat, seat, True)] if counts else []) and str(job["id"]) not in w.g.doc["queue"]
+        world(test, tmp_path / str(i))
+
+
 def test_a_loss_on_time(tmp_path):
     async def test(w):
         await w.g.tick()

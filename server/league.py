@@ -33,7 +33,9 @@ Operator (bearer EXHIBITION_TOKEN): GET and POST /league/admin, a partial config
   POST /league/work/result  {"id", "attempt", "status": "played" | "forfeit" | "void", "winner": 1 | 2 | null, "day", "reason", "randomness",
                              "time": {"limit_ms", "lost": the loser's time ran out, "used_ms": {"1": ..., "2": ...}}, for a game with a time limit,
                              "limit": it ended at the day limit, "standing": {"1": [properties, army value], "2": ...} at its end,
-                             "seats": {"1": {"verified", "commitment", "seconds"}}} (the sealed ones)"""
+                             "seats": {"1": {"verified", "commitment", "seconds"}}} (the sealed ones)
+                             "unsigned": true, in a forfeit whose loser signed no transcript that shows it; "lost": 1 | 2, in a void: the seat whose machine was out of reach.
+                             A game is played again once; if the same seat's machine is lost again, that seat loses."""
 import asyncio, calendar, hmac, json, os, random, re, statistics, time
 
 from aiohttp import web
@@ -332,8 +334,15 @@ class League:
                     s = self.spent()
                     s["usd"] = round(s["usd"] + self.usd(took), 6)
                     self.doc["seat_s"] = [*self.doc["seat_s"], took][-40:]
-            bad = [i + 1 for i, x in enumerate(g["seats"]) if x["kind"] == "sealed" and not ((y := d["seats"].get(str(i + 1)) or {}).get("verified") is True and y.get("commitment") == x["commitment"])]
+            lost = d.get("lost") if d["status"] == "void" and d.get("lost") in (1, 2) and not isinstance(d["lost"], bool) else None
+            again = lost is not None and g["attempt"] == 2 and g.get("lost") == lost
+            if again:
+                d = {**d, "status": "forfeit", "winner": 3 - lost, "unsigned": True}
+            # What only we can say: a forfeit whose loser left no signed proof of it. The winner still needs its transcript, unless the game never got to its end.
+            excused = {3 - d["winner"], *([d["winner"]] if again else [])} if d["status"] == "forfeit" and d.get("unsigned") is True else set()
+            bad = [i + 1 for i, x in enumerate(g["seats"]) if x["kind"] == "sealed" and i + 1 not in excused and not ((y := d["seats"].get(str(i + 1)) or {}).get("verified") is True and y.get("commitment") == x["commitment"])]
             if d["status"] == "void" or bad:
+                g["lost"] = lost
                 self._void(g, L.plain_text(d.get("reason"), 300) or "It failed." if d["status"] == "void" else f"The signed transcript of seat {bad[0]} doesn't check out.")
             else:
                 await self._rate(g, d)
@@ -360,7 +369,7 @@ class League:
             self.doc["bots"][w].update(r=x["r"], rd=x["rd"])
             R.place(self.doc["bots"][w], self.doc["leagues"])
         game = {"id": g["id"], "attempt": g["attempt"], "season": g["season"], "map": g["map"]["name"], "at": now, "day": d.get("day"), "winner": winner, "forfeit": 3 - winner if d["status"] == "forfeit" else None,
-                "round": g["round"], "time": d.get("time"), "seats": [{"who": w, "co": x["co"], "version": f"v{x['version']}", "kind": x["kind"]} for w, x in zip(who, g["seats"])]}
+                "round": g["round"], "time": d.get("time"), "unsigned": d.get("unsigned") is True, "seats": [{"who": w, "co": x["co"], "version": f"v{x['version']}", "kind": x["kind"]} for w, x in zip(who, g["seats"])]}
         for i, (w, r) in enumerate(zip(who, two)):
             r["against"].setdefault(who[1 - i], [0, 0, 0])[1 if winner is None else 0 if winner == i + 1 else 2] += 1
             v = L.Ladder._current(r)
@@ -440,7 +449,7 @@ class League:
     def _game(self, g):
         there, end = self.entrants(), next((e for e in reversed(self.doc["ends"]) if e[0] == g["id"]), None)
         return {**{k: g[k] for k in ("id", "attempt", "map", "at", "day", "winner", "forfeit", "round")}, "limit": {"props": end[5]} if end and end[3] else None,
-                "time": round(t["limit_ms"] / 60_000, 1) if (t := g.get("time")) and t["lost"] else None,
+                "unsigned": g.get("unsigned", False), "time": round(t["limit_ms"] / 60_000, 1) if (t := g.get("time")) and t["lost"] else None,
                 "seats": [{"id": x["who"].removeprefix(L.OURS), "name": self.title(x["who"]), "gone": x["who"] not in there, **{k: x[k] for k in ("co", "version", "kind")}} for x in g["seats"]]}
 
     def public(self):

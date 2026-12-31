@@ -8,7 +8,7 @@ export const replayOf = (g) => `/replay?game=${encodeURIComponent(`${API}/game/$
 /** "Bramble won on day 14", "Bramble won on properties at the day limit (26-19)", "Bramble won: copper-kettle failed". */
 export function resultText(g) {
   const name = (n) => g.seats[n - 1].name;
-  if (g.forfeit) return `${name(g.winner)} won: ${name(g.forfeit)} failed`;
+  if (g.forfeit) return `${name(g.winner)} won: ${name(g.forfeit)} failed${g.unsigned ? ' (Battle Lab’s word: its loader signed no proof)' : ''}`;
   if (g.time) return `${name(g.winner)} won: ${name(3 - g.winner)} ran out of time (${g.time} minutes)`;
   if (g.limit) {
     const n = g.limit.props, count = n ? ` (${(g.winner === 2 ? [n[1], n[0]] : n).join('-')})` : '';
