@@ -229,8 +229,10 @@ class League:
             r = L.middle(self.doc["bots"])
             me.update(r=r, start=[r, L.START_RD])
         sealed = lambda x: all_[x]["kind"] == "sealed"
-        them = [w for w, x in all_.items() if w != who and self.ready(w, x, 0 if me["placed"] else R.PLACING_MORE) and (x["author"].casefold() != e["author"].casefold() or e.get("house") and x.get("house")) and self.affords(sealed(who) + sealed(w), TEST_STARTS if self.signup else 0)]
-        rows = {w: self.doc["bots"].get(w) or L.row(w) for w in all_}
+        # Whom it may meet at all, and of those the ones that can play now.
+        may = {w: x for w, x in all_.items() if w != who and not self.off(w, x) and (x["author"].casefold() != e["author"].casefold() or e.get("house") and x.get("house"))}
+        them = [w for w, x in may.items() if self.ready(w, x, 0 if me["placed"] else R.PLACING_MORE) and self.affords(sealed(who) + sealed(w), TEST_STARTS if self.signup else 0)]
+        rows = {w: self.doc["bots"].get(w) or L.row(w) for w in (who, *may)}
         other = R.choose(who, rows, them, self.clock(), self.rng)
         if not other:
             return None

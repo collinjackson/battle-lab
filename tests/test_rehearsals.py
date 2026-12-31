@@ -167,3 +167,18 @@ def test_a_bot_being_placed_meets_greedy_once():
     assert R.choose("new", rows, [G], now + R.PLACING_WAIT_S) == G                  # but not for ever
     rows["strong"]["games"] = 0
     assert R.choose("new", rows, [G], now) == G                                     # nobody else has a rating yet
+
+
+def test_a_newcomer_doesnt_wait_for_a_bot_it_can_never_meet(tmp_path):
+    async def test(w):
+        all_, maps, now = w.g.entrants(), [{"id": 1, "v": "1", "name": "one"}], int(w.g.clock())
+        for x in ("dan", "ann"):
+            w.g.row(x).update(games=20, played=20, r=1800.0, placed=True)
+        w.g.row("dora").update(games=2, played=2, met=[[L.ANCHOR, now - 60]])
+        assert "ann" in w.g._pair("dora", maps, all_)[0]["who"]
+        w.g.doc["queue"]["1"] = {"who": ["ann", "x"]}
+        assert w.g._pair("dora", maps, all_) is None                            # ann is busy: worth a wait
+        w.g.doc["paused"]["ann"] = {}
+        assert L.ANCHOR in w.g._pair("dora", maps, all_)[0]["who"]              # paused, and dan is the same author's
+        w.g.doc["queue"].clear()
+    world(test, tmp_path, [entrant("greedy", house=True, author="Us"), entrant("ann"), entrant("dan", author="Dee"), entrant("dora", author="dee")])
