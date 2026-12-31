@@ -139,3 +139,18 @@ def test_one_switch_and_it_plays_its_placement_games(tmp_path):
             assert NAME not in [x["bot"] for x in job["seats"].values()]
             await w.play(job)
     world(test, tmp_path, OPEN)
+
+
+def test_the_matchmaker_leaves_starts_for_tests(tmp_path):
+    async def test(w):
+        for signup, most in ((None, 8), (Signup(), 8 - G.TEST_STARTS)):
+            w.g.signup = signup
+            w.late[0] += 86400
+            w.g.doc["queue"].clear()
+            for _ in range(6):
+                await w.g.tick()
+                while job := await w.claim():
+                    await w.play(job)
+            assert w.g.spent()["launches"] == most
+        assert w.g.affords(1)
+    world(test, tmp_path, launches_day=8)
