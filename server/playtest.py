@@ -215,7 +215,7 @@ HOUSE_BOTS = {
     # The open bots (libaw-arena's bots.json, named as there but "greedy"; the worker checks each module's
     # pinned sha256): anyone may pick them, while the bot VM's worker says it plays them (Playtests.plays).
     "greedy": {"team_minutes": 1, "label": "Greedy", "rules": (*ALL_RULES, FFA), "minutes": int(os.environ.get("PLAYTEST_GREEDY_MINUTES", "5")), "lanes": 2,
-               "open": True, "author": "hevol-awbw", "link": "https://github.com/collinjackson/awbw-sim-greedy", "license": "MIT", "version": "v2-teams",
+               "open": True, "author": "hevol-awbw", "link": "https://github.com/hevol-awbw/awbw-sim-greedy", "license": "MIT", "version": "v2-teams",
                "note": "Plays the best-scoring action one step ahead."},
     "jakeman": {"ghosts": False, "team_minutes": 2, "label": "JakeMan", "rules": (*ALL_RULES, FFA), "minutes": 1, "lanes": 2,
                 "open": True, "author": "ThislsAUsername (DefendPeace), ported by collinjackson", "link": "https://github.com/collinjackson/defendpeace-rs",
