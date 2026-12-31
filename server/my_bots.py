@@ -5,6 +5,7 @@ their keys, without asking anyone. The records and every limit are in server/api
                                  "state" ("up", "down" or "off"), "key": {"hint", "issued"} | null, "source" (a link or null), "contact" (or null), "created", "renamed" ({"from", "at"}: Battle Lab gave it this name; or null)}]}
   POST /playtest/api/my-bots     {"do": "add", "name", "hidden", "source", "contact" (both optional)} | {"do": "details", "name"[, "source"][, "contact"]} ("": none) |
                                  {"do": "rename", "name", "to"} | {"do": "games", "name", "games": 1 to 4} | {"do": "ladder" | "practice", "name", "on"} (server/ladder.py, server/practice.py) | {"do": "test", "name"} (its connection test, server/bot_tests.py; "test" of its "bots" entry follows it) | {"do": "rotate" | "hide" | "show" | "on" | "off" | "delete", "name"}
+                                 {"do": "enter", "name", "public", "private"} (ranked play, with the two blocks the seal command prints: server/signup.py) | {"do": "pause" | "resume" | "withdraw", "name"} (from ranked play) |
                                  a bot that runs here (server/modules.py): {"do": "add", ..., "module": {"repo", "tag", "file", "license"}} |
                                  {"do": "version", "name", "module"}; its "bots" entry has "module": {"playing", "last"}
                                  -> the same as GET, with "key" (add, rotate): this answer is the only place it is shown
@@ -23,8 +24,9 @@ from bot_tests import CantTest
 from modules import LICENSES, Problem, fields
 from playtest_bots import bot_id, read_capped
 
-OWNER = ("add", "rotate", "hide", "show", "on", "off", "delete", "details", "version", "rename", "test", "games", "ladder", "practice")
-BODY = 2048
+OWNER = ("add", "rotate", "hide", "show", "on", "off", "delete", "details", "version", "rename", "test", "games", "ladder", "practice", "enter", "pause", "resume", "withdraw")
+RANKED = ("enter", "pause", "resume", "withdraw")
+BODY = 6144             # two pasted blocks
 PER_MINUTE = 30         # changes asked for, by one account; the daily limits count those made
 
 
@@ -43,9 +45,9 @@ def routes(app, bots, api, session, modules=None, clock=time.monotonic, tests=No
 
     async def page(u, **more):
         mine = sorted(bots.of(u["id"]), key=lambda b: b["created"]) if u else []
-        return answer({"user": {"login": u["login"]} if u else None, "open": not bots.doc.get("closed"), "max": BOTS, "max_games": GAMES, "modules": bool(modules and modules.on), "licenses": LICENSES if modules and modules.on else [], "ladder": api.ladder.limits() if api.ladder else None, "practice": api.practice.limits() if api.practice else None, "league": bool(api.league and api.league.public_on),
+        return answer({"user": {"login": u["login"]} if u else None, "open": not bots.doc.get("closed"), "max": BOTS, "max_games": GAMES, "modules": bool(modules and modules.on), "licenses": LICENSES if modules and modules.on else [], "ladder": api.ladder.limits() if api.ladder else None, "practice": api.practice.limits() if api.practice else None, "league": bool(api.league and api.league.public_on), "signup": api.signup.limits(u["id"]) if api.signup and u else None,
                        "bots": [{"name": called(b), "hidden": bool(b.get("hidden")), "enabled": b["enabled"], "held": bool(b.get("held")), "state": state_of(b, api, modules), **({"module": modules.shown(b)} if b.get("module") and modules else {}),
-                                 "key": {"hint": b["key"]["hint"], "issued": b["key"]["issued"]} if b["key"] else None, "test": await tests.shown(b) if tests and b["key"] else None, "games": ((bots.reg.get(b["name"]) or {}).get("caps") or {}).get("at_once", 1), "source": b.get("source"), "contact": b.get("contact"), "created": b["created"], "renamed": renamed_by_us(b), "ladder": api.ladder.mine(b) if api.ladder else None, "practice": api.practice.mine(b) if api.practice else None} for b in mine], **more})
+                                 "key": {"hint": b["key"]["hint"], "issued": b["key"]["issued"]} if b["key"] else None, "test": await tests.shown(b) if tests and b["key"] else None, "games": ((bots.reg.get(b["name"]) or {}).get("caps") or {}).get("at_once", 1), "source": b.get("source"), "contact": b.get("contact"), "created": b["created"], "renamed": renamed_by_us(b), "ladder": api.ladder.mine(b) if api.ladder else None, "practice": api.practice.mine(b) if api.practice else None, "ranked": api.signup.mine(b) if api.signup else None} for b in mine], **more})
 
     def too_many(uid):
         now = clock()
@@ -76,13 +78,15 @@ def routes(app, bots, api, session, modules=None, clock=time.monotonic, tests=No
             b = json.loads(raw) if len(raw) <= BODY else None
         except ValueError:
             b = None
-        if not isinstance(b, dict) or b.get("do") not in OWNER or not isinstance(b.get("name"), str) or not isinstance(b.get("hidden", False), bool) or not all(isinstance(b.get(k, ""), str) for k in ("source", "contact", "to")):
+        if not isinstance(b, dict) or b.get("do") not in OWNER or not isinstance(b.get("name"), str) or not isinstance(b.get("hidden", False), bool) or not all(isinstance(b.get(k, ""), str) for k in ("source", "contact", "to", "public", "private")):
             return answer({"error": "Bad request."}, 400)
         m = b.get("module")
         if b["do"] == "ladder" and not (api.ladder and api.ladder.public_on):
             return answer({"error": "The ladder isn't open."}, 409)
         if b["do"] == "practice" and not (api.practice and api.practice.public_on):
             return answer({"error": "Practice games aren't open."}, 409)
+        if b["do"] == "enter" and not (api.signup and api.signup.open_to(u["id"])) or b["do"] in RANKED and not api.signup:
+            return answer({"error": "Ranked signup isn't open."}, 409)
         if b["do"] == "version" or m is not None:
             return await version(u, b, m)
         try:
@@ -91,6 +95,12 @@ def routes(app, bots, api, session, modules=None, clock=time.monotonic, tests=No
                 if not bot or not tests:
                     raise Refusal(404, f"no bot called {b['name']}")
                 await tests.start(bot)
+                return await page(u)
+            if b["do"] in RANKED:
+                bot = next((x for x in bots.of(u["id"]) if x["name"] == bot_id(b["name"]) and not x.get("module")), None)
+                if not bot:
+                    raise Refusal(404, f"no bot called {b['name']}")
+                await (api.signup.submit(bot, b.get("public"), b.get("private")) if b["do"] == "enter" else api.signup.switch(bot, b["do"]))
                 return await page(u)
             if b["do"] == "rename":
                 await bots.rename(b["name"], b.get("to", ""), None, account=u)

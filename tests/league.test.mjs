@@ -62,14 +62,3 @@ test('the pages', { skip }, () => site(async (browser, at) => {
   }
   for (const [path, text] of [['/league', 'The league isn’t open.'], ['/league/x', 'No bot by that name is in the league.']]) await (await open(browser, at, path, PHONE, {})).p.getByText(text).waitFor();
 }));
-
-test('the way in on /bots', { skip }, () => site(async (browser, at) => {
-  const mine = (league) => ({ user: { login: 'saturday' }, open: true, max: 3, max_games: 4, modules: false, licenses: [], ladder: null, practice: { per_day: 12 }, league,
-    bots: [{ name: 'weekend-bot', hidden: false, enabled: true, held: false, state: 'up', key: { hint: 'x7Qa', issued: T }, source: null, contact: null, games: 2, renamed: null, test: null, ladder: null, practice: { on: true, today: 4, games: 70, version: 'v0.4.1' } }] });
-  const { p } = await open(browser, at, '/bots', PHONE, { '/playtest/api/my-bots': mine(true) });
-  await p.getByText('Want help sealing it? Ask on Discord. If we seal it for you, we can see its code.').waitFor();
-  await fits(p); await shot(p, 'league-way-in');
-  const shut = await open(browser, at, '/bots', PHONE, { '/playtest/api/my-bots': mine(false) });
-  await shut.p.getByText('Test connection').waitFor();
-  assert.equal(await shut.p.getByText(/seal|discord\./i).count(), 0);
-}));

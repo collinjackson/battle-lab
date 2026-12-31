@@ -70,6 +70,7 @@ function bot(d) {
     ...(d.history.length > 1 ? [el('h3', { textContent: d.changes.length > 1 ? 'Rating, with each new version' : 'Rating' }), chart(d)] : []),
     ...(d.opponents.length ? [el('h3', { textContent: 'Won and lost against' }), el('ul', { className: 'against' }, ...d.opponents.map((o) => el('li', {}, named(o), ` ${against(o)}`)))] : []),
     ...(d.versions.length ? [el('h3', { textContent: 'Versions' }), el('ul', { className: 'versions' }, ...d.versions.map((v) => el('li', {}, el('strong', { textContent: v.label }), ` · since ${day(v.at)} · ${count(v.games, 'game')}`, v.note ? el('p', { textContent: v.note }) : '')))] : []),
+    ...(d.sealed ? [el('h3', { textContent: 'Sealed bot' }), el('ul', { className: 'versions sealed' }, ...[['Commitment', d.sealed.commitment], ['Ciphertext', d.sealed.ciphertext], ['Loader', d.sealed.loader], ['Sealed', d.sealed.since]].map(([k, v]) => el('li', {}, el('strong', { textContent: k }), ` ${v}`)))] : []),
     ...(d.past.length ? [el('h3', { textContent: 'Past seasons' }), el('ul', { className: 'games' }, ...d.past.map((x) => el('li', {}, link(`/league/season/${x.season}`, monthText(x.season)), `: ${x.league ? `${x.league}, ` : ''}place ${x.place} of ${x.of}`)))] : []),
     ...(d.recent.length ? [el('h3', { textContent: 'Games' }), games(d.recent)] : [])];
 }

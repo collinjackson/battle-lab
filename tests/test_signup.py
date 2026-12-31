@@ -1,0 +1,284 @@
+"""Ranked signup (server/signup.py): what may be pasted, who sees what, the runner's side, limits, and how an entered bot reaches the league."""
+import asyncio, json
+
+import pytest
+
+from test_my_bots import ADMIN, ORIGIN, world
+from test_submitted_bots import ME, act, ask, seen
+import league as G
+import signup as S
+
+KEY, LOADER = "league-key", S.LOADERS[0]
+OPERATOR = "arena-workload@our-arena-1.iam.gserviceaccount.com"
+hx = lambda c: "sha256:" + c * 64
+
+
+def blocks(name="my-bot", n=1, c="a", project="ann-bots-1", loader=LOADER, **more):
+    at = f"{name}-v{n}"
+    return ({"name": name, "version": n, "verified": {"sealed": True, "commitment": hx(c), "ciphertext": hx({"a": "1", "b": "2", "c": "3"}.get(c, "4")), "loader": loader, "since": "2026-12-28"}},
+            {"name": name, "version": n, "launch": {"bundle": f"gs://{project}-{at}/bundle", "kms_key": f"projects/{project}/locations/us-central1/keyRings/sealed/cryptoKeys/{at}",
+                                                    "wip": f"//iam.googleapis.com/projects/123456789/locations/global/workloadIdentityPools/{at}/providers/{at}"}})
+
+
+def ranked(test, tmp_path, on="1", league="trial", **config):
+    async def go(w):
+        w.p.opened.set()
+        w.g = G.League(w.p, clock=w.bots.clock, log=w.logs.append, on=league)
+        w.s = S.Signup(w.p.store, w.bots, w.g, clock=w.bots.clock, log=w.logs.append, on=on, operators=[ME])
+        w.g.signup = w.runner.api.signup = w.s
+        w.runner.api.league = w.g
+        await w.s.configure({"operator": OPERATOR, **config})
+
+        async def enter(uid="71", name="my-bot", raw=None, **more):
+            a, b = raw or map(json.dumps, blocks(**{"name": name, **more}))
+            s, d, _ = await w.do(uid, "enter", name, public=a, private=b)
+            return s, d.get("error") or next(x for x in d["bots"] if x["name"] == name)["ranked"]
+
+        async def told(e, status, **more):
+            return (await w.s.entered({"id": e["id"], "attempt": e["attempt"], "status": status, **({"commitment": e["verified"]["commitment"]} if status == "entered" else {}), **more}))[0]
+
+        async def passes(**more):
+            s, d = await enter(**more)
+            assert s == 200, d
+            e = await w.s.entry()
+            assert await told(e, "entered", launches=1, seconds=600) == 200
+            return e
+        w.enter, w.told, w.passes = enter, told, passes
+        w.ranked = lambda uid="71", name="my-bot": _ranked(w, uid, name)
+        await test(w)
+    world(go, tmp_path)
+
+
+async def _ranked(w, uid, name):
+    return next(x for x in (await w.mine(uid))["bots"] if x["name"] == name)["ranked"]
+
+
+def test_the_whole_way(tmp_path):
+    async def test(w):
+        await w.do("71", "add", login="ann")
+        assert (await w.mine("71"))["signup"] == {"operator": OPERATOR, "per_day": 3} and (await w.call("GET", "/playtest/api/my-bots"))[1]["signup"] is None
+        assert (await w.enter())[1]["next"]["state"] == "received" and not w.g.entrants()
+        e = await w.s.entry()
+        a, b = blocks()
+        assert (e["bot"], e["version"], e["verified"], e["launch"], e["attempt"]) == ("my-bot", 1, a["verified"], b["launch"], 1) and e["owner"].startswith("u-") and "71" != e["owner"] and "ann" not in json.dumps(e["owner"])
+        assert (await w.ranked())["next"]["state"] == "checking" and await w.s.entry() is None and w.s.keep() == [hx("a")]
+        assert await w.told(e, "testing") == 200 and (await w.ranked())["next"]["state"] == "testing"
+        assert (await w.enter(n=2, c="b"))[0] == 409      # one test at a time
+        for _ in range(2):      # said twice, paid once
+            assert await w.told(e, "entered", launches=1, seconds=3600) == 200
+        assert w.g.spent()["usd"] == pytest.approx(.11) and w.g.spent()["launches"] == 1
+        r = await w.ranked()
+        assert r["in"]["version"] == 1 and not r["next"]
+        x = w.g.entrants()["my-bot"]
+        assert (x["author"], x["kind"], x["version"], x["commitment"]) == ("ann", "sealed", 1, hx("a"))
+        page = w.g.page("my-bot")
+        assert page["sealed"]["ciphertext"] == hx("1") and "ann-bots-1" not in json.dumps([page, w.g.public()])
+        # Paused, renamed, back.
+        await w.do("71", "pause")
+        assert w.g.entrants()["my-bot"]["off"]
+        await w.do("71", "resume")
+        assert "off" not in w.g.entrants()["my-bot"]
+        await w.bots.rename("my-bot", "Other-Name", None, account={"id": "71", "login": "ann"})
+        assert w.g.entrants()["my-bot"]["title"] == "Other-Name" and (await w.ranked(name="Other-Name"))["id"] == "my-bot"
+        # The old version plays until the new one is in.
+        a, b = map(json.dumps, blocks(n=2, c="b"))
+        assert (await w.do("71", "enter", "Other-Name", public=a, private=b))[0] == 200
+        assert w.g.entrants()["my-bot"]["version"] == 1 and len(w.s.keep()) == 2
+        await w.told(await w.s.entry(), "entered")
+        assert w.g.entrants()["my-bot"]["version"] == 2 and w.s.keep() == [hx("b")]
+        await w.do("71", "withdraw", "Other-Name")
+        assert not w.g.entrants() and not w.s.keep()
+        assert "ann-bots-1" not in " ".join(w.logs) and hx("a") not in " ".join(w.logs)
+        w.s.doc = {}
+        w.s.load()
+        assert w.s.doc["bots"]["my-bot"]["top"] == 2
+    ranked(test, tmp_path)
+
+
+def test_only_what_the_kit_prints(tmp_path):
+    a, b = blocks()
+    good = lambda p, q, **k: S.sealed_blocks(json.dumps(p), json.dumps(q), "my-bot", 1798545600, **k)
+    assert good(a, b) == good(b, a) == (1, a["verified"], b["launch"])
+    assert S.sealed_blocks("Public:\n" + json.dumps(a, indent=2) + "\n", json.dumps(b), "my-bot", 1798545600)[0] == 1
+    V, X = a["verified"], b["launch"]
+    bad = [({**a, "version": v}, {**b, "version": v}) for v in (0, True, 1.0, "1", 10**9)] + [({**a, "x": 1}, b), (a, {**b, "x": 1}), (a, {**b, "version": 2}), (a, {**b, "version": True}), (a, {**b, "name": "other"}), ([], b), ({}, {})]
+    bad += [({**a, "verified": {**V, k: v}}, b) for k, v in (("sealed", 1), ("commitment", "a" * 64), ("commitment", hx("A")), ("commitment", hx("a") + "\n"), ("ciphertext", None), ("loader", hx("c")), ("since", "2027-01-05"), ("since", "yesterday"), ("since", "2026-13-01"), ("more", 1))]
+    bad += [(a, {**b, "launch": {**X, k: v}}) for k, v in (("bundle", "gs://ann-bots-1-my-bot-v1/other"), ("bundle", "gs://ann-bots-1-my-bot-v2/bundle"), ("bundle", X["bundle"] + "\n"), ("bundle", "gs://$(id)-my-bot-v1/bundle"), ("bundle", 5),
+        ("kms_key", X["kms_key"].replace("ann-bots-1", "bob-bots-1")), ("kms_key", X["kms_key"] + "/x"), ("wip", X["wip"].replace("123456789", "x")), ("wip", X["wip"] + "\n"), ("more", "x"))]
+    for p, q in bad:
+        with pytest.raises(S.Refusal) as e:
+            good(p, q)
+        assert "$(" not in str(e.value) and "bob" not in str(e.value)
+    for text in ("", "{", "null", "x" * 9999, '{"name": 1, "name": 2}', "[" * 1500, None, 5):
+        with pytest.raises(S.Refusal):
+            S.sealed_blocks(text, json.dumps(b), "my-bot", 1798545600)
+    ours = blocks(project="our-arena-1")
+    with pytest.raises(S.Refusal):
+        good(*ours, ours="our-arena-1")
+    assert good(*ours, ours="our-arena-1", allow=[hx("a")])[0] == 1
+
+
+def test_what_an_owner_may_not_enter(tmp_path):
+    async def test(w):
+        for uid, name in (("71", "my-bot"), ("71", "second"), ("72", "theirs"), ("73", "greedy-2"), ("74", "x" * 25)):
+            await w.do(uid, "add", name)
+        assert (await w.do("72", "enter", "my-bot", public="{}", private="{}"))[0] == 404
+        await w.passes()
+        why = lambda got: (got[0], got[1][:22])
+        assert (await w.enter())[1] == "Version 1 is already in."
+        assert (await w.enter(c="b"))[0] == 409                                     # another bot under the same number
+        assert (await w.enter("72", "theirs"))[1].startswith("Another bot was entered")       # the same commitment
+        a, b = blocks("theirs", c="b")
+        c = blocks("theirs", c="b")[0]
+        c["verified"]["ciphertext"] = hx("1")
+        assert (await w.enter("72", "theirs", raw=(json.dumps(c), json.dumps(b))))[0] == 409
+        w.g.doc["config"]["entrants"] = [{"id": "greedy-2", "commitment": None}, {"id": "z", "commitment": "c" * 64}]
+        assert "another bot called" in (await w.enter("73", "greedy-2"))[1]
+        assert (await w.enter("72", "theirs", c="c"))[0] == 409
+        assert (await w.enter("74", "x" * 25))[0] == 409
+        await w.do("71", "hide", "second")
+        assert "hidden" in (await w.enter("71", "second", c="b"))[1]
+        # A hidden bot, or a blocked account's, isn't in the league.
+        await w.do("71", "hide")
+        assert "my-bot" not in w.g.entrants()
+        await w.do("71", "show")
+        assert "my-bot" in w.g.entrants()
+        await w.bots.block(True, "boss", uid="71")
+        assert "my-bot" not in w.g.entrants() and w.s.public("my-bot") is None and (await w.enter(n=2, c="b"))[0] in (403, 409)
+    ranked(test, tmp_path)
+
+
+def test_a_loader_change_is_the_same_version(tmp_path, monkeypatch):
+    async def test(w):
+        await w.do("71", "add")
+        await w.passes()
+        assert (await w.enter(loader=hx("d")))[0] == 400
+        monkeypatch.setattr(S.sealed_blocks, "__defaults__", ((LOADER, hx("d")), None, ()))
+        await w.passes(loader=hx("d"))
+        assert w.g.entrants()["my-bot"]["version"] == 1 and w.s.public("my-bot")["loader"] == hx("d")
+    ranked(test, tmp_path)
+
+
+def test_failures_and_silence(tmp_path):
+    async def test(w):
+        await w.do("71", "add")
+        await w.enter()
+        e = await w.s.entry()
+        assert await w.told(e, "failed", code="nonsense") == 400 and await w.told(e, "entered", commitment=hx("b")) == 400 and await w.told({**e, "id": "99"}, "testing") == 409
+        assert await w.told(e, "failed", code="slow", reason="<b>90 s</b>", seconds=60) == 200
+        n = (await w.ranked())["next"]
+        assert n["state"] == "failed" and n["reason"] == S.CODES["slow"] and n["launch"] is None and not w.s.keep()
+        assert await w.told(e, "entered") == 409
+        # Our fault: once more, then it failed, and neither counts against the owner.
+        await w.enter()
+        e = await w.s.entry()
+        for _ in range(2):
+            assert await w.told(e, "retry") == 200
+        e = await w.s.entry()
+        assert e["attempt"] == 2
+        w.late[0] += S.SILENT_S + 1      # the runner died
+        assert await w.s.entry() is None
+        assert "on our side" in (await w.ranked())["next"]["reason"] and w.s.doc["tests"]["owners"]["71"] == 1
+        assert w.g.spent()["usd"] == pytest.approx(.11 * 3 + .11 / 60, abs=1e-5)
+    ranked(test, tmp_path)
+
+
+def test_limits(tmp_path):
+    async def test(w):
+        for uid, name in (("71", "my-bot"), ("71", "second"), ("72", "theirs")):
+            await w.do(uid, "add", name)
+        await w.enter()
+        await w.enter("71", "second", c="b")
+        await w.enter("72", "theirs", c="c")
+        one, two = await w.s.entry(), await w.s.entry()
+        assert (one["bot"], two["bot"]) == ("my-bot", "theirs") and one["owner"] != two["owner"] and await w.s.entry() is None       # one at a time per owner
+        await w.told(one, "failed", code="start")
+        await w.told(two, "failed", code="start")
+        assert (await w.s.entry())["bot"] == "second"
+        await w.told({"id": "2", "attempt": 1}, "failed", code="start")
+        s, why = await w.enter()
+        assert s == 429 and "2 tests a day" in why
+        assert (await w.enter("72", "theirs", c="c"))[0] == 200 and await w.s.entry() is None and (await w.ranked("72", "theirs"))["waits"]     # 3 a day in all
+        w.late[0] += 86400
+        assert (await w.s.entry())["bot"] == "theirs"
+        await w.enter()
+        w.g.doc["config"]["usd_month"] = 0
+        assert await w.s.entry() is None and (await w.ranked())["waits"]
+        for _ in range(S.ASKED):
+            await w.enter(raw=("{}", "{}"))
+        assert (await w.enter())[1].startswith("Too many tries")
+    ranked(test, tmp_path, per_owner=2, per_day=3)
+
+
+def test_off_and_trial(tmp_path):
+    async def off(w):
+        await w.do("71", "add")
+        assert (await w.mine("71"))["signup"] is None and (await w.enter())[0] == 409 and await w.s.entry() is None
+        assert (await w.do("71", "pause"))[0] == 409
+    ranked(off, tmp_path / "off", on="0")
+
+    async def trial(w):
+        for uid in ("71", "72", ME):
+            await w.do(uid, "add", f"bot-{uid}")
+        assert [bool((await w.mine(u))["signup"]) for u in ("71", "72", ME)] == [True, False, True]
+        assert (await w.enter("72", "bot-72"))[0] == 409 and (await w.enter("71", "bot-71"))[0] == 200
+        w.s.on = False      # turned off: a bot that is in stays, and its owner can still take it out
+        assert (await w.do("71", "withdraw", "bot-71"))[0] == 200
+    ranked(trial, tmp_path / "trial", on="trial", testers=["71"])
+
+    async def no_league(w):
+        assert not w.s.on
+    ranked(no_league, tmp_path / "none", league="0")
+
+
+def test_the_runner_and_the_operator(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPERATOR_TWITCH_IDS", ME)
+
+    async def test(w):
+        from aiohttp import web
+        from aiohttp.test_utils import TestClient, TestServer
+        app = web.Application()
+        S.routes(app, w.s, worker_token=ADMIN, token=KEY)
+        await w.do("71", "add")
+        await w.enter()
+        async with TestClient(TestServer(app)) as c:
+            async def post(path, body, key):
+                async with c.post(path, json=body, headers={"Authorization": f"Bearer {key}"}) as r:
+                    return r.status, await r.json()
+            for key in ("", "x", ADMIN):
+                assert (await post("/league/work/entry", {}, key))[0] == 401
+            for key in ("", "x", KEY):
+                assert (await post("/playtest/admin/ranked", {"per_day": 1}, key))[0] == 401
+            s, d = await post("/league/work/entry", {}, KEY)
+            assert s == 200 and d["entry"]["bot"] == "my-bot" and d["keep"] == [hx("a")]
+            for body, code in (([], 400), ({"id": "1", "attempt": 1, "status": "won"}, 400), ({"id": "1", "attempt": 2, "status": "testing"}, 409), ({"id": "1", "attempt": 1, "status": "entered", "commitment": hx("a"), "code": None, "reason": None, "launches": 1, "seconds": 600.5}, 200)):
+                assert (await post("/league/work/entered", body, KEY))[0] == code, body
+            for bad in ({"operator": "ann@example.com"}, {"testers": ["ann"]}, {"per_day": True}, {"per_day": 51}, {"allow": ["x"]}, {"held": 1}, []):
+                assert (await post("/playtest/admin/ranked", bad, ADMIN))[0] == 400, bad
+            s, d = await post("/playtest/admin/ranked", {"per_day": 4}, ADMIN)
+            assert s == 200 and d["config"]["per_day"] == 4 and d["bots"][0]["plays"] and "launch" not in json.dumps(d) and "ann-bots" not in json.dumps(d)
+            # The operator enters only the operator's own bots.
+            a, b = map(json.dumps, blocks("house-bot", c="b", project="our-arena-1"))
+            go = {"do": "enter", "name": "house-bot", "public": a, "private": b, "about": {"note": "Our port of a bot.", "source": "https://github.com/x/y/tree/abc"}}
+            assert (await post("/playtest/admin/ranked", {**go, "name": "my-bot"}, ADMIN))[0] == 404
+            await w.admin(do="add", name="house-bot", owner="Battle Lab")
+            assert (await post("/playtest/admin/ranked", go, ADMIN))[0] == 400
+            await post("/playtest/admin/ranked", {"allow": [hx("b")]}, ADMIN)
+            assert (await post("/playtest/admin/ranked", {**go, "about": {"title": "x"}}, ADMIN))[0] == 400
+            s, d = await post("/playtest/admin/ranked", go, ADMIN)
+            assert s == 200, d
+            await w.told(await w.s.entry(), "entered")
+            assert w.g.entrants()["house-bot"]["note"] == "Our port of a bot." and w.g.page("house-bot")["source"].endswith("abc")
+        # The operator's page shows the private block and can block.
+        r = (await seen(w))["my-bot"]
+        assert r["ranked"]["plays"] and r["ranked"]["in"]["launch"]["bundle"].startswith("gs://ann-bots-1")
+        assert (await act(w, "71", "rank-block", r["id"]))[0] == 404
+        s, d = await act(w, ME, "rank-block", r["id"])
+        assert s == 200 and next(b for b in d["bots"] if b["name"] == "my-bot")["ranked"]["blocked"] and "my-bot" not in w.g.entrants()
+        assert (await w.enter(n=2, c="c"))[0] == 403 and (await w.ranked())["blocked"]
+        await act(w, ME, "rank-unblock", r["id"])
+        assert "my-bot" in w.g.entrants()
+        # Held: ready, and nowhere to be seen.
+        w.s.doc["bots"]["my-bot"]["held"] = True
+        assert "my-bot" not in w.g.entrants() and w.s.public("my-bot") is None and not w.g.page("my-bot")
+    ranked(test, tmp_path)

@@ -190,7 +190,10 @@ echo "relay.sh: ${ENVS[-1]}" >&2
 # The league (server/league.py): LEAGUE=1 opens it, LEAGUE=trial is for the operator only. Its runner's token is the secret battle-lab-league-token.
 ENVS+=("LEAGUE=${LEAGUE:-$(live_env LEAGUE 0)}")
 echo "relay.sh: ${ENVS[-1]}" >&2
-[[ ${ENVS[-1]} == LEAGUE=0 ]] || has_secret battle-lab-league-token || { echo "relay.sh: ${ENVS[-1]} needs the secret battle-lab-league-token (its runner's), which doesn't exist" >&2; exit 1; }
+# Ranked signup (server/signup.py): RANKED_SIGNUP=1 lets everyone enter a sealed bot, RANKED_SIGNUP=trial its testers and the operators only. It does nothing without LEAGUE.
+ENVS+=("RANKED_SIGNUP=${RANKED_SIGNUP:-$(live_env RANKED_SIGNUP 0)}")
+echo "relay.sh: ${ENVS[-1]}" >&2
+[[ ${ENVS[-2]} == LEAGUE=0 ]] || has_secret battle-lab-league-token || { echo "relay.sh: ${ENVS[-2]} needs the secret battle-lab-league-token (its runner's), which doesn't exist" >&2; exit 1; }
 ENVS+=("PLAYTEST_BACKEND=${PLAYTEST_BACKEND:-cloudrun}" "PLAYTEST_LANES=${PLAYTEST_LANES:-8}" "PLAYTEST_GAME_MINUTES=${PLAYTEST_GAME_MINUTES:-20}")
 # Every setting the live relay has must be set again. No answer about the live relay is a refusal too, unless there is none yet.
 GONE=($(python3 -I - $CTX/live.json "${(@)ENVS%%=*}" "${(@)SECRETS%%=*}" <<'PY'

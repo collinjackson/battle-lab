@@ -124,6 +124,7 @@ class League:
         self.public_on = self.on and not self.trial
         self.dir = "playtest/league-trial" if self.trial else "playtest/league"
         self.lock = asyncio.Lock()
+        self.signup = None      # server/signup.py: the bots their owners entered
         self.maps = {}          # map id -> its record, once looked at
         self.runner = {"at": clock(), "problem": None, "notes": []}     # what it last said
         self.doc = {"season": None, "leagues": [{"name": CONFIG["leagues"][0], "line": None}], "seasons": [], "config": dict(CONFIG), "bots": {}, "results": [], "serial": 0, "queue": {}, "games": [],
@@ -144,7 +145,7 @@ class League:
 
     # who can play ---------------------------------------------------------
     def entrants(self):
-        return {who_of(e): e for e in self.config["entrants"]}
+        return {who_of(e): e for e in [*(self.signup.entrants() if self.signup else []), *self.config["entrants"]]}
 
     def row(self, who):
         return self.doc["bots"].setdefault(who, L.row(who))
@@ -484,7 +485,7 @@ class League:
             return None
         r = self.doc["bots"].get(who) or L.row(who)
         there = self.entrants()
-        return {**self._line(who, e), "season": self.doc["season"], "source": e.get("source"), "commitment": e.get("commitment"), "past": r["past"][::-1],
+        return {**self._line(who, e), "season": self.doc["season"], "source": e.get("source"), "commitment": e.get("commitment"), "sealed": self.signup.public(e["id"]) if self.signup else None, "past": r["past"][::-1],
                 "outlook": L.outlook(r, self.doc["leagues"]) if r["placed"] else None,
                 "opponents": [{"id": w.removeprefix(L.OURS), "name": self.title(w), "gone": w not in there, "won": x[0], "drawn": x[1], "lost": x[2]} for w, x in sorted(r["against"].items(), key=lambda x: -sum(x[1]))],
                 "history": [*r["history"], L.Ladder._point(r, int(self.clock()))] if r["history"] and r["games"] >= L.PLACEMENT and who != GREEDY else [], "changes": r["changes"],

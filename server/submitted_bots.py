@@ -5,6 +5,7 @@
   GET  /playtest/api/admin/bots/data    page(), below
   POST /playtest/api/admin/bots/data    {"do": "on" | "off" | "hide" | "show" | "block" | "unblock", "id": a bot's} |
                                         {"do": "rename", "id": a bot's, "to": its new name} |      (ApiBots.rename: the owner's checks, not their 3 a day)
+                                        {"do": "rank-block" | "rank-unblock", "id": a bot's} |     (takes it out of ranked play, or lets it back in: server/signup.py)
                                         {"do": "withdraw" | "retry", "id": a version's}      -> the same as GET
 
 Only for the Twitch accounts whose ids (numbers, not names: a name can change hands) are in OPERATOR_TWITCH_IDS, signed in at
@@ -24,7 +25,7 @@ from my_bots import state_of
 from playtest_bots import bot_id, read_capped
 
 HERE, AT = Path(__file__).resolve().parent, "/playtest/api/admin/bots"
-BOT_DO, VERSION_DO = ("on", "off", "hide", "show", "block", "unblock", "rename"), ("withdraw", "retry")
+BOT_DO, VERSION_DO = ("on", "off", "hide", "show", "block", "unblock", "rename", "rank-block", "rank-unblock"), ("withdraw", "retry")
 BODY = 1024
 PLAYTESTS = 5           # a bot's newest public playtests, linked
 HEADERS = {"Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow", "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer",
@@ -74,7 +75,8 @@ def routes(app, pt, reg, bots, api, session, modules, ids=None):
         """{"now", "since" (when this relay started: it has heard of no bot before), "bots": newest first}"""
         await bots.all()
         await modules.load()
-        return answer({"now": int(bots.clock()), "since": int(api.started), "bots": [one(b) for b in sorted(bots.bots.values(), key=lambda b: -b["created"])]})
+        ranked = {x["bot"]: x for x in api.signup.admin()} if api.signup else {}
+        return answer({"now": int(bots.clock()), "since": int(api.started), "bots": [{**one(b), "ranked": ranked.get(b["id"])} for b in sorted(bots.bots.values(), key=lambda b: -b["created"])]})
 
     def file(name, kind):
         async def h(r):
@@ -111,6 +113,11 @@ def routes(app, pt, reg, bots, api, session, modules, ids=None):
                 if not x.get("account"):
                     return answer({"error": "Battle Lab added this bot: there's no account to block."}, 400)
                 await bots.block(do == "block", u["login"], uid=x["account"])
+            elif do in ("rank-block", "rank-unblock"):
+                line = next((e for e in api.signup.admin() if e["bot"] == key), None) if api.signup else None
+                if not line:
+                    return answer({"error": "It isn't entered in ranked play."}, 409)
+                await api.signup.block(line["id"], do == "rank-block", u["login"])
             elif do == "rename":
                 await bots.rename(x["name"], b["to"].strip(), u["login"])
             elif do in BOT_DO:

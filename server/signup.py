@@ -1,0 +1,508 @@
+"""Ranked signup (/bots, "Enter ranked play"): the owner of a bot enters it in the league (server/league.py) without asking anyone.
+Off unless RANKED_SIGNUP=1; RANKED_SIGNUP=trial: only for the testers and the operators. Off, nothing new is entered; bots that are in stay in.
+
+The owner seals the bot with libaw-arena's sealed/author and pastes the two blocks it prints. The public one (commitment, ciphertext, loader)
+goes on the bot's league page once it is in. The private one (where the bundle is, the key's and the pool's names) is shown to the bot's owner
+and on the operator's page (server/submitted_bots.py), and given to the arena's runner; it is never logged, and is dropped when it is no
+longer needed. (A ranked game's signed record names the project too: the page says so before anyone enters.) Pasted text is taken only if every
+field matches its pattern exactly. No approval by hand: the runner plays one private test game, and a bot that passes is in.
+
+What goes on: "received" (waits for the runner) -> "checking" (the runner has it) -> "testing" (its machine starts) -> "entered", or "failed" with
+a reason. A test the runner says nothing of for SILENT_S, or that failed for no fault of the bot, is offered once more. The version that plays
+goes on until the new one is in. A new version is placed again by server/league_rules.py's rules.
+
+Store playtest/ranked-entries.json, written only through _write():
+  {"config": CONFIG's, "serial", "tests": {"day", "all", "owners": {ACCOUNT: n}, "asked": {ACCOUNT: n}},
+   "bots": {LEAGUE ID (its name when it was first entered; it stays, whatever the bot is called later):
+     {"id", "kind": "sealed", "account" (a Twitch id; none: the operator's), "bot" (its id in api_bots.py), "off" (its owner's pause), "blocked", "held" (ready, but
+      not drawn for games), "about" ({"note", "source"}, of a bot the operator entered; or null), "top" (the highest version that was in),
+      "log": [{"at", "by", "what"}], "in": SUBMISSION | null, "next": SUBMISSION | null}}}
+  SUBMISSION {"id", "version", "verified" (the public block's), "launch" (the private block's, or null once dropped), "at", "state", "attempt", "since", "code", "reason"}
+
+The runner (bearer LEAGUE_TOKEN):
+  POST /league/work/entry    {} -> {"entry": null | {"id", "attempt": 1 | 2, "owner": "u-...", "bot", "version", "verified", "launch"}, "keep": [the commitments in use]}
+  POST /league/work/entered  {"id", "attempt", "status": "testing" | "entered" | "failed" | "retry" (our fault), "code": one of CODES, "reason", "commitment", "launches", "seconds"}
+                             200, also when it is said again; 409 if the entry has moved on
+Operator (bearer EXHIBITION_TOKEN):
+  GET  /playtest/admin/ranked   the entries without the private blocks, and the settings
+  POST /playtest/admin/ranked   some of CONFIG, or {"do": "enter" | "pause" | "resume" | "withdraw", "name"[, "public", "private", "about"]} for a bot the operator added
+"""
+import asyncio, datetime, hashlib, hmac, json, os, re, time
+
+from aiohttp import web
+
+import ladder as L
+import league
+import playtest as P
+from api_bots import Refusal, called
+from playtest_bots import NEVER_ARENA
+
+NAME = "playtest/ranked-entries.json"
+OPEN = os.environ.get("RANKED_SIGNUP", "0")
+SILENT_S = 3 * 3600
+BLOCK, LOG = 2000, 100      # characters of a pasted block
+ASKED = 20                  # submissions a day by an account, taken or not
+# The loaders a bot may be sealed for (libaw-arena's sealed/LOADERS). Not the first one: it signs no times, and a sealed bot has a time limit.
+LOADERS = ("sha256:94e37e9c3e618765af3788af04c234af1bf66306b56bb8ff4e1ca04823f0889b",)
+# operator: the account sealing needs. testers: Twitch ids. per_owner, per_day: tests a day. allow: commitments that may sit in the operator's own project.
+CONFIG = {"operator": None, "testers": [], "per_owner": 3, "per_day": 8, "allow": []}
+SEALED_NAME = re.compile(r"(?!gcp-)[a-z][a-z0-9-]{1,18}[a-z0-9]")              # libaw-arena sealed/kit: checkName
+HASH, PROJECT = re.compile(r"sha256:[0-9a-f]{64}"), r"[a-z][a-z0-9-]{4,28}[a-z0-9]"
+ACCOUNT = re.compile(rf"[a-z0-9-]{{6,30}}@({PROJECT})\.iam\.gserviceaccount\.com")
+CODES = {"bundle": "We can’t read your sealed bot. Seal it again and paste both new blocks.",
+         "ciphertext": "The file in your bucket isn’t the one the public block names. Seal it again and paste both new blocks.",
+         "key": "Your key wasn’t released to our machine. Check that you sealed with the operator account shown here, then seal again.",
+         "commitment": "What we opened isn’t the bot the public block names. Seal it again and paste both new blocks.",
+         "loader": "It was sealed for a loader we don’t use. Update libaw-arena, seal again and paste both new blocks.",
+         "start": "Your bot stopped or never started. Run the check command, fix it and seal again.",
+         "no_answer": "Your bot didn’t answer in time. Run the check command, fix it and seal again.",
+         "illegal": "Your bot made a move that isn’t legal. Run the check command, fix it and seal again.",
+         "slow": "Your bot ran out of time in its test game. Make it faster and seal again.",
+         "idle": "Your bot only ended its turns. Run the check command, fix it and seal again.",
+         "place": "We can’t use that bucket, key or pool. Seal it in a Google Cloud project of your own.",
+         "limit": "Too many tests today. Paste both blocks again after 00:00 UTC.",
+         "ours": "The test failed twice on our side. Paste both blocks again, or ask rulesdoc on Discord."}
+
+
+def owner_of(line):
+    """Whose bot this is, for the runner: always the same for an account, and nothing about the person."""
+    return "u-" + hashlib.sha256(f"ranked-owner:{line['account'] or 'operator'}".encode()).hexdigest()[:16]
+
+
+def _object(text, what):
+    """A pasted block as an object: one JSON object, no key twice. What was copied before and after it doesn't matter."""
+    def once(pairs):
+        if len({k for k, _ in pairs}) < len(pairs):
+            raise ValueError
+        return dict(pairs)
+    try:
+        d = json.loads(text[max(0, text.find("{")):text.rfind("}") + 1], object_pairs_hook=once) if isinstance(text, str) and len(text) <= BLOCK else None
+    except (ValueError, RecursionError):
+        d = None
+    if not isinstance(d, dict):
+        raise Refusal(400, f"The {what} block isn’t whole. Copy it from its first {{ to its last }}.")
+    return d
+
+
+def sealed_blocks(public, private, name, now, loaders=LOADERS, ours=None, allow=()):
+    """(version, verified, launch) of the two blocks `sealed/author seal` prints, for the bot `name`. Refusal with what is wrong, in our words only.
+    ours: the arena's own Google project, where only the commitments in `allow` may be."""
+    a, b = _object(public, "public"), _object(private, "private")
+    if "launch" in a and "verified" in b:       # pasted the wrong way round
+        a, b = b, a
+    bad = lambda what: Refusal(400, f"The {what} block isn’t what the seal command prints. Copy it again.")
+    v, x = a.get("verified"), b.get("launch")
+    if set(a) != {"name", "version", "verified"} or not isinstance(v, dict) or set(v) != {"sealed", "commitment", "ciphertext", "loader", "since"} or v["sealed"] is not True:
+        raise bad("public")
+    if set(b) != {"name", "version", "launch"} or not isinstance(x, dict) or set(x) != {"bundle", "kms_key", "wip"} or not all(isinstance(s, str) for s in x.values()):
+        raise bad("private")
+    n = a["version"]
+    if type(n) is not int or not 1 <= n <= 999999 or not all(isinstance(v[k], str) and HASH.fullmatch(v[k]) for k in ("commitment", "ciphertext", "loader")):
+        raise bad("public")
+    try:
+        since = datetime.date.fromisoformat(v["since"]) if isinstance(v["since"], str) and re.fullmatch(r"\d{4}-\d\d-\d\d", v["since"], re.A) else None
+    except ValueError:
+        since = None
+    if not since or since > datetime.datetime.fromtimestamp(now, datetime.timezone.utc).date() + datetime.timedelta(days=1):
+        raise bad("public")
+    if a["name"] != name:
+        raise Refusal(400, f"The blocks are for another name. Seal this bot as {name}.")
+    if type(b["version"]) is not int or (b["name"], b["version"]) != (name, n):
+        raise Refusal(400, "The two blocks are from different versions. Paste both from the same run.")
+    if v["loader"] not in loaders:
+        raise Refusal(400, CODES["loader"])
+    at = re.escape(f"{name}-v{n}")
+    m = re.fullmatch(rf"gs://({PROJECT})-{at}/bundle", x["bundle"], re.A)
+    if not m or x["kms_key"] != f"projects/{m[1]}/locations/us-central1/keyRings/sealed/cryptoKeys/{name}-v{n}" \
+            or not re.fullmatch(rf"//iam\.googleapis\.com/projects/[0-9]{{1,20}}/locations/global/workloadIdentityPools/{at}/providers/{at}", x["wip"]):
+        raise bad("private")
+    if ours and m[1] == ours and v["commitment"] not in allow:
+        raise Refusal(400, CODES["place"])
+    return n, dict(v), dict(x)
+
+
+class Signup:
+    def __init__(self, store, bots, league, clock=time.time, log=print, on=OPEN, operators=()):
+        """bots: api_bots.ApiBots; league: server/league.py's, whose budget the tests are paid from."""
+        self.store, self.bots, self.league, self.clock, self.log = store, bots, league, clock, log
+        self.on, self.trial = on in ("1", "trial") and league.on, on == "trial"
+        self.operators = frozenset(operators)
+        self.lock = asyncio.Lock()
+        self.doc = self._whole({})
+
+    @staticmethod
+    def _whole(d):
+        return {"serial": 0, "bots": {}, "tests": {"day": None, "all": 0, "owners": {}, "asked": {}}, **d, "config": {**CONFIG, **(d.get("config") or {})}}
+
+    def _read(self):
+        raw, gen = self.store.read_gen(NAME)
+        return self._whole(json.loads(raw) if raw else {}), gen
+
+    def load(self):
+        self.doc = self._read()[0]      # a file that can't be read raises: it is never written over
+
+    async def _write(self, work):
+        """work(doc, now) changes a fresh copy, or raises, and gives the answer. In self.lock."""
+        def attempt():
+            for _ in range(5):
+                doc, gen = self._read()
+                was, out = json.dumps(doc), work(doc, int(self.clock()))
+                new = json.dumps(doc)
+                if new == was or self.store.write_if(NAME, new, gen):
+                    return doc, out
+            raise RuntimeError("the entries kept changing")
+        self.doc, out = await asyncio.get_running_loop().run_in_executor(None, attempt)
+        return out
+
+    @property
+    def config(self):
+        return self.doc["config"]
+
+    def open_to(self, uid):
+        return self.on and bool(uid) and (not self.trial or str(uid) in self.operators or str(uid) in self.config["testers"])
+
+    # what the league and the runner see --------------------------------------
+    def record(self, line):
+        """The bot's record in api_bots.py while it may play, or None: deleted, hidden, turned off by us, or its account blocked."""
+        b = self.bots.bots.get(line["bot"])
+        gone = not b or b.get("deleted") or b.get("hidden") or b.get("held") or b.get("account") != line["account"] or line["account"] in (self.bots.doc.get("blocked") or {})
+        return None if gone else b
+
+    def _in(self, x):
+        """The record of a bot that is in and may be seen, or None."""
+        return self.record(x) if x and x["in"] and not x["blocked"] and not x["held"] else None
+
+    def entrants(self):
+        """The bots that are in, as the league's config has its own (League.entrants)."""
+        out = []
+        for x in self.doc["bots"].values():
+            b = self._in(x)
+            if b:
+                out.append({"id": x["id"], "title": called(b), "author": b["owner"] or "Battle Lab", "kind": x["kind"], "version": x["in"]["version"], "commitment": x["in"]["verified"]["commitment"],
+                            **{k: v for k, v in (x["about"] or {}).items() if v}, **({"off": True} if x["off"] else {})})
+        return out
+
+    def public(self, name):
+        """The public block of a bot that is in, for its league page."""
+        x = self.doc["bots"].get(name)
+        return {k: x["in"]["verified"][k] for k in ("commitment", "ciphertext", "loader", "since")} if self._in(x) else None
+
+    def keep(self):
+        """The commitments whose sealed bundles are still wanted."""
+        return sorted({s["verified"]["commitment"] for x in self.doc["bots"].values() for s in (x["in"], x["next"]) if s and s["launch"]})
+
+    # tests -------------------------------------------------------------------
+    @staticmethod
+    def _today(doc, now):
+        d = P.today(now)
+        if doc["tests"]["day"] != d:
+            doc["tests"] = {"day": d, "all": 0, "owners": {}, "asked": {}}
+        return doc["tests"]
+
+    @staticmethod
+    def _fail(x, code, reason, now):
+        x["next"].update(state="failed", code=code, reason=reason or CODES[code], since=now, launch=None)
+
+    def _again(self, doc, x, now):
+        """A test that failed for no fault of the bot: once more, or that was it. It doesn't count against its owner."""
+        s, t, who = x["next"], self._today(doc, now), x["account"] or ""
+        if s["attempt"] == 1:
+            s.update(state="received", attempt=2, since=now)
+        else:
+            self._fail(x, "ours", None, now)
+            t["owners"][who] = max(0, t["owners"].get(who, 0) - 1)
+
+    async def entry(self):
+        """The next bot to test, for the runner, or None."""
+        if not self.on:
+            return None
+        await self.bots.all()
+        lost = []
+
+        def work(doc, now):
+            lost.clear()
+            c, t = doc["config"], self._today(doc, now)
+            for x in doc["bots"].values():
+                s = x["next"]
+                if s and s["state"] in ("checking", "testing") and now - s["since"] > SILENT_S:
+                    lost.append(x["id"])
+                    self._again(doc, x, now)
+            busy = [x["account"] for x in doc["bots"].values() if x["next"] and x["next"]["state"] in ("checking", "testing")]
+            if t["all"] >= c["per_day"] or not self.league.affords(1 + len(busy)):
+                return None
+            for x in sorted((x for x in doc["bots"].values() if x["next"] and x["next"]["state"] == "received"), key=lambda x: (-x["next"]["attempt"], x["next"]["at"], x["id"])):
+                who, s = x["account"] or "", x["next"]
+                if x["blocked"] or x["account"] in busy or not self.record(x) or s["attempt"] == 1 and t["owners"].get(who, 0) >= c["per_owner"]:
+                    continue
+                t["all"] += 1
+                if s["attempt"] == 1:
+                    t["owners"][who] = t["owners"].get(who, 0) + 1
+                s.update(state="checking", since=now)
+                return {"id": s["id"], "attempt": s["attempt"], "owner": owner_of(x), "bot": x["id"], "version": s["version"], "verified": s["verified"], "launch": s["launch"]}
+            return None
+        async with self.lock:
+            out = await self._write(work)
+        for name in lost:       # what its machine cost isn't known: as much as it can
+            await self._paid(1, league.SEAT_MAX_S)
+            self.log(f"ranked signup: {name}: the runner was never heard of again")
+        if out:
+            self.log(f"ranked signup: {out['bot']} v{out['version']}: test {out['id']}, attempt {out['attempt']}")
+        return out
+
+    async def _paid(self, launches, seconds):
+        async with self.league.lock:
+            s = self.league.spent()
+            s["usd"] = round(s["usd"] + self.league.usd(seconds), 6)
+            s["launches"] += launches
+            await self.league._write(self.league.doc)
+
+    async def entered(self, d):
+        """What came of a test. (HTTP status, what's wrong or None)"""
+        num = lambda v, hi: isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v <= hi
+        status = d.get("status") if isinstance(d, dict) else None
+        if status not in ("testing", "entered", "failed", "retry") or not isinstance(d.get("id"), str) or type(d.get("attempt")) is not int \
+                or status != "testing" and (not num(d.get("seconds", 0), 6 * 3600) or type(d.get("launches", 0)) is not int or not 0 <= d.get("launches", 0) <= 2) \
+                or status == "failed" and d.get("code") not in tuple(CODES) or status == "entered" and not isinstance(d.get("commitment"), str):
+            return 400, "an outcome"
+        same = [d["attempt"], "retry" if status == "failed" and d["code"] == "ours" else status]
+
+        def work(doc, now):
+            x, s = next(((x, s) for x in doc["bots"].values() for s in (x["next"], x["in"]) if s and s["id"] == d["id"]), (None, None))
+            if not x:
+                return 409, "no such entry", None
+            if s.get("told") == same:
+                return 200, None, None
+            if s is not x["next"] or s["attempt"] != d["attempt"] or s["state"] not in ("checking", "testing"):
+                return 409, "the entry has moved on", None
+            if status == "entered" and d["commitment"] != s["verified"]["commitment"]:
+                return 400, "another commitment", None
+            s["told"] = same
+            if status == "testing":
+                s.update(state="testing", since=now)
+            elif same[1] == "retry":
+                self._again(doc, x, now)
+            elif status == "failed":
+                self._fail(x, d["code"], None, now)
+                s["detail"] = str(d.get("reason") or "")[:300]
+            else:
+                s.update(state="entered", since=now)
+                x.update({"in": s, "next": None, "top": max(x["top"], s["version"])})
+                x["log"] = [*x["log"], {"at": now, "by": "test", "what": f"in with version {s['version']}"}][-LOG:]
+            return 200, None, x["id"]
+        async with self.lock:
+            code, why, name = await self._write(work)
+        if name:
+            self.log(f"ranked signup: {name}: {same[1]}{' ' + d['code'] if status == 'failed' else ''}")
+            if status != "testing" and (d.get("launches") or d.get("seconds")):
+                await self._paid(d.get("launches", 0), d.get("seconds", 0))
+        return code, why
+
+    # the owner ---------------------------------------------------------------
+    @staticmethod
+    def _line(doc, bot):
+        return next((x for x in doc["bots"].values() if x["bot"] == bot["id"]), None)
+
+    async def submit(self, bot, public, private, by="owner", about=None):
+        """Takes the two blocks for this bot (its record in api_bots.py). Refusal with what is wrong."""
+        uid, nm = bot.get("account"), called(bot)
+        ours = ACCOUNT.fullmatch(self.config["operator"] or "")
+        if not ours:
+            raise Refusal(503, "Ranked signup isn’t ready yet. Try again later.")
+        theirs = {x["id"]: x for x in self.league.config["entrants"]}
+
+        def work(doc, now):
+            t, who = self._today(doc, now), uid or ""
+            if t["asked"].get(who, 0) >= ASKED:
+                return Refusal(429, "Too many tries today. Try again after 00:00 UTC.")
+            t["asked"][who] = t["asked"].get(who, 0) + 1
+            try:
+                take(doc, now, t["owners"].get(who, 0) >= doc["config"]["per_owner"])
+            except Refusal as e:        # counted all the same
+                return e
+
+        def take(doc, now, spent):
+            if bot.get("held") or uid in (self.bots.doc.get("blocked") or {}):
+                raise Refusal(403, f"Battle Lab turned {nm} off.")
+            if NEVER_ARENA.search(bot["name"]) or NEVER_ARENA.search(nm):
+                raise Refusal(409, f"{nm} plays playtests only.")
+            if bot.get("hidden"):
+                raise Refusal(409, f"{nm} is hidden. List it first: ranked games and ratings are public.")
+            x = self._line(doc, bot)
+            name = x["id"] if x else bot["name"]
+            if not x:
+                if not SEALED_NAME.fullmatch(name):
+                    raise Refusal(409, "A ranked bot’s name has 3 to 20 small letters, digits and dashes, and begins with a letter. Rename it first.")
+                old = doc["bots"].get(name)
+                again = old and old["account"] == uid and (self.bots.bots.get(old["bot"]) or {"deleted": 1}).get("deleted")     # its own account's, deleted since and added again
+                if name in theirs or old and not again:
+                    raise Refusal(409, f"The league has another bot called {name}. Rename yours first.")
+                x = old or {"id": name, "kind": "sealed", "account": uid, "off": False, "blocked": False, "held": False, "about": None, "top": 0, "log": [], "in": None, "next": None}
+                x["bot"] = bot["id"]
+            if x["blocked"]:
+                raise Refusal(403, f"Battle Lab took {nm} out of ranked play. Ask rulesdoc on Discord.")
+            if x["next"] and x["next"]["state"] in ("checking", "testing"):
+                raise Refusal(409, "Its last version is being tested. Wait for the result.")
+            n, verified, launch = sealed_blocks(public, private, name, now, ours=ours[1], allow=doc["config"]["allow"])
+            taken = Refusal(409, "Another bot was entered with that sealed bot.")
+            if any(str(e.get("commitment") or "").removeprefix("sha256:") == verified["commitment"].removeprefix("sha256:") for e in theirs.values()):
+                raise taken
+            for y in doc["bots"].values():
+                for s in (y["in"], y["next"]) if y is not x else ():
+                    if s and (any(s["verified"][k] == verified[k] for k in ("commitment", "ciphertext")) or s["launch"] and any(s["launch"][k] == launch[k] for k in launch)):
+                        raise taken
+            now_in = x["in"]
+            same = now_in and now_in["version"] == n and now_in["verified"]["commitment"] == verified["commitment"]      # the same bot for another loader
+            if same and now_in["verified"] == verified and now_in["launch"] == launch:
+                raise Refusal(409, f"Version {n} is already in.")
+            if not same and n <= x["top"]:
+                raise Refusal(409, f"Version {x['top']} has been in ranked play. Seal a new version.")
+            if spent:
+                raise Refusal(429, f"{doc['config']['per_owner']} tests a day. Paste both blocks again after 00:00 UTC.")
+            doc["serial"] += 1
+            x["next"] = {"id": str(doc["serial"]), "version": n, "verified": verified, "launch": launch, "at": now, "state": "received", "attempt": 1, "since": now, "code": None, "reason": None}
+            if about is not None:
+                x["about"] = about
+            x["log"] = [*x["log"], {"at": now, "by": by, "what": f"version {n} submitted"}][-LOG:]
+            doc["bots"][name] = x
+        async with self.lock:
+            no = await self._write(work)
+        self.log(f"ranked signup: {bot['name']}: {'refused' if no else 'received'}")
+        if no:
+            raise no
+
+    async def switch(self, bot, do, by="owner"):
+        """The owner's: "pause", "resume" or "withdraw". A game under way is finished."""
+        if do not in ("pause", "resume", "withdraw"):
+            raise Refusal(400, "Bad request.")
+
+        def work(doc, now):
+            x = self._line(doc, bot)
+            if not x or not (x["in"] or x["next"]):
+                raise Refusal(409, f"{called(bot)} isn’t entered.")
+            if do == "withdraw":
+                x.update({"in": None, "next": None, "off": False})
+            else:
+                x["off"] = do == "pause"
+            x["log"] = [*x["log"], {"at": now, "by": by, "what": do}][-LOG:]
+        async with self.lock:
+            await self._write(work)
+        self.log(f"ranked signup: {bot['name']}: {do} by {by}")
+
+    @staticmethod
+    def _shown(s):
+        return s and {k: s[k] for k in ("version", "verified", "launch", "at", "since", "state", "reason")}
+
+    def mine(self, bot):
+        """This bot's entry, for its owner."""
+        x, t = self._line(self.doc, bot), self.doc["tests"]
+        full = t["day"] == P.today(self.clock()) and t["all"] >= self.config["per_day"]
+        s = x and x["next"]
+        return {"id": x["id"] if x else bot["name"], "off": bool(x and x["off"]), "blocked": bool(x and x["blocked"]), "in": self._shown(x and x["in"]), "next": self._shown(s),
+                "waits": bool(s and s["state"] == "received" and (full or not self.league.affords(1))), "held": bool(x and x["held"]), "page": bool(self._in(x) and self.league.public_on)}
+
+    def limits(self, uid):
+        """What /bots needs to show the form, or None: not open to this account."""
+        return {"operator": self.config["operator"], "per_day": self.config["per_owner"]} if self.open_to(uid) and self.config["operator"] else None
+
+    # the operator --------------------------------------------------------------
+    def admin(self):
+        """Every entry with its private block, for the operator's page, newest first."""
+        out = []
+        for x in sorted(self.doc["bots"].values(), key=lambda x: -max([s["at"] for s in (x["in"], x["next"]) if s] or [0])):
+            b = self.bots.bots.get(x["bot"])
+            out.append({"id": x["id"], "bot": x["bot"], "title": called(b) if b else x["id"], "owner": b and b.get("owner"), "off": x["off"], "blocked": x["blocked"], "held": x["held"],
+                        "plays": bool(self._in(x)) and not x["off"], "in": self._shown(x["in"]), "next": x["next"] and {**self._shown(x["next"]), "code": x["next"]["code"], "detail": x["next"].get("detail")}})
+        return out
+
+    async def block(self, name, on, by):
+        """An operator takes a bot out of ranked play, or lets it back in."""
+        def work(doc, now):
+            x = doc["bots"].get(name)
+            if not x:
+                raise ValueError("It's gone. Reload the page.")
+            x["blocked"] = on
+            x["log"] = [*x["log"], {"at": now, "by": by, "what": "blocked" if on else "unblocked"}][-LOG:]
+        async with self.lock:
+            await self._write(work)
+        self.log(f"ranked signup: {name}: {'blocked' if on else 'unblocked'} by an operator")
+
+    async def configure(self, c):
+        texts = lambda k, pattern, n: isinstance(c[k], list) and len(c[k]) <= n and all(isinstance(x, str) and re.fullmatch(pattern, x) for x in c[k])
+        if not c or set(c) - set(CONFIG) or c.get("operator") is not None and not (isinstance(c["operator"], str) and ACCOUNT.fullmatch(c["operator"])) \
+                or "testers" in c and not texts("testers", r"[0-9]{1,20}", 50) or "allow" in c and not texts("allow", HASH.pattern, 50) \
+                or any(k in c and not (type(c[k]) is int and 0 <= c[k] <= 50) for k in ("per_owner", "per_day")):
+            raise ValueError("some of: operator (a service account or null), testers (Twitch ids), allow (commitments), per_owner and per_day (0 to 50)")
+        async with self.lock:
+            await self._write(lambda doc, now: doc["config"].update(c))
+
+
+def _about(v):
+    """{"note", "source"} of a bot the operator enters, checked as the league's own entrants are."""
+    if v is None:
+        return None
+    if not isinstance(v, dict) or set(v) - {"note", "source"}:
+        raise ValueError("about: {note, source}")
+    league.clean_entrants([{"id": "x", "title": "x", "author": "x", "kind": "sealed", "version": 1, "commitment": "0" * 64, **v}])
+    return v
+
+
+def routes(app, signup, worker_token=None, token=league.TOKEN):
+    def answer(doc, status=200):
+        return web.json_response(doc, status=status, headers={"Cache-Control": "no-store"})
+
+    def bearer(r, key):
+        return bool(key) and hmac.compare_digest(r.headers.get("Authorization", "").encode(), f"Bearer {key}".encode())
+
+    async def body_of(r):
+        try:
+            return await r.json()
+        except ValueError:
+            return None
+
+    def work(do):
+        async def go(r):
+            if not bearer(r, token):
+                return answer({"error": "unauthorized"}, 401)
+            if not signup.league.on:
+                return answer({"error": "LEAGUE isn't set"}, 409)
+            if not signup.league.pt.opened.is_set():
+                return answer({"error": "Battle Lab is restarting. Try again in a minute."}, 503)
+            return await do(r)
+        return go
+
+    async def entry(r):
+        e = await signup.entry()
+        return answer({"entry": e, "keep": signup.keep()})
+
+    async def entered(r):
+        code, why = await signup.entered(await body_of(r))
+        return answer({"ok": code == 200, **({"error": why} if why else {})}, code)
+
+    async def admin(r):
+        if not bearer(r, worker_token):
+            return answer({"error": "unauthorized"}, 401)
+        if r.method == "POST":
+            b = await body_of(r)
+            try:
+                if not isinstance(b, dict):
+                    raise ValueError("a JSON object")
+                if "do" not in b:
+                    await signup.configure(b)
+                else:
+                    await signup.bots.all()
+                    bot = signup.bots.named(str(b.get("name") or ""))
+                    if not bot or bot.get("account"):       # an author's bot is entered by its author
+                        return answer({"error": "no bot of the operator's by that name"}, 404)
+                    await (signup.submit(bot, b.get("public"), b.get("private"), "operator", _about(b.get("about"))) if b["do"] == "enter" else signup.switch(bot, b["do"], "operator"))
+            except Refusal as e:
+                return answer({"error": str(e)}, e.status)
+            except ValueError as e:
+                return answer({"error": str(e)}, 400)
+        hide = lambda s: s and {k: v for k, v in s.items() if k != "launch"}
+        return answer({"on": signup.on, "trial": signup.trial, "config": signup.config, "tests": {"day": signup.doc["tests"]["day"], "all": signup.doc["tests"]["all"]},
+                       "bots": [{**x, "in": hide(x["in"]), "next": hide(x["next"])} for x in signup.admin()]})
+
+    app.router.add_post("/league/work/entry", work(entry))
+    app.router.add_post("/league/work/entered", work(entered))
+    app.router.add_get("/playtest/admin/ranked", admin)
+    app.router.add_post("/playtest/admin/ranked", admin)

@@ -48,7 +48,7 @@ test('what it shows, on a phone and a desktop', { skip }, () => site(async (brow
     assert.equal(await w.p.locator('.tag.new').count(), 0, 'a first visit has nothing to compare with');
     await visit(w, NOW - D);
     await w.go();
-    assert.equal(await w.p.locator('.chips').innerText().then((t) => t.replace(/\s+/g, ' ')), 'All 5 New 2 Source link 2 WebAssembly 1');
+    assert.equal(await w.p.locator('.chips').innerText().then((t) => t.replace(/\s+/g, ' ')), 'All 5 New 2 Source link 2 WebAssembly 1 Ranked play 0');
     assert.match(await w.card('Sami-Rush').innerText(), /Online[^]*Source: github.com\/example\/sami-rush[^]*Contact: pixel#1234[^]*Earlier names: robo-98[^]*last seen 1 min ago · 6 games today, 41 in all[^]*Caustic Finale, Amber Valley/);
     assert.match(await w.card('tank-rush').innerText(), /Couldn’t be tested[^]*isn’t answering[^]*Passed its test\s*Waiting for approval/);
     assert.equal(await w.card('spam-bot').getByRole('button').allInnerTexts().then(String), 'Hide it,Rename,Unblock account');

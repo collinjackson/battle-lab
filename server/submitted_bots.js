@@ -102,6 +102,14 @@ function seen(b) {
   return `last seen ${m < 1 ? 'just now' : m < 60 ? `${m} min ago` : time(b.seen)}`;
 }
 
+const RANKED = { received: 'waiting for its test', checking: 'being checked', testing: 'playing its test game', failed: 'failed' };
+function ranked(r) {
+  const at = (s, text) => el('div', { className: 'version' }, el('p', {}, el('strong', { textContent: `Version ${s.version}` }), ` ${text}, ${time(s.since)}`), s.reason && el('p', { className: 'small', textContent: `${s.code}: ${s.detail || s.reason}` }),
+    el('p', { className: 'small muted', textContent: `Commitment ${s.verified.commitment}` }), s.launch && el('p', { className: 'small muted', textContent: `Private: ${s.launch.bundle} · ${s.launch.kms_key} · ${s.launch.wip}` }));
+  return el('div', {}, el('p', {}, el('strong', { textContent: 'Ranked play' }), ` as ${r.id} `, tag(r.blocked ? 'Blocked' : r.held ? 'Held' : r.plays ? 'Entered' : r.off ? 'Paused' : r.in ? 'Not playing' : 'Not entered', r.blocked ? 'bad' : r.plays ? 'up' : '')),
+    r.in && at(r.in, 'entered'), r.next && at(r.next, RANKED[r.next.state]));
+}
+
 function card(b) {
   const source = b.source ?? b.versions[0]?.repo;
   const state = b.deleted ? 'Deleted' : !b.enabled ? (b.held ? 'Turned off by Battle Lab' : 'Off') : b.state === 'up' ? 'Online' : b.module ? 'Not playing' : b.key ? 'Offline' : 'No key';
@@ -116,15 +124,18 @@ function card(b) {
     el('p', { className: 'small muted', textContent: [`Added ${day(b.created)}`, b.deleted ? `deleted ${day(b.deleted)}` : seen(b), `${count(b.today, 'game')} today, ${b.played} in all`].filter(Boolean).join(' · ') }),
     b.playtests.length ? el('p', { className: 'small' }, 'Public playtests: ', ...b.playtests.flatMap((p, i) => [i ? ', ' : '', el('a', { href: `/maps/playtest?id=${encodeURIComponent(p.id)}`, textContent: p.map || p.id })])) : null,
     ...b.versions.map((v) => version(b, v)),
+    b.ranked && ranked(b.ranked),
     row(b.id,
       b.deleted || b.blocked ? null : b.enabled ? action(b, b.id, 'off', 'Turn off', `Turn ${b.name} off? A game it’s playing ends, and its author can’t turn it back on.`, b.name) : action(b, b.id, 'on', 'Turn on', `Turn ${b.name} on?`, b.name),
       b.deleted ? null : b.hidden ? action(b, b.id, 'show', 'List it', `List ${b.name}? Anyone can pick it for a playtest.`, b.name) : action(b, b.id, 'hide', 'Hide it', `Hide ${b.name}? Only its author can pick it. They can list it again.`, b.name),
+      !b.ranked ? null : b.ranked.blocked ? action(b, b.id, 'rank-unblock', 'Allow ranked play', `Let ${b.name} back into ranked play?`, b.name)
+        : action(b, b.id, 'rank-block', 'Block from ranked play', `Take ${b.name} out of ranked play? A game it’s playing is finished. Its author can’t enter it again.`, b.name, 'danger'),
       b.deleted ? null : action(b, b.id, 'rename', 'Rename', `Rename ${b.name}? Finished playtests keep the old name${b.account ? ', and only its author can use it again. Their bots page will say that Battle Lab renamed it' : ', and it stays reserved'}.`, b.name),
       !b.account ? null : b.blocked ? action(b, b.id, 'unblock', 'Unblock account', `Unblock ${b.owner}? Their bots stay off until they turn them on.`, b.name)
         : action(b, b.id, 'block', 'Block account', `Block ${b.owner}? All their bots go off, their API bots’ source links are hidden, and they can’t add or change any. Unblocking shows the links again.`, b.name, 'danger')));
 }
 
-const FILTERS = { all: ['All', () => true], new: ['New', (b) => fresh(b) || b.versions.some(fresh)], source: ['Source link', (b) => b.source || b.versions.length], module: ['WebAssembly', (b) => b.module] };
+const FILTERS = { all: ['All', () => true], new: ['New', (b) => fresh(b) || b.versions.some(fresh)], source: ['Source link', (b) => b.source || b.versions.length], module: ['WebAssembly', (b) => b.module], ranked: ['Ranked play', (b) => b.ranked] };
 function draw() {
   const chips = Object.entries(FILTERS).map(([k, [text, is]]) => {
     const c = el('button', { className: 'btn', type: 'button', textContent: `${text} ${D.bots.filter(is).length}` });

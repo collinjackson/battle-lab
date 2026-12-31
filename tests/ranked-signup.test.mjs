@@ -1,0 +1,114 @@
+// "Enter ranked play" on /bots (web/bots.js), the public block on a bot's league page (web/league.js) and the operator's card
+// (server/submitted_bots.js). The page tests need a browser (playtest-browser.mjs); the relay is stubbed and everything is made up.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import test from 'node:test';
+import { PHONE, WEB, shot, site, skip } from './playtest-browser.mjs';
+
+const T = 1798545600, WIDE = { viewport: { width: 1280, height: 900 } }, hx = (c) => `sha256:${c.repeat(64)}`;
+const OPERATOR = 'arena-workload@our-arena-1.iam.gserviceaccount.com';
+const sub = (version, state, more = {}) => ({ version, state, at: T, since: T, reason: null, verified: { sealed: true, commitment: hx('a'), ciphertext: hx('b'), loader: hx('c'), since: '2026-12-28' },
+  launch: { bundle: `gs://ann-bots-1-weekend-bot-v${version}/bundle`, kms_key: `projects/ann-bots-1/locations/us-central1/keyRings/sealed/cryptoKeys/weekend-bot-v${version}`, wip: `//iam.googleapis.com/projects/123456789/locations/global/workloadIdentityPools/weekend-bot-v${version}/providers/weekend-bot-v${version}` }, ...more });
+const R = { id: 'weekend-bot', off: false, blocked: false, held: false, waits: false, page: false, in: null, next: null };
+const mine = (ranked, more = {}, signup = { operator: OPERATOR, per_day: 3 }) => ({ user: { login: 'saturday' }, open: true, max: 3, max_games: 4, modules: false, licenses: [], ladder: null, practice: null, league: false, signup,
+  bots: [{ name: 'weekend-bot', hidden: false, enabled: true, held: false, state: 'up', key: { hint: 'x7Qa', issued: T }, source: null, contact: null, games: 1, renamed: null, test: null, ladder: null, practice: null, ranked, ...more }] });
+
+async function open(browser, at, view, first, answer) {
+  const c = await browser.newContext(view), p = await c.newPage(), w = { p, bad: [], posts: [], now: first };
+  p.on('pageerror', (e) => w.bad.push(e.message));
+  p.on('dialog', (d) => { w.said = d.message(); d.accept(); });
+  await p.route((u) => u.pathname === '/bots', (r) => r.fulfill({ body: readFileSync(join(WEB, 'bots.html'), 'utf8'), contentType: 'text/html' }));
+  await p.route('**/playtest/api/**', (r) => {
+    if (r.request().method() !== 'POST') return r.fulfill({ json: w.now });
+    w.posts.push(r.request().postDataJSON());
+    const e = answer?.(w);
+    return e ? r.fulfill({ status: 400, json: { error: e } }) : r.fulfill({ json: w.now });
+  });
+  await p.goto(`${at}/bots`);
+  await p.locator('.card').first().waitFor();
+  w.box = p.locator('.ranked');
+  return w;
+}
+const fits = async (p) => assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the page is wider than the screen');
+
+test('entering a bot', { skip }, () => site(async (browser, at) => {
+  for (const [size, view] of [['phone', PHONE], ['wide', WIDE]]) {
+    const w = await open(browser, at, view, mine(R), (w) => { if (w.posts.length === 1) return 'The private block isn’t <b>whole</b>.'; w.now = mine({ ...R, next: sub(1, 'received') }); });
+    await w.box.getByRole('button', { name: 'Enter ranked play' }).click();
+    const form = w.p.locator('form.edit');
+    assert.deepEqual(await form.locator('pre').allInnerTexts(), ['git clone https://github.com/collinjackson/libaw-arena\nlibaw-arena/sealed/author check my-folder --start "node bot.js"',
+      `libaw-arena/sealed/author seal weekend-bot my-folder --start "node bot.js" --project PROJECT --operator ${OPERATOR}`]);
+    assert.match(await form.innerText(), /Google Cloud project’s ID\. Use a project whose name/);
+    await fits(w.p); await shot(w.p, `ranked-form-${size}`);
+    await form.getByLabel('Public block').fill('{"name": "weekend-bot"}');
+    await form.getByLabel('Private block').fill('{"launch"');
+    await form.getByRole('button', { name: 'Enter' }).click();
+    await form.getByText('isn’t <b>whole</b>').waitFor();
+    assert.equal(await form.getByLabel('Private block').inputValue(), '{"launch"', 'what was pasted stays');
+    await form.getByLabel('Private block').fill('{"launch": {}}');
+    await form.getByRole('button', { name: 'Enter' }).click();
+    await w.box.getByText('Version 1: received, waiting for its checks.').waitFor();
+    assert.deepEqual(w.posts[1], { do: 'enter', name: 'weekend-bot', public: '{"name": "weekend-bot"}', private: '{"launch": {}}' });
+    assert.deepEqual(w.bad, []);
+  }
+}));
+
+test('how it stands', { skip }, () => site(async (browser, at) => {
+  const at_ = async (ranked, more, signup) => { const w = await open(browser, at, PHONE, mine(ranked, more, signup)); return [w, await w.box.count() ? await w.box.innerText() : null, await w.box.getByRole('button').allInnerTexts()]; };
+  assert.deepEqual((await at_(R, {}, null)).slice(1), [null, []], 'signup is closed: nothing about it');
+  assert.deepEqual((await at_(R, { hidden: true }))[2], []);
+  let [, text, buttons] = await at_({ ...R, next: sub(1, 'testing') });
+  assert.match(text, /playing its test game/); assert.deepEqual(buttons, ['Withdraw']);
+  [, text] = await at_({ ...R, waits: true, next: sub(1, 'received') });
+  assert.match(text, /tested on another day/);
+  [, text, buttons] = await at_({ ...R, next: sub(1, 'failed', { reason: 'Your bot ran out of time.', launch: null }) });
+  assert.match(text, /Version 1 failed\. Your bot ran out of time\./); assert.deepEqual(buttons, ['Enter a version', 'Withdraw']);
+  [, text, buttons] = await at_({ ...R, blocked: true, in: sub(1, 'entered') });
+  assert.match(text, /took it out of ranked play/); assert.ok(!buttons.includes('Enter a version'));
+  const [w, on, all] = await at_({ ...R, page: true, in: sub(1, 'entered'), next: sub(2, 'checking') });
+  assert.match(on, /Version 1: entered\.[^]*league page[^]*Version 2: being checked/); assert.deepEqual(all, ['Pause', 'Withdraw']);
+  await w.box.getByText('Where version 1 is').click();
+  await w.box.getByText('gs://ann-bots-1-weekend-bot-v1/bundle').waitFor();
+  await fits(w.p); await shot(w.p, 'ranked-entered');
+  await w.box.getByRole('button', { name: 'Withdraw' }).click();
+  await w.p.waitForFunction(() => !document.querySelector('.ranked button[disabled]'));
+  assert.match(w.said, /it needs a new version/); assert.deepEqual(w.posts, [{ do: 'withdraw', name: 'weekend-bot' }]);
+}));
+
+test('the public block on its league page', { skip }, () => site(async (browser, at) => {
+  const c = await browser.newContext(PHONE), p = await c.newPage(), bad = [];
+  p.on('pageerror', (e) => bad.push(e.message));
+  await p.route((u) => /^\/league\/[^.]+$/.test(u.pathname), (r) => r.fulfill({ body: readFileSync(join(WEB, 'league.html'), 'utf8'), contentType: 'text/html' }));
+  await p.route('**/league/api/**', (r) => r.fulfill({ json: { id: 'weekend-bot', name: 'weekend-bot', author: 'saturday', kind: 'sealed', version: 'v1', league: null, rating: null, pm: null, games: 0, placement: [0, 6], off: false, season: '2027-01', source: null, commitment: hx('a'),
+    sealed: { commitment: hx('a'), ciphertext: hx('b'), loader: hx('c'), since: '2026-12-28' }, past: [], outlook: null, opponents: [], history: [], changes: [], versions: [], recent: [] } }));
+  await p.goto(`${at}/league/weekend-bot`);
+  await p.getByText(hx('b')).waitFor();
+  await fits(p); await shot(p, 'ranked-league-page');
+  assert.deepEqual(bad, []);
+}));
+
+test('the operator’s card', { skip }, () => site(async (browser, at) => {
+  const server = (f) => readFileSync(join(WEB, '../server', f), 'utf8'), AT = '/playtest/api/admin/bots', posts = [];
+  const c = await browser.newContext(PHONE), p = await c.newPage(), bad = [];
+  p.on('pageerror', (e) => bad.push(e.message));
+  const doc = (blocked) => ({ now: T, since: T, bots: [{ id: 'bot-1', name: 'weekend-bot', was: [], owner: 'saturday', account: true, module: false, source: null, contact: null, created: T, seen: null, state: 'down', today: 0, played: 0, enabled: true, held: false, hidden: false, blocked: false, deleted: null, key: true, versions: [], playtests: [],
+    ranked: { id: 'weekend-bot', bot: 'bot-1', title: 'weekend-bot', owner: 'saturday', off: false, blocked, held: false, plays: !blocked, in: sub(1, 'entered'), next: sub(2, 'failed', { code: 'slow', detail: '<b>90 s</b>', reason: 'Slow.', launch: null }) } }] });
+  await p.route((u) => u.pathname.startsWith(AT), (r) => {
+    const q = r.request(), path = new URL(q.url()).pathname;
+    if (path === AT) return r.fulfill({ body: server('submitted_bots.html'), contentType: 'text/html' });
+    if (path.endsWith('.js')) return r.fulfill({ body: server('submitted_bots.js'), contentType: 'text/javascript' });
+    if (q.method() === 'POST') { posts.push(q.postDataJSON()); return r.fulfill({ json: doc(true) }); }
+    return r.fulfill({ json: doc(false) });
+  });
+  await p.goto(at + AT);
+  await p.getByRole('button', { name: 'Ranked play 1' }).tap();
+  await p.getByText('slow: <b>90 s</b>').waitFor();
+  await p.getByText('gs://ann-bots-1-weekend-bot-v1/bundle').waitFor();
+  await fits(p); await shot(p, 'ranked-operator');
+  await p.getByRole('button', { name: 'Block from ranked play: weekend-bot' }).tap();
+  await p.getByRole('button', { name: 'Block from ranked play', exact: true }).tap();
+  await p.getByRole('button', { name: 'Allow ranked play: weekend-bot' }).waitFor();
+  assert.deepEqual(posts, [{ do: 'rank-block', id: 'bot-1' }]);
+  assert.deepEqual(bad, []);
+}));

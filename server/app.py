@@ -128,6 +128,8 @@ import idle_playtests  # noqa: E402
 import ladder  # noqa: E402
 import league  # noqa: E402
 import practice  # noqa: E402
+import signup  # noqa: E402
+import submitted_bots  # noqa: E402
 import council  # noqa: E402
 import diplomacy  # noqa: E402
 import featured  # noqa: E402
@@ -2246,6 +2248,12 @@ def make_app(store=None, background=True):
     app["playtest_runner"].api.league = app["league"]
     league.routes(app, app["league"], worker_token=EXHIBITION_TOKEN)
 
+    # Bots their owners enter in it themselves (server/signup.py): new ones only with RANKED_SIGNUP=1.
+    app["signup"] = signup.Signup(app["playtest"].store, app["playtest_runner"].api_bots, app["league"], log=log, operators=submitted_bots.operators(os.environ.get("OPERATOR_TWITCH_IDS")))
+    app["signup"].load()
+    app["league"].signup = app["playtest_runner"].api.signup = app["signup"]
+    signup.routes(app, app["signup"], worker_token=EXHIBITION_TOKEN)
+
     async def start_league(app):
         if app["league"].on:
             app["leader"].job("league", once_open(app["league"].loop))
@@ -2253,7 +2261,7 @@ def make_app(store=None, background=True):
     app["hub"].playtest_of = app["playtest"].stream_tag
     # The records change only while this relay leads, from when it has read them again (Playtests.reopen).
     pt = app["playtest"]
-    pt.refresh = [ptb.load, app["arena_schedule"].load, app["idle_playtests"].load, app["ladder"].load, app["practice"].load, app["league"].load]
+    pt.refresh = [ptb.load, app["arena_schedule"].load, app["idle_playtests"].load, app["ladder"].load, app["practice"].load, app["league"].load, app["signup"].load]
     if app["leader"].enabled:
         pt.hold()
 

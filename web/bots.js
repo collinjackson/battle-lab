@@ -110,6 +110,7 @@ function nameForm(b) {
 
 function editForm(b) {
   if (WHICH === 'name') return nameForm(b);
+  if (WHICH === 'ranked') return rankedForm(b);
   if (b.module && WHICH === 'version') return versionForm(b);
   const x = b.module ? null : sourceField(b.source ?? ''), c = contactField(b.contact ?? ''), no = el('button', { className: 'btn', type: 'button', textContent: 'Cancel' });
   no.onclick = () => { EDIT = null; draw(); };
@@ -193,11 +194,54 @@ function practiceBox(b) {
     l.on || l.games ? el('p', {}, el('a', { href: `/bots/${encodeURIComponent(b.name)}`, textContent: 'Its results' })) : null);
 }
 
-// The way into the league (server/league.py), while it's open.
+// The way into the league (server/signup.py): the two blocks the seal command prints, and how its test went.
 const SEAL = 'https://github.com/collinjackson/libaw-arena/blob/main/sealed/README.md#seal-your-bot', HELP = 'https://discord.com/users/225477151032475649';
-const rankedBox = (b) => (!D.league || b.module ? null : el('div', { className: 'ladder' },
-  el('p', {}, el('strong', { textContent: 'Ranked play: ' }), el('a', { href: SEAL, target: '_blank', rel: 'noopener', textContent: 'seal your bot' })),
-  el('p', { className: 'muted' }, 'Want help sealing it? ', el('a', { href: HELP, target: '_blank', rel: 'noopener', textContent: 'Ask on Discord' }), '. If we seal it for you, we can see its code.')));
+const STEP = { received: 'received, waiting for its checks', checking: 'being checked', testing: 'playing its test game. This can take over an hour' };
+function rankedBox(b) {
+  const r = b.ranked;
+  if (b.module || !r || !(D.signup || r.in || r.next || r.blocked)) return null;
+  const act = (text, body, sure, cls = '') => { const x = el('button', { className: `btn ${cls}`, type: 'button', textContent: text }); x.setAttribute('aria-label', `${text}: ${b.name}`); x.onclick = () => change({ name: b.name, ...body }, sure); return x; };
+  const n = r.next, any = r.in || n;
+  const places = (s) => (s?.launch ? el('details', {}, el('summary', { textContent: `Where version ${s.version} is (private)` }), ...Object.values(s.launch).map((v) => el('p', { className: 'muted', textContent: v }))) : null);
+  return el('div', { className: 'ladder ranked' }, el('p', {}, el('strong', { textContent: 'Ranked play' })),
+    r.blocked ? el('p', {}, 'Battle Lab took it out of ranked play. ', el('a', { href: HELP, target: '_blank', rel: 'noopener', textContent: 'Ask on Discord' })) : null,
+    r.in && !r.blocked ? el('p', { textContent: `Version ${r.in.version}: ${b.hidden ? 'not playing while the bot is hidden' : r.off ? 'paused' : 'entered'}.` }) : null,
+    r.page ? el('p', {}, el('a', { href: `/league/${encodeURIComponent(r.id)}`, textContent: 'Its league page' })) : null,
+    n && !r.blocked ? el('p', { role: 'status', textContent: n.state === 'failed' ? `Version ${n.version} failed. ${n.reason}` : `Version ${n.version}: ${r.waits ? 'received. Today’s tests are used up, so it is tested on another day' : STEP[n.state]}.` }) : null,
+    places(r.in), places(n),
+    !any && !r.blocked ? el('p', { className: 'muted', textContent: b.hidden ? 'List it first: ranked games and ratings are public.' : 'It plays rated games on Battle Lab’s machines, sealed so that we can’t read it.' }) : null,
+    el('div', { className: 'row' },
+      !D.signup || r.blocked || b.held || b.hidden || EDIT === b.name || ['checking', 'testing'].includes(n?.state) ? null : edit(b, any ? 'Enter a version' : 'Enter ranked play', 'ranked'),
+      r.in && !r.blocked ? act(r.off ? 'Resume' : 'Pause', { do: r.off ? 'resume' : 'pause' }) : null,
+      any ? act('Withdraw', { do: 'withdraw' }, `Withdraw ${b.name} from ranked play? Its results stay public. ${r.in ? 'To come back, it needs a new version.' : ''}`.trim(), 'danger') : null));
+}
+
+function rankedForm(b) {
+  const id = b.ranked.id, no = el('button', { className: 'btn', type: 'button', textContent: 'Cancel' });
+  no.onclick = () => { EDIT = null; ERR.textContent = ''; draw(); };
+  const out = (href, text) => el('a', { href, target: '_blank', rel: 'noopener', textContent: text }), code = (text) => el('pre', { textContent: text, tabIndex: 0 });
+  const block = (name, text) => { const x = el('textarea', { name, required: true, rows: 5, maxLength: 2000, spellcheck: false, autocomplete: 'off', placeholder: '{"name": …}' }); x.setAttribute('autocapitalize', 'none'); return el('label', {}, text, x); };
+  const f = el('form', { className: 'f edit' },
+    el('ol', {},
+      el('li', {}, 'Open ', out('https://shell.cloud.google.com', 'Google Cloud Shell'), ' and upload your bot’s folder, my-folder here. Then check it, with the command that starts your bot:',
+        code(`git clone https://github.com/collinjackson/libaw-arena
+libaw-arena/sealed/author check my-folder --start "node bot.js"`)),
+      el('li', {}, 'Seal it. PROJECT is your Google Cloud project’s ID:',
+        code(`libaw-arena/sealed/author seal ${id} my-folder --start "node bot.js" --project PROJECT --operator ${D.signup.operator}`)),
+      el('li', {}, 'Paste the two blocks it prints.')),
+    block('public', 'Public block'), block('private', 'Private block'),
+    el('p', { className: 'muted', textContent: 'Ranked games are published with a signed record that includes your Google Cloud project’s ID. Use a project whose name you don’t mind being public.' }),
+    el('p', { className: 'muted' }, `We play one private test game, and a bot that passes is entered. ${D.signup.per_day} tests a day. `, out(SEAL, 'How sealing works'), ' · ', out(HELP, 'Help on Discord'), '. If we seal it for you, we can see its code.'),
+    el('div', { className: 'row' }, el('button', { className: 'btn go', type: 'submit', textContent: 'Enter' }), no));
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const v = { public: f.elements.public.value, private: f.elements.private.value };
+    if (await change({ do: 'enter', name: b.name, ...v })) return;
+    const g = document.querySelector('form.edit');      // refused: what was pasted stays
+    if (g) { g.elements.public.value = v.public; g.elements.private.value = v.private; g.querySelector('.row').before(ERR); g.elements.public.focus(); }
+  };
+  return f;
+}
 
 function card(b) {
   const act = (text, body, sure, cls = '') => { const x = el('button', { className: `btn ${cls}`, type: 'button', textContent: text }); x.setAttribute('aria-label', `${text}: ${b.name}`); x.onclick = () => change({ name: b.name, ...body }, sure); return x; };
@@ -229,7 +273,7 @@ function card(b) {
 function edit(b, text, which = '') {
   const x = el('button', { className: 'btn', type: 'button', textContent: text });
   x.setAttribute('aria-label', `${x.textContent}: ${b.name}`);
-  x.onclick = () => { EDIT = b.name; WHICH = which; TRIED = null; draw(); document.querySelector('form.edit input')?.focus(); };
+  x.onclick = () => { EDIT = b.name; WHICH = which; TRIED = null; draw(); document.querySelector('form.edit input, form.edit textarea')?.focus(); };
   return x;
 }
 
