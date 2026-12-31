@@ -114,13 +114,14 @@ time is the submission time; the module stays private, and only its scores and s
 ## Writing one in Rust
 
 `predict/sdk` (crate `arena-predict`) parses the board and has the per-side numbers the baselines
-use. [predict/baselines](../predict/baselines) has three:
+use. [predict/baselines](../predict/baselines) has four:
 
 | Baseline | What it does |
 |---|---|
 | `uniform` | Even odds. Nothing to fit. |
 | `asset-share` | softmax(K × share of funds + unit value). One coefficient. |
 | `income-share` | softmax over asset share, income share and property share, and the first two scaled by the day. Five coefficients. |
+| `income-share-turn` | `income-share`, with 0.37 of a day's income added to the assets of the player to move. Refit on 46,910 games. |
 
 ```rust
 fn predict(b: &arena_predict::Board) -> Vec<f64> {

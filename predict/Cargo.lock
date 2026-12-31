@@ -44,6 +44,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "predict-income-share-turn"
+version = "0.1.0"
+dependencies = [
+ "arena-predict",
+]
+
+[[package]]
 name = "predict-uniform"
 version = "0.1.0"
 dependencies = [

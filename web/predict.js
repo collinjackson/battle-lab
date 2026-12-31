@@ -13,6 +13,7 @@ const DESK_OLD = 'Its own odds, after reading the market maker\u2019s, which fav
 // Our own entrants in plain words; anyone else's keep the name and note they were entered with.
 const OURS = {
   'income-share': ['Income formula', "Each side's share of income, army value, funds and properties"],
+  'income-share-turn': ['Income formula + turn credit', "The income formula, plus 0.37 of a day\u2019s income for the player about to move"],
   'asset-share': ['Army formula', "Each side's share of army value plus funds"],
   'house-2': ['Arena market maker', 'The formula that sets the Arena market\u2019s prices, from army, funds, properties, units and the day'],
   house: ['Arena market maker (to Dec 31)', 'Read too much into the first days'],

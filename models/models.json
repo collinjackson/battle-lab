@@ -28,5 +28,15 @@
   "kind": "baseline",
   "source": "https://github.com/collinjackson/battle-lab/tree/main/predict/baselines/income-share",
   "note": "softmax over asset, income and property share, and the first two scaled by day. Fit on the same 400 games. Built 2026-12-19; entered as of 2026-12-01 because nothing in it comes from a later game."
+ },
+ {
+  "name": "income-share-turn",
+  "author": "libaw-arena",
+  "wasm": "income-share-turn/model.wasm",
+  "sha256": "5fef2ab7a08af184083631b59989714c68c71db0adabcd8a886d6bfec8b32a20",
+  "submitted": "2026-12-31T21:19:38Z",
+  "kind": "baseline",
+  "source": "https://github.com/collinjackson/battle-lab/tree/main/predict/baselines/income-share-turn",
+  "note": "income-share, with 0.37 of a day's income added to the assets of the player to move. Fit on 46,910 human games from June to October 2026."
  }
 ]

@@ -178,6 +178,16 @@ pub fn features(b: &Board) -> Vec<Features> {
     }).collect()
 }
 
+/// A day's income of the player to move, on that player's side; 0 for every other side. In a team
+/// game it's the one player's income, not the team's.
+pub fn mover_income(b: &Board) -> Vec<f64> {
+    let mover = b.state["current"].as_u64().unwrap_or(b.player);
+    let i = b.sides.iter().position(|s| s.players.contains(&mover));
+    let one = Board { sides: vec![Side { key: String::new(), players: vec![mover] }], state: b.state.clone(), ..*b };
+    let income = features(&one)[0].income;
+    (0..b.sides.len()).map(|k| if Some(k) == i { income } else { 0.0 }).collect()
+}
+
 /// Each value's share of the total (an even split when the total is 0).
 pub fn shares(xs: &[f64]) -> Vec<f64> {
     let s: f64 = xs.iter().sum();
@@ -211,8 +221,15 @@ pub mod rows {
     /// income-share: [asset share, income share, property share, asset share x t, income share x t],
     /// t = min(day, 30) / 30: the same lead is worth more later in the game.
     pub fn income(b: &Board) -> Vec<Vec<f64>> {
+        mover(b, 0.0)
+    }
+
+    /// income-share's row, with `days` of the mover's income added to its side's assets: it's worth
+    /// something to be the one to move.
+    pub fn mover(b: &Board, days: f64) -> Vec<Vec<f64>> {
         let f = features(b);
-        let a = shares(&f.iter().map(|f| f.funds + f.army).collect::<Vec<_>>());
+        let m = mover_income(b);
+        let a = shares(&f.iter().zip(&m).map(|(f, m)| f.funds + f.army + days * m).collect::<Vec<_>>());
         let i = shares(&f.iter().map(|f| f.income).collect::<Vec<_>>());
         let p = shares(&f.iter().map(|f| f.properties).collect::<Vec<_>>());
         let t = (b.day.clamp(1, 30) as f64) / 30.0;
@@ -253,5 +270,17 @@ mod tests {
         assert_eq!((f[1].properties, f[1].income_properties), (2.0, 1.0));
         let p = rows::score(&rows::asset(&board()), &[4.0], &rows::out(&board()));
         assert!(p[0] > 0.5 && (p[0] + p[1] - 1.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn the_mover_gets_a_share_of_its_own_income() {
+        let mut b = board();
+        assert_eq!(mover_income(&b), vec![1000.0, 0.0]);
+        assert_eq!(rows::mover(&b, 0.0), rows::income(&b));
+        // 8,500 + half of 1,000 against 4,000
+        assert!((rows::mover(&b, 0.5)[0][0] - 9000.0 / 13000.0).abs() < 1e-12);
+        // teams: only the player to move, not its partner
+        b.sides = vec![Side { key: "A".into(), players: vec![1, 2] }];
+        assert_eq!(mover_income(&b), vec![1000.0]);
     }
 }
