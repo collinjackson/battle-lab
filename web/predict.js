@@ -8,15 +8,21 @@ const API = '/predict/api';
 const f3 = (x) => (x == null ? '–' : x.toFixed(3));
 const day = (s) => (s ? String(s).slice(0, 10) : '–');
 let RES = null;
+const DESK = 'Its own odds, given once at the start of each Arena game, before it sees the market\u2019s price';
+const DESK_OLD = 'Its own odds, after reading the market maker\u2019s, which favored the second side';
 // Our own entrants in plain words; anyone else's keep the name and note they were entered with.
 const OURS = {
   'income-share': ['Income formula', "Each side's share of income, army value, funds and properties"],
   'asset-share': ['Army formula', "Each side's share of army value plus funds"],
-  house: ['Arena market maker', 'The formula that sets the Arena market\u2019s prices, from army, funds, properties, units and the day'],
+  'house-2': ['Arena market maker', 'The formula that sets the Arena market\u2019s prices, from army, funds, properties, units and the day'],
+  house: ['Arena market maker (to Dec 31)', 'Read too much into the first days'],
   uniform: ['Coin flip', 'Even odds every turn'],
-  'desk: claude': ['Claude', 'Its own odds, given once at the start of each Arena game, before it sees the market\u2019s price'],
-  'desk: gpt': ['GPT', 'Its own odds, given once at the start of each Arena game, before it sees the market\u2019s price'],
-  'desk: gemini': ['Gemini', 'Its own odds, given once at the start of each Arena game, before it sees the market\u2019s price'],
+  'desk-2: claude': ['Claude', DESK],
+  'desk-2: gpt': ['GPT', DESK],
+  'desk-2: gemini': ['Gemini (Helium)', DESK],
+  'desk: claude': ['Claude (to Dec 31)', DESK_OLD],
+  'desk: gpt': ['GPT (to Dec 31)', DESK_OLD],
+  'desk: gemini': ['Gemini (Hydrogen, to Dec 31)', DESK_OLD],
 };
 const ours = (e) => (e.kind === 'entry' ? null : OURS[e.name]);
 const title = (e) => ours(e)?.[0] ?? e.name;

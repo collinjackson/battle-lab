@@ -33,7 +33,7 @@ MAX_BYTES = 8 << 20
 DAILY = 3                 # uploads per Twitch account per UTC day
 MAX_PER_ACCOUNT = 10
 NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{1,31}$")
-RESERVED = ("uniform", "asset-share", "income-share", "house")
+RESERVED = ("uniform", "asset-share", "income-share", "house", "house-2")
 
 
 def _json(doc, status=200, cache="no-store"):

@@ -126,3 +126,29 @@ def test_desk_counts_only_its_own_odds(tmp_path):
     got = {p["game"]: p["probs"] for p in json.loads((tmp_path / "out.json").read_text())["predictions"] if p["entrant"] == "desk: gpt"}
     assert set(got) == {"10", "12"}
     assert got["12"] == {"A": 0.3, "B": 0.7}
+
+
+def test_new_odds_are_scored_apart_from_the_old(tmp_path):
+    """From 2026-12-31 the desk (its log's "brief": 2) and the market maker are new entries; the old rows stay."""
+    import subprocess
+    root = Path(__file__).resolve().parent.parent
+    board = {"names": {"1": "Ann", "2": "Bob"}, "sides": [{"key": "A", "players": [1]}, {"key": "B", "players": [2]}], "day": 1, "player": 1,
+             "state": {"day": 1, "players": [{"id": 1, "team": "A", "funds": 0}, {"id": 2, "team": "B", "funds": 0}]}}
+    (tmp_path / "boards.jsonl").write_text("".join(json.dumps({"game": g, "turn": 1, "board": board}) + "\n" for g in (11, 12)))
+    rec = {"seat": "gemini", "side": "Ann", "estimate": {"Ann": 0.3, "Bob": 0.7}}
+    (tmp_path / "desk.jsonl").write_text(json.dumps({**rec, "game": "Arena game #11: Ann vs Bob"}) + "\n" +
+                                         json.dumps({**rec, "brief": 2, "game": "Arena game #12: Ann vs Bob"}) + "\n")
+    old = [{"entrant": e, "game": "9", "turn": 1, "probs": {"A": 0.2, "B": 0.8}, "stated": True} for e in ("house", "desk: gemini", "desk-2: gpt")]
+    (tmp_path / "old.json").write_text(json.dumps({"predictions": old}))
+    subprocess.run([sys.executable, str(root / "tools/predict_exhibition.py"), "--boards", str(tmp_path / "boards.jsonl"), "--desk", str(tmp_path / "desk.jsonl"),
+                    "--prior", str(tmp_path / "old.json"), "--out", str(tmp_path / "out.json")], check=True)
+    out = json.loads((tmp_path / "out.json").read_text())
+    got = {}
+    for p in out["predictions"]:
+        got.setdefault(p["entrant"], set()).add(p["game"])
+    assert got == {"house": {"9"}, "house-2": {"11", "12"}, "desk: gemini": {"9", "11"}, "desk-2: gemini": {"12"}, "desk-2: gpt": {"9"}}
+    assert all(p in out["predictions"] for p in old)
+    at = {e["name"]: e["submitted"][:10] for e in out["entrants"]}
+    assert at == {"house": "2026-12-14", "house-2": "2026-12-31", "desk: gemini": "2026-12-23", "desk-2: gemini": "2026-12-31", "desk-2: gpt": "2026-12-31"}
+    page = (root / "web/predict.js").read_text()
+    assert all(f"'{n}'" in page or f"  {n}:" in page for n in at) and "Gemini (Hydrogen, to Dec 31)" in page
