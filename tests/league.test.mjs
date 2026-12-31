@@ -13,7 +13,7 @@ const row = (id, name, author, kind, version, league, rating, pm, games, placeme
 const seat = (id, name, co, version, gone = false) => ({ id, name, co, version, kind: 'sealed', gone });
 const GAMES = [{ id: 41, attempt: 1, map: 'Caustic Finale', at: T - 3600, day: 17, winner: 2, forfeit: null, round: 5, seats: [seat('jakeman', 'JakeMan', 'Max', 'v2'), seat('sami-rush', 'Sami-Rush', 'Andy', 'v2')] },
   { id: 40, attempt: 2, map: 'Amber Valley', at: T - 9000, day: null, winner: 1, forfeit: 2, round: 4, seats: [seat('sami-rush', 'Sami-Rush', 'Jess', 'v2'), seat('old-bot', 'Old Bot', 'Sami', 'v1', true)] }];
-const LIST = { season: '2027-03', seasons: ['2027-02'], leagues: [{ name: B, line: 1640 }, { name: C, line: null }], placement: 6, active: 20, per_day: 6, games: GAMES,
+const LIST = { season: '2027-03', seasons: ['2027-02'], leagues: [{ name: B, line: 1640 }, { name: C, line: null }], placement: 6, active: 20, per_day: 6, games: [{ ...GAMES[0], id: 43, day: 30, limit: { props: [19, 26] } }, ...GAMES],
   next: [{ id: 42, map: 'Celeste', round: 9, seats: [{ name: 'Greedy', co: 'Max' }, { name: 'Counterpoint', co: 'Jess' }] }],
   rows: [row('search-ai', 'FlakBot 53', 'Battle Lab', 'sealed', 'v1', B, 1934, 58, 118), row('bramble', 'Bramble', '<i>juniper</i>', 'sealed', 'v3', B, 1602, 160, 104, [2, 6]), row('sami-rush', 'Sami-Rush', 'pixelpusher', 'sealed', 'v2', C, 1571, 64, 78),
     row('greedy', 'Greedy', 'Battle Lab', 'open', 'v1', C, 1500, 0, 122), row('slow-poke', 'Slow Poke', 'turtle_time', 'open', 'v1', null, null, null, 2, [2, 6])] };
@@ -27,6 +27,9 @@ const SEASON = { season: '2027-02', ended: T, active: 20, leagues: LIST.leagues,
 test('words', () => {
   assert.deepEqual(GAMES.map(resultText), ['Sami-Rush won on day 17', 'Sami-Rush won: Old Bot failed']);
   assert.equal(resultText({ ...GAMES[0], winner: null }), 'draw on day 17');
+  const at = (winner, props) => resultText({ ...GAMES[0], winner, limit: { props } });
+  assert.deepEqual([at(2, [19, 26]), at(1, [26, 19]), at(null, [20, 20]), at(2, null)], ['Sami-Rush won on properties at the day limit (26-19)', 'JakeMan won on properties at the day limit (26-19)',
+    'draw at the day limit: same number of properties (20-20)', 'Sami-Rush won on properties at the day limit']);
   assert.equal(replayOf(GAMES[1]), '/replay?game=%2Fleague%2Fapi%2Fgame%2F40-2%2Freplay.json&kind=arena');
   assert.deepEqual(groups(LIST).map((g) => [g.name, g.rows.map((r) => r.id)]), [[B, ['search-ai', 'bramble']], [C, ['sami-rush', 'greedy']], ['Placement', ['slow-poke']]]);
   assert.equal(placing(LIST.rows[1]), 'placement 2 of 6');
@@ -48,6 +51,7 @@ test('the pages', { skip }, () => site(async (browser, at) => {
     for (const [path, name, text] of [['/league', 'list', '<i>juniper</i> · sealed · v3 · placement 2 of 6'], ['/league/sami-rush', 'bot', 'B League at 1704'], ['/league/season/2027-02', 'season', '▲ up to B League']]) {
       const { p, bad } = await open(browser, at, path, view, all);
       await p.getByText(text).waitFor();
+      if (name === 'list') await p.getByText('Sami-Rush won on properties at the day limit (26-19)').waitFor();
       assert.equal(await p.getByRole('link', { name: 'Old Bot' }).count(), 0);
       await fits(p); await shot(p, `league-${name}-${size}`);
       assert.deepEqual(bad, []);

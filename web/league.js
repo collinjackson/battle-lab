@@ -5,10 +5,14 @@ import { against, chart, count, day, el, heading, lastDay, link, monthText, prog
 const API = '/league/api', RULES = 'https://github.com/collinjackson/battle-lab/blob/main/docs/league.md';
 const KIND = { open: 'open source', sealed: 'sealed' };
 export const replayOf = (g) => `/replay?game=${encodeURIComponent(`${API}/game/${g.id}-${g.attempt}/replay.json`)}&kind=arena`;
-/** "Bramble won on day 14", "Bramble won: copper-kettle failed". */
+/** "Bramble won on day 14", "Bramble won on properties at the day limit (26-19)", "Bramble won: copper-kettle failed". */
 export function resultText(g) {
   const name = (n) => g.seats[n - 1].name;
   if (g.forfeit) return `${name(g.winner)} won: ${name(g.forfeit)} failed`;
+  if (g.limit) {
+    const n = g.limit.props, count = n ? ` (${(g.winner === 2 ? [n[1], n[0]] : n).join('-')})` : '';
+    return g.winner ? `${name(g.winner)} won on properties at the day limit${count}` : `draw at the day limit: same number of properties${count}`;
+  }
   return `${g.winner ? `${name(g.winner)} won` : 'draw'}${g.day ? ` on day ${g.day}` : ''}`;
 }
 /** The list in the groups it is shown in, from the top: a bot placed for the first time comes last, one placed again stays in its league. */

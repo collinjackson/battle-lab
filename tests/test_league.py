@@ -310,6 +310,8 @@ def test_how_games_end_is_kept(tmp_path):
         d = (await w.call("GET", "/admin", key=ADMIN))[1]
         assert d["limits"] == {"games": 5, "limit": 4, "draws": 1, "smaller_army_won": 1, "army_known": 2}
         assert d["ends"][0][2:] == [12, True, 2, [23, 26], [136640, 85730]] and d["ends"][3][5:] == [None, None]
+        games = (await w.call("GET", "/api/league.json"))[1]["games"]
+        assert [g["limit"] for g in games] == [{"props": None}, None, {"props": [20, 20]}, {"props": [30, 12]}, {"props": [23, 26]}]
     world(test, tmp_path)
 
 
@@ -359,3 +361,29 @@ def test_a_trial_and_the_operators_route(tmp_path):
             assert (await w.call("POST", "/admin", bad, ADMIN))[0] == 400, bad
         assert w.p.store.read("playtest/league.json") is None and w.p.store.read("playtest/league-trial.json")
     world(test, tmp_path, on="trial")
+
+
+def test_a_map_with_pipe_seams_isnt_used(tmp_path):
+    async def test(w):
+        assert [m["id"] for m in w.g._maps()] == [7]
+        seam = {**FIELD, "Terrain Map": [[113 if t == 1 else t for t in col] for col in FIELD["Terrain Map"]]}
+        w.g.maps.clear()
+        w.p.kept_map = lambda mid: (seam, None)
+        assert w.g._maps() == []
+    world(test, tmp_path)
+
+
+def test_the_runner_says_how_it_is(tmp_path):
+    async def test(w):
+        say = lambda **d: w.call("POST", "/work/state", d, KEY)
+        assert w.g.health() == "ok"
+        w.late[0] = G.SILENT_S + 1
+        assert w.g.health() == "silent"
+        assert (await say(notes=["sealed/ is behind"]))[0] == 200 and w.g.health() == "ok"
+        assert (await say(problem="another libaw"))[0] == 200 and w.g.health() == "stopped" and any("another libaw" in x for x in w.logs)
+        d = (await w.call("GET", "/admin", key=ADMIN))[1]
+        assert d["health"] == "stopped" and d["runner"]["problem"] == "another libaw"
+        assert (await say(problem=5))[0] == 400 and (await w.call("POST", "/work/state", {}, ADMIN))[0] == 401
+        w.g.doc["config"]["on"] = False
+        assert w.g.health() == "off"
+    world(test, tmp_path)

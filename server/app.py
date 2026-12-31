@@ -1953,7 +1953,7 @@ async def healthz(r):
     r_ = json_resp({"ok": not problems and all(not t.done() for t in ld.tasks.values()),
                       **({"problem": "; ".join(problems)} if problems else {}), "leader": ld.doc(), "heard_s": round(time.time() - hub.heard) if hub.heard else None,
                       "board_s": round(time.time() - hub.board_at) if hub.board_at else None, "viewers": len(hub.clients),
-                      "season_markets": len(hub.season.ids), "live": r.app["live"].doc()})
+                      "season_markets": len(hub.season.ids), **({"league": r.app["league"].health()} if r.app["league"].public_on else {}), "live": r.app["live"].doc()})
     if problems:
         r_.set_status(503)
     return r_

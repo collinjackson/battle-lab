@@ -28,6 +28,7 @@ playtest/league/season-2027-01.json; playtest/league/g/GAME ID-ATTEMPT/NAME: rep
 Routes, 404 while it's off: GET /league/api/league.json, /league/api/bot/ID.json, /league/api/season/2027-01.json, /league/api/game/ID-ATTEMPT/NAME.
 Operator (bearer EXHIBITION_TOKEN): GET and POST /league/admin, a partial config. The runner (bearer LEAGUE_TOKEN, good for nothing else):
   POST /league/work/claim   {"sealed": seats it can start now, 0 to 2, "open": whether it has room for a game without any} -> {"job": null | {"id", "attempt", "map", "cos", "round", "seats", ...}}
+  POST /league/work/state   {"problem": why it plays nothing, or null, "notes": what to see to soon}, every few minutes. /health has "league": "ok", "off", "stopped" or "silent" once the league is open
   POST /league/work/file?id=&attempt=&name=     one of FILES, sent before the result
   POST /league/work/result  {"id", "attempt", "status": "played" | "forfeit" | "void", "winner": 1 | 2 | null, "day", "reason", "randomness",
                              "limit": it ended at the day limit, "standing": {"1": [properties, army value], "2": ...} at its end,
@@ -58,8 +59,11 @@ CONFIG = {
     "leagues": L.CONFIG["leagues"],
     "per_day": 6, "settled_day": 2, "launches_day": 24, "pairs": 4, "max_days": 30,
     "usd_month": 80.0, "seat_usd_h": 0.11,      # an on-demand n2d-standard-2 confidential machine and its disk
-    "pool": L.CONFIG["pool"], "cos": L.CONFIG["cos"],
+    # AWBW maps without Pipe Seams (rated games don't allow attacks on them): Caustic Finale, A Hope Forlorn, Amber Valley, End of Entropy, Celeste.
+    "pool": [36927, 77060, 61748, 82950, 80184], "cos": L.CONFIG["cos"],
 }
+SEAMS = (113, 114)
+SILENT_S = 1800         # the runner says every few minutes that it's there
 
 
 def who_of(e):
@@ -115,6 +119,7 @@ class League:
         self.dir = "playtest/league-trial" if self.trial else "playtest/league"
         self.lock = asyncio.Lock()
         self.maps = {}          # map id -> its record, once looked at
+        self.runner = {"at": clock(), "problem": None, "notes": []}     # what it last said
         self.doc = {"season": None, "leagues": [{"name": CONFIG["leagues"][0], "line": None}], "seasons": [], "config": dict(CONFIG), "bots": {}, "results": [], "serial": 0, "queue": {}, "games": [],
                     "recent": [], "spent": None, "seat_s": [], "ends": []}
 
@@ -189,7 +194,7 @@ class League:
             if mid not in self.maps:
                 m, v = self.pt.kept_map(mid)
                 check = self.pt.map_check(m) if m else None
-                if not check or P.policy(check) or P.ghosts(m, check["armies"], self.pt.kinds):
+                if not check or P.policy(check) or P.ghosts(m, check["armies"], self.pt.kinds) or any(t in SEAMS for col in m["Terrain Map"] for t in col):
                     continue
                 if v is None:
                     v = self.pt.map_version(m)
@@ -406,6 +411,12 @@ class League:
         won = [e for e in at if e[4] and e[6]]
         return {"games": len(self.doc["ends"]), "limit": len(at), "draws": sum(not e[4] for e in at), "smaller_army_won": sum(e[6][e[4] - 1] < e[6][2 - e[4]] for e in won), "army_known": len(won)}
 
+    def health(self):
+        """"ok", "off" (no new games), "stopped" (the runner says why, in /league/admin) or "silent". For whoever watches."""
+        if not self.config["on"]:
+            return "off"
+        return "stopped" if self.runner["problem"] else "silent" if self.clock() - self.runner["at"] > SILENT_S else "ok"
+
     # what people see ------------------------------------------------------
     def title(self, who):
         return (self.entrants().get(who) or {}).get("title") or who.removeprefix(L.OURS)
@@ -421,8 +432,8 @@ class League:
                 "games": r["played"], "placement": [of - min(left, of), of] if not r["placed"] and who != GREEDY else None, "off": bool(e.get("off"))}
 
     def _game(self, g):
-        there = self.entrants()
-        return {**{k: g[k] for k in ("id", "attempt", "map", "at", "day", "winner", "forfeit", "round")},
+        there, end = self.entrants(), next((e for e in reversed(self.doc["ends"]) if e[0] == g["id"]), None)
+        return {**{k: g[k] for k in ("id", "attempt", "map", "at", "day", "winner", "forfeit", "round")}, "limit": {"props": end[5]} if end and end[3] else None,
                 "seats": [{"id": x["who"].removeprefix(L.OURS), "name": self.title(x["who"]), "gone": x["who"] not in there, **{k: x[k] for k in ("co", "version", "kind")}} for x in g["seats"]]}
 
     def public(self):
@@ -497,6 +508,19 @@ def routes(app, league, worker_token=None, token=TOKEN):
             ok, why = False, "JSON"
         return answer({"ok": ok, **({"error": why} if why else {})}, 200 if ok else 503 if why is P.SHUT else 409)
 
+    async def state(r):
+        try:
+            d = await r.json()
+            problem, notes = d.get("problem"), d.get("notes", [])
+            if not (problem is None or isinstance(problem, str)) or not isinstance(notes, list) or not all(isinstance(x, str) for x in notes):
+                raise ValueError
+        except (ValueError, AttributeError):
+            return answer({"error": "problem: text or null; notes: a list of texts"}, 400)
+        if problem and problem[:300] != league.runner["problem"]:
+            league.log(f"league: the runner stopped: {problem[:300]}")
+        league.runner = {"at": league.clock(), "problem": problem[:300] if problem else None, "notes": [x[:300] for x in notes[:10]]}
+        return answer({"ok": True})
+
     async def put(r):
         q = r.query
         if not all(q.get(k, "").isdecimal() for k in ("id", "attempt")) or not FILES.fullmatch(q.get("name", "")):
@@ -523,7 +547,7 @@ def routes(app, league, worker_token=None, token=TOKEN):
             async with league.lock:
                 league.doc["config"] = cfg
                 await league._write(league.doc)
-        return answer({"open": league.public_on, "trial": league.trial, "config": league.config, "queue": league.doc["queue"], "spent": league.doc["spent"],
+        return answer({"open": league.public_on, "trial": league.trial, "config": league.config, "queue": league.doc["queue"], "spent": league.doc["spent"], "health": league.health(), "runner": league.runner,
                        "limits": league.limits(), "ends": league.doc["ends"]})
 
     add = app.router.add_get
@@ -533,5 +557,5 @@ def routes(app, league, worker_token=None, token=TOKEN):
     add(r"/league/api/game/{id:\d+}-{attempt:[12]}/{name}", public(file, reads=True))
     add("/league/admin", admin)
     app.router.add_post("/league/admin", admin)
-    for name, do in (("claim", claim), ("result", result), ("file", put)):
+    for name, do in (("claim", claim), ("result", result), ("file", put), ("state", state)):
         app.router.add_post("/league/work/" + name, work(do))
