@@ -172,7 +172,18 @@ ENVS+=("PLAYTEST_BOT_SECRET_PROJECT=$P" "PLAYTEST_MONTHLY_USD=${PLAYTEST_MONTHLY
 # PLAYTEST_CLOUD_EXTRA_USD a month; past it, the bot VM's worker plays them.
 ENVS+=("PLAYTEST_CLOUD_OUTSIDE=${PLAYTEST_CLOUD_OUTSIDE:-1}" "PLAYTEST_CLOUD_BOTS=${PLAYTEST_CLOUD_BOTS:-search+greedy+jakeman+commanderwars-normal+commanderwars-counterpoint}" "PLAYTEST_CLOUD_MAX=${PLAYTEST_CLOUD_MAX:-24}" "PLAYTEST_CLOUD_EXTRA_USD=${PLAYTEST_CLOUD_EXTRA_USD:-10}")
 # The unverified ladder (server/ladder.py): LADDER=1 opens it, LADDER=trial runs it for the operator only; LADDER_USD is its part of PLAYTEST_CLOUD_EXTRA_USD.
-ENVS+=("LADDER=${LADDER:-0}" "LADDER_USD=${LADDER_USD:-5}")
+# Not given: the live relay's values stay, so that an ordinary deploy never opens or closes the ladder.
+live_env() { python3 -I - $CTX/live.json $1 $2 <<'PY'
+import json, sys
+try:
+    env = json.load(open(sys.argv[1]))["spec"]["template"]["spec"]["containers"][0].get("env") or []
+except (OSError, ValueError, KeyError, IndexError):
+    env = []        # the check below refuses the deploy
+print(next((e["value"] for e in env if e["name"] == sys.argv[2] and e.get("value")), sys.argv[3]))
+PY
+}
+ENVS+=("LADDER=${LADDER:-$(live_env LADDER 0)}" "LADDER_USD=${LADDER_USD:-$(live_env LADDER_USD 5)}")
+echo "relay.sh: ${ENVS[-2]}" >&2
 ENVS+=("PLAYTEST_BACKEND=${PLAYTEST_BACKEND:-cloudrun}" "PLAYTEST_LANES=${PLAYTEST_LANES:-8}" "PLAYTEST_GAME_MINUTES=${PLAYTEST_GAME_MINUTES:-20}")
 # Every setting the live relay has must be set again. No answer about the live relay is a refusal too, unless there is none yet.
 GONE=($(python3 -I - $CTX/live.json "${(@)ENVS%%=*}" "${(@)SECRETS%%=*}" <<'PY'

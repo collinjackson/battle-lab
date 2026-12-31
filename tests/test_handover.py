@@ -348,6 +348,7 @@ def test_the_deploy_check(capsys):
     done, own = rec("done", "done"), rec("running", "claimed", "pending", idle=True)
     ask = lambda run_, arg="gs://b": playtests_running.main([arg], run_, lambda s: None)     # noqa: E731
     assert ask(fake_gcloud({"a": done, "b": own})) == 0
+    assert ask(fake_gcloud({"a": done, "b": rec("running", "claimed", "pending", ladder={"who": []})})) == 0
     assert ask(fake_gcloud({"a": done, "secretid": rec("running", "claimed", "pending", by={"login": "someone"})})) == 3
     assert ask(fake_gcloud({"a": rec("queued", "pending")})) == 3
     out = capsys.readouterr().out

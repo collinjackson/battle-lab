@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Whether a playtest somebody asked for is being played or waits to be: a relay deploy starts the games the relay plays
-itself again from day 1, so deploy/relay.sh asks this first. The Arena's own sets and idle ones don't count.
+itself again from day 1, so deploy/relay.sh asks this first. The Arena's own sets, idle ones and the ladder's don't count.
 
     python3 -I tools/playtests_running.py gs://BUCKET/battle-lab      (a local store's folder works too)
 
@@ -46,7 +46,7 @@ def count(recs):
     for r in recs:
         if not isinstance(r, dict) or not isinstance(r.get("slots"), list) or not isinstance(r.get("status"), str):
             return None
-        if r["status"] not in ("queued", "running") or r.get("arena") or r.get("idle"):
+        if r["status"] not in ("queued", "running") or r.get("arena") or r.get("idle") or r.get("ladder"):
             continue
         st = [s.get("state") for s in r["slots"]]
         sets, playing, waiting = sets + 1, playing + st.count("claimed"), waiting + st.count("pending")

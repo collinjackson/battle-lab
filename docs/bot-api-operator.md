@@ -88,6 +88,7 @@ and nothing is written.
 - `LADDER=trial` runs it for the operator only: the pages and routes answer 404 without the bearer token, /bots and `GET /me` say nothing of it,
   and bots join only by `tools/bot-api-admin.py ladder NAME on`, hidden ones too. It keeps its own files (`playtest/ladder-trial...`), so the
   open ladder starts empty.
+- A relay deploy that doesn't give `LADDER` or `LADDER_USD` keeps the live relay's.
 - With `LADDER=0` again, no ladder game starts, not even one that waits. One being played goes on, and counts if the ladder comes back.
 - `LADDER_USD` (5) is its part of `PLAYTEST_CLOUD_EXTRA_USD`: no ladder game starts past it, so that the rest is there for playtests. Its games
   run on Cloud Run only, after everyone else's.
