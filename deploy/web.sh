@@ -31,7 +31,7 @@ cp $HERE/web/bots.html $HERE/web/bots.js $OUT/   # /bots (noindex): your bots an
 cp $HERE/web/playtest.html $OUT/campaign/playtest.html   # /campaign/playtest (unlisted, noindex): every mission, for playtesting
 cp $HERE/web/tournament.html $HERE/web/tournament.js $OUT/   # /t/SLUG (unlisted, noindex): a tournament's page (server/tournament.py)
 cp $HERE/web/laws.html $HERE/web/laws.js $HERE/web/laws-core.js $OUT/   # /laws[/GAME[/doc/ID]] (noindex): the law book of a free-for-all's bots (server/council.py)
-cp $HERE/web/stats.html $HERE/web/stats.js $HERE/web/stats.json $HERE/web/co-portrait.js $OUT/   # /stats (unlisted, noindex): replay archive statistics, aggregates only
+cp $HERE/web/stats.html $HERE/web/stats.js $HERE/web/stats.json $HERE/web/co-portrait.js $HERE/web/co-choice.js $OUT/   # /stats (unlisted, noindex): replay archive statistics, aggregates only
 mkdir -p $OUT/stats/data && cp $HERE/web/stats/data/*.csv $HERE/web/stats/data/index.html $OUT/stats/data/   # /stats/data/<chart>.csv: each chart's numbers (stable URLs for spreadsheets)
 cp $HERE/web/replay.html $OUT/spectate.html    # /spectate: the replay page with its Load AWBW game box (/custom redirects here)
 cp $HERE/web/exhibition.html $OUT/arena.html   # the Arena page's address; /exhibition redirects to it
@@ -66,11 +66,18 @@ cat > $OUT/vercel.json <<JSON
     { "source": "/custom", "destination": "/spectate", "permanent": true }],
   "headers": [
   { "source": "/(index.html|arena|arena.html|battleground|battleground.html|exhibition|exhibition.html|lab.js|lab.css|theme-classic.css|exhibition.js|arena-market.js|recaps.js|map-credit.js|recap-text.js|registry.js|replay|replay.html|spectate|spectate.html|replay.js|turn-notes.js|campaign|campaign.html|campaign.js|practice-frame.js|board.js|campaign/leaderboard|campaign/leaderboard.html|campaign/playtest|campaign/playtest.html|plan|plan.html|plan.js|plan-core.js|plan-button.js|controls.js|boardbar.js|arena-game.js|season.js|sound.js|tab-memory.js|visit.js|nav.js|site-foot.js|page-sound.js|stats/traffic|stats/traffic.html|commentary.js|battleground.js|bg-stream.js|stream-rotation.js|stream-layout.js|seat-card.js|config.js)?", "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }] }
-  ,{ "source": "/(bots|bots.html|bots.js|maps/playtest|maps/playtest.html|map-playtest.js|playtest-format.js|editor|editor.html|editor.js|map-core.js|map-image.js|map-check.js|map-png.js|stats|stats.html|stats.js|stats.json|co-portrait.js|predict|predict.html|predict.js|tournament|tournament.html|tournament.js|featured-stream|featured-stream.html|featured-stream.js|featured-core.js|featured-council.js|laws|laws.html|laws.js|laws-core.js)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }] }
+  ,{ "source": "/(bots|bots.html|bots.js|maps/playtest|maps/playtest.html|map-playtest.js|playtest-format.js|editor|editor.html|editor.js|map-core.js|map-image.js|map-check.js|map-png.js|stats|stats.html|stats.js|stats.json|co-portrait.js|co-choice.js|predict|predict.html|predict.js|tournament|tournament.html|tournament.js|featured-stream|featured-stream.html|featured-stream.js|featured-core.js|featured-council.js|laws|laws.html|laws.js|laws-core.js)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }] }
  ,{ "source": "/(bots|bots.html)", "headers": [{ "key": "Content-Security-Policy", "value": "frame-ancestors 'none'" }, { "key": "X-Frame-Options", "value": "DENY" }, { "key": "Referrer-Policy", "value": "same-origin" }] }
  ,{ "source": "/laws/:path*", "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }, { "key": "X-Robots-Tag", "value": "noindex, nofollow" }] }
  ,{ "source": "/t/:slug", "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }, { "key": "X-Robots-Tag", "value": "noindex, nofollow" }] }
 ] }
 JSON
 [[ ${BUILD_ONLY:-0} == 1 ]] && { echo "built $OUT (BUILD_ONLY=1: not deployed)"; exit 0; }
+# A page's script that imports a file not copied above would break the page: no deploy.
+python3 -I - $OUT <<'PY' || exit 1
+import pathlib, re, sys
+out = pathlib.Path(sys.argv[1])
+gone = sorted({f"{f.name} imports {m}" for f in out.glob("*.js") for m in re.findall(r"""^\s*(?:import|export)\b[^;'"]*['"]\./([\w./-]+\.js)['"]""", f.read_text(errors="replace"), re.M) if not (out / m).exists()})
+if gone: sys.exit("web.sh: not copied: " + "; ".join(gone))
+PY
 cd $OUT && vercel deploy --prod --yes
