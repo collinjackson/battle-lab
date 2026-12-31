@@ -315,6 +315,22 @@ def test_how_games_end_is_kept(tmp_path):
     world(test, tmp_path)
 
 
+def test_a_loss_on_time(tmp_path):
+    async def test(w):
+        await w.g.tick()
+        t = lambda **more: {"limit_ms": 3_600_000, "lost": True, "used_ms": {"1": 3_612_000, "2": 40_000}, **more}
+        job = await w.claim()
+        for bad in (5, t(limit_ms=0), t(lost="yes"), t(used_ms={"3": 1}), t(used_ms={"1": -1})):
+            assert (await w.play(job, winner=2, time=bad))[0] == 409
+        assert (await w.play(job, winner=None, time=t()))[0] == 409      # a loss on time has a loser
+        assert (await w.play(job, winner=2, time=t()))[0] == 200
+        assert (await w.play(await w.claim(), winner=1, time=t(lost=False)))[0] == 200
+        assert (await w.play(await w.claim(), winner=1))[0] == 200
+        assert [g["time"] for g in (await w.call("GET", "/api/league.json"))[1]["games"]] == [None, None, 60]
+        assert w.g.doc["games"][2]["time"]["used_ms"]["1"] == 3_612_000 and w.g.doc["games"][2]["forfeit"] is None
+    world(test, tmp_path)
+
+
 def test_files(tmp_path):
     async def test(w):
         await w.g.tick()

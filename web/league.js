@@ -9,6 +9,7 @@ export const replayOf = (g) => `/replay?game=${encodeURIComponent(`${API}/game/$
 export function resultText(g) {
   const name = (n) => g.seats[n - 1].name;
   if (g.forfeit) return `${name(g.winner)} won: ${name(g.forfeit)} failed`;
+  if (g.time) return `${name(g.winner)} won: ${name(3 - g.winner)} ran out of time (${g.time} minutes)`;
   if (g.limit) {
     const n = g.limit.props, count = n ? ` (${(g.winner === 2 ? [n[1], n[0]] : n).join('-')})` : '';
     return g.winner ? `${name(g.winner)} won on properties at the day limit${count}` : `draw at the day limit: same number of properties${count}`;

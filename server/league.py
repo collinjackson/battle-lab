@@ -31,6 +31,7 @@ Operator (bearer EXHIBITION_TOKEN): GET and POST /league/admin, a partial config
   POST /league/work/state   {"problem": why it plays nothing, or null, "notes": what to see to soon}, every few minutes. /health has "league": "ok", "off", "behind", "stopped" or "silent" once the league is open
   POST /league/work/file?id=&attempt=&name=     one of FILES, sent before the result
   POST /league/work/result  {"id", "attempt", "status": "played" | "forfeit" | "void", "winner": 1 | 2 | null, "day", "reason", "randomness",
+                             "time": {"limit_ms", "lost": the loser's time ran out, "used_ms": {"1": ..., "2": ...}}, for a game with a time limit,
                              "limit": it ended at the day limit, "standing": {"1": [properties, army value], "2": ...} at its end,
                              "seats": {"1": {"verified", "commitment", "seconds"}}} (the sealed ones)"""
 import asyncio, calendar, hmac, json, os, random, re, statistics, time
@@ -314,6 +315,11 @@ class League:
                 or not isinstance(d.get("seats"), dict) or not all(isinstance(x, dict) and num(x.get("seconds", 0), SEAT_MAX_S * 2) for x in d["seats"].values()) \
                 or d.get("day") is not None and not num(d["day"], 1000) or d["status"] == "forfeit" and not d.get("winner"):
             return False, "a result"
+        time_ = d.get("time")
+        if time_ is not None and not (isinstance(time_, dict) and num(time_.get("limit_ms"), 864e5) and time_["limit_ms"] > 0 and isinstance(time_.get("lost"), bool)
+                                      and isinstance(time_.get("used_ms"), dict) and all(k in ("1", "2") and num(x, 864e5) for k, x in time_["used_ms"].items())
+                                      and not (time_["lost"] and (d["status"] != "played" or not d.get("winner")))):
+            return False, "a time"
         async with self.lock:
             if not self.pt.opened.is_set():
                 return False, P.SHUT
@@ -354,7 +360,7 @@ class League:
             self.doc["bots"][w].update(r=x["r"], rd=x["rd"])
             R.place(self.doc["bots"][w], self.doc["leagues"])
         game = {"id": g["id"], "attempt": g["attempt"], "season": g["season"], "map": g["map"]["name"], "at": now, "day": d.get("day"), "winner": winner, "forfeit": 3 - winner if d["status"] == "forfeit" else None,
-                "round": g["round"], "seats": [{"who": w, "co": x["co"], "version": f"v{x['version']}", "kind": x["kind"]} for w, x in zip(who, g["seats"])]}
+                "round": g["round"], "time": d.get("time"), "seats": [{"who": w, "co": x["co"], "version": f"v{x['version']}", "kind": x["kind"]} for w, x in zip(who, g["seats"])]}
         for i, (w, r) in enumerate(zip(who, two)):
             r["against"].setdefault(who[1 - i], [0, 0, 0])[1 if winner is None else 0 if winner == i + 1 else 2] += 1
             v = L.Ladder._current(r)
@@ -434,6 +440,7 @@ class League:
     def _game(self, g):
         there, end = self.entrants(), next((e for e in reversed(self.doc["ends"]) if e[0] == g["id"]), None)
         return {**{k: g[k] for k in ("id", "attempt", "map", "at", "day", "winner", "forfeit", "round")}, "limit": {"props": end[5]} if end and end[3] else None,
+                "time": round(t["limit_ms"] / 60_000, 1) if (t := g.get("time")) and t["lost"] else None,
                 "seats": [{"id": x["who"].removeprefix(L.OURS), "name": self.title(x["who"]), "gone": x["who"] not in there, **{k: x[k] for k in ("co", "version", "kind")}} for x in g["seats"]]}
 
     def public(self):
