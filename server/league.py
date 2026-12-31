@@ -28,7 +28,7 @@ playtest/league/season-2027-01.json; playtest/league/g/GAME ID-ATTEMPT/NAME: rep
 Routes, 404 while it's off: GET /league/api/league.json, /league/api/bot/ID.json, /league/api/season/2027-01.json, /league/api/game/ID-ATTEMPT/NAME.
 Operator (bearer EXHIBITION_TOKEN): GET and POST /league/admin, a partial config. The runner (bearer LEAGUE_TOKEN, good for nothing else):
   POST /league/work/claim   {"sealed": seats it can start now, 0 to 2, "open": whether it has room for a game without any} -> {"job": null | {"id", "attempt", "map", "cos", "round", "seats", ...}}
-  POST /league/work/state   {"problem": why it plays nothing, or null, "notes": what to see to soon}, every few minutes. /health has "league": "ok", "off", "stopped" or "silent" once the league is open
+  POST /league/work/state   {"problem": why it plays nothing, or null, "notes": what to see to soon}, every few minutes. /health has "league": "ok", "off", "behind", "stopped" or "silent" once the league is open
   POST /league/work/file?id=&attempt=&name=     one of FILES, sent before the result
   POST /league/work/result  {"id", "attempt", "status": "played" | "forfeit" | "void", "winner": 1 | 2 | null, "day", "reason", "randomness",
                              "limit": it ended at the day limit, "standing": {"1": [properties, army value], "2": ...} at its end,
@@ -412,10 +412,10 @@ class League:
         return {"games": len(self.doc["ends"]), "limit": len(at), "draws": sum(not e[4] for e in at), "smaller_army_won": sum(e[6][e[4] - 1] < e[6][2 - e[4]] for e in won), "army_known": len(won)}
 
     def health(self):
-        """"ok", "off" (no new games), "stopped" (the runner says why, in /league/admin) or "silent". For whoever watches."""
+        """"ok", "off" (no new games), "stopped" or "silent"; "behind": games go on, but the runner's tools need an update soon. Why: /league/admin. For whoever watches."""
         if not self.config["on"]:
             return "off"
-        return "stopped" if self.runner["problem"] else "silent" if self.clock() - self.runner["at"] > SILENT_S else "ok"
+        return "stopped" if self.runner["problem"] else "silent" if self.clock() - self.runner["at"] > SILENT_S else "behind" if self.runner["notes"] else "ok"
 
     # what people see ------------------------------------------------------
     def title(self, who):
