@@ -6,6 +6,7 @@
 //!     predict-fit asset|income BOARDS.jsonl [--before YYYY-MM-DD]
 //!     predict-fit mover BOARDS.jsonl --days 0.5    (income, with that many days of the mover's
 //!                                                   income in its assets; try several, keep the best)
+//!     predict-fit history BOARDS.jsonl --days 0.37 (mover, with army value and the turns before)
 use arena_predict::{rows, Board};
 use serde_json::Value;
 
@@ -38,13 +39,14 @@ fn eval(rs: &[&Row], c: &[f64]) -> (f64, f64, usize) {
 
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
-    let which = a.first().expect("asset|income|mover").clone();
+    let which = a.first().expect("asset|income|mover|history").clone();
     let path = a.get(1).expect("BOARDS.jsonl");
     let before = a.iter().position(|x| x == "--before").and_then(|i| a.get(i + 1)).cloned();
     let days: f64 = a.iter().position(|x| x == "--days").and_then(|i| a.get(i + 1)).map_or(0.5, |d| d.parse().expect("--days NUMBER"));
     let f = |b: &Board| match which.as_str() {
         "asset" => rows::asset(b),
         "mover" => rows::mover(b, days),
+        "history" => rows::history(b, days),
         _ => rows::income(b),
     };
     let mut train: Vec<Row> = vec![];

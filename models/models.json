@@ -38,5 +38,15 @@
   "kind": "baseline",
   "source": "https://github.com/collinjackson/battle-lab/tree/main/predict/baselines/income-share-turn",
   "note": "income-share, with 0.37 of a day's income added to the assets of the player to move. Fit on 46,910 human games from June to October 2026."
+ },
+ {
+  "name": "income-share-history",
+  "author": "libaw-arena",
+  "wasm": "income-share-history/model.wasm",
+  "sha256": "d16e5f3cdf68c9bedc5537f4c030a1f441f8c74b727536d3b1f876d8d95fc2eb",
+  "submitted": "2026-12-31T22:17:05Z",
+  "kind": "baseline",
+  "source": "https://github.com/collinjackson/battle-lab/tree/main/predict/baselines/income-share-history",
+  "note": "income-share-turn, plus how each side's share of assets, income and unit value changed over the last five rounds; that fades out from day 12 to day 18. Fit on the same 46,910 games. December 2026's games were looked at while it was designed, so the scores here are its clean test."
  }
 ]

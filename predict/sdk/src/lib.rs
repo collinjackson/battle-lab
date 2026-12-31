@@ -29,12 +29,38 @@ pub struct Side {
     pub players: Vec<u64>,
 }
 
+/// One player's totals on an earlier board (`Turn`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Totals {
+    pub id: u64,
+    pub eliminated: bool,
+    /// As on that board: a player to move later that day hadn't been paid yet.
+    pub funds: f64,
+    /// Sum of unit cost x HP/100.
+    pub army: f64,
+    /// Income properties x funds per property.
+    pub income: f64,
+    /// Unit value the player lost during that turn.
+    pub lost: f64,
+}
+
+/// An earlier turn of the game.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Turn {
+    pub day: i64,
+    pub player: u64,
+    pub players: Vec<Totals>,
+}
+
 /// The board a model reads.
 pub struct Board {
     pub day: i64,
     /// The player whose turn is about to start.
     pub player: u64,
     pub sides: Vec<Side>,
+    /// The turns before this one, newest first, back to the mover's 5th-last turn. Empty on a game's
+    /// first turn.
+    pub history: Vec<Turn>,
     /// libaw's state (players, units, buildings, terrain, weather, ...), as JSON.
     pub state: Value,
 }
@@ -46,7 +72,17 @@ impl Board {
             key: s["key"].as_str().unwrap_or("").to_string(),
             players: s["players"].as_array().map(|a| a.iter().filter_map(Value::as_u64).collect()).unwrap_or_default(),
         }).collect();
-        Some(Board { day: v["day"].as_i64().unwrap_or(1), player: v["player"].as_u64().unwrap_or(0), sides, state: v["state"].clone() })
+        let n = |v: &Value| v.as_f64().unwrap_or(0.0);
+        let history = v["history"].as_array().into_iter().flatten().map(|t| Turn {
+            day: t["day"].as_i64().unwrap_or(1),
+            player: t["player"].as_u64().unwrap_or(0),
+            players: t["players"].as_array().into_iter().flatten().map(|p| Totals {
+                id: p["id"].as_u64().unwrap_or(0),
+                eliminated: p["eliminated"].as_bool().unwrap_or(false),
+                funds: n(&p["funds"]), army: n(&p["army"]), income: n(&p["income"]), lost: n(&p["lost"]),
+            }).collect(),
+        }).collect();
+        Some(Board { history, day: v["day"].as_i64().unwrap_or(1), player: v["player"].as_u64().unwrap_or(0), sides, state: v["state"].clone() })
     }
 }
 
@@ -183,7 +219,7 @@ pub fn features(b: &Board) -> Vec<Features> {
 pub fn mover_income(b: &Board) -> Vec<f64> {
     let mover = b.state["current"].as_u64().unwrap_or(b.player);
     let i = b.sides.iter().position(|s| s.players.contains(&mover));
-    let one = Board { sides: vec![Side { key: String::new(), players: vec![mover] }], state: b.state.clone(), ..*b };
+    let one = Board { sides: vec![Side { key: String::new(), players: vec![mover] }], history: vec![], state: b.state.clone(), ..*b };
     let income = features(&one)[0].income;
     (0..b.sides.len()).map(|k| if Some(k) == i { income } else { 0.0 }).collect()
 }
@@ -236,6 +272,44 @@ pub mod rows {
         (0..f.len()).map(|k| vec![a[k], i[k], p[k], a[k] * t, i[k] * t]).collect()
     }
 
+    /// How many of the mover's last turns `history` looks back to.
+    pub const ROUNDS: usize = 5;
+
+    /// `mover`'s row, then each side's share of unit value (and that x t), then what the turns
+    /// before say: for each of the mover's last ROUNDS turns, how much each side's share of assets
+    /// (with the mover's credit), income and unit value has changed since; and what the side lost in
+    /// the last turn over all assets now. Those come twice, x f and x f x t, where f is 1 to day 12
+    /// and falls to 0 by day 18: old turns stop counting late in the game.
+    pub fn history(b: &Board, days: f64) -> Vec<Vec<f64>> {
+        let f = features(b);
+        let mut rows = mover(b, days);
+        let army = shares(&f.iter().map(|f| f.army).collect::<Vec<_>>());
+        let t = (b.day.clamp(1, 30) as f64) / 30.0;
+        let fade = ((18 - b.day) as f64 / 6.0).clamp(0.0, 1.0);
+        let order_of = |id: u64| b.state["players"].as_array().into_iter().flatten()
+            .find(|p| p["id"].as_u64() == Some(id)).and_then(|p| p["order"].as_i64()).unwrap_or(0);
+        let mover_id = b.state["current"].as_u64().unwrap_or(b.player);
+        // Each side's shares of assets, income and unit value on an earlier board of the same mover.
+        let then = |turn: &Turn| -> [Vec<f64>; 3] {
+            let sum = |g: &dyn Fn(&Totals) -> f64| -> Vec<f64> {
+                shares(&b.sides.iter().map(|s| turn.players.iter().filter(|p| !p.eliminated && s.players.contains(&p.id)).map(g).sum()).collect::<Vec<_>>())
+            };
+            [sum(&|p| p.funds + p.army + if p.id == mover_id { days * p.income } else if order_of(p.id) > order_of(mover_id) { p.income } else { 0.0 }),
+             sum(&|p| p.income), sum(&|p| p.army)]
+        };
+        let now = [rows.iter().map(|r| r[0]).collect::<Vec<_>>(), rows.iter().map(|r| r[1]).collect(), army.clone()];
+        let past: Vec<_> = b.history.iter().filter(|h| h.player == mover_id).take(ROUNDS).map(then).collect();
+        let all: f64 = f.iter().map(|f| f.funds + f.army).sum::<f64>().max(1.0);
+        for (k, row) in rows.iter_mut().enumerate() {
+            let mut x: Vec<f64> = (0..ROUNDS * 3).map(|i| past.get(i / 3).map_or(0.0, |p| now[i % 3][k] - p[i % 3][k])).collect();
+            x.push(b.history.first().map_or(0.0, |h| h.players.iter().filter(|p| b.sides[k].players.contains(&p.id)).map(|p| p.lost).sum::<f64>()) / all);
+            row.extend([army[k], army[k] * t]);
+            row.extend(x.iter().map(|x| x * fade));
+            row.extend(x.iter().map(|x| x * fade * t));
+        }
+        rows
+    }
+
     pub fn out(b: &Board) -> Vec<bool> {
         features(b).iter().map(|f| f.out).collect()
     }
@@ -270,6 +344,38 @@ mod tests {
         assert_eq!((f[1].properties, f[1].income_properties), (2.0, 1.0));
         let p = rows::score(&rows::asset(&board()), &[4.0], &rows::out(&board()));
         assert!(p[0] > 0.5 && (p[0] + p[1] - 1.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn history_adds_what_changed() {
+        let mut b = board();
+        let row = rows::history(&b, 0.5);
+        assert_eq!(row[0].len(), 5 + 2 + 2 * (3 * rows::ROUNDS + 1));
+        assert_eq!(row[0][..5], rows::mover(&b, 0.5)[0][..]);
+        assert!(row[0][7..].iter().all(|x| *x == 0.0)); // a first turn has no history
+        let t = |player: u64, army: [f64; 2], lost: [f64; 2]| Turn { day: 4, player, players: vec![
+            Totals { id: 1, funds: 1000.0, army: army[0], income: 1000.0, lost: lost[0], ..Default::default() },
+            Totals { id: 2, funds: 0.0, army: army[1], income: 1000.0, lost: lost[1], ..Default::default() }] };
+        b.history = vec![t(2, [3500.0, 1000.0], [1250.0, 0.0]), t(1, [5000.0, 5000.0], [0.0, 4000.0])];
+        let row = rows::history(&b, 0.5);
+        let close = |a: f64, b: f64| assert!((a - b).abs() < 1e-12, "{a} {b}");
+        // assets: 9,000 of 13,000 now; 6,500 of 12,500 on player 1's last turn (player 2 not yet paid)
+        close(row[0][7], 9000.0 / 13000.0 - 6500.0 / 12500.0);
+        close(row[0][8], 0.0);
+        close(row[0][9], 3500.0 / 4500.0 - 0.5);
+        close(row[0][7 + 15], 1250.0 / 12500.0); // lost in the last turn, over all assets without the credit
+        close(row[0][7 + 16], row[0][7] * 5.0 / 30.0);
+        b.day = 18;
+        assert!(rows::history(&b, 0.5)[0][7..].iter().all(|x| *x == 0.0)); // faded out
+    }
+
+    #[test]
+    fn a_board_reads_the_same_without_history() {
+        let mut v = serde_json::json!({"day": 2, "player": 1, "sides": [], "state": {}});
+        assert!(Board::parse(&serde_json::to_vec(&v).unwrap()).unwrap().history.is_empty());
+        v["history"] = serde_json::json!([{"day": 1, "player": 2, "players": [{"id": 2, "eliminated": false, "funds": 5, "army": 10.5, "income": 1000, "lost": 3}]}]);
+        let h = Board::parse(&serde_json::to_vec(&v).unwrap()).unwrap().history;
+        assert_eq!(h, vec![Turn { day: 1, player: 2, players: vec![Totals { id: 2, eliminated: false, funds: 5.0, army: 10.5, income: 1000.0, lost: 3.0 }] }]);
     }
 
     #[test]

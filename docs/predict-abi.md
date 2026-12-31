@@ -28,7 +28,7 @@ module that imports anything is refused before it runs.
 | `predict_alloc` | `(len: i32) -> i32` | Returns a pointer to `len` free bytes. The host writes the board there. |
 | `predict` | `(board_ptr: i32, board_len: i32) -> i32` | Reads the board (UTF-8 JSON) and returns a pointer to one f64 per side (little-endian, in the board's `sides` order), or 0 for no answer. |
 
-- **Fresh instance per call.** A prediction depends on the board alone.
+- **Fresh instance per call.** A prediction depends on this input alone.
 - **Fuel:** 2,000,000,000 per call (about one per WebAssembly instruction). **Memory:** 64 MiB.
 - **Normalizing:** the host scales the answer to sum to 1, then floors each side at 0.0001 and
   renormalizes. An answer with a negative, NaN or infinite value, or a zero sum, a trap, running
@@ -41,7 +41,9 @@ module that imports anything is refused before it runs.
  "day": 11, "player": 4262290,
  "sides": [{"key": "4262290", "players": [4262290]}, {"key": "4262291", "players": [4262291]}],
  "names": {"4262290": "...", "4262291": "..."}, "countries": {"4262290": "os", "4262291": "bm"},
- "state": { ... }}
+ "state": { ... },
+ "history": [{"day": 10, "player": 4262291, "players": [
+   {"id": 4262290, "eliminated": false, "funds": 2000, "army": 41265, "income": 12000, "lost": 6300}, ...]}, ...]}
 ```
 
 - `state` is libaw's game state at the start of the turn, as a storyboard's `start` carries it
@@ -54,8 +56,13 @@ module that imports anything is refused before it runs.
 - `day` and `player` repeat `state.day` and `state.current`: the turn about to be played.
 - `sides` are the teams in a team game, otherwise one side per player, in turn order. Answer in
   this order.
-- Nothing about the game beyond the position: no game id, no date, no moves. Players' names are
-  included.
+- `history` is the turns before this one, newest first, back to the mover's 5th-last turn (or to the
+  start of the game). It's optional: a game's first turn has none. For each turn, `day` and `player`
+  say whose it was, and `players` gives each player's totals on the board it started from: `funds`,
+  `army` (unit cost x HP/100, with the middle of the HP range), `income` (income properties x funds
+  per property), and `lost`, the unit value the player lost during that turn. Units that joined don't
+  count as lost; deleted ones do.
+- Nothing else about the game: no game id, no date, no moves. Players' names are included.
 - Players to move later in the day haven't been paid yet that day.
 
 `arena predict dump GAMES --out BOARDS.jsonl` writes the boards of games laid out by
@@ -114,7 +121,7 @@ time is the submission time; the module stays private, and only its scores and s
 ## Writing one in Rust
 
 `predict/sdk` (crate `arena-predict`) parses the board and has the per-side numbers the baselines
-use. [predict/baselines](../predict/baselines) has four:
+use. [predict/baselines](../predict/baselines) has five:
 
 | Baseline | What it does |
 |---|---|
@@ -122,6 +129,7 @@ use. [predict/baselines](../predict/baselines) has four:
 | `asset-share` | softmax(K × share of funds + unit value). One coefficient. |
 | `income-share` | softmax over asset share, income share and property share, and the first two scaled by the day. Five coefficients. |
 | `income-share-turn` | `income-share`, with 0.37 of a day's income added to the assets of the player to move. Refit on 46,910 games. |
+| `income-share-history` | `income-share-turn`, with unit value as its own share, and how assets, income and unit value changed over the last five rounds. |
 
 ```rust
 fn predict(b: &arena_predict::Board) -> Vec<f64> {
@@ -134,6 +142,8 @@ arena_predict::model!(predict);
 
 `predict/fit` fits the baselines' coefficients from dumped boards:
 `cargo run --release -p predict-fit -- income BOARDS.jsonl --before 2026-12-01`.
+For tens of thousands of games, [predict/study](../predict/study) reads the public dataset directly; the last
+two baselines were fit with it.
 
 ## Running the scoring
 
