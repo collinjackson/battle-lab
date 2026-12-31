@@ -25,6 +25,10 @@ Store: playtest/league.json {"season", "leagues", "seasons", "config", "bots": {
 ended, [id, season, day, at the day limit?, winner, [properties of seat 1, 2], [army values]], the last two null if the runner didn't say};
 playtest/league/season-2027-01.json; playtest/league/g/GAME ID-ATTEMPT/NAME: replay, record, transcripts and Google's keys.
 
+Rehearsals: a bot that is ready but held out of the league (server/signup.py) plays pairs that the operator asks for, {"rehearse": ID} to /league/admin, against
+an open bot of the league: the league's maps, COs, limits, machines and checks, and no rating. Money is the league's, rehearsal_day starts a day at most. The runner
+gets one only when no league game waits. They are in "rehearsals" {"serial", "day", "starts", "queue", "games"} and under playtest/league/rehearsals/, which no public route reads.
+
 Routes, 404 while it's off: GET /league/api/league.json, /league/api/bot/ID.json, /league/api/season/2027-01.json, /league/api/game/ID-ATTEMPT/NAME.
 Operator (bearer EXHIBITION_TOKEN): GET and POST /league/admin, a partial config. The runner (bearer LEAGUE_TOKEN, good for nothing else):
   POST /league/work/claim   {"sealed": seats it can start now, 0 to 2, "open": whether it has room for a game without any} -> {"job": null | {"id", "attempt", "map", "cos", "round", "seats", ...}}
@@ -63,11 +67,12 @@ CONFIG = {
     "entrants": [],
     "leagues": L.CONFIG["leagues"],
     "per_day": 6, "settled_day": 2, "launches_day": 24, "pairs": 4, "max_days": 30,
-    "usd_month": 80.0, "seat_usd_h": 0.11,      # an on-demand n2d-standard-2 confidential machine and its disk
+    "rehearsal_day": 2, "usd_month": 80.0, "seat_usd_h": 0.11,      # an on-demand n2d-standard-2 confidential machine and its disk
     # AWBW maps without Pipe Seams (rated games don't allow attacks on them): Caustic Finale, A Hope Forlorn, Amber Valley, End of Entropy, Celeste.
     "pool": [36927, 77060, 61748, 82950, 80184], "cos": L.CONFIG["cos"],
 }
 SEAMS = (113, 114)
+REHEARSAL = 50_000_000  # rehearsals are numbered from here, far past the league's games
 LOST_MAX = 2            # machines lost under one bot in a season, after which it is paused: a bot could be doing that itself
 SILENT_S = 1800         # the runner says every few minutes that it's there
 
@@ -109,7 +114,7 @@ def clean_config(body, base, cos_all):
     c = {**base, **{k: v for k, v in L.clean_config({k: body[k] for k in ("on", "leagues", "pool", "cos", "per_day", "max_days") if k in body}, L.CONFIG, cos_all).items() if k in body}}
     if "entrants" in body:
         c["entrants"] = clean_entrants(body["entrants"])
-    for k, lo, hi in (("pairs", 0, 20), ("settled_day", 0, 100), ("launches_day", 0, 500), ("usd_month", 0, 1000), ("seat_usd_h", 0.01, 10)):
+    for k, lo, hi in (("pairs", 0, 20), ("settled_day", 0, 100), ("launches_day", 0, 500), ("rehearsal_day", 0, 20), ("usd_month", 0, 1000), ("seat_usd_h", 0.01, 10)):
         if k in body:
             if isinstance(body[k], bool) or not isinstance(body[k], (int, float) if k.startswith(("usd", "seat")) else int) or not lo <= body[k] <= hi:
                 raise ValueError(f"{k}: a number from {lo} to {hi}")
@@ -128,7 +133,8 @@ class League:
         self.maps = {}          # map id -> its record, once looked at
         self.runner = {"at": clock(), "problem": None, "notes": []}     # what it last said
         self.doc = {"season": None, "leagues": [{"name": CONFIG["leagues"][0], "line": None}], "seasons": [], "config": dict(CONFIG), "bots": {}, "results": [], "serial": 0, "queue": {}, "games": [],
-                    "recent": [], "spent": None, "seat_s": [], "ends": [], "lost": {}, "paused": {}}
+                    "recent": [], "spent": None, "seat_s": [], "ends": [], "lost": {}, "paused": {},
+                    "rehearsals": {"serial": 0, "day": None, "starts": 0, "queue": {}, "games": []}}
 
     @property
     def config(self):
@@ -243,6 +249,14 @@ class League:
                     s = self.spent()        # what its machines cost isn't known: as much as they can
                     s["usd"] = round(s["usd"] + self.usd(SEAT_MAX_S) * sum(x["kind"] == "sealed" for x in g["seats"]), 6)
                     self._void(g, "The runner was never heard of again.")
+            held, re_ = self.held(), self.doc["rehearsals"]
+            for g in list(re_["queue"].values()):
+                if g["state"] == "claimed" and now - g["since"] > CLAIM_S:
+                    s = self.spent()
+                    s["usd"] = round(s["usd"] + self.usd(SEAT_MAX_S), 6)
+                    self._rehearsed(g, {"status": "void", "reason": "The runner was never heard of again."}, False)
+                elif g["state"] == "waiting" and (g["season"] != L.month(now) or not all(w in held or w in self.entrants() for w in g["who"])):
+                    del re_["queue"][str(g["id"])]
             all_ = self.entrants()
             for g in list(self.doc["queue"].values()):
                 if g["state"] == "waiting" and (g["season"] != L.month(now) or any(w not in all_ or self.off(w, all_[w]) for w in g["who"])):
@@ -295,34 +309,86 @@ class League:
         else:
             self._drop(g)
 
+    # rehearsals -----------------------------------------------------------
+    def held(self):
+        """The bots that are ready but held out of the league. Nothing but a rehearsal may ask for them: no page, list or matchmaking."""
+        return {e["id"]: e for e in self.signup.entrants(held=True)} if self.signup else {}
+
+    async def rehearse(self, name):
+        """Two games for a held bot, one from each seat, or ValueError."""
+        async with self.lock:
+            held, d, now = self.held(), self.doc["rehearsals"], int(self.clock())
+            if name not in held:
+                raise ValueError(f"rehearse: a bot that is ready and held: {sorted(held)}")
+            if d["day"] != P.today(now):
+                d.update(day=P.today(now), starts=0)
+            if d["starts"] + sum(g["state"] == "waiting" for g in d["queue"].values()) + 2 > self.config["rehearsal_day"]:
+                raise ValueError(f"rehearse: {self.config['rehearsal_day']} starts a day")
+            maps = await asyncio.get_running_loop().run_in_executor(None, self._maps)
+            them = [w for w, e in self.entrants().items() if e["kind"] == "open" and not self.off(w, e)]
+            if not maps or not them or not self.affords(1):
+                raise ValueError("rehearse: no map of the pool is in the store" if not maps else "rehearse: no open bot to meet" if not them else "rehearse: the league's money or starts for today don't allow it")
+            m, two, cos = self.rng.choice(maps), [name, self.rng.choice(them)], [self.rng.choice(self.config["cos"]) for _ in range(2)]
+            for pair in (two, two[::-1]):
+                d["serial"] += 1
+                d["queue"][str(REHEARSAL + d["serial"])] = {"id": REHEARSAL + d["serial"], "who": pair, "bot": name, "seats": [{"co": c} for c in cos], "map": m, "round": (now + DRAND_WAIT_S - DRAND_START) // DRAND_S + 2,
+                                                            "at": now, "season": L.month(now), "max_days": self.config["max_days"], "state": "waiting", "attempt": 1, "since": now, "reason": None}
+            await self._write(self.doc)
+
+    def _rehearsed(self, g, d, good):
+        """A rehearsal is over: kept for the operator, or played again once if it failed."""
+        r = self.doc["rehearsals"]
+        r["games"] = [{**{k: g[k] for k in ("id", "attempt", "who", "at")}, "map": g["map"]["name"], "cos": [x["co"] for x in g["seats"]], "versions": [x.get("version") for x in g["seats"]], "over": int(self.clock()), "good": good,
+                       **{k: d.get(k) for k in ("status", "winner", "day", "time", "fuel", "unsigned", "lost")}, "reason": L.plain_text(d.get("reason"), 300)}, *r["games"]][:L.KEPT_GAMES]
+        if good or g["attempt"] == 2:
+            del r["queue"][str(g["id"])]
+        else:
+            g.update(state="waiting", attempt=2, since=int(self.clock()), reason="void")
+
     # the runner -----------------------------------------------------------
     async def claim(self, sealed, open_=True):
         async with self.lock:
-            if not self.on or not self.config["on"] or not self.pt.opened.is_set():
+            if not self.on or not self.pt.opened.is_set():
                 return None
-            all_, s = self.entrants(), self.spent()
-            for g in sorted(self.doc["queue"].values(), key=lambda g: g["id"]):
-                n = sum(all_[w]["kind"] == "sealed" for w in g["who"] if w in all_)
-                if g["state"] != "waiting" or not n and not open_ or n and s["launches"] + n > self.config["launches_day"] or any(w not in all_ for w in g["who"]) or g["season"] != L.month(self.clock()):
-                    continue
-                if n > sealed:
-                    sealed = 0      # it is next: the seats that are free wait for the ones it lacks
-                    continue
-                raw = await asyncio.get_running_loop().run_in_executor(None, self.pt.store.read, f"playtest/maps/{g['map']['id']}/{g['map']['v']}.json")
-                if not raw:
-                    continue
-                for w, x in zip(g["who"], g["seats"]):      # who plays it is settled now, and is what a result has to match
-                    e = all_[w]
-                    x.update({k: e.get(k) for k in ("kind", "version", "note", "commitment", "sha256")})
-                s["launches"] += n
-                g.update(state="claimed", since=int(self.clock()))
-                await self._write(self.doc)
-                return {"id": g["id"], "attempt": g["attempt"], "map": json.loads(raw), "maps_id": g["map"]["id"], "name": g["map"]["name"], "round": g["round"], "max_days": g["max_days"], "trial": self.trial,
-                        "seed_of": f"league/{g['id']}", "seats": {str(i + 1): {"bot": all_[w]["id"], "title": all_[w]["title"], **x} for i, (w, x) in enumerate(zip(g["who"], g["seats"]))}}
+            return self.config["on"] and await self._claim(self.doc["queue"], self.entrants(), sealed, open_) or await self._rehearsal(sealed)
+
+    async def _rehearsal(self, sealed):
+        d = self.doc["rehearsals"]
+        if any(g["state"] == "waiting" for g in self.doc["queue"].values()) and self.config["on"]:
+            return None
+        if d["day"] != P.today(self.clock()):
+            d.update(day=P.today(self.clock()), starts=0)
+        if d["starts"] >= self.config["rehearsal_day"]:
+            return None
+        job = await self._claim(d["queue"], {**self.entrants(), **self.held()}, sealed, False)
+        return job and {**job, "trial": True}       # numbered as a trial's games are: no published rules cover it
+
+    async def _claim(self, queue, all_, sealed, open_):
+        s = self.spent()
+        for g in sorted(queue.values(), key=lambda g: g["id"]):
+            n = sum(all_[w]["kind"] == "sealed" for w in g["who"] if w in all_)
+            if g["state"] != "waiting" or not n and not open_ or n and s["launches"] + n > self.config["launches_day"] or any(w not in all_ for w in g["who"]) or g["season"] != L.month(self.clock()):
+                continue
+            if n > sealed:
+                sealed = 0      # it is next: the seats that are free wait for the ones it lacks
+                continue
+            raw = await asyncio.get_running_loop().run_in_executor(None, self.pt.store.read, f"playtest/maps/{g['map']['id']}/{g['map']['v']}.json")
+            if not raw:
+                continue
+            for w, x in zip(g["who"], g["seats"]):      # who plays it is settled now, and is what a result has to match
+                e = all_[w]
+                x.update({k: e.get(k) for k in ("kind", "version", "note", "commitment", "sha256")})
+            s["launches"] += n
+            if queue is self.doc["rehearsals"]["queue"]:
+                self.doc["rehearsals"]["starts"] += n
+            g.update(state="claimed", since=int(self.clock()))
+            await self._write(self.doc)
+            return {"id": g["id"], "attempt": g["attempt"], "map": json.loads(raw), "maps_id": g["map"]["id"], "name": g["map"]["name"], "round": g["round"], "max_days": g["max_days"], "trial": self.trial,
+                    "seed_of": f"league/{g['id']}", "seats": {str(i + 1): {"bot": all_[w]["id"], "title": all_[w]["title"], **x} for i, (w, x) in enumerate(zip(g["who"], g["seats"]))}}
         return None
 
     def claimed(self, gid, attempt):
-        g = self.doc["queue"].get(str(gid))
+        g = self.doc["queue"].get(str(gid)) or self.doc["rehearsals"]["queue"].get(str(gid))
         return g if g and g["state"] == "claimed" and g["attempt"] == attempt else None
 
     async def result(self, d):
@@ -353,6 +419,10 @@ class League:
                     s = self.spent()
                     s["usd"] = round(s["usd"] + self.usd(took), 6)
                     self.doc["seat_s"] = [*self.doc["seat_s"], took][-40:]
+            if g["id"] > REHEARSAL:
+                self._rehearsed(g, d, d["status"] != "void" and all((y := d["seats"].get(str(i + 1)) or {}).get("verified") is True and y.get("commitment") == x["commitment"] for i, x in enumerate(g["seats"]) if x["kind"] == "sealed"))
+                await self._write(self.doc)
+                return True, None
             lost = d.get("lost") if d["status"] == "void" and d.get("lost") in (1, 2) and not isinstance(d["lost"], bool) else None
             if lost is not None and g["seats"][lost - 1]["kind"] == "sealed":
                 self._count_lost(g["who"][lost - 1], g)
@@ -568,7 +638,7 @@ def routes(app, league, worker_token=None, token=TOKEN):
         data = await r.read()
         if len(data) > FILE_MAX:
             return answer({"error": "too big"}, 413)
-        await asyncio.get_running_loop().run_in_executor(None, league.pt.store.write_bytes, f"{league.dir}/g/{g['id']}-{g['attempt']}/{q['name']}", data)
+        await asyncio.get_running_loop().run_in_executor(None, league.pt.store.write_bytes, f"{league.dir}/{'rehearsals' if g['id'] > REHEARSAL else 'g'}/{g['id']}-{g['attempt']}/{q['name']}", data)
         return answer({"ok": True})
 
     async def admin(r):
@@ -579,6 +649,11 @@ def routes(app, league, worker_token=None, token=TOKEN):
                 return answer({"error": "LEAGUE isn't set"}, 409)
             try:
                 body = await r.json()
+                if isinstance(body, dict) and "rehearse" in body:
+                    if len(body) > 1 or not isinstance(body["rehearse"], str):
+                        raise ValueError("rehearse: a bot's id, and nothing else")
+                    await league.rehearse(body["rehearse"])
+                    body = {}
                 back = body.pop("resume", []) if isinstance(body, dict) else []
                 ids = {w.removeprefix(L.OURS): w for w in league.doc["paused"]}
                 if not isinstance(back, list) or any(not isinstance(x, str) or x not in ids for x in back):
@@ -593,7 +668,7 @@ def routes(app, league, worker_token=None, token=TOKEN):
                     league.doc["lost"].pop(ids[x], None)
                 await league._write(league.doc)
         return answer({"open": league.public_on, "trial": league.trial, "config": league.config, "queue": league.doc["queue"], "spent": league.doc["spent"], "health": league.health(), "runner": league.runner, "paused": league.doc["paused"], "lost": league.doc["lost"],
-                       "limits": league.limits(), "ends": league.doc["ends"]})
+                       "rehearsals": league.doc["rehearsals"], "held": sorted(league.held()), "limits": league.limits(), "ends": league.doc["ends"]})
 
     add = app.router.add_get
     add("/league/api/league.json", public(lambda r: league.public()))

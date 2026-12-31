@@ -172,11 +172,12 @@ class Signup:
         """The record of a bot that is in and may be seen, or None."""
         return self.record(x) if x and x["in"] and not x["blocked"] and not x["held"] else None
 
-    def entrants(self):
-        """The bots that are in, as the league's config has its own (League.entrants)."""
+    def entrants(self, held=False):
+        """The bots that are in, as the league's config has its own (League.entrants). held: those that are ready but not in the league instead, for its
+        rehearsals and nothing else."""
         out = []
         for x in self.doc["bots"].values():
-            b = self._in(x)
+            b = self._in({**x, "held": False}) if held and x["held"] else None if held else self._in(x)
             if b:
                 out.append({"id": x["id"], "title": called(b), "author": b["owner"] or "Battle Lab", "kind": x["kind"], "version": x["in"]["version"], "commitment": x["in"]["verified"]["commitment"],
                             **{k: v for k, v in (x["about"] or {}).items() if v}, **({"off": True} if x["off"] else {})})
@@ -425,6 +426,21 @@ class Signup:
         async with self.lock:
             await self._write(work)
         self.log(f"ranked signup: {name}: {'blocked' if on else 'unblocked'} by an operator")
+
+    async def hold(self, name, on, by):
+        """Ready, but not in the league: no page, list, schedule or game of it there, only the operator's rehearsals (League.rehearse). Off: it is in,
+        and starts with its placement games. A game under way is finished."""
+        def work(doc, now):
+            x = doc["bots"].get(name)
+            if not x:
+                raise ValueError("It's gone. Reload the page.")
+            if not on and not (x["in"] and x["held"]):
+                raise ValueError(f"{name} isn't ready: it has to pass its test first.")
+            x["held"] = on
+            x["log"] = [*x["log"], {"at": now, "by": by, "what": "held" if on else "into the league"}][-LOG:]
+        async with self.lock:
+            await self._write(work)
+        self.log(f"ranked signup: {name}: {'held' if on else 'into the league'} by an operator")
 
     async def configure(self, c):
         texts = lambda k, pattern, n: isinstance(c[k], list) and len(c[k]) <= n and all(isinstance(x, str) and re.fullmatch(pattern, x) for x in c[k])
