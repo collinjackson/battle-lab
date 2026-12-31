@@ -185,6 +185,7 @@ CLOUD_TIMEOUT_S = 195 * 60   # a task's limit: the worker's 180-min game, start-
 # price). A game starts only if it and all those being played could last CLOUD_EXTRA_S within it; past it the bot VM's worker plays them.
 CLOUD_OUTSIDE = os.environ.get("PLAYTEST_CLOUD_OUTSIDE", "0") == "1"
 CLOUD_EXTRA_USD, CLOUD_USD_S = float(os.environ.get("PLAYTEST_CLOUD_EXTRA_USD", "10")), float(os.environ.get("PLAYTEST_CLOUD_USD_S", "0.000038"))
+LADDER_USD = float(os.environ.get("LADDER_USD", "5"))      # the ladder's part of it, so that the rest is there for playtests
 CLOUD_EXTRA_S = 90 * 60
 CLOUD_START_S = 20          # a container's start and end, around the time its game is claimed
 LIVE_SAVE_S = 10            # a playtest's record is written for its games' days at most this often
@@ -571,9 +572,14 @@ def seeds_in(v, games):
 
 
 def background(rec):
-    """Whether a record is one the relay queued for the stream itself (an Arena set, server/arena_schedule.py,
-    or an idle playtest, server/idle_playtests.py), not a user's playtest."""
-    return bool(rec.get("arena") or rec.get("idle"))
+    """Whether a record is one the relay queued itself (an Arena set, server/arena_schedule.py, an idle
+    playtest, server/idle_playtests.py, or a ladder set, server/ladder.py), not a user's playtest."""
+    return bool(rec.get("arena") or rec.get("idle") or rec.get("ladder"))
+
+
+def place(rec):
+    """Who plays first: users' playtests, the Arena's sets, idle ones, the ladder's."""
+    return 3 if rec.get("ladder") else 2 if rec.get("idle") else 1 if rec.get("arena") else 0
 
 
 IDLE_LABEL = "Map playtest"
@@ -1028,6 +1034,7 @@ class Playtests:
         self.limits = None      # (day, {"user": {id: n}, "ip": {hash: n}})
         self.cloud = CloudExtra(self)
         self.bots = self.credits = self.budget = None   # server/playtest_bots.py's Registry, Credits, Budget (optional)
+        self.ladder = None      # server/ladder.py's Ladder (optional)
         self.runner = None      # playtest_bots.HostedRunner: outside seats in games a worker plays (outside_act)
         # Closed while another relay may be writing the records (hold, reopen, close).
         self.opened = asyncio.Event()
@@ -1999,7 +2006,7 @@ class Playtests:
             now = int(self.clock())
             self._expire(now)
             order = sorted((r for r in self.recs.values() if r["status"] in ("queued", "running")),
-                           key=lambda r: (2 if r.get("idle") else 1 if r.get("arena") else 0, big_run(r),
+                           key=lambda r: (place(r), big_run(r),
                                           sum(1 for s in r["slots"] if s["state"] != "pending") if worker == "offline" and self.held(r) else 0, r["created"]))
             idle_ok = idle and worker == "stream" and budget_open_now(self) and not self.user_pending()
             budget_open = self.budget.open() if self.budget else True
@@ -2011,6 +2018,8 @@ class Playtests:
                     continue
                 if rec.get("arena") and not (worker == "stream" and arena and budget_open and str(rec["map"]["id"]) not in avoid):
                     continue   # the Arena's sets: the stream only, while the month's compute lasts
+                if rec.get("ladder") and not (worker == "cloudrun" and budget_open and self.ladder and self.ladder.on):
+                    continue   # the ladder's: Cloud Run only, while it's on
                 if not needs(rec) <= set(rules or ()):
                     continue
                 if rec.get("teams") and worker != "offline" or worker == "offline" and self.held(rec) and self.long_games() >= LONG_LANES:
@@ -2051,6 +2060,8 @@ class Playtests:
             s.update(state="claimed", by=worker, at=now, begun=True)   # begun: kept if it goes back in the queue (_uncount)
             for k in ("cuts", "struck", "step"):   # an earlier try's
                 s.pop(k, None)
+            if rec.get("ladder") and self.ladder:
+                s["versions"] = self.ladder.versions(rec)
             self._begin_step(rec, s)
             if worker != "hosted" and self.bots:
                 for o in outside_of(rec):   # an outside seat played by this worker: the bot's daily count
@@ -2068,7 +2079,7 @@ class Playtests:
             if rec["status"] == "queued":
                 rec.update(status="running", started=now)
             if self.budget:
-                await asyncio.get_running_loop().run_in_executor(None, self.budget.charge, "idle" if rec.get("idle") else "arena" if rec.get("arena") else worker, save)
+                await asyncio.get_running_loop().run_in_executor(None, self.budget.charge, "idle" if rec.get("idle") else "arena" if rec.get("arena") else "ladder" if rec.get("ladder") else worker, save)
             job = await asyncio.get_running_loop().run_in_executor(None, self._job, rec, s, worker == "stream")
             if save:
                 await asyncio.get_running_loop().run_in_executor(None, self._save, rec)
@@ -2091,8 +2102,8 @@ class Playtests:
 
     @staticmethod
     def turn_of(rec):
-        """A set's place in line: users' before the Arena's before idle ones, short before big runs, then the oldest."""
-        return (2 if rec.get("idle") else 1 if rec.get("arena") else 0, big_run(rec), rec["created"])
+        """A set's place in line: users' before the relay's own (place), short before big runs, then the oldest."""
+        return (place(rec), big_run(rec), rec["created"])
 
     def _kept_for_older(self, name, rec, now):
         """Whether this bot's free places all go to older users' sets waiting for it, which another player takes (the
@@ -2191,11 +2202,11 @@ class Playtests:
                 continue
             if not (self.runner and self.runner.api.online(o)):
                 return 503, f"{OUTSIDE_NAMES.get(o, o)} is offline right now. It runs on its owner's computer."
-            waiting = sum(1 for r in self.recs.values() if o in outside_of(r) for s in r["slots"] if s["state"] == "pending")
+            waiting = sum(1 for r in self.recs.values() if o in outside_of(r) and not r.get("ladder") for s in r["slots"] if s["state"] == "pending")
             left = e["caps"]["per_day"] - self.bots.used_today(o) - waiting
             if games > left:
                 return 429, f"{OUTSIDE_NAMES.get(o, o)} plays {e['caps']['per_day']} games a day and has {max(0, left)} left today (UTC)."
-        if sum(1 for r in self.recs.values() if r["status"] == "queued" and self.session_bots(r)) >= SESSION_QUEUE:
+        if sum(1 for r in self.recs.values() if r["status"] == "queued" and not r.get("ladder") and self.session_bots(r)) >= SESSION_QUEUE:
             return 503, "Too many playtests are waiting for bots that run on their owners' computers. Try again later."
         return None
 
@@ -2205,6 +2216,8 @@ class Playtests:
             rec = self.recs.get(pid)
             s = rec["slots"][n] if rec and 0 <= n < len(rec["slots"]) else None
             if s and s["state"] == "claimed" and self.opened.is_set():
+                if rec.get("ladder") and self.ladder:
+                    self.ladder.left(rec, s, name)
                 await self._drop(rec, [s], f"{OUTSIDE_NAMES.get(name, name)} went offline during a game.")
 
     async def no_place(self, pid, n):
@@ -2225,6 +2238,14 @@ class Playtests:
             if fin:
                 self.recs.pop(pid, None)
         self.log(f"playtest {pid}: game {n}: its bot had no place for it")
+
+    async def drop_waiting(self, pid, why):
+        """Ends a playtest's games that aren't being played."""
+        async with self.lock:
+            rec = self.recs.get(pid)
+            waiting = [s for s in rec["slots"] if s["state"] == "pending"] if rec else []
+            if waiting and self.opened.is_set():
+                await self._drop(rec, waiting, why)
 
     async def drop_offline(self):
         """Ends the waiting games of bots that have been offline for SESSION_WAIT_S, or are deleted."""
@@ -2356,6 +2377,8 @@ class Playtests:
                 await self.give_up(pid, n, entry["name"])
             elif action is None and why == "asked again":
                 return None, why    # its worker asked anew meanwhile: not the bot's doing
+            if rec.get("ladder") and self.ladder and s["state"] == "claimed":
+                self.ladder.heard(rec, s, entry["name"], body, self.seat_seeds(s), action)
         else:
             again = {"ask": ask, "handed": handed} if ask else {}
             action, why = await self.runner.ask(modules.Modules.pinned(entry, rec), playtest_bots.act_body(body, game_key(pid, n, s), entry["think_ms"]), **again)
@@ -2550,6 +2573,12 @@ class Playtests:
             if not s or s["state"] != "claimed":
                 return False, "no such game waiting"
             loop = asyncio.get_running_loop()
+            if rec.get("ladder") and s["tries"] + 1 < TRIES:       # our bot's doing: the game is played again, from other seeds
+                self.cloud.ended(rec, s)
+                s.update(state="pending", by=None, at=None, tries=s["tries"] + 1, seed=secrets.randbelow(SEED_MAX), bot_seed=secrets.randbelow(SEED_MAX))
+                await loop.run_in_executor(None, self._save, rec)
+                self.log(f"playtest {pid}: game {n}: a bot's fault ({kind}): played again")
+                return True, None
             cuts = []
             if data:
                 data, cuts = await loop.run_in_executor(None, self._noted, rec, s, data, None)
@@ -2684,10 +2713,12 @@ class CloudExtra:
 
     def plays(self, rec):
         """Whether this playtest's games go to Cloud Run now (else to the bot VM's worker)."""
-        if self.pt.backend != "cloudrun" or rec.get("teams") or rec.get("bot") or background(rec):
+        if self.pt.backend != "cloudrun" or rec.get("teams") or rec.get("bot") or background(rec) and not rec.get("ladder"):
             return False
         if not {variant_of(x) for x in lineup_of(rec) if "house" in x} <= set(CLOUD_BOTS) or outside_of(rec) and not CLOUD_OUTSIDE:
             return False
+        if rec.get("ladder"):
+            return self.pt.clock() >= self.rest and self.ladder_room()
         return not self.extra(rec) or not rec.get("cloud_failed") and self.pt.clock() >= self.rest and self.room()
 
     def in_flight(self, extra=False):
@@ -2701,12 +2732,20 @@ class CloudExtra:
             except Exception as e:      # not known: nothing more is spent, and it is read again next time
                 self.pt.log(f"playtest: Cloud Run's cost this month: {type(e).__name__}: {str(e)[:120]}")
                 return m, {"usd": math.inf, "games": 0, "seconds": 0}
-            self.months = {m: {"usd": float(d.get("usd", 0)), "games": int(d.get("games", 0)), "seconds": int(d.get("seconds", 0))}}
+            self.months = {m: {"usd": float(d.get("usd", 0)), "games": int(d.get("games", 0)), "seconds": int(d.get("seconds", 0)), **({"ladder": float(d["ladder"])} if d.get("ladder") else {})}}
         return m, self.months[m]
 
     def room(self):
         """Whether one more such game fits under the month's limit, however long those being played and it take."""
         return self._month()[1]["usd"] + (self.in_flight(extra=True) + 1) * CLOUD_EXTRA_S * CLOUD_USD_S <= CLOUD_EXTRA_USD
+
+    def ladder_usd(self):
+        return self._month()[1].get("ladder", 0.0)
+
+    def ladder_room(self):
+        """Whether one more ladder game fits under the ladder's own part of the month's limit and under the whole of it."""
+        playing = sum(1 for r in self.pt.recs.values() if r.get("ladder") for s in r["slots"] if s["state"] == "claimed")
+        return self.room() and self.ladder_usd() + (playing + 1) * CLOUD_EXTRA_S * CLOUD_USD_S <= LADDER_USD
 
     def full(self):
         """Whether the month's limit keeps such games off Cloud Run even with none being played."""
@@ -2729,6 +2768,8 @@ class CloudExtra:
             return
         took = max(0, min(int(self.pt.clock()) - int(s.get("at") or 0), CLOUD_EXTRA_S)) + CLOUD_START_S
         d.update(usd=round(d["usd"] + took * CLOUD_USD_S, 6), games=d["games"] + 1, seconds=d["seconds"] + took)
+        if rec.get("ladder"):
+            d["ladder"] = round(d.get("ladder", 0.0) + took * CLOUD_USD_S, 6)
         self.unsaved = True
 
     def save(self):

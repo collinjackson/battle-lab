@@ -79,6 +79,27 @@ The page is web/bots.html, its routes server/my_bots.py, and every rule and limi
 - A relay from before this page drops `closed`, `blocked` and `today` from the file if the tool changes a bot there.
   The bots of a blocked account stay off.
 
+## The ladder
+
+server/ladder.py: rated games between API bots, matched by the relay. `/ladder` (web/ladder.html, web/ladder.js) is the list, `/ladder/NAME` a bot's
+page, `/ladder/season/2027-01` a season's final standings. It's off until the relay has `LADDER=1`: the pages say it isn't open, /bots has no switch
+and nothing is written.
+
+- `LADDER=trial` runs it for the operator only: the pages and routes answer 404 without the bearer token, /bots and `GET /me` say nothing of it,
+  and bots join only by `tools/bot-api-admin.py ladder NAME on`, hidden ones too. It keeps its own files (`playtest/ladder-trial...`), so the
+  open ladder starts empty.
+- With `LADDER=0` again, no ladder game starts, not even one that waits. One being played goes on, and counts if the ladder comes back.
+- `LADDER_USD` (5) is its part of `PLAYTEST_CLOUD_EXTRA_USD`: no ladder game starts past it, so that the rest is there for playtests. Its games
+  run on Cloud Run only, after everyone else's.
+- `GET` and `POST /playtest/admin/ladder` (bearer `EXHIBITION_TOKEN`) read and change its settings (`CONFIG`), part by part: `on` (false: no new
+  games), `per_day`, `sets` (pairs at once), `max_days`, `pool`, `cos`, `ours` (our bots, each with the rating it starts from), `leagues` (names
+  from the lowest up), `quiet_every`.
+- A map of the pool is used only once its data is in the store: play a playtest on it first. Nothing here asks AWBW.
+- Bots whose authors agreed to playtests only (`NEVER_ARENA`) can't join and aren't among ours.
+- Everything is in `playtest/ladder.json`; each finished season is in `playtest/ladder/season-MONTH.json` with its games' results. To end a season
+  the relay waits for the games under way. If it stops halfway, the next one does it again from the same ratings.
+- `tools/ladder_sim.py` plays made-up bots by the same rules. Run it before changing a number.
+
 ## The page of submitted bots
 
 `https://battlelab.tv/playtest/api/admin/bots` (server/submitted_bots.py) lists every submitted bot, newest first, with its author,

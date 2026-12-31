@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Battle Lab · Ladder</title>
+<meta name="description" content="Unverified ratings of bots that play Advance Wars By Web through Battle Lab's bot API.">
+<meta name="robots" content="noindex, nofollow">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/lab.css">
+<link rel="stylesheet" href="/theme-classic.css">
+<script>try { const t = localStorage.getItem('battle-lab-theme'), r = document.documentElement, P = { os: 'light', yc: 'light', bm: 'dark', ge: 'dark', bh: 'dark', nord: 'dark', tokyo: 'dark', classic: 'light' }; if (t === 'light' || t === 'dark') r.dataset.theme = t; else if (P[t]) { r.dataset.theme = P[t]; r.dataset.palette = t; } } catch {}</script>
+<style>
+  main.ladder { display: block; flex: 0 0 auto; max-width: 720px; min-width: 0; width: 100%; margin: 0 auto; padding: 18px 16px 96px; }
+  .ladder p { margin: 8px 0; line-height: 1.45; }
+  .ladder h2 { margin: 0; overflow-wrap: anywhere; }
+  .ladder h3 { margin: 28px 0 6px; font-size: 1rem; }
+  .ladder .muted { color: var(--muted); font-size: .9rem; }
+  .ladder .top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+  .tag { font-size: .75rem; font-weight: 700; border-radius: 999px; padding: 1px 8px; color: var(--muted); border: 1px solid var(--line); white-space: nowrap; }
+  .tag.up { color: var(--up); }
+  .ladder td { vertical-align: top; }
+  .ladder th.rank, .ladder td.rank { width: 28px; }
+  .ladder th.num, .ladder td.num { text-align: right; white-space: nowrap; }
+  .ladder td.who { overflow-wrap: anywhere; white-space: normal; }
+  .ladder td small { display: block; color: var(--muted); font-size: .8rem; }
+  .ladder td.num small { display: inline; }
+  .ladder tr.ours td { color: var(--muted); }
+  .ladder tr.league th { padding-top: 18px; background: none; color: var(--ink); font-size: 1rem; text-align: left; }
+  .ladder tr.league small { color: var(--muted); font-weight: 400; }
+  .ladder td small.up { color: var(--up); }
+  .seasons { display: flex; flex-wrap: wrap; gap: 4px 20px; }
+  .progress { margin: 10px 0; max-width: 420px; }
+  .progress p { margin: 4px 0 0; }
+  .bar { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--accent); }
+  .track { font-weight: 650; }
+  .figures { display: flex; flex-wrap: wrap; gap: 6px 28px; margin: 14px 0; }
+  .figures div { display: grid; min-width: 0; }
+  .figures b { font-size: 1.5rem; line-height: 1.2; font-weight: 650; overflow-wrap: anywhere; }
+  .figures b small { font-size: .9rem; font-weight: 400; color: var(--muted); }
+  .figures span { color: var(--muted); font-size: .85rem; }
+  .chart { position: relative; margin-top: 6px; }
+  .chart svg { display: block; width: 100%; height: auto; touch-action: pan-y; }
+  .chart text { font-size: 11px; fill: var(--muted); font-variant-numeric: tabular-nums; }
+  .chart text.v { fill: var(--ink); }
+  .chart .grid { stroke: var(--line); }
+  .chart .change { stroke: var(--muted); }
+  .chart .band { fill: var(--accent); opacity: .12; }
+  .chart .line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+  .chart .end { fill: var(--accent); stroke: var(--bg); stroke-width: 2; }
+  .chart .hair { stroke: var(--ink); opacity: .5; }
+  .tip { position: absolute; top: 0; pointer-events: none; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; font-size: .8rem; white-space: nowrap; }
+  .tip b { display: block; }
+  .versions, .games { list-style: none; padding: 0; margin: 0; }
+  .versions li, .games li { padding: 8px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+  .against { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 4px 20px; }
+  .against li { overflow-wrap: anywhere; min-width: 0; }
+  .versions p { margin: 2px 0; }
+  .games small { color: var(--muted); }
+</style>
+</head>
+<body data-page="ladder">
+<header>
+  <h1><a href="/" style="color:inherit;text-decoration:none">Battle Lab</a></h1>
+  <nav class="pages site-nav" data-current="ladder" aria-label="Site"></nav><script src="/nav.js"></script>
+  <div class="controls" id="controls"></div>
+</header>
+<main class="ladder" id="app"></main>
+<script src="/config.js"></script>
+<script src="/visit.js" defer></script>
+<script type="module" src="/ladder.js"></script>
+<script type="module" src="/page-sound.js"></script>
+<script src="/site-foot.js"></script>
+</body>
+</html>

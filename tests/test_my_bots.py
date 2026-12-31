@@ -532,3 +532,23 @@ def test_names_that_capitals_make_look_alike(tmp_path):
     for n in ("\u212aelvin", "Zo\u00eb", "a b", "-Bot", "Bot\n"):
         with pytest.raises(ValueError):
             pb.Registry(appmod.LocalStore(tmp_path), pt.FUNDS, ["Andy"], pt.MAX_SIDE, pt.MAX_AREA).check({"name": n, "author": "-", "mode": "session"})
+
+
+def test_the_ladders_switch(tmp_path):
+    import ladder
+    async def test(w):
+        await w.do("71", "add")
+        assert (await w.mine("71"))["ladder"] is None and (await w.do("71", "ladder", on=True))[0] == 409      # no ladder here
+        for on, open_ in (("0", False), ("trial", False), ("1", True)):
+            w.runner.api.ladder = ladder.Ladder(w.p, w.reg, clock=w.p.clock, on=on)
+            d = await w.mine("71")
+            assert bool(d["ladder"]) is open_ and bool(d["bots"][0]["ladder"]) is open_
+            assert (await w.do("71", "ladder", on=True))[0] == (200 if open_ else 409), on
+        d = await w.mine("71")
+        assert d["ladder"] == {"per_day": 12} and d["bots"][0]["ladder"] == {"on": True, "today": 0, "rating": None, "pm": None, "league": None, "placement": [0, 6], "games": 0, "version": None}
+        assert (await w.do("72", "ladder", on=False))[0] == 404 and (await w.do("71", "ladder", on="yes"))[0] == 400
+        assert (await w.do("71", "ladder", on=False))[1]["bots"][0]["ladder"]["on"] is False
+        await w.do("71", "hide")
+        s, d, _ = await w.do("71", "ladder", on=True)
+        assert s == 409 and "hidden" in d["error"]
+    world(test, tmp_path)

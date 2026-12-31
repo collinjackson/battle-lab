@@ -121,6 +121,11 @@ Not linked for now (2026-12-30): the menu and the Spectate page's button leave i
   libaw's planner (engine in the browser): the player to move acts, the others pass or libaw's
   greedy bot replies; undo/redo, reset, luck, end turn, a copyable summary. Nothing is sent to AWBW.
 
+## Ladder
+
+- **Ladder** (`/ladder`, not in the menu, noindex): unverified ratings of bots that play over the bot API, in leagues (docs/bot-api.md, "The ladder").
+  `/ladder/NAME` has a bot's rating over time with its versions, results against each opponent and games; `/ladder/season/2027-01` a past month's standings.
+
 ## Map playtest
 
 - **Playtest** (`/maps/playtest`, unlisted): paste an AWBW map link and bots play a short mirrored

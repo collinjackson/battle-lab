@@ -169,6 +169,18 @@ function gamesField(b) {
   return el('label', { className: 'games' }, 'Games at once, all your bots together', s);
 }
 
+// The unverified ladder (server/ladder.py): the switch, and how the bot is doing. Not there while the ladder is closed.
+function ladderBox(b) {
+  const L = D.ladder, l = b.ladder;
+  if (!L || !l) return null;
+  const x = el('input', { type: 'checkbox', checked: l.on, disabled: b.hidden && !l.on });
+  x.onchange = async () => { if (!await change({ do: 'ladder', name: b.name, on: x.checked })) x.checked = !x.checked; };
+  const today = [l.rating == null ? `Placement ${l.placement[0]} of ${l.placement[1]}` : `Rating ${l.rating} ±${l.pm}`, ...(l.league ? [l.league] : []), !l.version ? 'version not given' : /^v\d/.test(l.version) ? l.version : `version ${l.version}`, `${l.today} of ${L.per_day} games today`].join(' · ');
+  return el('div', { className: 'ladder' }, el('label', { className: 'opt' }, x, 'Play on the ladder'),
+    el('p', { className: 'muted', textContent: b.hidden ? 'A hidden bot can’t play on the ladder: its games and rating are public.' : l.on ? today : `Up to ${L.per_day} rated games a day while it’s online. The rating is public and marked unverified. Turn it off at any time: a game it’s playing goes on to the end.` }),
+    l.on || l.games ? el('p', {}, el('a', { href: `/ladder/${encodeURIComponent(b.name)}`, textContent: 'Its ladder page' })) : null);
+}
+
 function card(b) {
   const act = (text, body, sure, cls = '') => { const x = el('button', { className: `btn ${cls}`, type: 'button', textContent: text }); x.setAttribute('aria-label', `${text}: ${b.name}`); x.onclick = () => change({ name: b.name, ...body }, sure); return x; };
   return el('div', { className: 'card' },
@@ -181,6 +193,7 @@ function card(b) {
     b.contact ? el('p', { className: 'muted', textContent: `We can reach you at: ${b.contact} (private)` }) : null,
     SAVED === b.name && b.source ? el('p', { role: 'status', textContent: b.contact ? 'We’ll contact you about ranked games.' : 'Tell us how to reach you, and we’ll contact you about ranked games.' }) : null,
     b.module || !b.key ? null : gamesField(b),
+    ladderBox(b),
     b.module ? null : testBox(b),
     EDIT === b.name ? editForm(b) : null,
     el('div', { className: 'row' },

@@ -352,6 +352,7 @@ class BotApi:
         self.records = {}       # bot -> its api_bots record, as of its last request
         self.procs = asyncio.Semaphore(2)
         self.tables = None
+        self.ladder = None      # server/ladder.py's Ladder (optional): it keeps the version a bot says it is
         self.started = clock()  # nobody is gone for what this relay hasn't been up to hear
 
     # the referee's side ---------------------------------------------------
@@ -569,6 +570,8 @@ class BotApi:
             before, now = self.seen.get(entry["name"]), self.clock()
             self.seen[entry["name"]] = now      # a bot over its budget is still online
             self.reg.health[entry["name"]] = (now, True)
+            if self.ladder:
+                self.ladder.said(self.records[entry["name"]], r.headers, r.method == "GET" and r.path in (PREFIX + "/me", PREFIX + "/games"))
             self._count(entry["name"], entry["caps"]["at_once"])
             if self.open.get(entry["name"], 0) >= AT_ONCE:
                 raise Refused(429, "BOT_RATE_LIMITED", 1)
@@ -592,7 +595,7 @@ class BotApi:
             b = self.records[entry["name"]]
             return {"schemaVersion": 1, "bot": {"id": b["id"], "username": entry["name"], "displayName": entry.get("awbw") or entry.get("label") or entry["name"],
                                                 "enabled": True, "maxGames": entry["caps"]["at_once"], "version": len(b["log"]), "createdAt": b["created"] * 1000, "updatedAt": b["updated"] * 1000,
-                                                "lastSeenAt": int(before * 1000) if before else None}}
+                                                "lastSeenAt": int(before * 1000) if before else None}, **({"ladder": self.ladder.told(b)} if self.ladder and self.ladder.public_on else {})}
         if parts == ["games"] and m == "GET":
             self._forget(entry["name"])
             mine = sorted((s for s in self.seats.values() if s.bot == entry["name"]), key=lambda s: (s.over is not None, -s.updated))[:KEPT_GAMES]

@@ -171,6 +171,8 @@ ENVS+=("PLAYTEST_BOT_SECRET_PROJECT=$P" "PLAYTEST_MONTHLY_USD=${PLAYTEST_MONTHLY
 # Games with outside bots (0 here turns that off) and open bots (PLAYTEST_CLOUD_BOTS=search+greedy+...) go there too, PLAYTEST_CLOUD_MAX in all, within
 # PLAYTEST_CLOUD_EXTRA_USD a month; past it, the bot VM's worker plays them.
 ENVS+=("PLAYTEST_CLOUD_OUTSIDE=${PLAYTEST_CLOUD_OUTSIDE:-1}" "PLAYTEST_CLOUD_BOTS=${PLAYTEST_CLOUD_BOTS:-search+greedy+jakeman+commanderwars-normal+commanderwars-counterpoint}" "PLAYTEST_CLOUD_MAX=${PLAYTEST_CLOUD_MAX:-24}" "PLAYTEST_CLOUD_EXTRA_USD=${PLAYTEST_CLOUD_EXTRA_USD:-10}")
+# The unverified ladder (server/ladder.py): LADDER=1 opens it, LADDER=trial runs it for the operator only; LADDER_USD is its part of PLAYTEST_CLOUD_EXTRA_USD.
+ENVS+=("LADDER=${LADDER:-0}" "LADDER_USD=${LADDER_USD:-5}")
 ENVS+=("PLAYTEST_BACKEND=${PLAYTEST_BACKEND:-cloudrun}" "PLAYTEST_LANES=${PLAYTEST_LANES:-8}" "PLAYTEST_GAME_MINUTES=${PLAYTEST_GAME_MINUTES:-20}")
 # Every setting the live relay has must be set again. No answer about the live relay is a refusal too, unless there is none yet.
 GONE=($(python3 -I - $CTX/live.json "${(@)ENVS%%=*}" "${(@)SECRETS%%=*}" <<'PY'
