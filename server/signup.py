@@ -188,7 +188,8 @@ class Signup:
             b = self._in({**x, "held": False}) if held and x["held"] else None if held else self._in(x)
             if b:
                 out.append({"id": x["id"], "title": called(b), "author": b["owner"] or "Battle Lab", "kind": x["kind"], "version": x["in"]["version"], "commitment": x["in"]["verified"]["commitment"],
-                            **{k: v for k, v in (x["about"] or {}).items() if v}, **({"off": True} if x["off"] else {})})
+                            **{k: v for k, v in (x["about"] or {}).items() if v}, **({"off": True} if x["off"] else {}),
+                            **({"house": True} if not x["account"] and b["owner"] == "Battle Lab" else {})})        # it may meet our others
         return out
 
     def public(self, name):

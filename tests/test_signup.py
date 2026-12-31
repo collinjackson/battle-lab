@@ -268,6 +268,7 @@ def test_the_runner_and_the_operator(tmp_path, monkeypatch):
             s, d = await post("/playtest/admin/ranked", go, ADMIN)
             assert s == 200, d
             await w.told(await w.s.entry(), "entered")
+            assert w.g.entrants()["house-bot"]["house"] and "house" not in w.g.entrants()["my-bot"]
             assert w.g.entrants()["house-bot"]["note"] == "Our port of a bot." and w.g.page("house-bot")["source"].endswith("abc")
         # The operator's page shows the private block and can block.
         r = (await seen(w))["my-bot"]
