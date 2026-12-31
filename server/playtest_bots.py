@@ -84,6 +84,8 @@ LOGIN = re.compile(r"^[a-z0-9_]{1,40}$")
 SESSION_NOTE = "Runs on its owner's computer, unranked."
 MODULE_NOTE = "Open source, runs on Battle Lab, unranked."
 GRACE_S = 5             # past think_ms before an answer counts as late
+NO_PLACE = "no place"   # a connect-mode bot's answer when its server can't take the game after all: it is played again later
+PLACES_S = 60           # how long a worker's own count of its places (places=N on its poll) stands
 MAX_ERRORS = 10         # failed calls in a row (not illegal moves) that stop a game: the bot is down
 GAME_TIMEOUT_S = 180 * 60
 PROGRESS_S = 60
@@ -208,6 +210,10 @@ def clean_entry(e, funds_all, cos_all, max_side, max_area, allow_http=False):
         rules = {"max_side": _int(r.get("max_side"), 5, max_side, max_side), "max_area": _int(r.get("max_area"), 25, max_area, max_area),
                  "fog": r.get("fog", False), "funds": sorted(funds), "cos": cos}
         caps = {"at_once": _int(c.get("at_once"), 1, 8, 1), "per_day": _int(c.get("per_day"), 1, 1000, 20)}
+        if c.get("at_once_unsaid") is not None:      # its worker says how many games it has room for; this many while it doesn't
+            if mode != "connect":
+                raise ValueError('at_once_unsaid: only for mode "connect"')
+            caps["at_once_unsaid"] = _int(c["at_once_unsaid"], 1, caps["at_once"], 1)
         think = _int(e.get("think_ms"), 100, 60000, 10000)
     except ValueError as x:
         raise ValueError(f"rules, caps and think_ms: {x}")
@@ -672,6 +678,7 @@ class Connected:
         self.queue = asyncio.Queue()
         self.waiting = {}      # request id -> future (the act() call waiting on it)
         self.polled = 0.0      # when the worker last asked for work (time.time())
+        self.places = None     # the most games its server can play at once, from the newest poll (None: it didn't say)
         self.taken = set()     # request ids a worker was handed
         self.early = {}        # request id -> its answer, for a decision this relay hasn't been asked yet (asked by the one before it)
         self.answered = []     # the last request ids answered: the same answer sent again is no error
@@ -693,6 +700,7 @@ class Game:
         self.calls = self.failed = self.in_a_row = self.ms = 0
         self.fails = []     # each failed call's reason, in order (the referee's "error" strikes)
         self.abort = None
+        self.no_place = False   # its server had no place for the game: played again later
         self.session = None     # session mode: bot_api.BotApi.ask's ctx
         self.proc = None        # the referee
 
@@ -722,6 +730,16 @@ class HostedRunner:
         import modules
         self.modules = modules.Modules(registry.store, registry, log=log)   # module mode: open-source bots that run here
         registry.modules_open = self.modules.open
+
+    def at_once(self, entry):
+        """How many games this bot may play at once now: its cap, and for a bot with "at_once_unsaid" no more than its worker's
+        newest poll said it has room for (nothing said, or not for PLACES_S: that many)."""
+        caps = entry["caps"]
+        if "at_once_unsaid" not in caps:
+            return caps["at_once"]
+        c = self.conn(entry["name"])
+        said = c.places if time.time() - c.polled <= PLACES_S else None
+        return min(caps["at_once"], caps["at_once_unsaid"] if said is None else said)
 
     def conn(self, name):
         return self.connected.setdefault(name, Connected())
@@ -758,7 +776,7 @@ class HostedRunner:
         started = []
         for entry in list(self.reg.doc["bots"].values()):
             name = entry["name"]
-            while (entry.get("enabled") and self.running() < self.max and self.running(name) < entry["caps"]["at_once"]
+            while (entry.get("enabled") and self.running() < self.max and self.running(name) < self.at_once(entry)
                    and self.reg.used_today(name) < entry["caps"]["per_day"] and self.pt.has_pending(bot=name)):
                 if not await self.up(entry):
                     break
@@ -842,6 +860,9 @@ class HostedRunner:
             return web.json_response({"error": "the relay failed"}, status=503)
         g.calls += 1
         g.ms += int((time.monotonic() - t0) * 1000)
+        if action is None and why == NO_PLACE:
+            g.no_place, g.abort = True, g.abort or f"{e['name']} had no place for it"
+            return web.json_response({"error": why}, status=503)
         if action is None:
             g.failed += 1
             g.fails.append(why)
@@ -921,16 +942,18 @@ class HostedRunner:
                 late.cancel()
             c.waiting.pop(rid, None)
             c.taken.discard(rid)
+        if isinstance(reply, dict) and reply.get("action") == {"error": NO_PLACE}:
+            return None, NO_PLACE
         if not isinstance(reply, dict) or "action" not in reply:
             return None, "not an action"   # the worker's bot failed or answered nothing
         action = parse_reply(reply["action"], e.get("reply", "act"))
         return action, None if action else "not an action"
 
-    async def poll(self, entry, wait, slot=None):
+    async def poll(self, entry, wait, slot=None, places=None):
         """The next request for this bot's worker, or None after `wait` seconds. slot: the polling
         thread's own name (Connected.slots): a request it was handed and hasn't answered comes again."""
         c = self.conn(entry["name"])
-        c.polled = time.time()
+        c.polled, c.places = time.time(), places
         self.reg.health[entry["name"]] = (c.polled, True)   # the public list's "up"
         if slot is not None:
             held = c.slots.pop(slot, None)
@@ -1107,13 +1130,14 @@ class HostedRunner:
             self.log(f"playtest {pid}: game {n} by {entry['name']}: {g.calls} calls, {doc['meta']['strikes']} strikes" + ("" if ok else f" ({msg})"))
         except Exception as e:
             self.log(f"playtest {pid}: game {n} by {entry['name']} failed: {type(e).__name__}: {str(e)[:200]}")
-            await self.pt.fail(pid, n, f"{type(e).__name__}: {str(e)[:160]}")
+            await (self.pt.no_place(pid, n) if g.no_place else self.pt.fail(pid, n, f"{type(e).__name__}: {str(e)[:160]}"))
         finally:
             self.games.pop(key, None)
             if proc and proc.returncode is None:
                 proc.kill()
             try:
-                await self.pt.log_strikes(pid, n, self._strikes(strikes, g, names))
+                if not g.no_place:
+                    await self.pt.log_strikes(pid, n, self._strikes(strikes, g, names))
             except Exception as e:
                 self.log(f"playtest {pid}: game {n}: strikes: {type(e).__name__}: {str(e)[:120]}")
             for f in (start, sb, strikes):
@@ -1209,7 +1233,8 @@ def routes(app, registry, credits, worker_token=None, runner=None, session=lambd
         except ValueError:
             wait = 20.0
         slot = (r.query.get("slot") or "")[:64] or None
-        return _json({"request": await runner.poll(entry, wait, slot), "enabled": bool(entry.get("enabled"))})
+        places = r.query.get("places", "")
+        return _json({"request": await runner.poll(entry, wait, slot, int(places) if re.fullmatch(r"\d{1,3}", places, re.A) else None), "enabled": bool(entry.get("enabled"))})
 
     async def bot_reply(r):
         entry = await worker_auth(r)

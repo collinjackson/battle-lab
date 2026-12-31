@@ -244,6 +244,7 @@ FLAKBOTS = {FLAKBOT: {"name": "FlakBot 53", "variant": FLAKBOT_VARIANT, "note": 
 FLAKBOT_AWBW = "FlakBot"   # its AWBW username: reports link its profile
 CLOUD_BOTS = tuple(b for b in re.split(r"[,+]", os.environ.get("PLAYTEST_CLOUD_BOTS", "search")) if b in HOUSE_BOTS)   # "+": gcloud splits its settings at commas
 MAP_FAIL_FOR = 3600
+NO_PLACE_FREE, HOLD_S = 5, 60
 MAP_FRESH = 600     # seconds a fetched map_info is reused before a new playtest fetches it again
 CAVEAT = "Bots don't play like humans: treat this as a first look at balance, not a verdict."
 MATCHUP_CAVEAT = "These wins compare the two bots, not the map's sides. To check balance, playtest one bot against itself."
@@ -1392,8 +1393,8 @@ class Playtests:
                 why += [f"{OUTSIDE_NAMES.get(o, o)} is offline. Games wait up to an hour for it to come back." for o in self.session_bots(rec) if not self.runner.api.online(o)]
                 for o in sorted(outside_of(rec)):
                     e = self.bots.get(o) if self.bots else None
-                    if e and self.playing(o) >= e["caps"]["at_once"]:
-                        k = e["caps"]["at_once"]
+                    if e and self.playing(o) >= self.at_once(e):
+                        k = self.at_once(e)
                         why.append(f"{e.get('awbw') or e.get('label') or o} plays {k} game{'s' if k > 1 else ''} at a time on Battle Lab. The rest wait here until one ends.")
                 if self.cloud.waits(rec):
                     why.append("Battle Lab is busy: games with this bot take turns until the 1st of next month. Yours will be played, but the wait may be long.")
@@ -2027,7 +2028,7 @@ class Playtests:
                 if worker == "cloudrun" and self.cloud.extra(rec) and not self.cloud.plays(rec):
                     continue
                 for s in rec["slots"]:
-                    if s["state"] != "pending" or self._waits_for_pick(rec, s):
+                    if s["state"] != "pending" or self._waits_for_pick(rec, s) or s.get("hold", 0) > now:
                         continue
                     if worker == "stream" and background(rec):
                         pick = (rec, s)
@@ -2096,7 +2097,8 @@ class Playtests:
     def _kept_for_older(self, name, rec, now):
         """Whether this bot's free places all go to older users' sets waiting for it, which another player takes (the
         relay's own runner, the VM worker), so this set waits. KEEP_S at most, then one game passes."""
-        free = ((self.bots.get(name) if self.bots else None) or {"caps": {"at_once": 0}})["caps"]["at_once"] - self.playing(name)
+        e = self.bots.get(name) if self.bots else None
+        free = (self.at_once(e) if e else 0) - self.playing(name)
         older = sorted((r for r in self.recs.values() if r is not rec and not background(r) and name in outside_of(r) and self.turn_of(r) < self.turn_of(rec)),
                        key=self.turn_of)
         for r in older:
@@ -2174,7 +2176,7 @@ class Playtests:
         if not e:
             return False
         r = self.idle_reserve
-        return (self.playing(name) + 1 <= e["caps"]["at_once"] - r.get("at_once", 1)
+        return (self.playing(name) + 1 <= self.at_once(e) - r.get("at_once", 1)
                 and self.bots.used_today(name) + 1 <= e["caps"]["per_day"] - r.get("per_day", 10))
 
     def session_bots(self, rec):
@@ -2204,6 +2206,25 @@ class Playtests:
             s = rec["slots"][n] if rec and 0 <= n < len(rec["slots"]) else None
             if s and s["state"] == "claimed" and self.opened.is_set():
                 await self._drop(rec, [s], f"{OUTSIDE_NAMES.get(name, name)} went offline during a game.")
+
+    async def no_place(self, pid, n):
+        """A game whose bot's server had no place for it after all: it is played again from the start, in HOLD_S at the
+        earliest (by then the worker that had it knows). No strike; it costs a try only after NO_PLACE_FREE times."""
+        async with self.lock:
+            rec = self.recs.get(pid)
+            s = rec["slots"][n] if rec and 0 <= n < len(rec["slots"]) else None
+            if not s or s["state"] != "claimed" or not self.opened.is_set():
+                return
+            s["no_place"] = s.get("no_place", 0) + 1
+            if s["no_place"] > NO_PLACE_FREE:
+                s["tries"] += 1
+            self.cloud.ended(rec, s)
+            s.update(state="pending" if s["tries"] < TRIES else "failed", by=None, at=None, last_error="no place", hold=int(self.clock()) + HOLD_S)
+            fin = self._finish_if_done(rec)
+            await asyncio.get_running_loop().run_in_executor(None, self._save, rec)
+            if fin:
+                self.recs.pop(pid, None)
+        self.log(f"playtest {pid}: game {n}: its bot had no place for it")
 
     async def drop_offline(self):
         """Ends the waiting games of bots that have been offline for SESSION_WAIT_S, or are deleted."""
@@ -2253,6 +2274,11 @@ class Playtests:
         """Whether an outside bot has a game being played or waiting, or a connection test."""
         return bool(self.runner) and self.runner.tests.busy((name,)) or any(name in outside_of(r) and any(s["state"] in ("claimed", "pending") for s in r["slots"]) for r in self.recs.values())
 
+    def at_once(self, e):
+        """How many games an outside bot may play at once now (HostedRunner.at_once)."""
+        caps = e["caps"]
+        return caps["at_once"] if "at_once_unsaid" not in caps else self.runner.at_once(e) if self.runner else caps["at_once_unsaid"]
+
     def _outside_free(self, name, cap=True):
         """Whether an outside bot may start another game now: enabled, under its daily and at-once
         caps (cap=False: whatever it plays now), and not known to be down."""
@@ -2261,7 +2287,7 @@ class Playtests:
             return False
         if self.bots.used_today(name) >= e["caps"]["per_day"]:
             return False
-        if cap and self.playing(name) >= e["caps"]["at_once"]:
+        if cap and self.playing(name) >= self.at_once(e):
             return False
         if e.get("mode") == "session":
             return bool(self.runner and self.runner.api.online(name)) and (not cap or self.account_free(name))      # account_free: nor a test
@@ -2333,6 +2359,9 @@ class Playtests:
         else:
             again = {"ask": ask, "handed": handed} if ask else {}
             action, why = await self.runner.ask(modules.Modules.pinned(entry, rec), playtest_bots.act_body(body, game_key(pid, n, s), entry["think_ms"]), **again)
+        if why == playtest_bots.NO_PLACE:
+            await self.no_place(pid, n)
+            return None, "no such game"
         if s["state"] != "claimed":
             return None, why or "no such game"      # it ended or was cancelled meanwhile: nothing here is the bot's doing
         s["calls"], s["heard"] = s.get("calls", 0) + 1, int(self.clock())

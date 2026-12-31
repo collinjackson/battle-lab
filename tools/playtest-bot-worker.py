@@ -20,6 +20,7 @@ import argparse, concurrent.futures, json, os, secrets, shlex, subprocess, sys, 
 VERSION = "3"
 LATE_S = 5              # Battle Lab takes an answer a little after the deadline
 POLL_WAIT = 20          # seconds the relay holds a poll open when there's nothing to do
+PLACES_S = 60           # a --places-file older than this says nothing
 MAX_LINE = 1 << 20      # the longest reply line read from the bot
 
 
@@ -39,8 +40,8 @@ def read_token(path=None):
 
 
 class Relay:
-    def __init__(self, base, bot, token):
-        self.base, self.bot, self.token = base.rstrip("/"), bot, token
+    def __init__(self, base, bot, token, places_file=None):
+        self.base, self.bot, self.token, self.places_file = base.rstrip("/"), bot, token, places_file
 
     def _post(self, path, body, timeout, **query):
         q = urllib.parse.urlencode({"bot": self.bot, **query})
@@ -56,10 +57,22 @@ class Relay:
             except ValueError:
                 return e.code, {}
 
+    def places(self):
+        """The number in --places-file, or None: no file, not a whole number, or not written for PLACES_S."""
+        try:
+            if self.places_file and time.time() - os.stat(self.places_file).st_mtime <= PLACES_S:
+                with open(self.places_file) as f:
+                    n = int(f.read(20))
+                return n if n >= 0 else None
+        except (OSError, ValueError):
+            pass
+        return None
+
     def poll(self, slot=None):
         # slot: this thread's own name. If a request handed to it never arrives (a proxy on the way
         # retried the poll), Battle Lab hands it to the same slot again on its next poll.
-        return self._post("poll", {}, POLL_WAIT + 15, wait=POLL_WAIT, **({"slot": slot} if slot else {}))
+        n = self.places()
+        return self._post("poll", {}, POLL_WAIT + 15, wait=POLL_WAIT, **({"slot": slot} if slot else {}), **({"places": n} if n is not None else {}))
 
     def reply(self, rid, doc):
         return self._post("reply", doc, 10, id=rid)
@@ -204,9 +217,10 @@ def main(argv=None):
     who.add_argument("--url", help="your bot as a local HTTP URL: each request POSTed to it, the action as the reply")
     ap.add_argument("--token-file", help="a file holding your token (else BATTLE_LAB_BOT_TOKEN)")
     ap.add_argument("--parallel", type=int, default=1)
+    ap.add_argument("--places-file", help="a file your server keeps up to date with the most games it can play at once right now")
     ap.add_argument("--verbose", action="store_true")
     a = ap.parse_args(argv)
-    relay = Relay(a.relay, a.bot, read_token(a.token_file))
+    relay = Relay(a.relay, a.bot, read_token(a.token_file), a.places_file)
     stop = threading.Event()
     run = secrets.token_hex(4)   # this process's slots: unique, so two machines never share one
     decisions = Decisions()

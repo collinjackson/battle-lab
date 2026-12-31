@@ -77,7 +77,10 @@ plus `"outside"` when it can play an outside seat and `"outside2"` when it can p
 by every worker together. It should be no more than its server plays at once: a game too many waits for its moves and
 loses its turns. The rest wait in the queue, and the playtest's page says so. The count is the claimed games in the
 records, so a game that ends, fails or is cancelled frees its place, and so does one whose worker has been silent for 20
-minutes (60 on the stream and on more than two armies). Change it any time (it counts from the next game on):
+minutes (60 on the stream and on more than two armies). A bot whose server grows and shrinks has `caps.at_once_unsaid` too: its
+worker says how many games there is room for (`--places-file`), and it may play that many, never more than `at_once`; when it
+hasn't said for 60 s, `at_once_unsaid`. A server that can't take a game after all answers `{"error": "no place"}` as the action:
+the game is played again from the start later, without a strike. Change it any time (it counts from the next game on):
 
 ```sh
 curl -sS "$RELAY/playtest/admin/bots" -H "$OP" | jq '.bots.NAME | .caps.at_once = 4' |
