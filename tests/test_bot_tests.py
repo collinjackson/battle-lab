@@ -15,23 +15,29 @@ class Small:
 
     async def play(self):
         while True:
-            games = (await self.bot.ok("GET", "/games"))["games"]
-            g = next((g for g in games if g["phase"] == "PLAYING" and g["currentPlayerId"] == g["playerId"]), None)
-            if not g:
-                await asyncio.sleep(0.02)
+            try:
+                await self.turn()
+            except AssertionError as e:
+                if "BOT_GAME_NOT_ACTIVE" not in str(e):      # the game ended between two requests: on to the next
+                    raise
+
+    async def turn(self):
+        games = (await self.bot.ok("GET", "/games"))["games"]
+        g = next((g for g in games if g["phase"] == "PLAYING" and g["currentPlayerId"] == g["playerId"]), None)
+        if not g:
+            return await asyncio.sleep(0.02)
+        p = f"/games/{g['gameId']}"
+        o, lease = await self.bot.ok("GET", p + "/observation"), await self.bot.lease(p)
+        if self.odd:
+            self.odd = False
+            assert await self.bot.code("POST", p + "/actions", self.bot.decision(o["version"], lease, optionId="opt_made_up")) == (409, "BOT_OPTION_EXPIRED")
+        for unit in [None, *(u["id"] for u in o["battlefield"]["units"] if u["ownerId"] == o["playerId"])]:
+            if unit and unit not in {u["id"] for u in o["battlefield"]["units"]}:
                 continue
-            p = f"/games/{g['gameId']}"
-            o, lease = await self.bot.ok("GET", p + "/observation"), await self.bot.lease(p)
-            if self.odd:
-                self.odd = False
-                assert await self.bot.code("POST", p + "/actions", self.bot.decision(o["version"], lease, optionId="opt_made_up")) == (409, "BOT_OPTION_EXPIRED")
-            for unit in [None, *(u["id"] for u in o["battlefield"]["units"] if u["ownerId"] == o["playerId"])]:
-                if unit and unit not in {u["id"] for u in o["battlefield"]["units"]}:
-                    continue
-                opts = await self.bot.options(p, o["version"], "UNIT", unitId=unit) if unit else await self.bot.options(p, o["version"], "POWER")
-                if opts and o["phase"] == "PLAYING":
-                    o = (await self.bot.ok("POST", p + "/actions", self.bot.decision(o["version"], lease, optionId=self.pick(opts, o)["optionId"])))["observation"]
-            await self.bot.end(p, o, lease)
+            opts = await self.bot.options(p, o["version"], "UNIT", unitId=unit) if unit else await self.bot.options(p, o["version"], "POWER")
+            if opts and o["phase"] == "PLAYING":
+                o = (await self.bot.ok("POST", p + "/actions", self.bot.decision(o["version"], lease, optionId=self.pick(opts, o)["optionId"])))["observation"]
+        await self.bot.end(p, o, lease)
 
 
 FIXED = lambda opts, o: opts[len(opts) // 2]    # noqa: E731
