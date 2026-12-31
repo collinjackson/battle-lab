@@ -73,6 +73,12 @@ def test_the_whole_way(tmp_path):
         assert (x["author"], x["kind"], x["version"], x["commitment"]) == ("ann", "sealed", 1, hx("a"))
         page = w.g.page("my-bot")
         assert page["sealed"]["ciphertext"] == hx("1") and "ann-bots-1" not in json.dumps([page, w.g.public()])
+        # Turned off for the bot API, or with a new key: a sealed bot plays on, and can be entered.
+        await w.do("71", "off")
+        await w.do("71", "rotate")
+        assert w.g.entrants()["my-bot"]["version"] == 1 and "off" not in w.g.entrants()["my-bot"]
+        assert (await w.enter(n=2, c="c"))[0] == 200 and (await w.s.entry())["version"] == 2
+        await w.told({"id": "2", "attempt": 1}, "failed", code="slow")
         # Paused, renamed, back.
         await w.do("71", "pause")
         assert w.g.entrants()["my-bot"]["off"]
