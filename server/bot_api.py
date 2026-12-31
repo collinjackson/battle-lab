@@ -3,6 +3,10 @@ position, asking for its legal choices and submitting one by id. BotApi.ask is t
 playtest_bots.HostedRunner: it holds the referee's request open until the bot answers it here.
 
 Routes, all with the bot's key (api_bots.py) as a bearer token: /playtest/api/bot/v1/..."""
+
+# Bots sealed for ranked play get this same API from libaw-arena's sealed/runner. That repo's CI compares the two
+# (sealed/runner/tests/parity.py and games.py) at a fixed commit of this one. After a change here that a bot can
+# see, make it there too, and move the pinned commit in .github/workflows/sealed-runner.yml.
 import asyncio, copy, hmac, json, math, os, re, secrets, time
 from collections import OrderedDict, deque
 from urllib.parse import unquote
