@@ -128,6 +128,8 @@ import idle_playtests  # noqa: E402
 import ladder  # noqa: E402
 import league  # noqa: E402
 import practice  # noqa: E402
+import proof_signup  # noqa: E402
+import proofs  # noqa: E402
 import signup  # noqa: E402
 import submitted_bots  # noqa: E402
 import council  # noqa: E402
@@ -2254,6 +2256,9 @@ def make_app(store=None, background=True):
     app["signup"].load()
     app["league"].signup = app["playtest_runner"].api.signup = app["signup"]
     signup.routes(app, app["signup"], worker_token=EXHIBITION_TOKEN)
+    # Bots that prove their turns (server/proof_signup.py): off without PROOF_SIGNUP=1. They play no rated games.
+    app["proof_signup"] = app["playtest_runner"].api.proof_signup = proof_signup.ProofSignup(app["playtest"].store, app["playtest_runner"].api_bots, proofs.Proofs(log=log), app["signup"], log=log)
+    app["proof_signup"].load()
 
     async def start_league(app):
         if app["league"].on:
@@ -2262,7 +2267,7 @@ def make_app(store=None, background=True):
     app["hub"].playtest_of = app["playtest"].stream_tag
     # The records change only while this relay leads, from when it has read them again (Playtests.reopen).
     pt = app["playtest"]
-    pt.refresh = [ptb.load, app["arena_schedule"].load, app["idle_playtests"].load, app["ladder"].load, app["practice"].load, app["league"].load, app["signup"].load]
+    pt.refresh = [ptb.load, app["arena_schedule"].load, app["idle_playtests"].load, app["ladder"].load, app["practice"].load, app["league"].load, app["signup"].load, app["proof_signup"].load]
     if app["leader"].enabled:
         pt.hold()
 

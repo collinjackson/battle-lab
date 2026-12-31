@@ -196,6 +196,9 @@ echo "relay.sh: ${ENVS[-1]}" >&2
 ENVS+=("RANKED_SIGNUP=${RANKED_SIGNUP:-$(live_env RANKED_SIGNUP 0)}")
 echo "relay.sh: ${ENVS[-1]}" >&2
 [[ ${ENVS[-2]} == LEAGUE=0 ]] || has_secret battle-lab-league-token || { echo "relay.sh: ${ENVS[-2]} needs the secret battle-lab-league-token (its runner's), which doesn't exist" >&2; exit 1; }
+# Signup for bots that prove their turns (server/proof_signup.py): PROOF_SIGNUP=1 or trial. Without PROOF_CHECK_URL (above) it stays off.
+ENVS+=("PROOF_SIGNUP=${PROOF_SIGNUP:-$(live_env PROOF_SIGNUP 0)}")
+echo "relay.sh: ${ENVS[-1]}" >&2
 ENVS+=("PLAYTEST_BACKEND=${PLAYTEST_BACKEND:-cloudrun}" "PLAYTEST_LANES=${PLAYTEST_LANES:-8}" "PLAYTEST_GAME_MINUTES=${PLAYTEST_GAME_MINUTES:-20}")
 # Every setting the live relay has must be set again. No answer about the live relay is a refusal too, unless there is none yet.
 GONE=($(python3 -I - $CTX/live.json "${(@)ENVS%%=*}" "${(@)SECRETS%%=*}" <<'PY'

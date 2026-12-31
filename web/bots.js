@@ -111,6 +111,7 @@ function nameForm(b) {
 function editForm(b) {
   if (WHICH === 'name') return nameForm(b);
   if (WHICH === 'ranked') return rankedForm(b);
+  if (WHICH === 'proof') return proofForm(b);
   if (b.module && WHICH === 'version') return versionForm(b);
   const x = b.module ? null : sourceField(b.source ?? ''), c = contactField(b.contact ?? ''), no = el('button', { className: 'btn', type: 'button', textContent: 'Cancel' });
   no.onclick = () => { EDIT = null; draw(); };
@@ -194,6 +195,68 @@ function practiceBox(b) {
     l.on || l.games ? el('p', {}, el('a', { href: `/bots/${encodeURIComponent(b.name)}`, textContent: 'Its results' })) : null);
 }
 
+const out = (href, text) => el('a', { href, target: '_blank', rel: 'noopener', textContent: text }), code = (text) => el('pre', { textContent: text, tabIndex: 0 });
+
+// Bots that prove their turns (server/proof_signup.py): a commitment, a turn to download and its proof to upload.
+function proofBox(b) {
+  const x = b.proof, n = x?.next;
+  if (b.module || !x || !(D.proofs || x.in || n)) return null;
+  const act = (text, body, sure, cls = '') => { const y = el('button', { className: `btn ${cls}`, type: 'button', textContent: text }); y.setAttribute('aria-label', `${text}: ${b.name}`); y.onclick = () => change({ name: b.name, ...body }, sure); return y; };
+  const file = el('input', { type: 'file', name: 'proof' }), on = D.proofs && !b.held && !b.hidden;
+  file.onchange = () => file.files[0] && send(b, file.files[0]);
+  return el('div', { className: 'ladder proof' }, el('p', {}, el('strong', { textContent: 'Proofs' })),
+    x.in ? el('p', {}, 'Entered. Commitment ', el('code', { textContent: x.in.commitment })) : null,
+    x.in || n ? el('p', { className: 'muted', textContent: 'Rated games for bots with proofs aren’t open yet.' }) : null,
+    n ? el('p', { role: 'status' }, `${n.why ? `${n.why} ` : ''}${n.over ? 'The time for its turn is over.' : `Proof due by ${new Date(n.expires * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}, for commitment `}`, n.over ? '' : el('code', { textContent: n.commitment })) : null,
+    ...(n && !n.over && on ? [el('ol', {},
+      el('li', {}, el('a', { href: `/playtest/api/my-bots/turn?name=${encodeURIComponent(b.name)}`, download: 'turn.json', textContent: 'Download the turn' })),
+      el('li', {}, 'Play it without a proof first. This also estimates the time a proof takes:', code('target/release/zk-bot try BOT.wasm turn.json')),
+      el('li', {}, 'Prove it:', code('target/release/zk-bot prove BOT.wasm turn.json turn.proof')),
+      el('li', {}, el('label', {}, 'Upload turn.proof ', file)))] : []),
+    !x.in && !n ? el('p', { className: 'muted', textContent: b.hidden ? 'List it first.' : 'Your bot stays on your computer, and you prove that it plays a turn legally. Rated games for bots with proofs aren’t open yet.' }) : null,
+    el('div', { className: 'row' },
+      n && on ? act('Get a new turn', { do: 'prove' }) : null,
+      on && EDIT !== b.name ? edit(b, x.in || n ? 'New commitment' : 'Enter with proofs', 'proof') : null,
+      x.in || n ? act('Withdraw', { do: 'unprove' }, `Withdraw ${b.name}? Its commitment is removed.`, 'danger') : null));
+}
+
+function proofForm(b) {
+  const no = el('button', { className: 'btn', type: 'button', textContent: 'Cancel' }), c = line('commitment', 'Commitment', '', { maxLength: 70, placeholder: '64 hex digits' });
+  no.onclick = () => { EDIT = null; ERR.textContent = ''; draw(); };
+  const f = el('form', { className: 'f edit' },
+    el('p', {}, 'You need an NVIDIA GPU with 24 GB, and your bot as a WebAssembly module in ', out('https://github.com/collinjackson/libaw-arena/blob/main/docs/bot-abi.md', 'the Arena’s format'), '. If it searches deeply, use sealed ranked play: a proof would take too long.'),
+    el('ol', {},
+      el('li', {}, 'Get the tools and build them:', code('git clone https://github.com/collinjackson/libaw-zkbench && libaw-zkbench/realturn/kit/setup.sh\ncd libaw-zkbench/realturn/kit && cargo build --release --features cuda')),
+      el('li', {}, 'Make your bot’s commitment:', code('target/release/zk-bot new BOT.wasm')),
+      el('li', {}, 'Paste the commitment it prints. Keep the salt and the module to yourself.')),
+    c, el('div', { className: 'row' }, el('button', { className: 'btn go', type: 'submit', textContent: 'Get a turn to prove' }), no));
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const commitment = f.elements.commitment.value;
+    if (await change({ do: 'prove', name: b.name, commitment })) return;
+    const g = document.querySelector('form.edit');
+    if (g) { g.elements.commitment.value = commitment; g.querySelector('.row').before(ERR); g.elements.commitment.focus(); }
+  };
+  return f;
+}
+
+async function send(b, file) {
+  if (busy) return;
+  if (file.size > 512 * 1024) { ERR.textContent = 'That file is over 512 KB, and a proof is about 227 KB. Upload the file that zk-bot prove wrote.'; ERR.scrollIntoView({ block: 'nearest' }); return; }
+  busy = true;
+  ERR.textContent = '';
+  document.querySelectorAll('#app button, .proof input').forEach((x) => { x.disabled = true; });
+  let d;
+  try {
+    const r = await fetch(`${API}/proof?name=${encodeURIComponent(b.name)}`, { method: 'POST', cache: 'no-store', credentials: 'same-origin', headers: { 'Content-Type': 'application/octet-stream' }, body: file });
+    d = await r.json();
+    if (!r.ok) d = { error: d.error || 'That didn’t work. Try again.' };
+  } catch { d = { error: 'Battle Lab can’t be reached. Try again.' }; }
+  busy = false;
+  if (d.error) ERR.textContent = d.error; else D = d;
+  draw();
+}
+
 // The way into the league (server/signup.py): the two blocks the seal command prints, and how its test went.
 const SEAL = 'https://github.com/collinjackson/libaw-arena/blob/main/sealed/README.md#seal-your-bot', HELP = 'https://discord.com/users/225477151032475649';
 const STEP = { received: 'received, waiting for its checks', checking: 'being checked', testing: 'playing its test game. This can take over an hour' };
@@ -219,7 +282,6 @@ function rankedBox(b) {
 function rankedForm(b) {
   const id = b.ranked.id, no = el('button', { className: 'btn', type: 'button', textContent: 'Cancel' });
   no.onclick = () => { EDIT = null; ERR.textContent = ''; draw(); };
-  const out = (href, text) => el('a', { href, target: '_blank', rel: 'noopener', textContent: text }), code = (text) => el('pre', { textContent: text, tabIndex: 0 });
   const x = el('textarea', { name: 'blocks', required: true, rows: 8, maxLength: 8000, spellcheck: false, autocomplete: 'off', placeholder: '{"name": …, "verified": …}\n{"name": …, "launch": …}' });
   x.setAttribute('autocapitalize', 'none');
   const f = el('form', { className: 'f edit' },
@@ -259,6 +321,7 @@ function card(b) {
     ladderBox(b),
     practiceBox(b),
     rankedBox(b),
+    proofBox(b),
     b.module ? null : testBox(b),
     EDIT === b.name ? editForm(b) : null,
     el('div', { className: 'row' },

@@ -6,9 +6,12 @@ their keys, without asking anyone. The records and every limit are in server/api
   POST /playtest/api/my-bots     {"do": "add", "name", "hidden", "source", "contact" (both optional)} | {"do": "details", "name"[, "source"][, "contact"]} ("": none) |
                                  {"do": "rename", "name", "to"} | {"do": "games", "name", "games": 1 to 4} | {"do": "ladder" | "practice", "name", "on"} (server/ladder.py, server/practice.py) | {"do": "test", "name"} (its connection test, server/bot_tests.py; "test" of its "bots" entry follows it) | {"do": "rotate" | "hide" | "show" | "on" | "off" | "delete", "name"}
                                  {"do": "enter", "name", "blocks"} (ranked play, with the two blocks the seal command prints: server/signup.py) | {"do": "pause" | "resume" | "withdraw", "name"} (from ranked play) |
+                                 {"do": "prove", "name"[, "commitment"]} (registers it, and makes a turn to prove: server/proof_signup.py) | {"do": "unprove", "name"} |
                                  a bot that runs here (server/modules.py): {"do": "add", ..., "module": {"repo", "tag", "file", "license"}} |
                                  {"do": "version", "name", "module"}; its "bots" entry has "module": {"playing", "last"}
                                  -> the same as GET, with "key" (add, rotate): this answer is the only place it is shown
+  GET  /playtest/api/my-bots/turn?name=   that turn, as a file
+  POST /playtest/api/my-bots/proof?name=  its proof, as application/octet-stream -> the same as GET
 
 Who is asking is the session cookie's Twitch id, never something in the body, and a change is taken only from this site's own
 pages (twitch_session.from_own_page).
@@ -18,13 +21,14 @@ from collections import deque
 
 from aiohttp import web
 
+import proofs
 import twitch_session
 from api_bots import BOTS, GAMES, Refusal, called, renamed_by_us
 from bot_tests import CantTest
 from modules import LICENSES, Problem, fields
 from playtest_bots import bot_id, read_capped
 
-OWNER = ("add", "rotate", "hide", "show", "on", "off", "delete", "details", "version", "rename", "test", "games", "ladder", "practice", "enter", "pause", "resume", "withdraw")
+OWNER = ("add", "rotate", "hide", "show", "on", "off", "delete", "details", "version", "rename", "test", "games", "ladder", "practice", "enter", "pause", "resume", "withdraw", "prove", "unprove")
 RANKED = ("enter", "pause", "resume", "withdraw")
 BODY = 20480            # what the seal command prints, pasted
 PER_MINUTE = 30         # changes asked for, by one account; the daily limits count those made
@@ -45,9 +49,9 @@ def routes(app, bots, api, session, modules=None, clock=time.monotonic, tests=No
 
     async def page(u, **more):
         mine = sorted(bots.of(u["id"]), key=lambda b: b["created"]) if u else []
-        return answer({"user": {"login": u["login"]} if u else None, "open": not bots.doc.get("closed"), "max": BOTS, "max_games": GAMES, "modules": bool(modules and modules.on), "licenses": LICENSES if modules and modules.on else [], "ladder": api.ladder.limits() if api.ladder else None, "practice": api.practice.limits() if api.practice else None, "league": bool(api.league and api.league.public_on), "signup": api.signup.limits(u["id"]) if api.signup and u else None,
+        return answer({"user": {"login": u["login"]} if u else None, "open": not bots.doc.get("closed"), "max": BOTS, "max_games": GAMES, "modules": bool(modules and modules.on), "licenses": LICENSES if modules and modules.on else [], "ladder": api.ladder.limits() if api.ladder else None, "practice": api.practice.limits() if api.practice else None, "league": bool(api.league and api.league.public_on), "signup": api.signup.limits(u["id"]) if api.signup and u else None, "proofs": bool(api.proof_signup and u and api.proof_signup.open_to(u["id"])),
                        "bots": [{"name": called(b), "hidden": bool(b.get("hidden")), "enabled": b["enabled"], "held": bool(b.get("held")), "state": state_of(b, api, modules), **({"module": modules.shown(b)} if b.get("module") and modules else {}),
-                                 "key": {"hint": b["key"]["hint"], "issued": b["key"]["issued"]} if b["key"] else None, "test": await tests.shown(b) if tests and b["key"] else None, "games": ((bots.reg.get(b["name"]) or {}).get("caps") or {}).get("at_once", 1), "source": b.get("source"), "contact": b.get("contact"), "created": b["created"], "renamed": renamed_by_us(b), "ladder": api.ladder.mine(b) if api.ladder else None, "practice": api.practice.mine(b) if api.practice else None, "ranked": api.signup.mine(b) if api.signup else None} for b in mine], **more})
+                                 "key": {"hint": b["key"]["hint"], "issued": b["key"]["issued"]} if b["key"] else None, "test": await tests.shown(b) if tests and b["key"] else None, "games": ((bots.reg.get(b["name"]) or {}).get("caps") or {}).get("at_once", 1), "source": b.get("source"), "contact": b.get("contact"), "created": b["created"], "renamed": renamed_by_us(b), "ladder": api.ladder.mine(b) if api.ladder else None, "practice": api.practice.mine(b) if api.practice else None, "ranked": api.signup.mine(b) if api.signup else None, "proof": api.proof_signup.mine(b) if api.proof_signup else None} for b in mine], **more})
 
     def too_many(uid):
         now = clock()
@@ -58,6 +62,47 @@ def routes(app, bots, api, session, modules=None, clock=time.monotonic, tests=No
         if not full:
             q.append(now)
         return full
+
+    def own(u, name):
+        bot = next((x for x in bots.of(u["id"]) if x["name"] == bot_id(name) and not x.get("module")), None)
+        if not bot:
+            raise Refusal(404, f"no bot called {name}")
+        return bot
+
+    async def turn(r):
+        """The turn to prove, as a file (server/proof_signup.py)."""
+        u = session(r)
+        await bots.all()
+        try:
+            d = api.proof_signup.turn(own(u, r.query.get("name", ""))) if u and api.proof_signup else None
+        except Refusal:
+            d = None
+        return web.json_response(d, headers={"Cache-Control": "no-store", "Content-Disposition": 'attachment; filename="turn.json"'}) if d else answer({"error": "There is no turn to prove."}, 404)
+
+    async def proof(r):
+        """A turn's proof, as raw bytes. Only the checker reads them."""
+        if not twitch_session.from_own_page(r, "application/octet-stream"):
+            return answer({"error": "Use the page at battlelab.tv/bots."}, 403)
+        u = session(r)
+        if not u:
+            return answer({"error": "Sign in with Twitch first."}, 401)
+        if not (api.proof_signup and api.proof_signup.open_to(u["id"])):
+            return answer({"error": "Signup with proofs isn't open."}, 409)
+        if too_many(u["id"]):
+            return answer({"error": "Too many changes. Wait a minute."}, 429)
+        await bots.all()
+        try:
+            bot = own(u, r.query.get("name", ""))
+            raw = await read_capped(r.content, proofs.MAX_BYTES) if (r.content_length or 0) <= proofs.MAX_BYTES else None
+            if raw is None or len(raw) > proofs.MAX_BYTES:
+                return answer({"error": proofs.CODES["too_big"]}, 413)
+            await api.proof_signup.upload(bot, raw)
+        except Refusal as e:
+            return answer({"error": str(e)}, e.status)
+        except Exception as e:
+            bots.log(f"proof signup: {type(e).__name__}: {str(e)[:120]}")
+            return answer({"error": "That didn't work. Reload the page and try again."}, 503)
+        return await page(u)
 
     async def show(r):
         await bots.all()
@@ -78,7 +123,7 @@ def routes(app, bots, api, session, modules=None, clock=time.monotonic, tests=No
             b = json.loads(raw) if len(raw) <= BODY else None
         except ValueError:
             b = None
-        if not isinstance(b, dict) or b.get("do") not in OWNER or not isinstance(b.get("name"), str) or not isinstance(b.get("hidden", False), bool) or not all(isinstance(b.get(k, ""), str) for k in ("source", "contact", "to", "blocks")):
+        if not isinstance(b, dict) or b.get("do") not in OWNER or not isinstance(b.get("name"), str) or not isinstance(b.get("hidden", False), bool) or not all(isinstance(b.get(k, ""), str) for k in ("source", "contact", "to", "blocks", "commitment")):
             return answer({"error": "Bad request."}, 400)
         m = b.get("module")
         if b["do"] == "ladder" and not (api.ladder and api.ladder.public_on):
@@ -87,6 +132,8 @@ def routes(app, bots, api, session, modules=None, clock=time.monotonic, tests=No
             return answer({"error": "Practice games aren't open."}, 409)
         if b["do"] == "enter" and not (api.signup and api.signup.open_to(u["id"])) or b["do"] in RANKED and not api.signup:
             return answer({"error": "Ranked signup isn't open."}, 409)
+        if b["do"] == "prove" and not (api.proof_signup and api.proof_signup.open_to(u["id"])) or b["do"] == "unprove" and not api.proof_signup:
+            return answer({"error": "Signup with proofs isn't open."}, 409)
         if b["do"] == "version" or m is not None:
             return await version(u, b, m)
         try:
@@ -97,10 +144,12 @@ def routes(app, bots, api, session, modules=None, clock=time.monotonic, tests=No
                 await tests.start(bot)
                 return await page(u)
             if b["do"] in RANKED:
-                bot = next((x for x in bots.of(u["id"]) if x["name"] == bot_id(b["name"]) and not x.get("module")), None)
-                if not bot:
-                    raise Refusal(404, f"no bot called {b['name']}")
+                bot = own(u, b["name"])
                 await (api.signup.submit(bot, b.get("blocks")) if b["do"] == "enter" else api.signup.switch(bot, b["do"]))
+                return await page(u)
+            if b["do"] in ("prove", "unprove"):
+                bot = own(u, b["name"])
+                await (api.proof_signup.register(bot, b.get("commitment")) if b["do"] == "prove" else api.proof_signup.withdraw(bot))
                 return await page(u)
             if b["do"] == "rename":
                 await bots.rename(b["name"], b.get("to", ""), None, account=u)
@@ -146,5 +195,7 @@ def routes(app, bots, api, session, modules=None, clock=time.monotonic, tests=No
             return answer({"error": "That didn't work. Reload the page and try again."}, 503)
         return await page(u)
 
+    app.router.add_get("/playtest/api/my-bots/turn", turn)
+    app.router.add_post("/playtest/api/my-bots/proof", proof)
     app.router.add_get("/playtest/api/my-bots", show)
     app.router.add_post("/playtest/api/my-bots", change)
