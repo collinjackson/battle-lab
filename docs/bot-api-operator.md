@@ -133,6 +133,18 @@ arena's runner plays the games. Off until the relay has `LEAGUE=1`; `LEAGUE=tria
   smaller army won; `ends` has properties and army values of every rated game.
 - `tools/league_sim.py` shows what updating often is worth. Run it before changing server/league_rules.py.
 
+## Ranked signup
+
+server/signup.py: an owner enters a sealed bot in the league at /bots, and the arena's runner tests it. There is no approval by hand.
+
+- `RANKED_SIGNUP` for `deploy/relay.sh`: `0` (the default), `trial` (testers and operators only) or `1`. A deploy without it keeps the live value. It does nothing while
+  `LEAGUE` is off.
+- `GET` and `POST /playtest/admin/ranked` (bearer `EXHIBITION_TOKEN`) read and change its settings: `operator` (the service account that owners let their key out to; without it the
+  form isn't shown), `testers` (Twitch ids), `per_owner` and `per_day` (tests a day), `allow` (commitments that may sit in the operator's own Google project).
+- The same address enters a bot the operator added: `{"do": "enter", "name", "public", "private", "about": {"note", "source"}}`; `pause`, `resume` and `withdraw` too.
+- Tests are paid from the league's budget and count toward its machines a day.
+- The page of submitted bots shows every entry with its private block, and has "Block from ranked play".
+
 ## The page of submitted bots
 
 `https://battlelab.tv/playtest/api/admin/bots` (server/submitted_bots.py) lists every submitted bot, newest first, with its author,
