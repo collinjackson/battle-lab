@@ -634,7 +634,7 @@ const membersOf = (p, k) => teamsOf(p).flatMap((t, i) => (t === k ? [i] : []));
 const teamGame = (p) => teamsOf(p).length > sidesOf(p).length;
 // A 1v1's sides go by their COs (a CO stays with its side while the bots swap), or by country when both have one CO.
 const duel = (p) => !teamGame(p) && sidesOf(p).length === 2, sameCo = (p) => duel(p) && p.cos?.[0] === p.cos?.[1] && tierOf(p.cos?.[0]) === null;
-const sideName = (p, k) => (teamGame(p) ? `Team ${k}` : duel(p) && p.cos?.length === 2 && !sameCo(p) ? (tierOf(p.cos[membersOf(p, k)[0]]) === null ? p.cos[membersOf(p, k)[0]] : `Player ${k}`) : seatName(p, membersOf(p, k)[0]));
+const sideName = (p, k) => (teamGame(p) ? `Team ${k}` : duel(p) && p.cos?.length === 2 && !sameCo(p) ? (tierOf(p.cos[membersOf(p, k)[0]]) === null ? p.cos[membersOf(p, k)[0]] : p.cos.every((c) => tierOf(c) !== null) ? `Player ${k}` : 'Bot’s choice') : seatName(p, membersOf(p, k)[0]));
 const sideBadge = (p, k) => el('span', { className: 'side-inf' }, ...membersOf(p, k).map((i) => seatBadge(p, i)));
 /** A seat's badge: its country's Infantry (AWBW's image, loaded from AWBW when shown), else a color dot. */
 function seatBadge(p, i) {
@@ -1021,7 +1021,7 @@ function render(p) {
   }
   // Two different bots: a column per side, saying which bot had it in each game.
   const two = twoBots(p), sides = two ? sidesOf(p) : [], picked = p.slots.some((s) => s.cos);   // the COs a "Bot's choice" came to
-  const games = el('table', { className: 't' }, el('tr', {}, el('th', { textContent: 'Game' }), ...sides.map((k, i) => el('th', { className: 'on-side' }, sideBadge(p, k), ` ${tierOf(p.cos?.[membersOf(p, k)[0]]) === null ? names[i] : 'Bot’s choice'}`)), ...(picked ? [el('th', { className: 'cos', textContent: 'COs' })] : []), el('th', { className: 'res', textContent: 'Status' }), el('th', { className: 'day', textContent: 'Day' }),
+  const games = el('table', { className: 't' }, el('tr', {}, el('th', { textContent: 'Game' }), ...sides.map((k, i) => el('th', { className: 'on-side' }, sideBadge(p, k), ` ${names[i]}`)), ...(picked ? [el('th', { className: 'cos', textContent: 'COs' })] : []), el('th', { className: 'res', textContent: 'Status' }), el('th', { className: 'day', textContent: 'Day' }),
     el('th', { className: 'seed', textContent: 'Luck seed' }), el('th', { className: 'seed', textContent: 'Bot seed' }), el('th', { className: 'go', 'aria-label': 'Replay' })));
   games.classList.add('games');
   if (two) games.classList.add('two-bots');
