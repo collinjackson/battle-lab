@@ -2,6 +2,7 @@
 """Make (or find) an operator bot account on the Arena Market and get a fresh API key for it.
 
     MARKET_SECRET=... tools/market_admin.py bot NAME [--label LABEL] [--relay URL]
+    MARKET_SECRET=... tools/market_admin.py label NAME LABEL [--relay URL]   (a bot's label; its key stays)
     MARKET_SECRET=... tools/market_admin.py hide USER_ID [--show] [--relay URL]   (off the leaderboards; still bets)
     MARKET_SECRET=... tools/market_admin.py gold GOLD USER_ID... [--relay URL]   (set bot accounts' gold)
 
@@ -22,13 +23,16 @@ def main():
     b = sub.add_parser("bot", help="make or find a bot account; prints a fresh key")
     b.add_argument("name", help="the account's username, as shown (1-25 characters)")
     b.add_argument("--label", help="what it is, e.g. the model's name (up to 40 characters)")
+    n = sub.add_parser("label", help="change a bot account's label; its key stays")
+    n.add_argument("name")
+    n.add_argument("label")
     h = sub.add_parser("hide", help="keep an account off the leaderboards and results (--show undoes it)")
     h.add_argument("user_id", type=int)
     h.add_argument("--show", action="store_true")
     g = sub.add_parser("gold", help="set bot accounts' gold (e.g. to restart the desk's standings)")
     g.add_argument("gold", type=float)
     g.add_argument("user_ids", type=int, nargs="+")
-    for p in (b, h, g):
+    for p in (b, n, h, g):
         p.add_argument("--relay", default=os.environ.get("RELAY", "http://localhost:8796"), help="the relay's origin (env RELAY)")
     a = ap.parse_args()
     secret = os.environ.get("MARKET_SECRET")
@@ -36,6 +40,8 @@ def main():
         sys.exit("MARKET_SECRET isn't set in the environment.")
     if a.cmd == "gold":
         path, body = "/market/admin/gold", json.dumps({"user_ids": a.user_ids, "gold": a.gold}).encode()
+    elif a.cmd == "label":
+        path, body = "/market/admin/bots", json.dumps({"name": a.name, "label": a.label, "relabel": True}).encode()
     elif a.cmd == "hide":
         path, body = "/market/admin/hide", json.dumps({"user_id": a.user_id, "hidden": not a.show}).encode()
     else:

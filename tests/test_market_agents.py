@@ -251,6 +251,12 @@ def test_admin_bots_route(monkeypatch):
             r2 = await (await c.post("/market/admin/bots", json=body, headers={"Authorization": "Bearer " + good})).json()
             assert r2["user_id"] == d["user_id"] and m.book.who(d["key"]) is None and m.book.who(r2["key"])   # a fresh key
             assert (await c.post("/market/admin/bots", json={"name": ""}, headers={"Authorization": "Bearer " + good})).status == 400
+            # A new label alone leaves the key working, and never makes an account.
+            r3 = await c.post("/market/admin/bots", json={"name": "opus-desk", "label": "Opus 5.6", "relabel": True}, headers={"Authorization": "Bearer " + good})
+            assert r3.status == 200 and "key" not in await r3.json()
+            assert m.book.who(r2["key"]) and m.book.accounts[d["user_id"]]["label"] == "Opus 5.6"
+            r4 = await c.post("/market/admin/bots", json={"name": "nobody", "label": "x", "relabel": True}, headers={"Authorization": "Bearer " + good})
+            assert r4.status == 400 and "bot:nobody" not in m.book.twitch
     asyncio.run(go())
 
     app2, _, _ = make_app(monkeypatch, secret=None)

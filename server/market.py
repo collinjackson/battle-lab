@@ -1799,9 +1799,19 @@ def routes(app, market, log=print, prefix="/market", target=None):
             if not name:
                 return _json({"error": "name: 1-25 characters; label: at most 40"}, 400)
             async with market.lock:
-                uid = market.book.account_for_bot(name, label)
-                tok = market.book.new_token(uid, "key")
+                if body.get("relabel"):   # an account that exists: only its label, its key stays
+                    uid = market.book.twitch.get("bot:" + name.lower())
+                    if uid is None or not label:
+                        return _json({"error": "relabel: an existing bot's name and a label"}, 400)
+                    market.book.account_for_bot(name, label)
+                    tok = None
+                else:
+                    uid = market.book.account_for_bot(name, label)
+                    tok = market.book.new_token(uid, "key")
             await market.changed()
+            if tok is None:
+                log(f"market: bot account {name!r} (account {uid}) relabeled {label!r}")
+                return _json({"user_id": uid, "username": name, "label": label})
             log(f"market: bot account {name!r} (account {uid}) got a new key")
             a = market.book.accounts[uid]
             return _json({"key": tok, "user_id": uid, "username": a["username"], "label": a.get("label"),
