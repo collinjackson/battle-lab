@@ -300,6 +300,19 @@ def test_a_settled_bot_starts_fewer_games(tmp_path):
     world(test, tmp_path)
 
 
+def test_how_games_end_is_kept(tmp_path):
+    async def test(w):
+        assert w.g.config["max_days"] == 30
+        await w.g.tick()
+        for limit, winner, standing in ((True, 2, {"1": [23, 136640], "2": [26, 85730]}), (True, 1, {"1": [30, 9000], "2": [12, 100]}), (True, None, {"1": [20, 5], "2": [20, 9]}), (False, 1, {}), (True, 1, {"1": "x"})):
+            job = await w.claim()
+            assert (await w.play(job, winner=winner, limit=limit, standing=standing))[0] == 200
+        d = (await w.call("GET", "/admin", key=ADMIN))[1]
+        assert d["limits"] == {"games": 5, "limit": 4, "draws": 1, "smaller_army_won": 1, "army_known": 2}
+        assert d["ends"][0][2:] == [12, True, 2, [23, 26], [136640, 85730]] and d["ends"][3][5:] == [None, None]
+    world(test, tmp_path)
+
+
 def test_files(tmp_path):
     async def test(w):
         await w.g.tick()

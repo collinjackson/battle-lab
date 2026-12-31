@@ -21,7 +21,8 @@ games, and none starts that could take the month past it even at its longest (SE
 included. Once a bot's ± is SETTLED_PM or less it starts settled_day games a day, but others may still pick it. Open bots cost nothing here, and go on.
 
 Store: playtest/league.json {"season", "leagues", "seasons", "config", "bots": {ID: ladder.row() and league_rules'}, "results", "serial", "queue": {GAME ID: game},
-"games": the latest, "recent": map ids, "spent": {"month", "usd", "day", "before" (this month's, before today), "launches" (today's)}, "seat_s": the latest sealed seats' seconds};
+"games": the latest, "recent": map ids, "spent": {"month", "usd", "day", "before" (this month's, before today), "launches" (today's)}, "seat_s": the latest sealed seats' seconds, "ends": how rated games
+ended, [id, season, day, at the day limit?, winner, [properties of seat 1, 2], [army values]], the last two null if the runner didn't say};
 playtest/league/season-2027-01.json; playtest/league/g/GAME ID-ATTEMPT/NAME: replay, record, transcripts and Google's keys.
 
 Routes, 404 while it's off: GET /league/api/league.json, /league/api/bot/ID.json, /league/api/season/2027-01.json, /league/api/game/ID-ATTEMPT/NAME.
@@ -29,6 +30,7 @@ Operator (bearer EXHIBITION_TOKEN): GET and POST /league/admin, a partial config
   POST /league/work/claim   {"sealed": seats it can start now, 0 to 2, "open": whether it has room for a game without any} -> {"job": null | {"id", "attempt", "map", "cos", "round", "seats", ...}}
   POST /league/work/file?id=&attempt=&name=     one of FILES, sent before the result
   POST /league/work/result  {"id", "attempt", "status": "played" | "forfeit" | "void", "winner": 1 | 2 | null, "day", "reason", "randomness",
+                             "limit": it ended at the day limit, "standing": {"1": [properties, army value], "2": ...} at its end,
                              "seats": {"1": {"verified", "commitment", "seconds"}}} (the sealed ones)"""
 import asyncio, calendar, hmac, json, os, random, re, statistics, time
 
@@ -46,7 +48,7 @@ SEAT_MAX_S, SEAT_GUESS_S = 3 * 3600, 11 * 60        # the machine's own limit (G
 SETTLED_PM = 60
 DRAND_START, DRAND_S, DRAND_WAIT_S = 1692803367, 3, 60
 FILES = re.compile(r"(?:replay|record|jwks|transcript-[12])\.json")
-FILE_MAX = 64 << 20
+FILE_MAX, KEPT_ENDS = 64 << 20, 5000
 ID = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
 CONFIG = {
     "on": True,
@@ -54,7 +56,7 @@ CONFIG = {
     # its module's), "house": true (ours), "off": true (it takes a break)}. Greedy always plays: it holds the scale.
     "entrants": [],
     "leagues": L.CONFIG["leagues"],
-    "per_day": 6, "settled_day": 2, "launches_day": 24, "pairs": 4, "max_days": 20,
+    "per_day": 6, "settled_day": 2, "launches_day": 24, "pairs": 4, "max_days": 30,
     "usd_month": 80.0, "seat_usd_h": 0.11,      # an on-demand n2d-standard-2 confidential machine and its disk
     "pool": L.CONFIG["pool"], "cos": L.CONFIG["cos"],
 }
@@ -114,7 +116,7 @@ class League:
         self.lock = asyncio.Lock()
         self.maps = {}          # map id -> its record, once looked at
         self.doc = {"season": None, "leagues": [{"name": CONFIG["leagues"][0], "line": None}], "seasons": [], "config": dict(CONFIG), "bots": {}, "results": [], "serial": 0, "queue": {}, "games": [],
-                    "recent": [], "spent": None, "seat_s": []}
+                    "recent": [], "spent": None, "seat_s": [], "ends": []}
 
     @property
     def config(self):
@@ -355,6 +357,9 @@ class League:
             v["season"][g["season"]] = v["season"].get(g["season"], 0) + 1
             r["history"] = [*r["history"], L.Ladder._point(r, now)][-L.KEPT_HISTORY:]
             r["recent"] = [game, *r["recent"]][:L.KEPT_RECENT]
+        at = [d["standing"].get(k) for k in "12"] if isinstance(d.get("standing"), dict) else [None]
+        at = at if all(isinstance(x, list) and len(x) == 2 and all(type(n) is int for n in x) for x in at) else None
+        self.doc["ends"] = [*self.doc["ends"], [g["id"], g["season"], d.get("day"), d.get("limit") is True, winner, *([[x[i] for x in at] for i in (0, 1)] if at else [None, None])]][-KEPT_ENDS:]
         self.doc["games"] = [game, *self.doc["games"]][:L.KEPT_GAMES]
         del self.doc["queue"][str(g["id"])]
         self.log(f"league: game {g['id']}: {who}, winner {winner}, {d['status']}")
@@ -394,6 +399,12 @@ class League:
             except Exception as e:
                 self.log(f"league: {type(e).__name__}: {str(e)[:200]}")
             await asyncio.sleep(every)
+
+    def limits(self):
+        """How many rated games ended at the day limit, and how many of those the side with the smaller army won. For the operator."""
+        at = [e for e in self.doc["ends"] if e[3]]
+        won = [e for e in at if e[4] and e[6]]
+        return {"games": len(self.doc["ends"]), "limit": len(at), "draws": sum(not e[4] for e in at), "smaller_army_won": sum(e[6][e[4] - 1] < e[6][2 - e[4]] for e in won), "army_known": len(won)}
 
     # what people see ------------------------------------------------------
     def title(self, who):
@@ -512,7 +523,8 @@ def routes(app, league, worker_token=None, token=TOKEN):
             async with league.lock:
                 league.doc["config"] = cfg
                 await league._write(league.doc)
-        return answer({"open": league.public_on, "trial": league.trial, "config": league.config, "queue": league.doc["queue"], "spent": league.doc["spent"]})
+        return answer({"open": league.public_on, "trial": league.trial, "config": league.config, "queue": league.doc["queue"], "spent": league.doc["spent"],
+                       "limits": league.limits(), "ends": league.doc["ends"]})
 
     add = app.router.add_get
     add("/league/api/league.json", public(lambda r: league.public()))

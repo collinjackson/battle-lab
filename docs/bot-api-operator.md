@@ -129,6 +129,8 @@ arena's runner plays the games. Off until the relay has `LEAGUE=1`; `LEAGUE=tria
 - **A new version**: raise the entrant's `version`. It plays 6 placement games again, at most once in 7 days. **Sealed again for a new loader**: change
   only its `commitment`. Nothing changes for the bot, and nobody can check that it is the same program: that is its author's word.
 - A bot takes a break with `"off": true`. Removing it from the list also removes its page; its games stay in the ratings of others.
+- Games end after day 30 (`max_days`): most properties wins. `GET /league/admin` counts under `limits` how many got that far and how many of those the side with the
+  smaller army won; `ends` has properties and army values of every rated game.
 - `tools/league_sim.py` shows what updating often is worth. Run it before changing server/league_rules.py.
 
 ## The page of submitted bots
