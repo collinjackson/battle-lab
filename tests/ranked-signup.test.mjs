@@ -41,15 +41,15 @@ test('entering a bot', { skip }, () => site(async (browser, at) => {
       `libaw-arena/sealed/author seal weekend-bot my-folder --start "node bot.js" --project PROJECT --operator ${OPERATOR}`]);
     assert.match(await form.innerText(), /Google Cloud project’s ID\. Use a project whose name/);
     await fits(w.p); await shot(w.p, `ranked-form-${size}`);
-    await form.getByLabel('Public block').fill('{"name": "weekend-bot"}');
-    await form.getByLabel('Private block').fill('{"launch"');
+    const box = form.getByLabel('Public and private block');
+    await box.fill('{"name": "weekend-bot"}');
     await form.getByRole('button', { name: 'Enter' }).click();
     await form.getByText('isn’t <b>whole</b>').waitFor();
-    assert.equal(await form.getByLabel('Private block').inputValue(), '{"launch"', 'what was pasted stays');
-    await form.getByLabel('Private block').fill('{"launch": {}}');
+    assert.equal(await box.inputValue(), '{"name": "weekend-bot"}', 'what was pasted stays');
+    await box.fill('{"verified": {}}\n{"launch": {}}');
     await form.getByRole('button', { name: 'Enter' }).click();
     await w.box.getByText('Version 1: received, waiting for its checks.').waitFor();
-    assert.deepEqual(w.posts[1], { do: 'enter', name: 'weekend-bot', public: '{"name": "weekend-bot"}', private: '{"launch": {}}' });
+    assert.deepEqual(w.posts[1], { do: 'enter', name: 'weekend-bot', blocks: '{"verified": {}}\n{"launch": {}}' });
     assert.deepEqual(w.bad, []);
   }
 }));

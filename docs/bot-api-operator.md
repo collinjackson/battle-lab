@@ -141,7 +141,7 @@ server/signup.py: an owner enters a sealed bot in the league at /bots, and the a
   `LEAGUE` is off.
 - `GET` and `POST /playtest/admin/ranked` (bearer `EXHIBITION_TOKEN`) read and change its settings: `operator` (the service account that owners let their key out to; without it the
   form isn't shown), `testers` (Twitch ids), `per_owner` and `per_day` (tests a day), `allow` (commitments that may sit in the operator's own Google project).
-- The same address enters a bot the operator added: `{"do": "enter", "name", "public", "private", "about": {"note", "source"}}`; `pause`, `resume` and `withdraw` too.
+- The same address enters a bot the operator added: `{"do": "enter", "name", "blocks", "about": {"note", "source"}}`; `pause`, `resume` and `withdraw` too.
 - Tests are paid from the league's budget and count toward its machines a day.
 - The page of submitted bots shows every entry with its private block, and has "Block from ranked play".
 

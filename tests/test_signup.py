@@ -11,6 +11,7 @@ import signup as S
 KEY, LOADER = "league-key", S.LOADERS[0]
 OPERATOR = "arena-workload@our-arena-1.iam.gserviceaccount.com"
 hx = lambda c: "sha256:" + c * 64
+paste = lambda *both: "\n".join(map(json.dumps, both))
 
 
 def blocks(name="my-bot", n=1, c="a", project="ann-bots-1", loader=LOADER, **more):
@@ -30,8 +31,7 @@ def ranked(test, tmp_path, on="1", league="trial", **config):
         await w.s.configure({"operator": OPERATOR, **config})
 
         async def enter(uid="71", name="my-bot", raw=None, **more):
-            a, b = raw or map(json.dumps, blocks(**{"name": name, **more}))
-            s, d, _ = await w.do(uid, "enter", name, public=a, private=b)
+            s, d, _ = await w.do(uid, "enter", name, blocks=raw or paste(*blocks(**{"name": name, **more})))
             return s, d.get("error") or next(x for x in d["bots"] if x["name"] == name)["ranked"]
 
         async def told(e, status, **more):
@@ -81,8 +81,7 @@ def test_the_whole_way(tmp_path):
         await w.bots.rename("my-bot", "Other-Name", None, account={"id": "71", "login": "ann"})
         assert w.g.entrants()["my-bot"]["title"] == "Other-Name" and (await w.ranked(name="Other-Name"))["id"] == "my-bot"
         # The old version plays until the new one is in.
-        a, b = map(json.dumps, blocks(n=2, c="b"))
-        assert (await w.do("71", "enter", "Other-Name", public=a, private=b))[0] == 200
+        assert (await w.do("71", "enter", "Other-Name", blocks=paste(*blocks(n=2, c="b"))))[0] == 200
         assert w.g.entrants()["my-bot"]["version"] == 1 and len(w.s.keep()) == 2
         await w.told(await w.s.entry(), "entered")
         assert w.g.entrants()["my-bot"]["version"] == 2 and w.s.keep() == [hx("b")]
@@ -97,9 +96,10 @@ def test_the_whole_way(tmp_path):
 
 def test_only_what_the_kit_prints(tmp_path):
     a, b = blocks()
-    good = lambda p, q, **k: S.sealed_blocks(json.dumps(p), json.dumps(q), "my-bot", 1798545600, **k)
+    good = lambda p, q, **k: S.sealed_blocks(paste(p, q), "my-bot", 1798545600, **k)
     assert good(a, b) == good(b, a) == (1, a["verified"], b["launch"])
-    assert S.sealed_blocks("Public:\n" + json.dumps(a, indent=2) + "\n", json.dumps(b), "my-bot", 1798545600)[0] == 1
+    whole = "Project {ann-bots-1}? [y/N] y\nPublic:\n" + json.dumps(a, indent=2) + "\nPrivate:\n" + json.dumps(b, indent=2) + "\nDone.\n"
+    assert S.sealed_blocks(whole, "my-bot", 1798545600)[0] == S.sealed_blocks(whole * 2, "my-bot", 1798545600)[0] == 1
     V, X = a["verified"], b["launch"]
     bad = [({**a, "version": v}, {**b, "version": v}) for v in (0, True, 1.0, "1", 10**9)] + [({**a, "x": 1}, b), (a, {**b, "x": 1}), (a, {**b, "version": 2}), (a, {**b, "version": True}), (a, {**b, "name": "other"}), ([], b), ({}, {})]
     bad += [({**a, "verified": {**V, k: v}}, b) for k, v in (("sealed", 1), ("commitment", "a" * 64), ("commitment", hx("A")), ("commitment", hx("a") + "\n"), ("ciphertext", None), ("loader", hx("c")), ("since", "2027-01-05"), ("since", "yesterday"), ("since", "2026-13-01"), ("more", 1))]
@@ -109,9 +109,9 @@ def test_only_what_the_kit_prints(tmp_path):
         with pytest.raises(S.Refusal) as e:
             good(p, q)
         assert "$(" not in str(e.value) and "bob" not in str(e.value)
-    for text in ("", "{", "null", "x" * 9999, '{"name": 1, "name": 2}', "[" * 1500, None, 5):
+    for text in ("", "{", "null", "x" * 9999, json.dumps(a), json.dumps(b), paste(a, b)[:-1], paste(a, b)[1:], paste(a, b, blocks(n=2)[0]), paste(a, b).replace('"version": 1,', '"version": 1, "version": 1,'), '{"verified":' * 500, None, 5):
         with pytest.raises(S.Refusal):
-            S.sealed_blocks(text, json.dumps(b), "my-bot", 1798545600)
+            S.sealed_blocks(text, "my-bot", 1798545600)
     ours = blocks(project="our-arena-1")
     with pytest.raises(S.Refusal):
         good(*ours, ours="our-arena-1")
@@ -122,7 +122,7 @@ def test_what_an_owner_may_not_enter(tmp_path):
     async def test(w):
         for uid, name in (("71", "my-bot"), ("71", "second"), ("72", "theirs"), ("73", "greedy-2"), ("74", "x" * 25)):
             await w.do(uid, "add", name)
-        assert (await w.do("72", "enter", "my-bot", public="{}", private="{}"))[0] == 404
+        assert (await w.do("72", "enter", "my-bot", blocks="{}"))[0] == 404
         await w.passes()
         why = lambda got: (got[0], got[1][:22])
         assert (await w.enter())[1] == "Version 1 is already in."
@@ -131,7 +131,7 @@ def test_what_an_owner_may_not_enter(tmp_path):
         a, b = blocks("theirs", c="b")
         c = blocks("theirs", c="b")[0]
         c["verified"]["ciphertext"] = hx("1")
-        assert (await w.enter("72", "theirs", raw=(json.dumps(c), json.dumps(b))))[0] == 409
+        assert (await w.enter("72", "theirs", raw=paste(c, b)))[0] == 409
         w.g.doc["config"]["entrants"] = [{"id": "greedy-2", "commitment": None}, {"id": "z", "commitment": "c" * 64}]
         assert "another bot called" in (await w.enter("73", "greedy-2"))[1]
         assert (await w.enter("72", "theirs", c="c"))[0] == 409
@@ -205,7 +205,7 @@ def test_limits(tmp_path):
         w.g.doc["config"]["usd_month"] = 0
         assert await w.s.entry() is None and (await w.ranked())["waits"]
         for _ in range(S.ASKED):
-            await w.enter(raw=("{}", "{}"))
+            await w.enter(raw="{}")
         assert (await w.enter())[1].startswith("Too many tries")
     ranked(test, tmp_path, per_owner=2, per_day=3)
 
@@ -258,8 +258,8 @@ def test_the_runner_and_the_operator(tmp_path, monkeypatch):
             s, d = await post("/playtest/admin/ranked", {"per_day": 4}, ADMIN)
             assert s == 200 and d["config"]["per_day"] == 4 and d["bots"][0]["plays"] and "launch" not in json.dumps(d) and "ann-bots" not in json.dumps(d)
             # The operator enters only the operator's own bots.
-            a, b = map(json.dumps, blocks("house-bot", c="b", project="our-arena-1"))
-            go = {"do": "enter", "name": "house-bot", "public": a, "private": b, "about": {"note": "Our port of a bot.", "source": "https://github.com/x/y/tree/abc"}}
+            both = paste(*blocks("house-bot", c="b", project="our-arena-1"))
+            go = {"do": "enter", "name": "house-bot", "blocks": both, "about": {"note": "Our port of a bot.", "source": "https://github.com/x/y/tree/abc"}}
             assert (await post("/playtest/admin/ranked", {**go, "name": "my-bot"}, ADMIN))[0] == 404
             await w.admin(do="add", name="house-bot", owner="Battle Lab")
             assert (await post("/playtest/admin/ranked", go, ADMIN))[0] == 400

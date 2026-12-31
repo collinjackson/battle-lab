@@ -5,7 +5,7 @@ their keys, without asking anyone. The records and every limit are in server/api
                                  "state" ("up", "down" or "off"), "key": {"hint", "issued"} | null, "source" (a link or null), "contact" (or null), "created", "renamed" ({"from", "at"}: Battle Lab gave it this name; or null)}]}
   POST /playtest/api/my-bots     {"do": "add", "name", "hidden", "source", "contact" (both optional)} | {"do": "details", "name"[, "source"][, "contact"]} ("": none) |
                                  {"do": "rename", "name", "to"} | {"do": "games", "name", "games": 1 to 4} | {"do": "ladder" | "practice", "name", "on"} (server/ladder.py, server/practice.py) | {"do": "test", "name"} (its connection test, server/bot_tests.py; "test" of its "bots" entry follows it) | {"do": "rotate" | "hide" | "show" | "on" | "off" | "delete", "name"}
-                                 {"do": "enter", "name", "public", "private"} (ranked play, with the two blocks the seal command prints: server/signup.py) | {"do": "pause" | "resume" | "withdraw", "name"} (from ranked play) |
+                                 {"do": "enter", "name", "blocks"} (ranked play, with the two blocks the seal command prints: server/signup.py) | {"do": "pause" | "resume" | "withdraw", "name"} (from ranked play) |
                                  a bot that runs here (server/modules.py): {"do": "add", ..., "module": {"repo", "tag", "file", "license"}} |
                                  {"do": "version", "name", "module"}; its "bots" entry has "module": {"playing", "last"}
                                  -> the same as GET, with "key" (add, rotate): this answer is the only place it is shown
@@ -26,7 +26,7 @@ from playtest_bots import bot_id, read_capped
 
 OWNER = ("add", "rotate", "hide", "show", "on", "off", "delete", "details", "version", "rename", "test", "games", "ladder", "practice", "enter", "pause", "resume", "withdraw")
 RANKED = ("enter", "pause", "resume", "withdraw")
-BODY = 6144             # two pasted blocks
+BODY = 20480            # what the seal command prints, pasted
 PER_MINUTE = 30         # changes asked for, by one account; the daily limits count those made
 
 
@@ -78,7 +78,7 @@ def routes(app, bots, api, session, modules=None, clock=time.monotonic, tests=No
             b = json.loads(raw) if len(raw) <= BODY else None
         except ValueError:
             b = None
-        if not isinstance(b, dict) or b.get("do") not in OWNER or not isinstance(b.get("name"), str) or not isinstance(b.get("hidden", False), bool) or not all(isinstance(b.get(k, ""), str) for k in ("source", "contact", "to", "public", "private")):
+        if not isinstance(b, dict) or b.get("do") not in OWNER or not isinstance(b.get("name"), str) or not isinstance(b.get("hidden", False), bool) or not all(isinstance(b.get(k, ""), str) for k in ("source", "contact", "to", "blocks")):
             return answer({"error": "Bad request."}, 400)
         m = b.get("module")
         if b["do"] == "ladder" and not (api.ladder and api.ladder.public_on):
@@ -100,7 +100,7 @@ def routes(app, bots, api, session, modules=None, clock=time.monotonic, tests=No
                 bot = next((x for x in bots.of(u["id"]) if x["name"] == bot_id(b["name"]) and not x.get("module")), None)
                 if not bot:
                     raise Refusal(404, f"no bot called {b['name']}")
-                await (api.signup.submit(bot, b.get("public"), b.get("private")) if b["do"] == "enter" else api.signup.switch(bot, b["do"]))
+                await (api.signup.submit(bot, b.get("blocks")) if b["do"] == "enter" else api.signup.switch(bot, b["do"]))
                 return await page(u)
             if b["do"] == "rename":
                 await bots.rename(b["name"], b.get("to", ""), None, account=u)

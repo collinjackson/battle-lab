@@ -220,7 +220,8 @@ function rankedForm(b) {
   const id = b.ranked.id, no = el('button', { className: 'btn', type: 'button', textContent: 'Cancel' });
   no.onclick = () => { EDIT = null; ERR.textContent = ''; draw(); };
   const out = (href, text) => el('a', { href, target: '_blank', rel: 'noopener', textContent: text }), code = (text) => el('pre', { textContent: text, tabIndex: 0 });
-  const block = (name, text) => { const x = el('textarea', { name, required: true, rows: 5, maxLength: 2000, spellcheck: false, autocomplete: 'off', placeholder: '{"name": …}' }); x.setAttribute('autocapitalize', 'none'); return el('label', {}, text, x); };
+  const x = el('textarea', { name: 'blocks', required: true, rows: 8, maxLength: 8000, spellcheck: false, autocomplete: 'off', placeholder: '{"name": …, "verified": …}\n{"name": …, "launch": …}' });
+  x.setAttribute('autocapitalize', 'none');
   const f = el('form', { className: 'f edit' },
     el('ol', {},
       el('li', {}, 'Open ', out('https://shell.cloud.google.com', 'Google Cloud Shell'), ' and upload your bot’s folder, my-folder here. Then check it, with the command that starts your bot:',
@@ -228,17 +229,17 @@ function rankedForm(b) {
 libaw-arena/sealed/author check my-folder --start "node bot.js"`)),
       el('li', {}, 'Seal it. PROJECT is your Google Cloud project’s ID:',
         code(`libaw-arena/sealed/author seal ${id} my-folder --start "node bot.js" --project PROJECT --operator ${D.signup.operator}`)),
-      el('li', {}, 'Paste the two blocks it prints.')),
-    block('public', 'Public block'), block('private', 'Private block'),
+      el('li', {}, 'Paste the two blocks it prints at the end.')),
+    el('label', {}, 'Public and private block', x),
     el('p', { className: 'muted', textContent: 'Ranked games are published with a signed record that includes your Google Cloud project’s ID. Use a project whose name you don’t mind being public.' }),
     el('p', { className: 'muted' }, `We play one private test game, and a bot that passes is entered. ${D.signup.per_day} tests a day. `, out(SEAL, 'How sealing works'), ' · ', out(HELP, 'Help on Discord'), '. If we seal it for you, we can see its code.'),
     el('div', { className: 'row' }, el('button', { className: 'btn go', type: 'submit', textContent: 'Enter' }), no));
   f.onsubmit = async (e) => {
     e.preventDefault();
-    const v = { public: f.elements.public.value, private: f.elements.private.value };
-    if (await change({ do: 'enter', name: b.name, ...v })) return;
+    const blocks = x.value;
+    if (await change({ do: 'enter', name: b.name, blocks })) return;
     const g = document.querySelector('form.edit');      // refused: what was pasted stays
-    if (g) { g.elements.public.value = v.public; g.elements.private.value = v.private; g.querySelector('.row').before(ERR); g.elements.public.focus(); }
+    if (g) { g.elements.blocks.value = blocks; g.querySelector('.row').before(ERR); g.elements.blocks.focus(); }
   };
   return f;
 }

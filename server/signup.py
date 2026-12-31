@@ -25,7 +25,7 @@ The runner (bearer LEAGUE_TOKEN):
                              200, also when it is said again; 409 if the entry has moved on
 Operator (bearer EXHIBITION_TOKEN):
   GET  /playtest/admin/ranked   the entries without the private blocks, and the settings
-  POST /playtest/admin/ranked   some of CONFIG, or {"do": "enter" | "pause" | "resume" | "withdraw", "name"[, "public", "private", "about"]} for a bot the operator added
+  POST /playtest/admin/ranked   some of CONFIG, or {"do": "enter" | "pause" | "resume" | "withdraw", "name"[, "blocks", "about"]} for a bot the operator added
 """
 import asyncio, datetime, hashlib, hmac, json, os, re, time
 
@@ -40,7 +40,7 @@ from playtest_bots import NEVER_ARENA
 NAME = "playtest/ranked-entries.json"
 OPEN = os.environ.get("RANKED_SIGNUP", "0")
 SILENT_S = 3 * 3600
-BLOCK, LOG = 2000, 100      # characters of a pasted block
+PASTED, LOG = 8000, 100     # characters
 ASKED = 20                  # submissions a day by an account, taken or not
 # The loaders a bot may be sealed for (libaw-arena's sealed/LOADERS). Not the first one: it signs no times, and a sealed bot has a time limit.
 LOADERS = ("sha256:94e37e9c3e618765af3788af04c234af1bf66306b56bb8ff4e1ca04823f0889b",)
@@ -69,27 +69,33 @@ def owner_of(line):
     return "u-" + hashlib.sha256(f"ranked-owner:{line['account'] or 'operator'}".encode()).hexdigest()[:16]
 
 
-def _object(text, what):
-    """A pasted block as an object: one JSON object, no key twice. What was copied before and after it doesn't matter."""
+def _objects(text):
+    """The JSON objects in the text, whatever is written around them (the command prints its progress to the same place). None with a key twice."""
     def once(pairs):
         if len({k for k, _ in pairs}) < len(pairs):
             raise ValueError
         return dict(pairs)
-    try:
-        d = json.loads(text[max(0, text.find("{")):text.rfind("}") + 1], object_pairs_hook=once) if isinstance(text, str) and len(text) <= BLOCK else None
-    except (ValueError, RecursionError):
-        d = None
-    if not isinstance(d, dict):
-        raise Refusal(400, f"The {what} block isn’t whole. Copy it from its first {{ to its last }}.")
-    return d
+    out, at, d = [], 0, json.JSONDecoder(object_pairs_hook=once)
+    while (at := text.find("{", at)) >= 0:
+        try:
+            x, at = d.raw_decode(text, at)
+            out.append(x)
+        except (ValueError, RecursionError):
+            at += 1
+    return out
 
 
-def sealed_blocks(public, private, name, now, loaders=LOADERS, ours=None, allow=()):
+def sealed_blocks(text, name, now, loaders=LOADERS, ours=None, allow=()):
     """(version, verified, launch) of the two blocks `sealed/author seal` prints, for the bot `name`. Refusal with what is wrong, in our words only.
     ours: the arena's own Google project, where only the commitments in `allow` may be."""
-    a, b = _object(public, "public"), _object(private, "private")
-    if "launch" in a and "verified" in b:       # pasted the wrong way round
-        a, b = b, a
+    if not isinstance(text, str) or len(text) > PASTED:
+        raise Refusal(400, "That’s too long. Paste only the two blocks.")
+    all_ = _objects(text)
+    (a, *more), (b, *others) = ([x for x in all_ if k in x] or [None] for k in ("verified", "launch"))
+    if a is None or b is None:
+        raise Refusal(400, f"The {'public' if a is None else 'private'} block is missing or not whole. Copy both, each from its first {{ to its last }}.")
+    if any(x != a for x in more) or any(x != b for x in others):
+        raise Refusal(400, "There are blocks from more than one run. Paste only the last two.")
     bad = lambda what: Refusal(400, f"The {what} block isn’t what the seal command prints. Copy it again.")
     v, x = a.get("verified"), b.get("launch")
     if set(a) != {"name", "version", "verified"} or not isinstance(v, dict) or set(v) != {"sealed", "commitment", "ciphertext", "loader", "since"} or v["sealed"] is not True:
@@ -302,7 +308,7 @@ class Signup:
     def _line(doc, bot):
         return next((x for x in doc["bots"].values() if x["bot"] == bot["id"]), None)
 
-    async def submit(self, bot, public, private, by="owner", about=None):
+    async def submit(self, bot, text, by="owner", about=None):
         """Takes the two blocks for this bot (its record in api_bots.py). Refusal with what is wrong."""
         uid, nm = bot.get("account"), called(bot)
         ours = ACCOUNT.fullmatch(self.config["operator"] or "")
@@ -342,7 +348,7 @@ class Signup:
                 raise Refusal(403, f"Battle Lab took {nm} out of ranked play. Ask rulesdoc on Discord.")
             if x["next"] and x["next"]["state"] in ("checking", "testing"):
                 raise Refusal(409, "Its last version is being tested. Wait for the result.")
-            n, verified, launch = sealed_blocks(public, private, name, now, ours=ours[1], allow=doc["config"]["allow"])
+            n, verified, launch = sealed_blocks(text, name, now, ours=ours[1], allow=doc["config"]["allow"])
             taken = Refusal(409, "Another bot was entered with that sealed bot.")
             if any(str(e.get("commitment") or "").removeprefix("sha256:") == verified["commitment"].removeprefix("sha256:") for e in theirs.values()):
                 raise taken
@@ -493,7 +499,7 @@ def routes(app, signup, worker_token=None, token=league.TOKEN):
                     bot = signup.bots.named(str(b.get("name") or ""))
                     if not bot or bot.get("account"):       # an author's bot is entered by its author
                         return answer({"error": "no bot of the operator's by that name"}, 404)
-                    await (signup.submit(bot, b.get("public"), b.get("private"), "operator", _about(b.get("about"))) if b["do"] == "enter" else signup.switch(bot, b["do"], "operator"))
+                    await (signup.submit(bot, b.get("blocks"), "operator", _about(b.get("about"))) if b["do"] == "enter" else signup.switch(bot, b["do"], "operator"))
             except Refusal as e:
                 return answer({"error": str(e)}, e.status)
             except ValueError as e:
