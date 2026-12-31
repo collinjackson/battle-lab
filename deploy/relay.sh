@@ -161,6 +161,8 @@ done
 # account may call, and the most it may cost in a month. On when the service exists; MODULES=0 turns it off.
 RUNNER_URL=$(service_url bot-runner)
 [[ ${MODULES:-1} == 1 && -n $RUNNER_URL ]] && ENVS+=("BOT_RUNNER_URL=$RUNNER_URL" "BOT_RUNNER_MONTHLY_USD=${BOT_RUNNER_MONTHLY_USD:-10}")
+# The service that checks proving bots' receipts (libaw-zkbench realturn/receipt/deploy.sh; server/proofs.py). Without it that kind of signup is off.
+PROOF_CHECK_URL=$(service_url proof-check); [[ ${PROOFS:-1} == 1 && -n $PROOF_CHECK_URL ]] && ENVS+=("PROOF_CHECK_URL=$PROOF_CHECK_URL")
 # Map playtests' offline games (server/playtest.py): on Cloud Run Jobs (awbw-bot deploy/playtest-job/,
 # every game of a set at once), or PLAYTEST_BACKEND=vm PLAYTEST_LANES=2 for the bot VM's worker (2 at once).
 # PLAYTEST_GAME_MINUTES: how long a set takes there once started, for the form (Cloud Run: the longest game,
