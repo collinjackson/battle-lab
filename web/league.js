@@ -67,6 +67,7 @@ function bot(d) {
       ...(d.league ? [figure(d.league, '', 'league')] : []), figure(d.version, '', 'version')),
     up ? el('div', { className: 'progress' }, el('div', { className: 'bar', ariaHidden: 'true' }, el('i', { style: `width:${up.percent}%` })), el('p', { textContent: `${d.outlook.next.name} at ${d.outlook.next.at}` })) : '',
     d.outlook?.track ? el('p', { className: 'track', textContent: `On track to start next season in ${d.outlook.track}` }) : '',
+    d.alone ? el('p', { className: 'muted', textContent: `The nearest bot is ${d.alone} points away, so this one plays about 2 games a day.` }) : '',
     ...(d.history.length > 1 ? [el('h3', { textContent: d.changes.length > 1 ? 'Rating, with each new version' : 'Rating' }), chart(d)] : []),
     ...(d.opponents.length ? [el('h3', { textContent: 'Won and lost against' }), el('ul', { className: 'against' }, ...d.opponents.map((o) => el('li', {}, named(o), ` ${against(o)}`)))] : []),
     ...(d.versions.length ? [el('h3', { textContent: 'Versions' }), el('ul', { className: 'versions' }, ...d.versions.map((v) => el('li', {}, el('strong', { textContent: v.label }), ` · since ${day(v.at)} · ${count(v.games, 'game')}`, v.note ? el('p', { textContent: v.note }) : '')))] : []),

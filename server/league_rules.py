@@ -3,12 +3,29 @@ place. Ratings, matchmaking and leagues themselves are server/ladder.py's.
 
 A new version is placed again: PLACEMENT games from its old rating with a wide ± (AGAIN_SPREAD), and where they leave it is its league,
 up or down, even in the middle of a season. That is the only way down before a season's end. At most once in AGAIN_EVERY_S: a version that comes sooner
-keeps the rating and league, its ± a little wider. Old games stay in the fit, as the version that played them. tools/league_sim.py"""
+keeps the rating and league, its ± a little wider. Old games stay in the fit, as the version that played them. tools/league_sim.py
+
+A bot with nobody near its rating still plays: choose()."""
+import random
+
 import ladder as L
 
 AGAIN_EVERY_S = 7 * 86400
 AGAIN_SPREAD = 200.0    # points a new version may be from the old one, one standard deviation
+LONELY_S = 20 * 3600
 CAREFUL = 0.5           # standard errors a re-placed bot's rating has to be past a line to change its league
+
+
+def choose(who, rows, free, now, rng=random):
+    """ladder.choose(), but a bot that has gone LONELY_S without a game meets whoever is in the first 200 points past the usual limit that has
+    anyone, the one it met longest ago first: 2 games a day for a bot far above or below the rest, where the ladder gives it 4 a week."""
+    other = L.choose(who, rows, free, now, rng)
+    me, there = rows[who], [x for x in free if x != who and not L.new(x, rows[x])]
+    met = dict(sorted(me["met"], key=lambda m: m[1]))
+    if other or L.new(who, me) or not there or now - max(met.values(), default=0) < LONELY_S:
+        return other
+    band = lambda x: max(0, int(abs(rows[x]["r"] - me["r"]) - L.NEAR[-1])) // 200
+    return min(there, key=lambda x: (band(x), met.get(x, 0), rng.random()))
 
 
 def replace(r, now):

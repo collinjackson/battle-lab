@@ -474,3 +474,33 @@ def test_the_runner_says_how_it_is(tmp_path):
         w.g.doc["config"]["on"] = False
         assert w.g.health() == "off"
     world(test, tmp_path)
+
+
+def test_a_bot_far_from_all_others_still_plays_every_day():
+    rows = {w: placed(r, "C") for w, r in (("top", 2900), ("a", 2100), ("b", 1850), ("c", 1500))}
+    now, rng = 10 ** 9, random.Random(1)
+    ask = lambda who="top": R.choose(who, rows, list(rows), now, rng)
+    rows["top"]["met"] = [["c", now - 9 * 86400], ["a", now - 3600]]
+    assert L.choose("top", rows, list(rows), now, rng) is None and ask() is None and ask("a") == "b"      # it has just played; the others go on as before
+    now += R.LONELY_S
+    assert ask() == "a"                         # the first 200 points past the limit that have anyone (a: 800 away, b: 1050)
+    rows["b"]["r"] = 2110
+    assert ask() == "b"                         # as near: the one it met longest ago
+    rows["top"]["met"] += [["b", now]]
+    assert ask() is None
+
+
+def test_a_claimed_game_whose_answer_was_lost_is_offered_again(tmp_path):
+    async def test(w):
+        await w.g.tick()
+        ask = lambda **more: w.call("POST", "/work/claim", {"sealed": 2, **more}, KEY)
+        a = (await ask(have=[]))[1]["job"]
+        n, id_ = w.g.spent()["launches"], f"{a['id']}-{a['attempt']}"
+        w.late[0] += G.UNHEARD_S
+        b = (await ask(have=[id_]))[1]["job"]
+        assert b["id"] != a["id"]
+        w.late[0] += G.UNHEARD_S
+        again = (await ask(have=[f"{b['id']}-1"]))[1]["job"]
+        assert (again["id"], again["attempt"], again["seats"]) == (a["id"], 1, a["seats"]) and w.g.spent()["launches"] == n + sum(x["kind"] == "sealed" for x in b["seats"].values())
+        assert (await w.play(again))[0] == 200 and (await ask(have="x"))[0] == 400
+    world(test, tmp_path)

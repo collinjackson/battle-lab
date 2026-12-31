@@ -36,7 +36,7 @@ def run(n, seasons, per_day, rng):
                     if not r["games"]:
                         m = L.middle(rows)
                         r.update(r=m, start=[m, L.START_RD])
-                    who = L.choose(b, rows, [x for x in true if x != b and (x == L.ANCHOR or today[x] + 2 <= per_day)], now, rng)
+                    who = R.choose(b, rows, [x for x in true if x != b and (x == L.ANCHOR or today[x] + 2 <= per_day)], now, rng)
                     if not who:
                         continue
                     for x, y in ((b, who), (who, b)):

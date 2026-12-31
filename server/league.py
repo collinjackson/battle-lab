@@ -31,7 +31,8 @@ gets one only when no league game waits. They are in "rehearsals" {"serial", "da
 
 Routes, 404 while it's off: GET /league/api/league.json, /league/api/bot/ID.json, /league/api/season/2027-01.json, /league/api/game/ID-ATTEMPT/NAME.
 Operator (bearer EXHIBITION_TOKEN): GET and POST /league/admin, a partial config. The runner (bearer LEAGUE_TOKEN, good for nothing else):
-  POST /league/work/claim   {"sealed": seats it can start now, 0 to 2, "open": whether it has room for a game without any} -> {"job": null | {"id", "attempt", "map", "cos", "round", "seats", ...}}
+  POST /league/work/claim   {"sealed": seats it can start now, 0 to 2, "open": whether it has room for a game without any,
+                             "have": ["ID-ATTEMPT"] of the games it has claimed: any other is offered again, for its answer was lost} -> {"job": null | {"id", "attempt", "map", "cos", "round", "seats", ...}}
   POST /league/work/state   {"problem": why it plays nothing, or null, "notes": what to see to soon}, every few minutes. /health has "league": "ok", "off", "behind", "stopped" or "silent" once the league is open
   POST /league/work/file?id=&attempt=&name=     one of FILES, sent before the result
   POST /league/work/result  {"id", "attempt", "status": "played" | "forfeit" | "void", "winner": 1 | 2 | null, "day", "reason", "randomness",
@@ -54,6 +55,7 @@ OPEN = os.environ.get("LEAGUE", "0")
 TOKEN = os.environ.get("LEAGUE_TOKEN", "")
 GREEDY = L.ANCHOR
 EVERY_S, CLAIM_S = 20, 6 * 3600         # a claimed game that isn't heard of for this long is void
+UNHEARD_S = 180         # a claimed game that the runner says it doesn't have, this long after
 SEAT_MAX_S, SEAT_GUESS_S = 3 * 3600, 11 * 60        # the machine's own limit (Google deletes it then); and how long a sealed seat lasts, until some have been played
 SETTLED_PM = 60
 DRAND_START, DRAND_S, DRAND_WAIT_S = 1692803367, 3, 60
@@ -229,7 +231,7 @@ class League:
         sealed = lambda x: all_[x]["kind"] == "sealed"
         them = [w for w, x in all_.items() if w != who and self.ready(w, x) and (x["author"].casefold() != e["author"].casefold() or e.get("house") and x.get("house")) and self.affords(sealed(who) + sealed(w), TEST_STARTS if self.signup else 0)]
         rows = {w: self.doc["bots"].get(w) or L.row(w) for w in (who, *them)}
-        other = L.choose(who, rows, them, self.clock(), self.rng)
+        other = R.choose(who, rows, them, self.clock(), self.rng)
         if not other:
             return None
         late = self.doc["recent"][-(len(maps) - 1):] if len(maps) > 1 else []
@@ -347,10 +349,19 @@ class League:
             g.update(state="waiting", attempt=2, since=int(self.clock()), reason="void")
 
     # the runner -----------------------------------------------------------
-    async def claim(self, sealed, open_=True):
+    async def claim(self, sealed, open_=True, have=None):
         async with self.lock:
             if not self.on or not self.pt.opened.is_set():
                 return None
+            if have is not None:
+                for g in [*self.doc["queue"].values(), *self.doc["rehearsals"]["queue"].values()]:
+                    if g["state"] == "claimed" and f"{g['id']}-{g['attempt']}" not in have and self.clock() - g["since"] >= UNHEARD_S:
+                        n = sum(x["kind"] == "sealed" for x in g["seats"])
+                        s = self.spent()
+                        s["launches"] = max(0, s["launches"] - n)
+                        if g["id"] > REHEARSAL:
+                            self.doc["rehearsals"]["starts"] = max(0, self.doc["rehearsals"]["starts"] - n)
+                        g.update(state="waiting", since=int(self.clock()))
             return self.config["on"] and await self._claim(self.doc["queue"], self.entrants(), sealed, open_) or await self._rehearsal(sealed)
 
     async def _rehearsal(self, sealed):
@@ -550,6 +561,13 @@ class League:
                 "next": [{"id": g["id"], "map": g["map"]["name"], "round": g["round"], "seats": [{"name": self.title(w), "co": x["co"]} for w, x in zip(g["who"], g["seats"])]} for g in sorted(self.doc["queue"].values(), key=lambda g: g["id"])],
                 "games": [self._game(g) for g in self.doc["games"][:12]]}
 
+    def alone(self, who, r):
+        """How far the nearest rating is from a rated bot that has nobody within the usual limit, or None. It then plays about 2 games a day (league_rules.choose)."""
+        if who == GREEDY or L.new(who, r):
+            return None
+        gaps = [abs(L.shown(x)[0] - L.shown(r)[0]) for w, e in self.entrants().items() if w != who and not self.off(w, e) and not L.new(w, x := self.doc["bots"].get(w) or L.row(w))]
+        return min(gaps) if gaps and min(gaps) > L.NEAR[-1] else None
+
     def page(self, name):
         who, e = next(((w, e) for w, e in self.entrants().items() if e["id"] == name), (None, None))
         if not e:
@@ -557,7 +575,7 @@ class League:
         r = self.doc["bots"].get(who) or L.row(who)
         there = self.entrants()
         return {**self._line(who, e), "season": self.doc["season"], "source": e.get("source"), "commitment": e.get("commitment"), "sealed": self.signup.public(e["id"]) if self.signup else None, "past": r["past"][::-1],
-                "outlook": L.outlook(r, self.doc["leagues"]) if r["placed"] else None,
+                "outlook": L.outlook(r, self.doc["leagues"]) if r["placed"] else None, "alone": self.alone(who, r),
                 "opponents": [{"id": w.removeprefix(L.OURS), "name": self.title(w), "gone": w not in there, "won": x[0], "drawn": x[1], "lost": x[2]} for w, x in sorted(r["against"].items(), key=lambda x: -sum(x[1]))],
                 "history": [*r["history"], L.Ladder._point(r, int(self.clock()))] if r["history"] and r["games"] >= L.PLACEMENT and who != GREEDY else [], "changes": r["changes"],
                 "versions": [{k: v[k] for k in ("label", "note", "at", "games")} for v in sorted(r["versions"], key=lambda v: -v["at"])], "recent": [self._game(g) for g in r["recent"]]}
@@ -602,12 +620,12 @@ def routes(app, league, worker_token=None, token=TOKEN):
     async def claim(r):
         try:
             d = await r.json()
-            n, open_ = d["sealed"], d.get("open", True)
+            n, open_, have = d["sealed"], d.get("open", True), d.get("have")
         except (ValueError, KeyError, TypeError, AttributeError):
-            n = open_ = None
-        if isinstance(n, bool) or n not in (0, 1, 2) or not isinstance(open_, bool):
-            return answer({"error": "sealed: 0, 1 or 2; open: true or false"}, 400)
-        return answer({"job": await league.claim(n, open_)})
+            n = open_ = have = None
+        if isinstance(n, bool) or n not in (0, 1, 2) or not isinstance(open_, bool) or have is not None and not (isinstance(have, list) and all(isinstance(x, str) for x in have)):
+            return answer({"error": "sealed: 0, 1 or 2; open: true or false; have: a list of ID-ATTEMPT"}, 400)
+        return answer({"job": await league.claim(n, open_, have)})
 
     async def result(r):
         try:
