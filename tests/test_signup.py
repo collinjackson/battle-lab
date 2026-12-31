@@ -261,7 +261,7 @@ def test_the_runner_and_the_operator(tmp_path, monkeypatch):
             both = paste(*blocks("house-bot", c="b", project="our-arena-1"))
             go = {"do": "enter", "name": "house-bot", "blocks": both, "about": {"note": "Our port of a bot.", "source": "https://github.com/x/y/tree/abc"}}
             assert (await post("/playtest/admin/ranked", {**go, "name": "my-bot"}, ADMIN))[0] == 404
-            await w.admin(do="add", name="house-bot", owner="Battle Lab")
+            await w.admin(do="add", name="house-bot", owner="Battle Lab", hidden=True)       # not in the playtest form's list
             assert (await post("/playtest/admin/ranked", go, ADMIN))[0] == 400
             await post("/playtest/admin/ranked", {"allow": [hx("b")]}, ADMIN)
             assert (await post("/playtest/admin/ranked", {**go, "about": {"title": "x"}}, ADMIN))[0] == 400

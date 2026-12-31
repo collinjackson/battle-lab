@@ -169,9 +169,10 @@ class Signup:
 
     # what the league and the runner see --------------------------------------
     def record(self, line):
-        """The bot's record in api_bots.py while it may play, or None: deleted, hidden, turned off by us, or its account blocked."""
+        """The bot's record in api_bots.py while it may play, or None: deleted, turned off by us, its account blocked, or hidden by its owner. (The operator's own
+        may be hidden: that only keeps them out of the playtest form's list.)"""
         b = self.bots.bots.get(line["bot"])
-        gone = not b or b.get("deleted") or b.get("hidden") or b.get("held") or b.get("account") != line["account"] or line["account"] in (self.bots.doc.get("blocked") or {})
+        gone = not b or b.get("deleted") or b.get("hidden") and line["account"] or b.get("held") or b.get("account") != line["account"] or line["account"] in (self.bots.doc.get("blocked") or {})
         return None if gone else b
 
     def _in(self, x):
@@ -331,7 +332,7 @@ class Signup:
                 raise Refusal(403, f"Battle Lab turned {nm} off.")
             if NEVER_ARENA.search(bot["name"]) or NEVER_ARENA.search(nm):
                 raise Refusal(409, f"{nm} plays playtests only.")
-            if bot.get("hidden"):
+            if bot.get("hidden") and uid:
                 raise Refusal(409, f"{nm} is hidden. List it first: ranked games and ratings are public.")
             x = self._line(doc, bot)
             name = x["id"] if x else bot["name"]
