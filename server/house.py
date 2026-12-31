@@ -23,6 +23,10 @@ Features, per team (a team's seats are summed; eliminated players count for noth
                                            properties wins, the same lead is worth more)
 Only differences between teams matter (softmax), so a feature common to every team cancels.
 
+Every feature is scaled by early(): 0 on day 1, full from day FULL_DAY. What a board shows in the first
+days is mostly turn order (who has built this turn, and the extra starting unit many maps give the later
+player), not who is winning: unscaled, that one Infantry put the second side above 80% before a move.
+
 Standard library only. Coefficients below were fit by tools/fit_house.py (see COEF_NOTE).
 """
 
@@ -48,6 +52,11 @@ COEF = {
     "props_t": 0.7595,
 }
 COEF_NOTE = "fit 2026-12-13, 165 Arena games (1v1 + Golden Eye), 3,327 turns; holdout log loss 0.372, Brier 0.120"
+
+# early(), added 2026-12-31 with COEF as it was. FULL_DAY was chosen on Arena games before 2026-12-23;
+# log loss on 706 later ones, before -> after: turn 1 1.041 -> 0.693, rest of days 1-2 0.750 -> 0.694,
+# days 3-5 0.772 -> 0.702, days 6-9 0.594 -> 0.591, the same from day 8 on.
+FULL_DAY = 8
 
 EPS = 0.02           # each team keeps at least about this much (spread over the other teams)
 DEFAULT_MAX_DAYS = 20
@@ -135,6 +144,13 @@ def _day_frac(board, state):
     return min(max(day / max_days, 0.0), 1.0)
 
 
+def early(board, state):
+    """How much a lead counts on this day: 0 on day 1, rising evenly to 1 on FULL_DAY and after. A board
+    that doesn't say its day counts in full."""
+    day = state.get("day") if state.get("day") is not None else board.get("day")
+    return min(max((_num(day, FULL_DAY) - 1) / (FULL_DAY - 1), 0.0), 1.0)
+
+
 def _still_to_move(state, eliminated):
     """Player ids (strings) after the current player in this day's turn order: not yet paid today."""
     players = [p for p in state.get("players") or [] if isinstance(p, dict) and _pid(p.get("id")) is not None]
@@ -192,18 +208,18 @@ def team_features(board, units_table, terrain_table):
             raw[t]["funds"] += per_prop
 
     out_teams = {t for t in raw if all(pid in eliminated for pid, tt in team_of.items() if tt == t)}
-    frac = _day_frac(board, state)
+    frac, e = _day_frac(board, state), early(board, state)
     feats = {}
     for t, r in raw.items():
         if t in out_teams:
             continue
         asset = math.log(r["army"] + r["funds"] + 1000.0)
         feats[t] = {
-            "asset": asset,
-            "props": math.log1p(r["props"]),
-            "units": math.log1p(r["units"]),
-            "asset_t": asset * frac,
-            "props_t": math.log1p(r["props"]) * frac,
+            "asset": asset * e,
+            "props": math.log1p(r["props"]) * e,
+            "units": math.log1p(r["units"]) * e,
+            "asset_t": asset * frac * e,
+            "props_t": math.log1p(r["props"]) * frac * e,
             "_raw": dict(r, frac=frac),
         }
     return feats, out_teams

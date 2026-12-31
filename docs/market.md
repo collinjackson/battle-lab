@@ -15,7 +15,8 @@ Gold is play money. It can't be bought, sold, cashed out or moved between accoun
   = exp(q_i / b) / Σ exp(q_j / b). There's no fee and no spread: a buy sold straight back returns
   the same gold.
 - **The House** is a bot account. At each turn's start it trades the market to the win
-  probabilities of a public model of the board (`server/house.py`). Between its reprices only bets
+  probabilities of a public model of the board (`server/house.py`). A lead counts for nothing on day 1
+  and in full from day 8. Between its reprices only bets
   move the price.
 - **The open.** A game opens at the win model's read, unless the model desk sets it first: each
   desk seat states its win chance for every side, and the House opens at the average of those

@@ -137,3 +137,29 @@ def test_players_still_to_move_today_count_their_income():
     b["start"]["players"][3]["eliminated"] = False
     b["start"].pop("current")
     assert house.team_features(b, UNITS, TERRAIN)[0]["B"]["_raw"]["funds"] == 2000
+
+
+def test_a_starting_board_is_even_whatever_the_later_side_was_given():
+    # Many maps give the side that moves later an extra Infantry: it read as 84% to win before a move.
+    hqs = [city(0, 1, 35), city(1, 2, 35)]
+    start = lambda day: board([unit(1, "Infantry", 2)], hqs, day=day, current=1)   # noqa: E731
+    assert math.isclose(house.win_probs(start(1), UNITS, TERRAIN)["B"], 0.5, abs_tol=1e-9)
+    by_day = [house.win_probs(start(d), UNITS, TERRAIN)["B"] for d in range(1, 12)]
+    assert by_day == sorted(by_day) and by_day[1] < 0.75    # a lead counts more each day
+
+
+def test_a_lead_counts_in_full_from_full_day():
+    st = {"day": house.FULL_DAY}
+    assert house.early({}, st) == house.early({}, {"day": 30}) == house.early({}, {}) == 1.0
+    assert house.early({"day": 1}, {}) == 0.0 and 0 < house.early({}, {"day": 4}) < 1
+    # From there on the odds are the coefficients' own.
+    b = board([unit(1, "Tank", 1), unit(2, "Infantry", 2)], [city(0, 1), city(1, 2)], day=house.FULL_DAY)
+    z = house.COEF["asset"] + house.COEF["asset_t"] * house.FULL_DAY / 20
+    p = 1 / (1 + math.exp(-z * math.log(8000 / 2000)))
+    assert math.isclose(house.win_probs(b, UNITS, TERRAIN)["A"], house.EPS + (1 - 2 * house.EPS) * p, abs_tol=1e-9)
+
+
+def test_an_eliminated_side_loses_even_on_day_one():
+    players = [{"id": 1, "team": "A"}, {"id": 2, "team": "B", "eliminated": True}]
+    p = house.win_probs(board([unit(1, "Tank", 1)], players=players, day=1), UNITS, TERRAIN)
+    assert math.isclose(p["B"], house.EPS)
