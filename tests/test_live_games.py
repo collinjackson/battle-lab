@@ -198,35 +198,214 @@ def test_ended_recently_is_by_awbws_date():
     assert not live_games.ended_recently({"gameEndDate": "2026-12-05"}, today)
 
 
-def test_a_game_that_just_ended_is_loaded_once_whole_fog_and_all_and_kept():
+class Clock:
+    """Time that passes only when somebody waits."""
+    def __init__(self):
+        self.t = 1000.0
+
+    def __call__(self):
+        return self.t
+
+    async def sleep(self, s):
+        self.t += s
+        await asyncio.sleep(0)
+
+
+class Awbw:
+    """A stand-in for AWBW's replay API: a game of n turns, the last in progress (or over: the end's date)."""
+    def __init__(self, n, over=None, fog=(), bad=()):
+        self.n, self.over, self.fog, self.bad = n, over, fog, bad
+        self.asked, self.at = [], []
+
+    def turn(self, i):
+        day = lambda j: (j // 2 + 1, 22 if j % 2 else 11)
+        last = i == self.n - 1
+        acts = [{"action": "Build"}]
+        if not last:
+            acts.append({"action": "NextTurn", "day": day(i + 1)[0], "nextPId": day(i + 1)[1]})
+        elif self.over:
+            acts.append({"action": "Resign", "GameOver": {"winners": [11], "gameEndDate": self.over}})
+        return {"i": i, "gameState": {"fog_array": [[1]] if self.fog == "all" or i in self.fog else "", "players": {}},
+                "actions": acts, "daySelector": [f"{day(j)[0]}_{day(j)[1]}" for j in range(self.n)]}
+
+    def answer(self, p):
+        if p["turn"] in self.bad:
+            raise ValueError("no such turn")
+        assert p["turn"] < self.n and (p["turn"] == 0 or (p["turnDay"], p["turnPId"]) == (p["turn"] // 2 + 1, 22 if p["turn"] % 2 else 11))
+        return self.turn(p["turn"])
+
+
+def follow_of(awbw, replays, clock, live=True, **kw):
+    """A LiveGames over the stand-in, with its own pacer; storyboards are {"turn": i}."""
+    lg = LiveGames(store=None, replays=replays, pacer=live_games.awbw_games.Pacer(gap=live_games.API_GAP, per_hour=live_games.PER_HOUR, clock=clock, sleep=clock.sleep), **kw)
+    sb = lambda r: {"turn": r["i"], "start": {"fog": bool(r["gameState"]["fog_array"])}}
+    lg.build_game = lambda gid, recs: [sb(r) for r in recs]
+    lg.build_turn = sb
+
+    class Follow(live_games.Follow):
+        async def fetch(self, payload, history=False):
+            async def go():
+                if history:
+                    lg.history_used(self.gid)
+                awbw.asked.append(payload["turn"]); awbw.at.append(clock())
+                return awbw.answer(payload)
+            return await lg.pacer.run("awbw", go)
+
+        async def follow_live(self):
+            await asyncio.Event().wait()
+    f = Follow(lg, "5")
+    lg.games["5"] = f
+    return lg, f
+
+
+async def until(cond):
+    for _ in range(4000):
+        if cond():
+            return
+        await asyncio.sleep(0.001)
+    assert cond()
+
+
+def indices(msgs, history=True):
+    """The turns a page has after these messages, by their number in the game."""
+    out = []
+    for m in msgs:
+        if m["type"] == "game":
+            out = list(m["game"]["turns"])
+        elif m["type"] == "turns":
+            out[m["from"]:] = m["turns"]
+        elif m["type"] == "fill":
+            out[m["at"]:m["at"]] = m["turns"]
+    return [t["index"] for t in out]
+
+
+def test_the_board_shows_after_two_requests_and_the_past_fills_in_newest_first():
+    async def go():
+        awbw, reps, clock = Awbw(12), FakeReplays(), Clock()
+        lg, f = follow_of(awbw, reps, clock)
+        v, old = Viewer(), Viewer()
+        v.history = True
+        f.viewers |= {v, old}
+        task = asyncio.ensure_future(f.run())
+        await until(lambda: any(m["type"] == "game" for m in v.got))
+        first = next(m for m in v.got if m["type"] == "game")["game"]["turns"]
+        assert [t["index"] for t in first] == [0, 11] and first[1]["gap"] == 10 and first[1]["live"]
+        await until(lambda: indices(v.got) == list(range(12)))
+        assert awbw.asked == [0, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1], "each once"
+        assert min(b - a for a, b in zip(awbw.at, awbw.at[1:])) >= 3
+        assert not any(t.get("gap") for t in f.doc["turns"])
+        assert sorted(reps.kept) == list(range(11)), "the turn in progress isn't kept"
+        # A page that doesn't take them keeps the places it has, and still gets what's new.
+        assert indices(old.got) == [0, 11] and not any(m["type"] == "fill" for m in old.got)
+        f.walker.current[1]["actions"].append({"action": "Build"})
+        await f.refresh(11)
+        assert old.got[-1]["type"] == "turns" and old.got[-1]["from"] == 1 and v.got[-1]["from"] == 11
+        assert indices(old.got) == [0, 11] and indices(v.got) == list(range(12))
+        # Another viewer costs nothing.
+        late = Viewer(); f.viewers.add(late); await f.welcome(late)
+        assert indices(late.got) == list(range(12)) and len(awbw.asked) == 12
+        task.cancel()
+    asyncio.run(go())
+
+
+def test_turns_kept_before_a_restart_are_not_asked_for_again():
+    async def go():
+        awbw, reps, clock = Awbw(12), FakeReplays(), Clock()
+        reps.kept = {i: awbw.turn(i) for i in (0, 1, 2, 5, 9, 10)}
+        lg, f = follow_of(awbw, reps, clock)
+        v = Viewer(); v.history = True; f.viewers.add(v)
+        task = asyncio.ensure_future(f.run())
+        await until(lambda: indices(v.got) == list(range(12)))
+        assert awbw.asked == [0, 11, 8, 7, 6, 4, 3]
+        task.cancel()
+    asyncio.run(go())
+
+
+def test_past_turns_stop_at_the_caps_and_with_no_viewer(monkeypatch):
+    monkeypatch.setattr(live_games, "HISTORY_GAME_HOUR", 4)
+    async def go():
+        awbw, reps, clock = Awbw(30), FakeReplays(), Clock()
+        lg, f = follow_of(awbw, reps, clock)
+        v = Viewer(); v.history = True; f.viewers.add(v)
+        task = asyncio.ensure_future(f.run())
+        await until(lambda: len(indices(v.got)) == 6)
+        await asyncio.sleep(0.05)
+        assert awbw.asked == [0, 29, 28, 27, 26, 25], "what came is shown, then it waits for the hour"
+        assert 3400 < lg.history_wait("5") <= 3600 and lg.history_wait("6") == 0
+        monkeypatch.setattr(live_games, "HISTORY_HOUR", 4)
+        assert lg.history_wait("6") > 3400, "every game together"
+        clock.t += 3600
+        assert lg.history_wait("5") == 0 == lg.history_wait("6")
+        task.cancel()
+        # Nobody watching (the moment before it stops): nothing more is asked.
+        lg, f = follow_of(awbw, reps, clock)
+        awbw.asked.clear()
+        task = asyncio.ensure_future(f.run())
+        await until(lambda: f.doc)
+        await asyncio.sleep(0.05)
+        assert awbw.asked == [0, 29]
+        task.cancel()
+    asyncio.run(go())
+
+
+def test_fog_in_a_past_turn_ends_it_and_shows_nothing_of_it():
+    async def go():
+        awbw, reps, clock = Awbw(8, fog=(5,)), FakeReplays(), Clock()
+        lg, f = follow_of(awbw, reps, clock)
+        v = Viewer(); v.history = True; f.viewers.add(v)
+        await f.run()
+        assert v.got[-1]["reason"] == "fog" and v.closed
+        assert 5 not in indices(v.got) and 5 not in reps.kept
+        # Kept turns of a fog game (Battleground's are kept whole) are no way in, either.
+        awbw, reps = Awbw(8), FakeReplays()
+        reps.kept = {3: Awbw(8, fog="all").turn(3)}
+        lg, f = follow_of(awbw, reps, clock)
+        v = Viewer(); f.viewers.add(v)
+        await f.run()
+        assert v.got[-1]["reason"] == "fog" and not any(m["type"] == "game" for m in v.got)
+    asyncio.run(go())
+
+
+def test_a_past_turn_awbw_does_not_give_is_left_out():
+    async def go():
+        awbw, reps, clock = Awbw(6, bad=(3,)), FakeReplays(), Clock()
+        lg, f = follow_of(awbw, reps, clock)
+        v = Viewer(); v.history = True; f.viewers.add(v)
+        task = asyncio.ensure_future(f.run())
+        await until(lambda: indices(v.got) == [0, 1, 2, 4, 5])
+        assert next(t for t in f.doc["turns"] if t["index"] == 4)["gap"] == 1
+        assert awbw.asked == [0, 5, 4, 3, 2, 1]
+        assert not task.done()
+        task.cancel()
+    asyncio.run(go())
+
+
+def test_a_game_that_just_ended_shows_its_end_then_fills_in_and_makes_its_replay():
     import datetime
     async def go():
         made = []
         def on_finished(gid, turns, fog_ok):
             made.append((gid, sorted(turns), fog_ok))
             return True
-        reps = FakeReplays()
-        lg = LiveGames(store=None, replays=reps, on_finished=on_finished)
         today = datetime.datetime.now(live_games.AWBW_TZ).date().isoformat()
-        calls = []
-        def rec(i):
-            r = turn(i, fog=[[1]])
-            r["daySelector"] = ["1_11", "1_22", "2_11"]
-            r["actions"][-1].update({"day": [1, 2, 2][i], "nextPId": [22, 11, 11][i]})
-            return r
-        async def fetch(payload):
-            calls.append(payload["turn"])
-            if payload["turn"] == 2:
-                return {**turn(2, nxt=False, fog=[[1]]), "actions": [{"action": "Resign", "GameOver": {"winners": [11], "gameEndDate": today}}]}
-            return rec(payload["turn"])
-        f = live_games.Follow(lg, "5")
-        f.fetch = fetch
-        v = Viewer(); f.viewers.add(v); lg.games["5"] = f
+        awbw, reps, clock = Awbw(4, over=today, fog="all"), FakeReplays(), Clock()
+        lg, f = follow_of(awbw, reps, clock, on_finished=on_finished)
+        kept = []
+        keep = reps.keep
+        reps.keep = lambda gid, turns: (kept.append(sorted(turns)), keep(gid, turns))
+        v = Viewer(); v.history = True; f.viewers.add(v)
         await f.run()
-        assert calls == [0, 2, 1], "the first and last turns once each (reused by the walk), then the one between"
-        assert made == [("5", [0, 1, 2], True)]
-        assert sorted(reps.kept) == [0, 1, 2], "its turns are kept: never fetched again"
-        assert v.got[-1] == {"type": "finished"} and v.closed
+        assert awbw.asked == [0, 3, 2, 1]
+        assert kept[0] == [0] and all(3 not in k for k in kept[:-1]) and kept[-1] == [0, 1, 2, 3], "the end is kept last: it says the record is whole"
+        assert made == [("5", [0, 1, 2, 3], True)]
+        assert [m["replay"] for m in v.got if m["type"] == "over"] == [False, True] and v.closed
+        assert indices(v.got) == [0, 1, 2, 3]
+        # Its turns kept, all but the last: whole after two requests, and straight to the replay.
+        awbw.asked.clear(); made.clear(); reps.kept.pop(3)
+        lg, f = follow_of(awbw, reps, clock, on_finished=on_finished)
+        v = Viewer(); f.viewers.add(v)
+        await f.run()
+        assert awbw.asked == [0, 3] and made and v.got[-1] == {"type": "finished"} and v.closed
     asyncio.run(go())
 
 

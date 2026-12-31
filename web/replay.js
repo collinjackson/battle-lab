@@ -191,7 +191,7 @@ function live(id) {
     // A relay being replaced by a newer one says 'reconnect' and closes: open a new socket, which
     // reaches the current relay (its first 'game' message brings the board up to date).
     const open = () => {
-    const ws = LIVE.ws = new WebSocket(`${base}/awbw-live/${id}`);
+    const ws = LIVE.ws = new WebSocket(`${base}/awbw-live/${id}?history=1`);
     ws.onmessage = (e) => {
       let m; try { m = JSON.parse(e.data); } catch { return; }
       if (m.type === 'reconnect') again = true;
@@ -210,6 +210,11 @@ function live(id) {
         LIVE.doc = { ...LIVE.doc, turns: LIVE.doc.turns.slice(0, m.from).concat(m.turns) };
         LIVE.dirty = true;
         liveApply();
+      } else if (m.type === 'fill' && LIVE.doc) {   // earlier turns, into their place
+        const was = LIVE.doc.turns, { gap, ...next } = was[m.at] ?? {};
+        LIVE.doc = { ...LIVE.doc, turns: [...was.slice(0, m.at), ...m.turns, ...(was[m.at] ? [{ ...next, ...(m.gap ? { gap: m.gap } : {}) }] : []), ...was.slice(m.at + 1)] };
+        LIVE.dirty = true;
+        liveApply();
       }
     };
     ws.onclose = () => {
@@ -221,14 +226,41 @@ function live(id) {
     open();
   });
 }
+// The game for the board to take, once its place counts the earlier turns that just came in (a turn's
+// "index" is its number in the game). While the board is moving they wait: only what's new at the end goes on.
+let pastT = 0;
+async function keepPlace(G, doc) {
+  const was = G.game.turns;
+  if (was.some((t) => t.index == null) || doc.turns.some((t) => t.index == null)) return doc;
+  const have = new Set(was.map((t) => t.index)), top = Math.max(...have);
+  if (!doc.turns.some((t) => t.index < top && !have.has(t.index))) return doc;
+  const spot = () => JSON.stringify([G.at, G.mid, G.playing, G.pumping, G.queue.length]);
+  const at = spot();
+  await sleep(250);
+  if (G.playing || G.pumping || G.queue.length || spot() !== at) {
+    clearTimeout(pastT); pastT = setTimeout(liveApply, 1000);
+    return { ...doc, turns: doc.turns.filter((t) => t.index > top || have.has(t.index)) };
+  }
+  const shown = was[G.at.turn], to = doc.turns.findIndex((t) => t.index === shown.index);
+  if (to < 0) return doc;
+  const turns = doc.turns.slice(), bare = ({ gap, ...t }) => JSON.stringify(t);
+  turns[to] = shown;
+  G.game.update(turns);
+  G.at = { ...G.at, turn: to };
+  if (bare(shown) !== bare(doc.turns[to])) return doc;
+  shown.gap = doc.turns[to].gap;   // the same turn: the board stays as it is
+  return { ...doc, turns };
+}
 // The board takes the game as it is now; a reader at the newest moment is carried along.
 let applying = Promise.resolve();
 function liveApply() {
   const G = LIVE.G;
   if (!G) return;
   applying = applying.then(async () => {
-    const i = G.info(), atEnd = i.index >= i.total - 1 && !i.playing;
-    await G.update(LIVE.doc);
+    const i = G.info(), shown = G.game.turns[G.at.turn], { k } = G.at;
+    const doc = await keepPlace(G, LIVE.doc);
+    const atEnd = i.index >= i.total - 1 && !i.playing && G.game.turns[G.at.turn] === shown && G.at.k === k;
+    await G.update(doc);
     if (atEnd && G.info().index < G.game.total - 1) G.play();
   }).catch((e) => console.warn('live update', e));
 }
@@ -874,14 +906,15 @@ function hook(f, w, r) {
     const won = end ? i.players.filter((p) => RESULT.names.includes(p.name) || RESULT.ids?.includes(String(p.id))) : [];
     DAY = { now: i.day, last: G.game.turns.at(-1)?.day ?? i.day };
     meta(r);
-    $('r-where').textContent = [`Turn ${i.turn + 1} of ${i.turns}`, `action ${i.k} of ${i.actions}`, i.weather].filter(Boolean).join(' · ');
+    const ts = G.game.turns, no = (t) => (r.live ? ts[t]?.index : null) ?? t;   // live, earlier turns may still be on their way
+    $('r-where').textContent = [`Turn ${no(i.turn) + 1} of ${no(i.turns - 1) + 1}`, `action ${i.k} of ${i.actions}`, i.weather].filter(Boolean).join(' · ');
     $('r-result').hidden = !end;
     $('r-result').textContent = end ? RESULT.text : '';
     $('r-result').title = end ? RESULT.title : '';
     gameOver(end && !r.live, won, i);
     showNote(i);
     $('r-gap').hidden = !i.gap;
-    $('r-gap').textContent = i.gap ? `${i.gap} turn${i.gap === 1 ? '' : 's'} before this one ${i.gap === 1 ? 'is' : 'are'} missing from the relay’s record (it was restarting): the board picks up here.` : '';
+    $('r-gap').textContent = !i.gap ? '' : r.live && r.kind === 'awbw' ? `${i.gap} turn${i.gap === 1 ? '' : 's'} before this one ${i.gap === 1 ? 'is' : 'are'} still to load, newest first.` : `${i.gap} turn${i.gap === 1 ? '' : 's'} before this one ${i.gap === 1 ? 'is' : 'are'} missing from the relay’s record (it was restarting): the board picks up here.`;
     // Drawn again only when something on the cards changed (the stars' clip ids are new each time).
     const seats = seatsHtml(i, won, G.game.stateAt({ turn: i.turn, k: i.k }), pic), key = seats.replace(/\bst\d+/g, '');
     if (key !== seatsKey) { seatsKey = key; $('r-seats').innerHTML = seats; }

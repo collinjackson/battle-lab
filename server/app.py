@@ -1704,8 +1704,9 @@ async def awbw_replay(r):
 
 
 class LiveViewer:
-    def __init__(self, ws):
+    def __init__(self, ws, history=False):
         self.ws = ws
+        self.history = history   # its page takes past turns as they fill in ("fill")
 
     async def send(self, msg):
         await self.ws.send_str(msg)
@@ -1732,7 +1733,7 @@ async def awbw_live(r):
         await ws.send_str(json.dumps({"type": "finished"}))   # its replay is ready: /awbw-replay/GAME.json
         await ws.close()
         return ws
-    live, viewer = r.app["live"], LiveViewer(ws)
+    live, viewer = r.app["live"], LiveViewer(ws, r.query.get("history") == "1")
     try:
         f = live.join(gid, viewer)
     except live_games.Refused as e:

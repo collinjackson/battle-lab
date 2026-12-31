@@ -2,11 +2,15 @@
 websocket). The page asks here when /awbw-replay/<id>.json says the game isn't finished (or the
 mirror doesn't have it yet).
 
-- One AWBW connection per game, shared by everyone watching it: the game's history from AWBW's
-  replay API (one request a turn, once; finished turns are kept in the store, so following it
-  again later fetches only what's new), then AWBW's live feed (the websocket its game page uses,
-  as a spectator), the same way the relay follows Battleground's stream game (relay.Walker,
-  relay.live_actions).
+- One AWBW connection per game, shared by everyone watching it. Two replay-API requests show the
+  board: the first turn (its record lists every turn so far) and the newest. Then AWBW's live feed
+  (the websocket its game page uses, as a spectator), the same way the relay follows Battleground's
+  stream game (relay.Walker, relay.live_actions).
+- The turns between them fill in while somebody watches (Follow.fill): newest first, one request a turn,
+  one game's at a time, at most HISTORY_GAME_HOUR an hour for a game and HISTORY_HOUR for all of them.
+  Each is kept in the store as it comes, so no turn is asked for twice, whoever leaves, restarts or
+  comes back. The final turn of a game is kept only once no turn is missing: a record that ends the
+  game counts as its whole replay (awbw_games.AwbwGames.own).
 - Open only while someone watches: the first viewer starts it, and LINGER s after the last one
   leaves it stops and its AWBW socket closes.
 - At most MAX_GAMES games at once; one more is "busy" (a game nobody is watching any more makes
@@ -18,29 +22,38 @@ mirror doesn't have it yet).
   it.
 - A game already over when asked for: if it ended within RECENT_DAYS (by its GameOver's
   gameEndDate, AWBW's date) its history is loaded once, the same single load a live game gets,
-  fog or not (a finished game hides nothing), and kept as the relay's copy. Older games come only
-  from the mirror.
+  fog or not (a finished game hides nothing): its last board first, then its turns as above, then
+  the relay's copy of its replay. Older games come only from the mirror.
 - Polite: replay-API requests one at a time, API_GAP s apart for every followed game together, a
   User-Agent naming Battle Lab, back-off on errors, and a 429 stops every follow for COOL_OFF s.
 
 Messages to the page: {"type": "status", "message"} while loading; {"type": "game", "game": <libaw
 game storyboard, "live": true, "meta">} once loaded (and to each viewer who joins later);
-{"type": "turns", "from": i, "turns": [...]} the turns from index i on, as they are now;
+{"type": "turns", "from": i, "turns": [...]} the turns from place i of the list on, as they are now (a turn has its "index" in
+the game, and "gap": how many are missing before it);
+{"type": "fill", "at": i, "turns": [...], "gap": n} earlier turns that go in at place i, and the gap of the turn after them, only to
+a page that asked with ?history=1 (for others the places stay as they were);
 {"type": "over", "over": {...}, "replay": bool} when the game ends (replay: its whole replay is
-ready at /awbw-replay); {"type": "finished"} when the game is over and its replay is ready;
+ready at /awbw-replay; false first if turns are still filling in); {"type": "finished"} when the game is over and its replay is ready;
 {"type": "not_live", "reason", "message"} when the game can't be followed because of what it is
 (reason: over, fog, not_found); {"type": "error", "code", "message"} when following stops for
 Battle Lab's reasons (busy, slow, failed, lost). A socket never closes without one of these.
 """
 import asyncio, datetime, json, os, subprocess, tempfile, time
+from collections import deque
 from pathlib import Path
 
 import awbw_games
 import relay
+import replays as replays_mod
 
 MAX_GAMES = 10
 LINGER = 45.0          # s a game stays followed after its last viewer leaves
-API_GAP = 1.0          # s between replay-API requests, every followed game together
+API_GAP = 3.0          # s between replay-API requests, every followed game together
+PER_HOUR = 600         # replay-API requests an hour, all of them
+HISTORY_GAME_HOUR = 60 # of those, for the past turns of one game
+HISTORY_HOUR = 120     # and of every game together
+FILL_BATCH = 5         # past turns shown at a time
 TURN_GAP = 3.0         # s between a turn's end on the live feed and fetching the next turn
 COOL_OFF = 900.0       # s nothing is followed after AWBW answers 429
 FINISHED_FOR = 1800    # s a finished game is refused here (its replay comes from the mirror)
@@ -144,6 +157,9 @@ class Follow:
         self.walker = None
         self.ended = False
         self.fog_ok = False          # the game is over: nothing hidden, fog or not
+        self.listed = []             # (day, pid) of every turn, as AWBW listed them at the start
+        self.skipped = set()         # past turns AWBW didn't give
+        self.sending = asyncio.Lock()    # a change to the turns and its message to everyone: one at a time, so places agree
 
     # Viewers -----------------------------------------------------------------------------------
     async def send(self, viewer, msg):
@@ -160,21 +176,28 @@ class Follow:
             await self.send(v, msg)
 
     async def welcome(self, viewer):
-        if self.doc:
-            await self.send(viewer, json.dumps({"type": "game", "game": self.doc}, separators=(",", ":")))
-        else:
-            await self.send(viewer, json.dumps({"type": "status", "message": self.status}))
+        async with self.sending:
+            viewer.behind = 0        # past turns filled in that this viewer wasn't told of
+            if self.doc:
+                await self.send(viewer, json.dumps({"type": "game", "game": self.doc}, separators=(",", ":")))
+                if self.walker.over:
+                    await self.send(viewer, json.dumps(self.over_doc(False), separators=(",", ":")))
+            else:
+                await self.send(viewer, json.dumps({"type": "status", "message": self.status}))
 
     async def set_status(self, text):
         self.status = text
         await self.broadcast({"type": "status", "message": text})
 
     # AWBW ----------------------------------------------------------------------------------------
-    async def fetch(self, payload):
-        """One replay-API turn, through the shared pacer; errors back off, a 429 stops everything."""
+    async def fetch(self, payload, history=False):
+        """One replay-API turn, through the shared pacer; errors back off, a 429 stops everything.
+        history: a past turn, which counts against the hour's (LiveGames.history_wait)."""
         http = await self.hub.session()
         for attempt in range(3):
             async def go():
+                if history:
+                    self.hub.history_used(self.gid)
                 async with http.post(relay.AWBW_REPLAY, json=payload, headers=HEADERS) as r:
                     if r.status == 429:
                         raise RateLimited()
@@ -193,9 +216,22 @@ class Follow:
                 await asyncio.sleep(4 * 2 ** attempt)
 
     async def run(self):
+        tasks = []
         try:
             await self.load()
-            await self.follow_live()
+            tasks = [asyncio.ensure_future(self.fill())] + ([] if self.walker.over else [asyncio.ensure_future(self.follow_live())])
+            if self.walker.over and self.missing():
+                await self.say_over(False)
+            await asyncio.wait(tasks, return_when=asyncio.FIRST_EXCEPTION)
+            for x in tasks:
+                if x.done():
+                    x.result()
+            # The game is over and its history is in, or as much of it as AWBW gives.
+            whole = not self.missing()
+            made = whole and await self.hub.finished(self.gid, dict(self.walker.turns), self.fog_ok)
+            self.hub.refuse(self.gid, "finished", MSG["finished"], FINISHED_FOR)
+            await self.say_over(made)
+            await self.end(None)
         except asyncio.CancelledError:
             raise
         except RateLimited:
@@ -211,12 +247,22 @@ class Follow:
             log(self.gid, f"failed: {type(e).__name__} {str(e)[:300]}")
             await self.end({"type": "error", "code": "failed", "message": MSG["failed"]})
         finally:
+            for x in tasks:
+                x.cancel()
             self.hub.closed(self)
+
+    def over_doc(self, replay):
+        return {"type": "over", "over": self.sbs[max(self.sbs)].get("over") if self.sbs else None, "replay": bool(replay)}
+
+    async def say_over(self, replay):
+        self.hub._over(self.gid)
+        await self.broadcast(self.over_doc(replay))
 
     async def end(self, last):
         """Tell everyone why following stopped, and close their sockets."""
         self.ended = True
-        await self.broadcast(last)
+        if last:
+            await self.broadcast(last)
         for v in list(self.viewers):
             try:
                 await v.close()
@@ -224,77 +270,168 @@ class Follow:
                 pass
 
     async def load(self):
-        """The game's history: the kept turns, then from AWBW what came after them."""
+        """The board as it is now, over the turns that are kept: two requests, whatever is missing."""
         loop = asyncio.get_running_loop()
+        gid = int(self.gid)
         kept = await loop.run_in_executor(None, self.hub.replays.turns, self.gid)
-        w = self.walker = relay.Walker(int(self.gid))
-        have = w.resume(kept)
-        listed = []
-        have_already = {}            # turn index -> (day, pid, record) fetched before the walk
-        if have == 0:
-            first = await self.fetch(w.payload())
-            if not isinstance(first, dict) or not isinstance(first.get("gameState"), dict):
-                raise Refused("not_found", MSG["not_found"], FAILED_FOR)
-            listed = turns_listed(first)
-            if not listed and not first.get("actions"):
-                raise Refused("not_started", MSG["not_started"], NOT_STARTED_FOR)   # no turn played yet
-            if listed:
-                have_already[0] = (listed[0][0], listed[0][1], first)
-            # Before walking a whole game: is it over? (The last turn listed, one request.)
-            over = relay.game_over(first) if len(listed) <= 1 else None
-            if len(listed) > 1:
-                n = len(listed) - 1
-                last = await self.fetch({"gameId": int(self.gid), "turn": n, "turnDay": listed[n][0], "turnPId": listed[n][1], "initial": False})
-                if isinstance(last, dict):
-                    over = relay.game_over(last)
-                    have_already[n] = (listed[n][0], listed[n][1], last)
-            if over:
-                if not ended_recently(over):
-                    raise Refused("finished", MSG["finished"], FINISHED_FOR)   # older: the mirror's
-                self.fog_ok = True       # it's over: nothing is hidden any more
-                log(self.gid, f"over on {over.get('gameEndDate')}, not on the mirror yet: loading it once")
-            elif is_fog(first):
-                raise Refused("fog", MSG["fog"], FOG_FOR)
-        elif is_fog(kept[0]):
+        await self.set_status("Loading the board from AWBW…")
+        first = await self.fetch({"gameId": gid, "turn": 0, "turnDay": 1, "turnPId": None, "initial": True})
+        if not isinstance(first, dict) or not isinstance(first.get("gameState"), dict):
+            raise Refused("not_found", MSG["not_found"], FAILED_FOR)
+        listed = self.listed = turns_listed(first)
+        if not listed and not first.get("actions"):
+            raise Refused("not_started", MSG["not_started"], NOT_STARTED_FOR)   # no turn played yet
+        n, last = max(0, len(listed) - 1), first
+        if n:
+            last = await self.fetch({"gameId": gid, "turn": n, "turnDay": listed[n][0], "turnPId": listed[n][1], "initial": False})
+            if not isinstance(last, dict):
+                raise RuntimeError("no record of the newest turn")
+        over = relay.game_over(last)
+        if over:
+            if not ended_recently(over):
+                raise Refused("finished", MSG["finished"], FINISHED_FOR)   # older: the mirror's
+            self.fog_ok = True       # it's over: nothing is hidden any more
+            log(self.gid, f"over on {over.get('gameEndDate')}, not on the mirror yet: loading it once")
+        elif is_fog(first) or is_fog(last) or any(is_fog(r) for r in kept.values()):
             raise Refused("fog", MSG["fog"], FOG_FOR)
-        total = len(listed) or None
-        got = {"n": 0}
-        async def fetch(payload):
-            got["n"] += 1
-            t = payload.get("turn", 0)
-            pre = have_already.pop(t, None)
-            if pre and (t == 0 or (pre[0], pre[1]) == (payload.get("turnDay"), payload.get("turnPId"))):
-                return pre[2]        # already fetched
-            await self.set_status(f"Loading turn {t + 1}{f' of {total}' if total else ''} from AWBW…")
-            rec = await self.fetch(payload)
-            if is_fog(rec) and not self.fog_ok:
-                raise Refused("fog", MSG["fog"], FOG_FOR)
-            return rec
-        await self.set_status("This game just ended: loading it from AWBW, once…" if self.fog_ok else "Loading the game from AWBW…")
-        await w.walk(fetch, self._nosleep)
-        await loop.run_in_executor(None, self.hub.replays.keep, self.gid, dict(w.turns))
-        if w.over:
-            log(self.gid, f"over: loaded whole ({got['n']} turns), making its replay")
+        w = self.walker = relay.Walker(gid)
+        w.last_walk = time.time()
+        w.turns = {i: r for i, r in kept.items() if i < n}
+        w.cursor = (n, *(listed[n] if listed else (1, None)))
+        w.seen = set(listed)
+        if n:
+            w.turns[0] = first
+        if over:
+            w.over, w.finished, w.turns[n] = over, (n, last), last
+        elif relay.next_turn(last):      # it ended while we asked: on to the next
+            nt = relay.next_turn(last)
+            w.turns[n], w.finished, w.cursor = last, (n, last), (n + 1, *nt)
+            w.seen.add(nt)
+            await w.walk(self._live_turn, self._nosleep)
+        else:
+            w.current = (n, last)
+        await self.keep()
+        if w.over and not self.missing():
             await self.set_status("Making the replay…")
             raise Done(await self.hub.finished(self.gid, dict(w.turns), fog_ok=True))
         await self.set_status("Making the board…")
-        recs = [w.turns[i] for i in sorted(w.turns)] + ([w.current[1]] if w.current else [])
-        sbs = await loop.run_in_executor(None, self.hub.build_game, self.gid, recs)
-        if any((sb.get("start") or {}).get("fog") for sb in sbs):
+        recs = {**w.turns, **({w.current[0]: w.current[1]} if w.current else {})}
+        idx = sorted(recs)
+        sbs = await loop.run_in_executor(None, self.hub.build_game, self.gid, [recs[i] for i in idx])
+        if any((sb.get("start") or {}).get("fog") for sb in sbs) and not self.fog_ok:
             raise Refused("fog", MSG["fog"], FOG_FOR)
-        self.sbs = dict(enumerate(sbs))
-        meta = awbw_games.meta_of(self.gid, recs)
-        meta.update({"live": True, "result": None, "fog": False})
-        self.doc = {"format": "libaw-game", "version": sbs[0].get("version", 1) if sbs else 1, "turns": sbs,
-                    "game": int(self.gid), "source": "awbw", "live": True, "meta": meta}
-        if w.current:
-            self.sbs[w.current[0]]["live"] = True
-        log(self.gid, f"loaded: {len(sbs)} turns ({got['n']} fetched), following live")
-        await self.broadcast({"type": "game", "game": self.doc})
+        async with self.sending:
+            self.sbs = dict(zip(idx, sbs))
+            meta = awbw_games.meta_of(self.gid, [recs[i] for i in idx])
+            meta.update({"live": True, "result": None, "fog": False})
+            if w.current:
+                self.sbs[w.current[0]]["live"] = True
+            if w.over:
+                self.mark_over(self.sbs[max(self.sbs)])
+            self.doc = {"format": "libaw-game", "version": sbs[0].get("version", 1) if sbs else 1, "turns": self.turns(),
+                        "game": gid, "source": "awbw", "live": True, "meta": meta}
+            log(self.gid, f"loaded: {len(sbs)} turns, {len(self.missing())} missing" + ("" if w.over else ", following live"))
+            await self.broadcast({"type": "game", "game": self.doc})
+
+    async def _live_turn(self, payload):
+        """A turn for the walker, which goes on from where the game is."""
+        rec = await self.fetch(payload)
+        if is_fog(rec) and not self.fog_ok:
+            raise Refused("fog", MSG["fog"], FOG_FOR)
+        return rec
 
     @staticmethod
     async def _nosleep(_):
         return None   # the pacer spaces the requests
+
+    def turns(self):
+        idx = sorted(self.sbs)
+        return replays_mod.with_gaps([{k: v for k, v in self.sbs[i].items() if k != "gap"} for i in idx], idx)
+
+    def mark_over(self, sb):
+        o = self.walker.over
+        sb["over"] = {"winners": o.get("winners") or [], "losers": o.get("losers") or [], "message": o.get("message")}
+
+    # The past ------------------------------------------------------------------------------------
+    def missing(self):
+        """The finished turns that aren't here, oldest first."""
+        w = self.walker
+        newest = w.current[0] if w.current else max(w.turns, default=0)
+        return [i for i in range(newest) if i not in w.turns]
+
+    async def keep(self):
+        """The finished turns into the store. The one that ends the game only when none is missing: a record with
+        an end is taken for the whole game."""
+        w = self.walker
+        recs = dict(w.turns)
+        if w.over and self.missing():
+            recs.pop(max(recs))
+        await asyncio.get_running_loop().run_in_executor(None, self.hub.replays.keep, self.gid, recs)
+
+    async def fill(self):
+        """The turns that are missing, newest first, while somebody watches."""
+        w, loop, batch, failed = self.walker, asyncio.get_running_loop(), {}, 0
+        while True:
+            todo = [i for i in self.missing() if i not in self.skipped and i < len(self.listed)]
+            wait = self.hub.history_wait(self.gid)
+            if batch and (not todo or wait > 0 or len(batch) >= FILL_BATCH):
+                await self.show_past(batch)
+                batch = {}
+            if not todo or failed >= 3:
+                break
+            if wait > 0 or not self.viewers:
+                await asyncio.sleep(min(60.0, wait) if wait > 0 else 1.0)
+                continue
+            i = todo[-1]
+            async with self.hub.history:      # one game's at a time, so a turn being played never waits for more than one
+                if self.hub.history_wait(self.gid) > 0:
+                    continue
+                try:
+                    rec = await self.fetch({"gameId": int(self.gid), "turn": i, "turnDay": self.listed[i][0], "turnPId": self.listed[i][1], "initial": False}, history=True)
+                except RateLimited:
+                    raise
+                except Exception as e:
+                    log(self.gid, f"turn {i}: {type(e).__name__} {str(e)[:200]}")
+                    self.skipped.add(i); failed += 1
+                    continue
+            if not isinstance(rec, dict) or not relay.next_turn(rec):
+                self.skipped.add(i)      # not the record of a finished turn
+                continue
+            if is_fog(rec) and not self.fog_ok:
+                raise Refused("fog", MSG["fog"], FOG_FOR)
+            failed = 0
+            w.turns[i] = rec
+            await self.keep()
+            try:
+                batch[i] = await loop.run_in_executor(None, self.hub.build_turn, rec)
+            except Exception as e:
+                log(self.gid, f"turn {i}: no storyboard:", str(e)[:200])
+        left = len(self.missing())
+        log(self.gid, "history: whole" if not left else f"history: {left} turns stay missing")
+
+    async def show_past(self, batch):
+        """Past turns {index: storyboard} into their places, a run of neighbors at a time."""
+        if any((sb.get("start") or {}).get("fog") for sb in batch.values()) and not self.fog_ok:
+            raise Refused("fog", MSG["fog"], FOG_FOR)
+        runs = []
+        for i in sorted(batch):
+            if runs and runs[-1][-1] == i - 1:
+                runs[-1].append(i)
+            else:
+                runs.append([i])
+        async with self.sending:
+            for run in runs:
+                at = sum(i < run[0] for i in self.sbs)
+                self.sbs.update({i: batch[i] for i in run})
+                turns = self.turns()
+                self.doc = {**self.doc, "turns": turns}
+                after = turns[at + len(run)] if at + len(run) < len(turns) else {}
+                msg = json.dumps({"type": "fill", "at": at, "turns": turns[at:at + len(run)], "gap": after.get("gap", 0)}, separators=(",", ":"))
+                for v in list(self.viewers):
+                    if getattr(v, "history", False):
+                        await self.send(v, msg)
+                    else:
+                        v.behind = getattr(v, "behind", 0) + len(run)
 
     async def refresh(self, from_turn):
         """New storyboards for the turns from from_turn on (the walker's), sent to everyone."""
@@ -303,6 +440,7 @@ class Follow:
         recs = {i: d for i, d in w.turns.items() if i >= from_turn}
         if w.current and w.current[0] >= from_turn:
             recs[w.current[0]] = w.current[1]
+        made = {}
         for i in sorted(recs):
             try:
                 sb = await loop.run_in_executor(None, self.hub.build_turn, recs[i])
@@ -311,20 +449,22 @@ class Follow:
                     log(self.gid, "storyboard of the turn in progress failed, keeping the last one:", e)
                     continue
                 raise
-            if (sb.get("start") or {}).get("fog"):
+            if (sb.get("start") or {}).get("fog") and not self.fog_ok:
                 raise Refused("fog", MSG["fog"], FOG_FOR)
             sb["live"] = bool(w.current and i == w.current[0])
             if w.over and i == max(recs):
-                o = w.over
-                sb["over"] = {"winners": o.get("winners") or [], "losers": o.get("losers") or [], "message": o.get("message")}
-            self.sbs[i] = sb
-        valid = set(w.turns) | ({w.current[0]} if w.current else set())
-        for i in [i for i in self.sbs if i not in valid]:
-            self.sbs.pop(i)
-        turns = [self.sbs[i] for i in sorted(self.sbs)]
-        self.doc = {**self.doc, "turns": turns}
-        start = min(from_turn, len(turns))
-        await self.broadcast({"type": "turns", "from": start, "turns": turns[start:]})
+                self.mark_over(sb)
+            made[i] = sb
+        async with self.sending:
+            self.sbs.update(made)
+            valid = set(w.turns) | ({w.current[0]} if w.current else set())
+            for i in [i for i in self.sbs if i not in valid]:
+                self.sbs.pop(i)
+            turns = self.turns()
+            self.doc = {**self.doc, "turns": turns}
+            start = sum(i < from_turn for i in self.sbs)
+            for v in list(self.viewers):
+                await self.send(v, json.dumps({"type": "turns", "from": start - getattr(v, "behind", 0), "turns": turns[start:]}, separators=(",", ":")))
 
     async def walk(self):
         w = self.walker
@@ -332,13 +472,8 @@ class Follow:
         gap = TURN_GAP - (time.time() - w.last_walk)
         if gap > 0:
             await asyncio.sleep(gap)
-        async def fetch(payload):
-            rec = await self.fetch(payload)
-            if is_fog(rec):
-                raise Refused("fog", MSG["fog"], FOG_FOR)
-            return rec
-        await w.walk(fetch, self._nosleep)
-        await asyncio.get_running_loop().run_in_executor(None, self.hub.replays.keep, self.gid, dict(w.turns))
+        await w.walk(self._live_turn, self._nosleep)
+        await self.keep()
         await self.refresh(before)
 
     async def follow_live(self):
@@ -401,9 +536,8 @@ class Follow:
             if not w.over:
                 await asyncio.sleep(delay); delay = min(60.0, delay * 2)
         log(self.gid, "game over: no longer following")
-        self.hub.refuse(self.gid, "finished", MSG["finished"], FINISHED_FOR)
-        made = await self.hub.finished(self.gid, dict(w.turns))   # the relay's copy of its replay
-        await self.end({"type": "over", "over": self.sbs[max(self.sbs)].get("over") if self.sbs else None, "replay": made})
+        if self.missing():
+            await self.say_over(False)      # its replay is made once the turns before are in
 
     async def _show_soon(self):
         await asyncio.sleep(0.3)   # a burst of messages (move + fire) makes one board
@@ -426,7 +560,9 @@ class LiveGames:
         self.refused = {}        # gid -> (until, code, message)
         self.cool_until = 0.0
         self.http = None
-        self.pacer = pacer or awbw_games.Pacer(gap=API_GAP, per_hour=1500)
+        self.pacer = pacer or awbw_games.Pacer(gap=API_GAP, per_hour=PER_HOUR)
+        self.history = asyncio.Lock()    # held for one past turn's request
+        self.used = deque()              # (when, game) of the last hour's requests for past turns
         self._run = run          # tests: a stand-in for Follow.run
         self.on_finished = on_finished
         self.on_over = None      # gid -> None: a game seen to be over (the live list refreshes; server/lobby.py)
@@ -443,6 +579,18 @@ class LiveGames:
             from aiohttp import ClientSession, ClientTimeout
             self.http = ClientSession(timeout=ClientTimeout(total=60), headers={"User-Agent": UA})
         return self.http
+
+    def history_used(self, gid):
+        self.used.append((self.pacer.clock(), gid))
+
+    def history_wait(self, gid):
+        """Seconds until another past turn of this game may be asked for."""
+        now = self.pacer.clock()
+        while self.used and now - self.used[0][0] >= 3600:
+            self.used.popleft()
+        own = [at for at, g in self.used if g == gid]
+        free = lambda ats, cap: 0.0 if len(ats) < cap else 3600 - (now - ats[len(ats) - cap])
+        return max(free(own, HISTORY_GAME_HOUR), free([at for at, _ in self.used], HISTORY_HOUR))
 
     # Viewers come and go -------------------------------------------------------------------------
     def join(self, gid, viewer):

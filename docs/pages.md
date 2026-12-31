@@ -94,11 +94,14 @@ The optional path arrows and cursor follow
     the zip lacks, once a map.
   - A game still being played (one the mirror doesn't have finished) is **followed live** instead
     (`server/live_games.py`, the `/awbw-live/GAME_ID` websocket): the page shows a **Live** badge
-    and the timeline's end grows as moves are made. The relay loads the game's history once from
-    AWBW's replay API (a turn a request, a second apart; finished turns are kept, so following it
-    again fetches only what's new), then follows AWBW's live feed, as it does Battleground's game.
+    and the timeline's end grows as moves are made. Two requests to AWBW's replay API show the board as
+    it is now (the first turn, whose record lists every turn, and the newest); then the relay follows
+    AWBW's live feed, as it does Battleground's game.
+    - The turns between fill in while someone watches, newest first, and the page puts them in their
+      places: requests at least 3 s apart for every live game together, at most 60 past turns an hour for a
+      game and 120 for all of them. Each is kept as it comes and never asked for again, whatever restarts.
     - One AWBW connection per game, shared by everyone watching it, open only while someone is:
-      it closes 45 s after the last viewer leaves. At most 5 games at once; more is "busy".
+      it closes 45 s after the last viewer leaves. At most 10 games at once; more is "busy".
     - Never a fog game: those are refused before anything is shown, and replay once finished.
     - When the game ends the relay stops following it; its replay then comes from the mirror.
     - If the connection drops, the page keeps what it has as a snapshot: reload for the latest.
