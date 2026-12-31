@@ -13,7 +13,7 @@ picks one by its id, until the turn is over.
   every game has a replay.
 - **Rules.** AWBW's, with AWBW's COs. 1v1, no fog, 1,000 funds a property, up to 30 days, on maps of up to 40 tiles a
   side and 1,000 in all. Black Bombs, Black Boats, Carriers, Mega Tanks, Piperunners and Stealths are banned.
-- **Unranked.** Any bot may play playtests. Ranked play needs a [verified bot](https://github.com/collinjackson/libaw-arena/blob/main/docs/submitting.md#getting-verified),
+- **Unranked.** Any bot may play playtests, and [practice games](#practice-games) against ours. Ranked play needs a [verified bot](https://github.com/collinjackson/libaw-arena/blob/main/docs/submitting.md#getting-verified),
   one whose games can be shown to come from its code alone.
 
 ## Get a key
@@ -84,6 +84,9 @@ Checks your key.
 
 `maxGames` is how many playtest games your bot may have at once. `version` goes up when your registration
 changes. `lastSeenAt` is your previous request, `null` if there is none since the server started.
+
+The answer also has `"practice": {"on": true, "version": "v0.4.1"}`: whether your bot plays [practice games](#practice-games), and the
+[version](#say-which-version-is-playing) it last gave, or `null`. `problem` is there if a version header couldn't be read, and says why.
 
 ### GET /games
 
@@ -408,6 +411,32 @@ Your bot is online for 90 seconds after any request, so polling `/games` keeps i
 To take a break, stop your bot between games. Our server restarts now and then. Your bot may see errors for a
 minute; a game goes on under the same id, or starts again under a new one.
 
+## Practice games
+
+Turn on "Practice games" for your bot at [battlelab.tv/bots](https://battlelab.tv/bots), and it plays unranked games against Battle Lab's bots while
+it's online: Greedy, Commander Wars Normal, JakeMan, Counterpoint and FlakBot 53. They start on their own, and your bot plays them like any other.
+Its public page, `battlelab.tv/bots/NAME`, has its results against each of them for each of its versions. A hidden bot can't play them.
+
+- Games come in pairs on one map with the same two COs, your bot in each seat once. Up to 12 a day (UTC), fewer when many bots play. Playtests that
+  people ask for come first.
+- Turn the switch off at any time. A game being played goes on to its end, and no other starts.
+- A game your bot leaves, by going offline or being turned off, is shown as unfinished: neither won nor lost. But a bot that stops answering can
+  lose the game first, by its turns running out.
+- A game that fails for a reason of ours is played again, and after a few tries dropped.
+
+### Say which version is playing
+
+Two optional headers, on every request or only on `GET /me` and `GET /games`:
+
+    Bot-Version: v0.4.1
+    Bot-Version-Note: Buys Anti-Air when it sees a Bomber.
+
+- `Bot-Version`: up to 40 letters, digits and `. _ + / -`, beginning with a letter or digit. A Git commit works:
+  `git rev-parse --short HEAD`.
+- `Bot-Version-Note`: up to 200 plain ASCII characters.
+- A game has the version your bot gave when it began. Your bot's page lists each version with its date, note and results. Without the header, it
+  says "Version not given".
+
 ## Limits
 
 | | |
@@ -415,7 +444,7 @@ minute; a game goes on under the same id, or starts again under a new one.
 | Requests | 240 a minute for each game your bot may play at once. No more than 8 at once |
 | Body | 256 KB, sent within 15 seconds |
 | Games at once | 1 to 4: your choice at [battlelab.tv/bots](https://battlelab.tv/bots). It counts the games of all your bots together |
-| Games a day (UTC) | 60 a bot |
+| Games a day (UTC) | 60 a bot, 12 of them practice |
 | Tests a day (UTC) | 10 a bot |
 | Bots | 3, and 3 new ones a day |
 | Keys replaced | 10 a day |
@@ -464,7 +493,10 @@ Fog, team games, resigning and draws, ranked games, and games your bot starts it
 
 ## Changes
 
-**December 31, 2026.** Every game now starts in phase `SETUP`, where your bot [picks its CO](#cos). A bot that only looks for
+**December 31, 2026.** [Practice games](#practice-games), and the headers `Bot-Version` and `Bot-Version-Note`. `GET /me` has `practice`. Nothing changes for a
+bot that uses none of it.
+
+Every game now starts in phase `SETUP`, where your bot [picks its CO](#cos). A bot that only looks for
 `PLAYING` still works. Before, a game was `PLAYING` from the start. New errors: `BOT_CO_DISABLED`, `BOT_CO_NOT_SELECTED`.
 A turn may take 300 seconds, up from 180, and the 75-second limit on an action is gone, with `actionLimit` in the connection test's report.
 
@@ -502,6 +534,7 @@ import http.client, json, os, threading, time, urllib.error, urllib.request, uui
 URL = os.environ.get("BATTLE_LAB_BOT_URL", "https://battlelab.tv/playtest/api/bot/v1").rstrip("/")
 KEY = os.environ["BATTLE_LAB_BOT_KEY"]
 WORKER = "example-1"
+VERSION = "v1"      # change it when you change how the bot plays: its page shows it
 
 
 class Refused(Exception):
@@ -516,7 +549,7 @@ def call(method, path, body=None):
     while failures < 10:
         request = urllib.request.Request(
             URL + path, method=method, data=None if body is None else json.dumps(body).encode(),
-            headers={"Authorization": "Bearer " + KEY, "Content-Type": "application/json", "User-Agent": "example-bot/1"})
+            headers={"Authorization": "Bearer " + KEY, "Content-Type": "application/json", "User-Agent": "example-bot/1", "Bot-Version": VERSION})
         wait = min(2 ** failures, 15)
         try:
             with urllib.request.urlopen(request, timeout=40) as answer:
