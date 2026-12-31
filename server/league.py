@@ -170,9 +170,9 @@ class League:
     def off(self, who, e):
         return bool(e.get("off")) or who in self.doc["paused"]
 
-    def ready(self, who, e):
+    def ready(self, who, e, more=0):
         # Greedy holds everyone's scale, so it isn't held to a number of games: it costs nothing.
-        return not self.off(who, e) and (who == GREEDY or self.today(who) + 2 <= self.config["per_day"] and not any(who in g["who"] for g in self.doc["queue"].values()))
+        return not self.off(who, e) and (who == GREEDY or self.today(who) + 2 <= self.config["per_day"] + more and not any(who in g["who"] for g in self.doc["queue"].values()))
 
     def starts(self, who, e):
         """Whether this bot gets a pair of its own now, rather than wait to be picked."""
@@ -229,8 +229,8 @@ class League:
             r = L.middle(self.doc["bots"])
             me.update(r=r, start=[r, L.START_RD])
         sealed = lambda x: all_[x]["kind"] == "sealed"
-        them = [w for w, x in all_.items() if w != who and self.ready(w, x) and (x["author"].casefold() != e["author"].casefold() or e.get("house") and x.get("house")) and self.affords(sealed(who) + sealed(w), TEST_STARTS if self.signup else 0)]
-        rows = {w: self.doc["bots"].get(w) or L.row(w) for w in (who, *them)}
+        them = [w for w, x in all_.items() if w != who and self.ready(w, x, 0 if me["placed"] else R.PLACING_MORE) and (x["author"].casefold() != e["author"].casefold() or e.get("house") and x.get("house")) and self.affords(sealed(who) + sealed(w), TEST_STARTS if self.signup else 0)]
+        rows = {w: self.doc["bots"].get(w) or L.row(w) for w in all_}
         other = R.choose(who, rows, them, self.clock(), self.rng)
         if not other:
             return None

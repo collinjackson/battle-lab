@@ -13,12 +13,21 @@ import ladder as L
 AGAIN_EVERY_S = 7 * 86400
 AGAIN_SPREAD = 200.0    # points a new version may be from the old one, one standard deviation
 LONELY_S = 20 * 3600
+PLACING_MORE = 6        # games past its daily limit that a bot may be given to place another
+PLACING_WAIT_S = 3 * 3600
 CAREFUL = 0.5           # standard errors a re-placed bot's rating has to be past a line to change its league
 
 
 def choose(who, rows, free, now, rng=random):
     """ladder.choose(), but a bot that has gone LONELY_S without a game meets whoever is in the first 200 points past the usual limit that has
     anyone, the one it met longest ago first: 2 games a day for a bot far above or below the rest, where the ladder gives it 4 a week."""
+    if L.new(who, rows[who]):
+        # Greedy says little about a strong bot, so a bot being placed meets it once, unless no other has a rating yet or none has been free for a while.
+        met = rows[who]["met"]
+        others = [x for x in rows if x not in (who, L.ANCHOR) and not L.new(x, rows[x])]
+        there = [x for x in free if x in others]
+        if others and any(x == L.ANCHOR for x, _ in met) and (there or now - max(at for _, at in met) < PLACING_WAIT_S):
+            free = there
     other = L.choose(who, rows, free, now, rng)
     me, there = rows[who], [x for x in free if x != who and not L.new(x, rows[x])]
     met = dict(sorted(me["met"], key=lambda m: m[1]))

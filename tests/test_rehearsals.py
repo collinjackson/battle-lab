@@ -154,3 +154,16 @@ def test_the_matchmaker_leaves_starts_for_tests(tmp_path):
             assert w.g.spent()["launches"] == most
         assert w.g.affords(1)
     world(test, tmp_path, launches_day=8)
+
+
+def test_a_bot_being_placed_meets_greedy_once():
+    import league_rules as R, ladder as L
+    def row(games, r, met=()):
+        return {**L.row("x"), "games": games, "played": games, "r": r, "rd": 100.0, "met": [list(m) for m in met]}
+    G, now = L.ANCHOR, 1_800_000_000
+    rows = {"new": row(2, 1500.0, [(G, now - 60)]), G: row(50, 1500.0), "strong": row(20, 1900.0)}
+    assert R.choose("new", rows, [G, "strong"], now) == "strong"
+    assert R.choose("new", rows, [G], now) is None                                  # the other is busy: wait for it
+    assert R.choose("new", rows, [G], now + R.PLACING_WAIT_S) == G                  # but not for ever
+    rows["strong"]["games"] = 0
+    assert R.choose("new", rows, [G], now) == G                                     # nobody else has a rating yet
