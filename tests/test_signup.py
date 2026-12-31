@@ -288,3 +288,66 @@ def test_the_runner_and_the_operator(tmp_path, monkeypatch):
             with pytest.raises(ValueError):
                 await w.s.hold(name, False, "op")
     ranked(test, tmp_path)
+
+
+def test_a_held_bot_and_its_switch(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPERATOR_TWITCH_IDS", ME)
+
+    async def test(w):
+        from aiohttp import web
+        from aiohttp.test_utils import TestClient, TestServer
+        app = web.Application()
+        S.routes(app, w.s, worker_token=ADMIN, token=KEY)
+        G.routes(app, w.g, worker_token=ADMIN, token=KEY)
+        for name in ("secret-kettle", "jugger-kettle"):
+            await w.admin(do="add", name=name, owner="Someone Private", hidden=True)
+        async with TestClient(TestServer(app)) as c:
+            async def post(path, body, key=ADMIN):
+                async with c.post(path, json=body, headers={"Authorization": f"Bearer {key}"}) as r:
+                    return r.status, await r.json()
+
+            async def public():
+                out = []
+                for path in ("/league/api/league.json", "/league/api/bot/secret-kettle.json", "/league/api/bot/jugger-kettle.json"):
+                    async with c.get(path) as r:
+                        out.append(await r.text())
+                return "".join(out).lower() + json.dumps([w.reg.public(), await w.mine("71"), await w.mine(None)]).lower()
+            enter = lambda name, n=1, c="a", **more: post("/playtest/admin/ranked", {"do": "enter", "name": name, "blocks": paste(*blocks(name, n, c)), **more})
+            # A name that plays playtests only: held, by the operator, or not at all.
+            assert (await enter("jugger-kettle"))[0] == 409 and (await enter("jugger-kettle", held=False))[0] == 409 and (await enter("jugger-kettle", held="yes"))[0] == 409
+            assert (await enter("jugger-kettle", held=True, ask="Someone Private"))[0] == 200
+            await w.told(await w.s.entry(), "entered")
+            assert (await enter("secret-kettle", c="b", held=True))[0] == 200
+            assert (await act(w, ME, "league-on", w.bots.named("secret-kettle")["id"], "secret-kettle"))[0] == 400       # not tested yet
+            await w.told(await w.s.entry(), "entered")
+            assert not w.g.entrants() and set(w.g.held()) == {"secret-kettle", "jugger-kettle"} and "kettle" not in await public() and "someone private" not in await public()
+            # No token lets it in: not the config, not the entry's routes, not the runner's.
+            for path, body in (("/playtest/admin/ranked", {"held": False}), ("/playtest/admin/ranked", {"do": "league-on", "name": "secret-kettle"}), ("/playtest/admin/ranked", {"do": "resume", "name": "secret-kettle"}), ("/league/admin", {"held": []})):
+                await post(path, body)
+            assert not w.g.entrants()
+            key = w.bots.named("secret-kettle")["id"]
+            for uid, headers in ((None, {"Authorization": f"Bearer {ADMIN}"}), ("71", {})):
+                assert (await act(w, uid, "league-on", key, "secret-kettle", **headers))[0] == 404
+            for typed in (None, "", "secret"):
+                assert (await act(w, ME, "league-on", key, typed))[0] == 400
+            assert not w.g.entrants() and (await seen(w))["jugger-kettle"]["ranked"]["ask"] == "Someone Private"
+            # The switch, there and back. Shown with a stand-in, never the real one.
+            assert (await act(w, ME, "league-on", key, "secret-kettle"))[0] == 200
+            assert set(w.g.entrants()) == {"secret-kettle"} and "jugger" not in await public()
+            assert (await act(w, ME, "league-off", key))[0] == 200 and not w.g.entrants()
+            # Withdrawn, it starts held again.
+            jug = w.bots.named("jugger-kettle")
+            await act(w, ME, "league-on", jug["id"], "jugger-kettle")
+            assert set(w.g.entrants()) == {"jugger-kettle"}
+            await post("/playtest/admin/ranked", {"do": "withdraw", "name": "jugger-kettle"})
+            assert (await enter("jugger-kettle", 2, "c"))[0] == 409 and (await enter("jugger-kettle", 2, "c", held=True))[0] == 200
+            await w.told(await w.s.entry(), "entered")
+            assert not w.g.entrants()
+        # Nor through an ordinary bot that is renamed, or an author's.
+        await w.do("71", "add")
+        await w.passes(c="d")
+        assert "my-bot" in w.g.entrants()
+        w.bots.bots[w.bots.named("my-bot")["id"]].update(name="jugger-x", label=None)
+        assert "my-bot" not in w.g.entrants()
+        assert (await w.do("71", "enter", "jugger-x", blocks=paste(*blocks(n=2, c="b"))))[0] in (404, 409)
+    ranked(test, tmp_path, league="1", per_owner=50, per_day=50)

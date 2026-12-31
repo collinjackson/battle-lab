@@ -41,13 +41,14 @@ async function ask(body) {
   } catch { return { error: 'Battle Lab can’t be reached. Try again.' }; }
 }
 
+const TYPED = { rename: 'New name', 'league-on': 'Type its name' };      // the actions that want something typed
 async function act() {
   if (busy) return;
   busy = true;
   document.querySelectorAll('.ask button').forEach((b) => { b.disabled = true; });
-  const was = asking, d = await ask({ do: was.do, id: was.id, ...(was.do === 'rename' ? { to: was.to } : {}) });
+  const was = asking, d = await ask({ do: was.do, id: was.id, ...(TYPED[was.do] ? { to: was.to } : {}) });
   busy = false;
-  if (d.error && was.do === 'rename') { was.error = d.error; draw(); document.querySelector('.ask input').focus(); return; }     // what was typed stays
+  if (d.error && TYPED[was.do]) { was.error = d.error; draw(); document.querySelector('.ask input').focus(); return; }     // what was typed stays
   $('err').textContent = d.error || '';
   if (d.error) $('err').scrollIntoView({ block: 'nearest' }); else D = d;
   close(was);
@@ -64,7 +65,7 @@ function action(bot, id, what, text, sure, about, cls = '') {
   const b = el('button', { className: `btn ${cls}`, type: 'button', textContent: text });
   b.setAttribute('aria-label', `${text}: ${about}`);
   b.dataset.key = `${what} ${id}`;
-  b.onclick = () => { asking = { id, do: what, bot: bot.id, text, sure, to: bot.name }; draw(); document.querySelector('.ask input, .ask .no').focus(); };
+  b.onclick = () => { asking = { id, do: what, bot: bot.id, text, sure, to: what === 'rename' ? bot.name : '' }; draw(); document.querySelector('.ask input, .ask .no').focus(); };
   return b;
 }
 function row(id, ...buttons) {
@@ -73,12 +74,12 @@ function row(id, ...buttons) {
   no.onclick = () => close(asking);
   yes.onclick = act;
   let name = null;
-  if (asking.do === 'rename') {      // not a form: Enter does nothing, only the button renames
+  if (TYPED[asking.do]) {      // not a form: Enter does nothing, only the button does it
     name = el('input', { type: 'text', value: asking.to, maxLength: 31, autocomplete: 'off', spellcheck: false });
     name.setAttribute('autocapitalize', 'none');
     name.oninput = () => { asking.to = name.value; };
   }
-  return el('div', { className: 'ask', role: 'group' }, el('p', { textContent: asking.sure }), name && el('label', {}, 'New name', name), asking.error && el('p', { className: 'err', role: 'alert', textContent: asking.error }), el('div', { className: 'row' }, yes, no));
+  return el('div', { className: 'ask', role: 'group' }, el('p', { textContent: asking.sure }), name && el('label', {}, TYPED[asking.do], name), asking.error && el('p', { className: 'err', role: 'alert', textContent: asking.error }), el('div', { className: 'row' }, yes, no));
 }
 
 const STATUS = { queued: 'Waiting for its test', checking: 'Being tested', passed: 'Passed its test', failed: 'Failed its test', error: 'Couldn’t be tested', dropped: 'Replaced before its test', withdrawn: 'Withdrawn' };
@@ -128,6 +129,8 @@ function card(b) {
     row(b.id,
       b.deleted || b.blocked ? null : b.enabled ? action(b, b.id, 'off', 'Turn off', `Turn ${b.name} off? A game it’s playing ends, and its author can’t turn it back on.`, b.name) : action(b, b.id, 'on', 'Turn on', `Turn ${b.name} on?`, b.name),
       b.deleted ? null : b.hidden ? action(b, b.id, 'show', 'List it', `List ${b.name}? Anyone can pick it for a playtest.`, b.name) : action(b, b.id, 'hide', 'Hide it', `Hide ${b.name}? Only its author can pick it. They can list it again.`, b.name),
+      !b.ranked?.in || b.ranked.blocked ? null : b.ranked.held ? action(b, b.id, 'league-on', 'Let into the league', `Let ${b.name} into the league? It plays rated games, and its games, results and rating are public. ${b.ranked.ask || 'Its author'} must have agreed to this first.`, b.name)
+        : action(b, b.id, 'league-off', 'Hold out of the league', `Take ${b.name} out of the league and hold it? A game it’s playing is finished.`, b.name),
       !b.ranked ? null : b.ranked.blocked ? action(b, b.id, 'rank-unblock', 'Allow ranked play', `Let ${b.name} back into ranked play?`, b.name)
         : action(b, b.id, 'rank-block', 'Block from ranked play', `Take ${b.name} out of ranked play? A game it’s playing is finished. Its author can’t enter it again.`, b.name, 'danger'),
       b.deleted ? null : action(b, b.id, 'rename', 'Rename', `Rename ${b.name}? Finished playtests keep the old name${b.account ? ', and only its author can use it again. Their bots page will say that Battle Lab renamed it' : ', and it stays reserved'}.`, b.name),

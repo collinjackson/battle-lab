@@ -142,6 +142,9 @@ server/signup.py: an owner enters a sealed bot in the league at /bots, and the a
 - `GET` and `POST /playtest/admin/ranked` (bearer `EXHIBITION_TOKEN`) read and change its settings: `operator` (the service account that owners let their key out to; without it the
   form isn't shown), `testers` (Twitch ids), `per_owner` and `per_day` (tests a day), `allow` (commitments that may sit in the operator's own Google project).
 - The same address enters a bot the operator added: `{"do": "enter", "name", "blocks", "about": {"note", "source"}}`; `pause`, `resume` and `withdraw` too.
+- With `"held": true` the bot stays out of the league once it has passed: no page, list, schedule or matchmaking has it. `{"rehearse": ID}` to `/league/admin` plays it two unrated
+  games on the ranked path. "Let into the league" on the page of submitted bots moves it in, for a signed-in operator who types its name; no token can. `"ask"` is who has to agree first,
+  shown there. A bot that otherwise plays playtests only can be entered in no other way.
 - Tests are paid from the league's budget and count toward its machines a day.
 - The page of submitted bots shows every entry with its private block, and has "Block from ranked play".
 

@@ -6,6 +6,7 @@
   POST /playtest/api/admin/bots/data    {"do": "on" | "off" | "hide" | "show" | "block" | "unblock", "id": a bot's} |
                                         {"do": "rename", "id": a bot's, "to": its new name} |      (ApiBots.rename: the owner's checks, not their 3 a day)
                                         {"do": "rank-block" | "rank-unblock", "id": a bot's} |     (takes it out of ranked play, or lets it back in: server/signup.py)
+                                        {"do": "league-on", "id": a bot's, "to": its name again, typed} | {"do": "league-off", "id"} |   (lets a held bot into the league, or holds it)
                                         {"do": "withdraw" | "retry", "id": a version's}      -> the same as GET
 
 Only for the Twitch accounts whose ids (numbers, not names: a name can change hands) are in OPERATOR_TWITCH_IDS, signed in at
@@ -25,7 +26,7 @@ from my_bots import state_of
 from playtest_bots import bot_id, read_capped
 
 HERE, AT = Path(__file__).resolve().parent, "/playtest/api/admin/bots"
-BOT_DO, VERSION_DO = ("on", "off", "hide", "show", "block", "unblock", "rename", "rank-block", "rank-unblock"), ("withdraw", "retry")
+BOT_DO, VERSION_DO = ("on", "off", "hide", "show", "block", "unblock", "rename", "rank-block", "rank-unblock", "league-on", "league-off"), ("withdraw", "retry")
 BODY = 1024
 PLAYTESTS = 5           # a bot's newest public playtests, linked
 HEADERS = {"Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow", "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer",
@@ -100,7 +101,7 @@ def routes(app, pt, reg, bots, api, session, modules, ids=None):
         except ValueError:
             b = None
         do, key = (b.get("do"), b.get("id")) if isinstance(b, dict) else (None, None)
-        if do not in BOT_DO + VERSION_DO or not isinstance(key, str) or do == "rename" and not isinstance(b.get("to"), str):
+        if do not in BOT_DO + VERSION_DO or not isinstance(key, str) or do in ("rename", "league-on") and not isinstance(b.get("to"), str):
             return answer({"error": "Bad request."}, 400)
         # By id: a name may be another bot's by now.
         await bots.all()
@@ -113,6 +114,13 @@ def routes(app, pt, reg, bots, api, session, modules, ids=None):
                 if not x.get("account"):
                     return answer({"error": "Battle Lab added this bot: there's no account to block."}, 400)
                 await bots.block(do == "block", u["login"], uid=x["account"])
+            elif do in ("league-on", "league-off"):
+                line = next((e for e in api.signup.admin() if e["bot"] == key), None) if api.signup else None
+                if not line:
+                    return answer({"error": "It isn't entered in ranked play."}, 409)
+                if do == "league-on" and b["to"].strip() != called(x):
+                    return answer({"error": f"Type {called(x)} to confirm."}, 400)
+                await api.signup.hold(line["id"], do == "league-off", u["login"])
             elif do in ("rank-block", "rank-unblock"):
                 line = next((e for e in api.signup.admin() if e["bot"] == key), None) if api.signup else None
                 if not line:

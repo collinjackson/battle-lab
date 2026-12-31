@@ -15,7 +15,7 @@ Store playtest/ranked-entries.json, written only through _write():
   {"config": CONFIG's, "serial", "tests": {"day", "all", "owners": {ACCOUNT: n}, "asked": {ACCOUNT: n}},
    "bots": {LEAGUE ID (its name when it was first entered; it stays, whatever the bot is called later):
      {"id", "kind": "sealed", "account" (a Twitch id; none: the operator's), "bot" (its id in api_bots.py), "off" (its owner's pause), "blocked", "held" (ready, but
-      not drawn for games), "about" ({"note", "source"}, of a bot the operator entered; or null), "top" (the highest version that was in),
+      not drawn for games; no route with a token lets it into the league, only server/submitted_bots.py's page), "ask" (who has to agree first), "about" ({"note", "source"}, of a bot the operator entered; or null), "top" (the highest version that was in),
       "log": [{"at", "by", "what"}], "in": SUBMISSION | null, "next": SUBMISSION | null}}}
   SUBMISSION {"id", "version", "verified" (the public block's), "launch" (the private block's, or null once dropped), "at", "state", "attempt", "since", "code", "reason"}
 
@@ -25,7 +25,7 @@ The runner (bearer LEAGUE_TOKEN):
                              200, also when it is said again; 409 if the entry has moved on
 Operator (bearer EXHIBITION_TOKEN):
   GET  /playtest/admin/ranked   the entries without the private blocks, and the settings
-  POST /playtest/admin/ranked   some of CONFIG, or {"do": "enter" | "pause" | "resume" | "withdraw", "name"[, "blocks", "about"]} for a bot the operator added
+  POST /playtest/admin/ranked   some of CONFIG, or {"do": "enter" | "pause" | "resume" | "withdraw", "name"[, "blocks", "about", "held", "ask"]} for a bot the operator added
 """
 import asyncio, datetime, hashlib, hmac, json, os, re, time
 
@@ -34,7 +34,7 @@ from aiohttp import web
 import ladder as L
 import league
 import playtest as P
-from api_bots import Refusal, called
+from api_bots import Refusal, called, names_of
 from playtest_bots import NEVER_ARENA
 
 NAME = "playtest/ranked-entries.json"
@@ -173,7 +173,8 @@ class Signup:
         may be hidden: that only keeps them out of the playtest form's list.)"""
         b = self.bots.bots.get(line["bot"])
         gone = not b or b.get("deleted") or b.get("hidden") and line["account"] or b.get("held") or b.get("account") != line["account"] or line["account"] in (self.bots.doc.get("blocked") or {})
-        return None if gone else b
+        # A name that only plays playtests, by a rename too: only a bot that the operator entered held.
+        return None if gone or any(NEVER_ARENA.search(n) for n in (b["name"], called(b))) and (line["account"] or "ask" not in line) else b
 
     def _in(self, x):
         """The record of a bot that is in and may be seen, or None."""
@@ -310,8 +311,9 @@ class Signup:
     def _line(doc, bot):
         return next((x for x in doc["bots"].values() if x["bot"] == bot["id"]), None)
 
-    async def submit(self, bot, text, by="owner", about=None):
-        """Takes the two blocks for this bot (its record in api_bots.py). Refusal with what is wrong."""
+    async def submit(self, bot, text, by="owner", about=None, held=False, ask=None):
+        """Takes the two blocks for this bot (its record in api_bots.py). Refusal with what is wrong. held: it stays out of the league when it passes, until an operator
+        switches it on (hold()). ask: who has to have agreed to that, for the operator's page."""
         uid, nm = bot.get("account"), called(bot)
         ours = ACCOUNT.fullmatch(self.config["operator"] or "")
         if not ours:
@@ -331,11 +333,12 @@ class Signup:
         def take(doc, now, spent):
             if bot.get("held") or uid in (self.bots.doc.get("blocked") or {}):
                 raise Refusal(403, f"Battle Lab turned {nm} off.")
-            if NEVER_ARENA.search(bot["name"]) or NEVER_ARENA.search(nm):
+            x = self._line(doc, bot)
+            never = any(NEVER_ARENA.search(n) for n in (*names_of(bot), nm))
+            if never and (uid or not held and not (x and x["in"])):       # only the operator's own, and it starts held: nobody but a signed-in operator lets it into the league
                 raise Refusal(409, f"{nm} plays playtests only.")
             if bot.get("hidden") and uid:
                 raise Refusal(409, f"{nm} is hidden. List it first: ranked games and ratings are public.")
-            x = self._line(doc, bot)
             name = x["id"] if x else bot["name"]
             if not x:
                 if not SEALED_NAME.fullmatch(name):
@@ -368,6 +371,8 @@ class Signup:
                 raise Refusal(429, f"{doc['config']['per_owner']} tests a day. Paste both blocks again after 00:00 UTC.")
             doc["serial"] += 1
             x["next"] = {"id": str(doc["serial"]), "version": n, "verified": verified, "launch": launch, "at": now, "state": "received", "attempt": 1, "since": now, "code": None, "reason": None}
+            if held:
+                x.update(held=True, ask=ask)
             if about is not None:
                 x["about"] = about
             x["log"] = [*x["log"], {"at": now, "by": by, "what": f"version {n} submitted"}][-LOG:]
@@ -418,7 +423,7 @@ class Signup:
         out = []
         for x in sorted(self.doc["bots"].values(), key=lambda x: -max([s["at"] for s in (x["in"], x["next"]) if s] or [0])):
             b = self.bots.bots.get(x["bot"])
-            out.append({"id": x["id"], "bot": x["bot"], "title": called(b) if b else x["id"], "owner": b and b.get("owner"), "off": x["off"], "blocked": x["blocked"], "held": x["held"],
+            out.append({"id": x["id"], "bot": x["bot"], "title": called(b) if b else x["id"], "owner": b and b.get("owner"), "off": x["off"], "blocked": x["blocked"], "held": x["held"], "ask": x.get("ask"),
                         "plays": bool(self._in(x)) and not x["off"], "in": self._shown(x["in"]), "next": x["next"] and {**self._shown(x["next"]), "code": x["next"]["code"], "detail": x["next"].get("detail")}})
         return out
 
@@ -516,7 +521,7 @@ def routes(app, signup, worker_token=None, token=league.TOKEN):
                     bot = signup.bots.named(str(b.get("name") or ""))
                     if not bot or bot.get("account"):       # an author's bot is entered by its author
                         return answer({"error": "no bot of the operator's by that name"}, 404)
-                    await (signup.submit(bot, b.get("blocks"), "operator", _about(b.get("about"))) if b["do"] == "enter" else signup.switch(bot, b["do"], "operator"))
+                    await (signup.submit(bot, b.get("blocks"), "operator", _about(b.get("about")), held=b.get("held") is True, ask=L.plain_text(b.get("ask"), 60)) if b["do"] == "enter" else signup.switch(bot, b["do"], "operator"))
             except Refusal as e:
                 return answer({"error": str(e)}, e.status)
             except ValueError as e:
