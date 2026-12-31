@@ -1931,7 +1931,7 @@ class Playtests:
                 if s["n"] in ns and s["state"] == "claimed":
                     s.update(state="pending", by=None, at=None)
                     for o in outside_of(rec):
-                        if self.bots:
+                        if self.bots and not rec.get("ladder"):
                             await asyncio.get_running_loop().run_in_executor(None, self.bots.uncount_game, o)
             await asyncio.get_running_loop().run_in_executor(None, self._save, rec)
 
@@ -2063,8 +2063,8 @@ class Playtests:
             if self.ladder_of(rec):
                 s["versions"] = self.ladder_of(rec).versions(rec)
             self._begin_step(rec, s)
-            if worker != "hosted" and self.bots:
-                for o in outside_of(rec):   # an outside seat played by this worker: the bot's daily count
+            if worker != "hosted" and self.bots and not rec.get("ladder"):
+                for o in outside_of(rec):   # an outside seat played by this worker: the bot's daily count (the ladder's games and practice have their own)
                     await asyncio.get_running_loop().run_in_executor(None, self.bots.count_game, o, save)
             if background(rec):
                 s["game"] = game   # the Arena game id it is played as

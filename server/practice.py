@@ -6,6 +6,7 @@ Off unless PRACTICE=1. PRACTICE=trial: only the operator sees it and puts bots o
 How a set is made, played, counted and let go is the ladder's (server/ladder.py, whose class this extends). What differs:
   - opponents are ours only (CONFIG), the one met longest ago first;
   - a game the bot left (offline, or turned off) is "unfinished": neither won nor lost. One that failed for a reason of ours isn't counted;
+  - a playtest somebody asked for never waits for a practice game: one in its way stops at once and isn't counted (_make_way);
   - no ratings, seasons, or replays of old games to compare versions;
   - the ladder's part of Cloud Run's month (LADDER_USD) is shared out by the day, so that a few busy bots don't use it up in the first week.
 The records are playtests with "ladder": {"practice": true, "who", ...} on them, so everything that sets the ladder's games apart from people's playtests holds.
@@ -60,7 +61,24 @@ class Practice(L.Ladder):
     async def _turn(self):
         return self.pt.opened.is_set()      # no seasons
 
+    async def _make_way(self):
+        """Stops the sets that keep a playtest somebody asked for waiting: they hold its bot's places, or Cloud Run's."""
+        pt = self.pt
+        asked = [r for r in pt.recs.values() if r["status"] in ("queued", "running") and not P.background(r) and any(s["state"] == "pending" for s in r["slots"])]
+        if not asked:
+            return False
+        short = {b for r in asked for o in P.outside_of(r) if not pt._outside_free(o) for b in self.bots.housemates(o)}
+        full = pt.cloud.in_flight() >= P.CLOUD_MAX and any(pt.cloud.plays(r) for r in asked)
+        for pid in list(self.doc["sets"]):
+            rec = pt.recs.get(pid)
+            if rec and any(s["state"] == "claimed" for s in rec["slots"]) and (full or short & set(P.outside_of(rec))):
+                await pt.cancel(pid)
+                self.log(f"practice: {pid} stopped: a requested playtest needs its place")
+        return full
+
     async def _start(self):
+        if await self._make_way() or self.pt.cloud.in_flight() + 2 > P.CLOUD_MAX:
+            return
         if paced(self.pt.cloud.ladder_usd(), P.LADDER_USD, self.clock()):
             await super()._start()
 
@@ -76,7 +94,7 @@ class Practice(L.Ladder):
         x[3 if left else 1 if winner is None else 0 if winner == i + 1 else 2] += 1
         v["games"] += 1
         r["games"] += 1
-        r["recent"] = [{"id": rec["id"], "n": s["n"], "map": rec["map"]["name"], "at": now, "day": None if left else (s.get("stats") or {}).get("day"), "winner": winner, "left": left,
+        r["recent"] = [{"id": rec["id"], "n": s["n"], "map": rec["map"]["name"], "at": now, "day": (s.get("stats") or {}).get("day") or s.get("live_day"), "winner": winner, "left": left,
                         "seats": [{"who": w, "co": rec["cos"][k], "version": (said.get(w) or {}).get("label")} for k, w in enumerate(who)]}, *r["recent"]][:L.KEPT_RECENT]
         self.log(f"practice: {rec['id']} game {s['n']}: {[self.name(w) for w in who]}, " + ("the bot left" if left else f"winner {winner}"))
 

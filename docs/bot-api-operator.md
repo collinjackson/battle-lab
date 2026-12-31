@@ -108,7 +108,9 @@ web/bot.js) has the bot's results against each of ours for each of its versions.
 
 - `PRACTICE=trial` runs them for the operator only, as `LADDER=trial` does: bots join by `tools/bot-api-admin.py practice NAME on`, and the page's data
   needs the bearer token. Its files are `playtest/practice-trial...`. A relay deploy that doesn't give `PRACTICE` keeps the live relay's.
-- A set is two games on one map and two COs, the bots swapping seats, on Cloud Run only, after everyone else's.
+- A set is two games on one map and two COs, the bots swapping seats, on Cloud Run only, after everyone else's. A playtest somebody asked for that waits for
+  the same bot (or another of its account), or for a place on Cloud Run, stops the set within about 20 seconds. A stopped game isn't counted, and
+  practice games don't count toward the games a day that people can ask of the bot.
 - Up to 12 games a day for each bot. They're paid from `LADDER_USD`, a day's share at a time: past the month's share so far, no set starts until the next day (UTC).
 - A game its bot left is shown as unfinished, neither won nor lost. A game that failed for a reason of ours isn't counted.
 - `GET` and `POST /playtest/admin/practice` (bearer `EXHIBITION_TOKEN`) read and change `on`, `ours`, `per_day`, `sets`, `max_days`, `pool` and `cos`.

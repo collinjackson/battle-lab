@@ -703,7 +703,7 @@ class Ladder:
                     await self._rate(rec, s)
                     if s["state"] == "done":
                         await self._keep_answers(rec, s)
-                elif not s.get("begun"):
+                elif not s.get("begun") or s["state"] == "cancelled":
                     for who in rec["ladder"]["who"]:
                         if not ours(who):
                             self._count(who, -1)
@@ -747,7 +747,7 @@ class Ladder:
             r.update(r=x["r"], rd=x["rd"])
             if not ours(w):
                 place(r, self.doc["leagues"])
-        game = {"season": rec["ladder"]["season"], "id": rec["id"], "n": s["n"], "map": rec["map"]["name"], "at": now, "day": (s.get("stats") or {}).get("day"), "winner": winner,
+        game = {"season": rec["ladder"]["season"], "id": rec["id"], "n": s["n"], "map": rec["map"]["name"], "at": now, "day": (s.get("stats") or {}).get("day") or s.get("live_day"), "winner": winner,
                 "forfeit": None if gone is None else gone + 1,
                 "seats": [{"who": w, "co": rec["cos"][i], "version": (said.get(w) or {}).get("label")} for i, w in enumerate(who)]}
         for i, (w, r) in enumerate(zip(who, two)):

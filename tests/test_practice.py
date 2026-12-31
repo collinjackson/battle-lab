@@ -141,3 +141,36 @@ def test_the_operators_route_and_a_trial(tmp_path, monkeypatch):
         await w.P._settle()
         assert w.P.doc["bots"][w.ids["ann-bot"]]["games"] == 2
     practice(test, tmp_path, monkeypatch, on="trial")
+
+
+def test_a_requested_playtest_never_waits_for_practice(tmp_path, monkeypatch):
+    async def test(w):
+        ann = w.ids["ann-bot"]
+        async def ask():
+            rec, err = await w.p.create({"id": "operator", "login": "t"}, "test", {"map": "7", "bots": ["greedy", "ann-bot"], "games": 2, "cos": ["Andy", "Max"]})
+            assert err is None, err
+            return rec["id"]
+        await w.go()
+        job = await w.claim()
+        held = w.p.playing("ann-bot")
+        assert job and held and w.reg.used_today("ann-bot") == 0       # none of the games people can ask for
+        pid = await ask()
+        if w.p.at_once(w.reg.get("ann-bot")) > held:
+            assert (await w.claim())["id"] == pid                      # asked for later, played first
+        await w.go()
+        assert job["id"] not in w.p.recs and w.p.playing("ann-bot") <= 1
+        assert (await w.p.outside_act(job["id"], job["n"], {"state": {}}))[1] == "no such game"        # its worker stops
+        await w.claim()
+        await w.go()
+        assert set(w.p.recs) == {pid} and w.P.today(ann) == 0 and not (w.P.doc["bots"][ann]["games"])   # nothing counted, and none begun beside it
+        await w.p.cancel(pid)
+        await w.go()
+        assert len(w.p.recs) == 1 and next(iter(w.p.recs.values()))["ladder"]["practice"]
+        # Cloud Run is full: the same, for a playtest without the bot.
+        job = await w.claim()
+        monkeypatch.setattr(pt, "CLOUD_MAX", w.p.cloud.in_flight())
+        rec, err = await w.p.create({"id": "operator", "login": "t"}, "test", {"map": "7", "bots": ["greedy", "greedy"], "games": 2, "cos": ["Andy", "Max"]})
+        assert err is None, err
+        await w.go()
+        assert job["id"] not in w.p.recs and set(w.p.recs) == {rec["id"]}
+    practice(test, tmp_path, monkeypatch)
