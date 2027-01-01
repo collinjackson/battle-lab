@@ -16,7 +16,7 @@ DAY, DOWN = 86400, 60       # "when down": this many points under the best ratin
 
 
 def run(n, seasons, per_day, rng):
-    true = {L.ANCHOR: 1500, **{f"b{i}": 1100 + 1400 * i / (n - 1) + rng.uniform(-20, 20) for i in range(n)}}
+    true = {L.ANCHOR: L.FIXED, **{f"b{i}": L.FIXED - 400 + 1400 * i / (n - 1) + rng.uniform(-20, 20) for i in range(n)}}
     kind = {b: KINDS[(i + rng.randrange(3)) % 3] for i, b in enumerate(b for b in true if b != L.ANCHOR)}
     rows, leagues, now, out = {w: L.row(w) for w in true}, [{"name": NAMES[0], "line": None}], 10 ** 9, []
     for season in range(seasons):

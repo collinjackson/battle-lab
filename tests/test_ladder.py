@@ -108,7 +108,7 @@ def rows(*rated):
 
 def test_who_meets_whom():
     now, rng = 10 ** 9, random.Random(1)
-    r = {**rows(1500, 1650, 1850, 2000), L.ANCHOR: {**L.row(L.ANCHOR), "games": 9}}
+    r = {**rows(800, 950, 1150, 1300), L.ANCHOR: {**L.row(L.ANCHOR), "games": 9}}
     pick = lambda who, free: L.choose(who, r, free, now, rng)
     assert pick("b0", ["b1", "b2", "b3"]) == "b1"       # within 200
     assert pick("b0", ["b2", "b3"]) == "b2"             # then 400 at most
@@ -118,17 +118,17 @@ def test_who_meets_whom():
     r["b0"]["met"] = [["b3", now - L.ALONE_S]]
     assert pick("b0", ["b3"]) == "b3"                   # nobody near for days: one pair with the nearest
     # A new bot: from the middle, whoever its results are nearest to. Two new ones never meet.
-    assert L.middle(r) == 1650
-    r["n"] = L.row("n", 1650)
+    assert L.middle(r) == 950
+    r["n"] = L.row("n", 950)
     assert pick("n", ["b0", "b1", "b3"]) == "b1"
-    r["n"].update(r=1990.0, games=2)
+    r["n"].update(r=1290.0, games=2)
     assert pick("n", ["b0", "b1", "b3"]) == "b3"
     r["m"] = L.row("m")
     assert pick("n", ["m"]) is None and pick("b1", ["m"]) is None
 
 
 def test_ratings_come_out_right_and_greedy_stays_put():
-    rng, true = random.Random(2), {L.ANCHOR: 1500, "a": 1700, "b": 1900}
+    rng, true = random.Random(2), {L.ANCHOR: 800, "a": 1000, "b": 1200}
     r, results = {w: L.row(w) for w in true}, {}
     for _ in range(150):
         for x, y in ((L.ANCHOR, "a"), ("a", "b"), (L.ANCHOR, "b")):
@@ -137,37 +137,56 @@ def test_ratings_come_out_right_and_greedy_stays_put():
             old = results.get(pair, (0, 0, 0))
             results[pair] = [old[0] + won, 0, old[2] + (not won)]
     L.refit(r, results)
-    assert r[L.ANCHOR]["r"] == 1500 and abs(r["a"]["r"] - 1700) < 90 and abs(r["b"]["r"] - 1900) < 90 and 5 < r["a"]["rd"] < 60
+    assert r[L.ANCHOR]["r"] == 800 and abs(r["a"]["r"] - 1000) < 90 and abs(r["b"]["r"] - 1200) < 90 and 5 < r["a"]["rd"] < 60
     before = dict(r["a"])
     L.stretch("a", r["a"], results, version=True)       # a new version: the same place, less sure
     L.refit(r, results)
     assert len(r["a"]["stretches"]) <= L.KEPT_STRETCHES and abs(r["a"]["r"] - before["r"]) < 5 and r["a"]["rd"] > before["rd"] + 20
 
 
-LINES = [{"name": "A", "line": 1800}, {"name": "B", "line": 1500}, {"name": "C", "line": None}]
+def test_an_old_file_moves_to_the_new_scale():
+    old = {"season": "2027-01", "leagues": [{"name": "B", "line": 1600}, {"name": "C", "line": None}], "config": {"ours": [{"bot": "greedy"}, {"bot": "search", "start": 2200}]}, "ends": [[1, "2027-01", 20, True, 1, [9, 8], [1500, 1400]]],
+           "bots": {"x": {**L.row("x", 1500), "r": 1700.5, "rd": 90.0, "stretches": [{"node": "x#0", "games": 7, "spread": 30.0, "r": 1700.5}, {"node": "x#1", "games": 0, "spread": 30.0}], "history": [[1500, 1690, 180, 7]],
+                          "changes": [{"label": "v1", "at": 1500, "start": None, "end": [1690, 180]}, {"label": "v2", "at": 1600}], "recent": [{"id": "g", "at": 1500, "rated": [[1680, 1690], None]}, {"id": "h"}],
+                          "rated": {"r": 1710.0, "rd": 80.0, "games": 6, "stretches": [], "results": [], "anchors": {L.ANCHOR: [1500.0, 0.0]}, "committed": {"r": 0.0, "rd": 350.0, "stretches": [], "anchors": {L.ANCHOR: [1500.0, 0.0]}}}}},
+           "games": [{"id": "g", "rated": [[1680, 1690], None]}], "results": [["x#0", L.ANCHOR, [5, 0, 2]]]}
+    new, by = L.rescale(json.loads(json.dumps(old))), L.FIXED - 1500
+    b, was = new["bots"]["x"], old["bots"]["x"]
+    assert new["greedy"] == L.FIXED and [x["line"] for x in new["leagues"]] == [1600 + by, None] and [x.get("start") for x in new["config"]["ours"]] == [None, 2200 + by]
+    assert (b["r"], b["rd"], b["start"]) == (1700.5 + by, 90.0, [1500 + by, 350.0]) and [x.get("r") for x in b["stretches"]] == [1700.5 + by, None] and b["history"] == [[1500, 1690 + by, 180, 7]]
+    assert b["changes"] == [{"label": "v1", "at": 1500, "start": None, "end": [1690 + by, 180]}, {"label": "v2", "at": 1600}] and b["recent"][0]["rated"] == new["games"][0]["rated"] == [[1680 + by, 1690 + by], None]
+    assert b["rated"]["r"] == 1710.0 + by and b["rated"]["anchors"] == {L.ANCHOR: [1500.0 + by, 0.0]} == b["rated"]["committed"]["anchors"]
+    assert new["ends"] == old["ends"] and new["results"] == old["results"] and b["games"] == was["games"]
+    assert L.rescale(json.loads(json.dumps(new))) == new        # once
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(L, "FIXED", 1500)
+        assert L.rescale(json.loads(json.dumps(new))) == {**old, "greedy": 1500}       # and back
+
+
+LINES = [{"name": "A", "line": 1100}, {"name": "B", "line": 800}, {"name": "C", "line": None}]
 
 
 def test_leagues_go_up_and_never_down_in_a_season():
-    r = {**L.row("x"), "r": 1700.0, "rd": 100.0, "games": 5, "played": 5}
+    r = {**L.row("x"), "r": 1000.0, "rd": 100.0, "games": 5, "played": 5}
     L.place(r, LINES)
     assert not r["placed"] and L.outlook(r, LINES) is None
     r.update(games=6, played=6)
     L.place(r, LINES)
-    assert (r["placed"], r["league"]) == (True, "B") and L.outlook(r, LINES) == {"line": 1500, "next": {**LINES[0], "at": 2000}, "track": None}
-    r.update(r=1850.0, rd=30.0)
+    assert (r["placed"], r["league"]) == (True, "B") and L.outlook(r, LINES) == {"line": 800, "next": {**LINES[0], "at": 1300}, "track": None}
+    r.update(r=1150.0, rd=30.0)
     L.place(r, LINES)
     assert r["league"] == "B"           # over the line, but not by more than its ±60
-    r["r"] = 1860.0
+    r["r"] = 1160.0
     L.place(r, LINES)
     assert r["league"] == "A" and L.outlook(r, LINES)["next"] is None
-    r["r"] = 1745.0
+    r["r"] = 1045.0
     assert L.outlook(r, LINES)["track"] is None
-    r["r"] = 1400.0
+    r["r"] = 700.0
     L.place(r, LINES)
     assert r["league"] == "A" and L.outlook(r, LINES)["track"] == "C"
     # Just over a line after its placement games isn't enough for a new bot; one of an earlier season is where its rating is.
     for games, league in ((6, "C"), (80, "B")):
-        r = {**L.row("x"), "r": 1520.0, "rd": 100.0, "played": 6, "games": games}
+        r = {**L.row("x"), "r": 820.0, "rd": 100.0, "played": 6, "games": games}
         L.place(r, LINES)
         assert r["league"] == league
     r = {**L.row("x"), "games": 6, "played": 6}
@@ -178,7 +197,7 @@ def test_leagues_go_up_and_never_down_in_a_season():
 def test_the_bar_is_full_exactly_when_a_bot_moves_up():
     rng = random.Random(3)
     for _ in range(4000):
-        r = {**L.row("x"), "r": rng.uniform(1300, 2000), "rd": rng.choice([0.2, 12.3, 31.9, 60.0, rng.uniform(1, 150)]), "placed": True, "league": rng.choice("ABC")}
+        r = {**L.row("x"), "r": rng.uniform(600, 1300), "rd": rng.choice([0.2, 12.3, 31.9, 60.0, rng.uniform(1, 150)]), "placed": True, "league": rng.choice("ABC")}
         before, (rating, pm) = L.outlook(r, LINES), L.shown(r)
         was = r["league"]
         L.place(r, LINES)
@@ -196,7 +215,7 @@ def test_anothers_game_can_move_a_bot_up(tmp_path, monkeypatch):
         await w.add("cat-bot", join=False)
         cat = w.ids["cat-bot"]
         job, rec = await begin(w)
-        w.L.row(cat).update(r=1900.0, rd=20.0, league="C")
+        w.L.row(cat).update(r=1200.0, rd=20.0, league="C")
         w.L.doc["leagues"] = LINES
         for x in (ann, bob):
             w.L.row(x)["league"] = "C"
@@ -212,10 +231,10 @@ def test_the_sizes_of_leagues():
 
 
 def test_a_season_ends():
-    r = rows(*range(2400, 1200, -100))      # 12 bots
-    r["idle"] = {**r["b0"], "r": 2100.0, "played": 19}
+    r = rows(*range(1700, 500, -100))      # 12 bots
+    r["idle"] = {**r["b0"], "r": 1400.0, "played": 19}
     r["away"] = {**r["b0"], "r": 9.0, "played": 0}
-    r["left"] = {**r["b0"], "r": 1450.0}
+    r["left"] = {**r["b0"], "r": 750.0}
     r["b9"]["league"] = r["b0"]["league"] = "B"
     r[L.ANCHOR] = {**L.row(L.ANCHOR), "games": 9, "played": 9}
     names = ["C", "B", "A", "S"]
@@ -226,14 +245,14 @@ def test_a_season_ends():
     assert [x["name"] for x in leagues] == ["B", "C"] and leagues[1]["line"] is None and after["b5"]["r"] > leagues[0]["line"] > after["b6"]["r"]
     for x in after.values():
         assert (x["played"], x["against"], x["stretches"], x["league"], x["placed"]) == (0, {}, [], None, False)
-    assert after["b0"]["r"] < 2400 and after["b11"]["r"] > 1300 and after["b0"]["r"] > after["b1"]["r"] and after["b0"]["rd"] > 100 and after["b0"]["need"] == L.AGAIN
-    assert after[L.ANCHOR]["r"] == 1500 and after[L.ANCHOR]["rd"] == 0 and r["b0"]["played"] == 60       # what it was given is as it was
-    assert L.season_over(rows(1500, 1600), ["b0", "b1"], names)[2] == [{"name": "C", "line": None}]
+    assert after["b0"]["r"] < 1700 and after["b11"]["r"] > 600 and after["b0"]["r"] > after["b1"]["r"] and after["b0"]["rd"] > 100 and after["b0"]["need"] == L.AGAIN
+    assert after[L.ANCHOR]["r"] == 800 and after[L.ANCHOR]["rd"] == 0 and r["b0"]["played"] == 60       # what it was given is as it was
+    assert L.season_over(rows(800, 900), ["b0", "b1"], names)[2] == [{"name": "C", "line": None}]
 
 
 def test_the_operators_settings():
-    c = L.clean_config({"per_day": 4, "ours": [{"bot": "search", "start": 2100}], "leagues": ["A", "B"]}, L.CONFIG, ["Andy"])
-    assert c["per_day"] == 4 and c["leagues"] == ["A", "B"] and c["ours"] == [{"bot": "search", "start": 2100}]
+    c = L.clean_config({"per_day": 4, "ours": [{"bot": "search", "start": 1400}], "leagues": ["A", "B"]}, L.CONFIG, ["Andy"])
+    assert c["per_day"] == 4 and c["leagues"] == ["A", "B"] and c["ours"] == [{"bot": "search", "start": 1400}]
     for bad in ([], {"x": 1}, {"on": 1}, {"per_day": True}, {"per_day": 99}, {"leagues": ["A", "A"]}, {"leagues": []}, {"pool": ["7"]}, {"cos": ["Nobody"]},
                 {"ours": [{"bot": "nobody"}]}, {"ours": [{"bot": "greedy"}, {"bot": "greedy"}]}, {"ours": [{"bot": "greedy", "start": "1"}]}):
         with pytest.raises(ValueError):
@@ -287,7 +306,7 @@ def test_a_pair_from_the_match_to_the_rating(tmp_path, monkeypatch):
         await w.win(ann)
         await w.L._settle()
         r = w.L.doc["bots"][ann]
-        assert (r["games"], r["played"], r["against"], r["placed"]) == (2, 2, {L.ANCHOR: [2, 0, 0]}, False) and r["r"] > 1500
+        assert (r["games"], r["played"], r["against"], r["placed"]) == (2, 2, {L.ANCHOR: [2, 0, 0]}, False) and r["r"] > 800
         s, d = await w.get("/playtest/api/ladder.json")
         assert s == 200 and d["season"] == "2027-01" and [(x["name"], x["rating"], x["placement"]) for x in d["rows"]] == [("ann-bot", None, [2, 6])] and [x["name"] for x in d["ours"]] == ["Greedy"]
         for _ in range(2):
@@ -295,7 +314,7 @@ def test_a_pair_from_the_match_to_the_rating(tmp_path, monkeypatch):
             await w.win(ann)
         await w.L._settle()
         s, d = await w.get("/playtest/api/ladder/ANN-bot.json")
-        assert s == 200 and d["rating"] > 1600 and d["pm"] > 50 and d["placement"] is None and d["games"] == 6 and d["opponents"][0]["won"] == 6 and d["versions"][0]["label"] is None
+        assert s == 200 and d["rating"] > 900 and d["pm"] > 50 and d["placement"] is None and d["games"] == 6 and d["opponents"][0]["won"] == 6 and d["versions"][0]["label"] is None
         assert d["league"] == "C League" and d["outlook"] == {"line": None, "next": None, "track": None}
         assert ann not in json.dumps(d) and ann not in json.dumps((await w.get("/playtest/api/ladder.json"))[1])
         assert (await w.bots["ann-bot"].ok("GET", "/me"))["ladder"] == {"on": True, "version": None}
@@ -523,7 +542,7 @@ def test_a_new_season(tmp_path, monkeypatch):
     async def test(w):
         ann, bob = w.ids["ann-bot"], w.ids["bob-bot"]
         job, rec = await begin(w)
-        w.L.row(ann).update(r=1900.0, start=[1900.0, 40.0])
+        w.L.row(ann).update(r=1200.0, start=[1200.0, 40.0])
         w.late[0] = FEB - JAN + 60
         await w.tick()
         # The game under way goes on and counts for January; the pair's other one isn't begun, and neither is any other.
@@ -554,7 +573,7 @@ def test_a_restart_at_midnight_ends_the_season_once(tmp_path, monkeypatch, stop)
     async def first(w):
         await w.L.bots.all()
         w.L.doc["season"] = "2027-01"
-        for n, r in (("ann-bot", 1800.0), ("bob-bot", 1600.0)):
+        for n, r in (("ann-bot", 1100.0), ("bob-bot", 900.0)):
             w.L.row(w.ids[n]).update(r=r, rd=40.0, games=60, played=60, placed=True)
         await w.L._save()
         writes, real = [], w.p.store.write
@@ -579,7 +598,7 @@ def test_a_restart_at_midnight_ends_the_season_once(tmp_path, monkeypatch, stop)
         d = w.L.doc
         assert d["season"] == "2027-02" and d["seasons"] == ["2027-01"]
         theirs = [x for k, x in d["bots"].items() if not L.ours(k)]
-        assert sorted(x["r"] for x in theirs) == [1700 - 100 * L.KEEP, 1700 + 100 * L.KEEP] and all(len(x["past"]) == 1 for x in theirs)      # pulled back once
+        assert sorted(x["r"] for x in theirs) == [1000 - 100 * L.KEEP, 1000 + 100 * L.KEEP] and all(len(x["past"]) == 1 for x in theirs)      # pulled back once
         assert [x["place"] for x in json.loads(w.p.store.read("playtest/ladder/season-2027-01.json"))["standings"]] == [1, 2]
     world(first, tmp_path, monkeypatch, config=NEAR, at=FEB + 5)
     world(second, tmp_path, monkeypatch, bots=(), at=FEB + 30)

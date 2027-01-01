@@ -9,14 +9,14 @@ import { PHONE, WEB, shot, site, skip } from './playtest-browser.mjs';
 
 const T = 1798800000, WIDE = { viewport: { width: 1280, height: 900 } }, B = 'B League', C = 'C League';
 const row = (key, name, kind, league, rating, pm, more = {}) => ({ key, name, author: 'someone', page: `/bots/${key}`, kind, league, rating, pm, games: 9, placement: null, provisional: pm > 120, badges: { own: [], open: ['hosted', 'committed', 'open', 'web'], sealed: ['hosted', 'committed'] }[kind], off: false, inactive: false, picture: null, ...more });
-const ROWS = [row('flakbot-53', 'FlakBot 53', 'sealed', B, 1990, 74), row('sami-rush', 'Sami-Rush', 'own', C, 2050, 160), row('greedy', 'Greedy', 'open', C, 1500, 0, { fixed: true }), row('tag', '<b>tag</b>', 'own', null, null, null, { placement: [2, 6], author: '<i>eve</i>' }),
+const ROWS = [row('flakbot-53', 'FlakBot 53', 'sealed', B, 1990, 74), row('sami-rush', 'Sami-Rush', 'own', C, 2050, 160), row('greedy', 'Greedy', 'open', C, 800, 0, { fixed: true }), row('tag', '<b>tag</b>', 'own', null, null, null, { placement: [2, 6], author: '<i>eve</i>' }),
   row('idler', 'Idler', 'own', null, 1700, 90, { inactive: true })];
 const seat = (key, before, after) => { const r = ROWS.find((x) => x.key === key); return { key, name: r.name, page: r.page, picture: null, rating: r.rating, co: 'Andy', ...(after ? { before, after } : {}) }; };
 const game = (key, a, b, more = {}) => ({ key, map: 'Some Field', at: T - 300, day: 17, winner: 1, forfeit: null, late: {}, href: '/replay?game=x', seats: [a, b], ...more });
 const PX = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 const FEED = { at: T, season: '2027-01', seasons: ['2026-12'], mine: false, leagues: [{ name: B, line: 1760 }, { name: C, line: null }], closed: [{ name: 'A League', bots: 6, need: 'verified' }, { name: 'S League', bots: 6, need: 'every_game' }], rows: ROWS,
   playing: [{ key: 'p1', map: 'Some Field', day: 9, board: PX, href: '/replay?game=live', seats: [seat('flakbot-53'), seat('greedy')] }, { key: 'p2', map: 'Other Field', day: null, board: null, href: null, seats: [seat('sami-rush'), seat('greedy')] }],
-  games: [game('g1', seat('sami-rush', 2030, 2050), seat('greedy', 1500, 1500)), game('g0', seat('flakbot-53', 2000, 1990), seat('greedy'), { winner: 2, forfeit: 1, failed: 'no_answer' })],
+  games: [game('g1', seat('sami-rush', 2030, 2050), seat('greedy', 800, 800)), game('g0', seat('flakbot-53', 2000, 1990), seat('greedy'), { winner: 2, forfeit: 1, failed: 'no_answer' })],
   next: [{ key: 'n1', map: 'Some Field', seats: [seat('greedy'), seat('flakbot-53')] }] };
 
 test('the list in leagues', () => {
@@ -65,6 +65,7 @@ test('the page', { skip }, () => site(async (browser, at) => {
     assert.match(change[0], /^Sami-Rush 2050 ▲20$/);
     assert.match(change[1], /^FlakBot 53 1990 ▼10$/);
     assert.match(await p.locator('.fixed').getAttribute('title'), /never changes/);
+    await p.getByText('Ratings compare bots on Battle Lab. Greedy is fixed at 800. They aren’t AWBW ratings.').waitFor();
     assert.equal(await p.getByRole('link', { name: 'Create bot' }).getAttribute('href'), '/bots/new');
     assert.equal(await p.getByRole('link', { name: 'Your bots' }).count(), 0);
     assert.equal(await p.getByRole('link', { name: 'Bot guide' }).getAttribute('href'), '/bots/guide');

@@ -64,7 +64,7 @@ def next_step(leagues, at, rating, f):
     """{"league", "steps"}: the next league up that the rating reaches and that the bot doesn't qualify for yet, or None. leagues: the season's, from the top; at: its own."""
     names = [y["name"] for y in leagues]
     above = leagues[:names.index(at)] if at in names else []
-    y = next((y for y in above[::-1] if rating >= (y["line"] or 0) and missing(y["name"], f)), None)
+    y = next((y for y in above[::-1] if (y["line"] is None or rating >= y["line"]) and missing(y["name"], f)), None)
     return y and {"league": y["name"], "steps": missing(y["name"], f)}
 
 

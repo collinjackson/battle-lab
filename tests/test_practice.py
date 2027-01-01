@@ -127,7 +127,7 @@ def test_beside_a_ladder(tmp_path, monkeypatch):
         await w.L._settle()
         await w.P._settle()
         n = [x.doc["bots"][w.ids["ann-bot"]]["games"] for x in (w.L, w.P)]
-        assert min(n) >= 2 and n[0] == len(w.L.doc["games"]) and w.L.doc["bots"][w.ids["ann-bot"]]["r"] > 1500
+        assert min(n) >= 2 and n[0] == len(w.L.doc["games"]) and w.L.doc["bots"][w.ids["ann-bot"]]["r"] > 800
     practice(test, tmp_path, monkeypatch, ladder="1")
 
 
@@ -227,7 +227,7 @@ def test_a_rating_from_practice_games(tmp_path, monkeypatch):
         assert d["rating"] == {"rating": None, "pm": None, "games": 4, "placement": [4, 6], "provisional": False}
         await w.games("dl")
         d = (await w.get("/playtest/api/practice/ann-bot.json"))[1]["rating"]
-        assert d["placement"] is None and 1500 < d["rating"] < 2300 and d["pm"] > 200 and d["provisional"] and d["games"] == 6
+        assert d["placement"] is None and 800 < d["rating"] < 1600 and d["pm"] > 200 and d["provisional"] and d["games"] == 6
         assert w.P.mine(w.P.bot(ann))["rating"] == d and (await w.bots["ann-bot"].ok("GET", "/me"))["practice"]["rating"] == d
         assert w.P.anchors() == before and set(w.P.doc["bots"]) == {ann}        # ours aren't moved
         status, all_ = await w.get("/playtest/api/ratings.json")
@@ -241,7 +241,7 @@ def test_a_rating_from_practice_games(tmp_path, monkeypatch):
 def test_ours_being_unsure_is_part_of_it():
     def one(sd):
         x = {"stretches": [{"node": "a#0", "games": 9, "spread": 30}], "results": [["a#0", L.OURS + "jakeman", [4, 0, 4]]]}
-        PR.Practice._refit(x, {GREEDY: [1500.0, 0.0], L.OURS + "jakeman": [1900.0, sd]})
+        PR.Practice._refit(x, {GREEDY: [800.0, 0.0], L.OURS + "jakeman": [1200.0, sd]})
         return x
     sure, unsure = one(0.0), one(107.0)
     assert abs(unsure["rd"] - math.hypot(sure["rd"], 107)) < 15 and abs(sure["r"] - unsure["r"]) < 30
@@ -324,17 +324,17 @@ def test_ours_have_their_league_ratings_once_placed(tmp_path, monkeypatch):
         await w.ask()
         await w.games("wlwlwl")
         old, games = dict(w.row()), w.row()["results"]
-        rows = {"commanderwars-counterpoint": {"games": 6, "r": 2100.0, "rd": 90.0}, "search-ai": {"games": 5, "r": 900.0, "rd": 90.0}}
+        rows = {"commanderwars-counterpoint": {"games": 6, "r": 1400.0, "rd": 90.0}, "search-ai": {"games": 5, "r": 900.0, "rd": 90.0}}
         league = w.api.league = SimpleNamespace(config={"entrants": [], "inactive_days": 14, "active_games": 10}, public_on=True, games_on=False, counts=True, doc={"bots": rows, "season": "2027-01", "leagues": [{"name": "C League", "line": None}]}, entrants=lambda: {"ann-bot": {"id": "ann-bot"}}, _line=lambda who, e: {"rating": league.at}, at=None, public=lambda: {"rows": []})
         now = w.P.anchors()
-        assert now[L.OURS + "commanderwars-counterpoint"] == [2100.0, 90.0] and now[L.OURS + "search"] == [2005.0, 137.0] and now[GREEDY] == [1500.0, 0.0]
+        assert now[L.OURS + "commanderwars-counterpoint"] == [1400.0, 90.0] and now[L.OURS + "search"] == [1305.0, 137.0] and now[GREEDY] == [800.0, 0.0]
         await w.P.tick()
         assert w.row()["r"] > old["r"] + 20 and w.row()["results"] == games and w.row()["games"] == 6      # worked out again, from the same games
         # Verified and placed in the league: no rating here any more.
         w.api.signup.mine = lambda b: {"id": "ann-bot", "in": {"version": 1}}
         ann = w.P.bot(w.ids["ann-bot"])
         assert w.P.rating(ann) and w.P.rated(ann)
-        league.at = 1700
+        league.at = 1000
         assert w.P.rating(ann) is None and not w.P.rated(ann) and w.P.mine(ann)["verified"] == "ann-bot" and w.P.ratings()["rows"] == []
     rated(test, tmp_path, monkeypatch)
 
@@ -452,19 +452,19 @@ def test_staying_active():
 def test_places_go_to_bots_that_qualify():
     names, run, none = L.CONFIG["leagues"], N.facts(run=True, last="A League"), N.facts()
     # The strongest two aren't verified: they take places in C, and the lines above are the others'.
-    bots = {"x0": (2500, none), "x1": (2400, none), **{f"b{i:02}": (2000 - 10 * i, run) for i in range(18)}}
+    bots = {"x0": (1800, none), "x1": (1700, none), **{f"b{i:02}": (1300 - 10 * i, run) for i in range(18)}}
     to, leagues = N.layout(bots, names, L.sizes)
     sizes = {n: sum(v == n for v in to.values()) for n in names}
     assert [x["name"] for x in leagues] == ["A League", "B League", "C League"]
     assert to["x0"] == to["x1"] == "C League" and to["b00"] == leagues[0]["name"] and len(to) == 20 and sizes[leagues[0]["name"]] == L.sizes(20, 4)[0]
-    assert all(x["line"] is None or x["line"] < 2000 for x in leagues)
+    assert all(x["line"] is None or x["line"] < 1300 for x in leagues)
     # With too few that qualify, a league doesn't open.
-    few = {**{f"x{i:02}": (2500 - i, none) for i in range(15)}, **{f"b{i}": (1900 - i, run) for i in range(5)}}
+    few = {**{f"x{i:02}": (1800 - i, none) for i in range(15)}, **{f"b{i}": (1200 - i, run) for i in range(5)}}
     assert [x["name"] for x in N.layout(few, names, L.sizes)[1]] == ["C League"]
-    assert [x["name"] for x in N.layout({**few, "b5": (1000, run)}, names, L.sizes)[1]] == ["B League", "C League"]
+    assert [x["name"] for x in N.layout({**few, "b5": (300, run)}, names, L.sizes)[1]] == ["B League", "C League"]
     assert N.layout({}, names, L.sizes) == ({}, [{"name": "C League", "line": None}])
     # Everyone verified: as it always was.
-    all_ = {f"b{i:02}": (2000 - 10 * i, run) for i in range(28)}
+    all_ = {f"b{i:02}": (1300 - 10 * i, run) for i in range(28)}
     to, leagues = N.layout(all_, names, L.sizes)
     assert [sum(v == x["name"] for v in to.values()) for x in leagues] == L.sizes(28, 4)
     committed = {k: (r, N.facts(committed=True)) for k, (r, _) in all_.items()}
@@ -475,12 +475,12 @@ def test_a_home_bots_league(tmp_path, monkeypatch):
     async def test(w):
         ann, zk, badge = w.ids["ann-bot"], "ab" * 32, set()
         w.api.proven = lambda who: {"proven": 6, "asked": 6} if who in badge else None
-        lines = [{"name": "A League", "line": 1700}, {"name": "B League", "line": 1600}, {"name": "C League", "line": None}]
+        lines = [{"name": "A League", "line": 1000}, {"name": "B League", "line": 900}, {"name": "C League", "line": None}]
         w.api.league = SimpleNamespace(config={"entrants": [], "inactive_days": 14, "active_games": 10}, public_on=True, games_on=False, counts=True, doc={"bots": {}, "season": "2027-01", "leagues": lines}, entrants=lambda: {}, public=lambda: {"rows": []})
         show = lambda: w.P.rating(w.P.bot(ann))
         await w.ask()
         await w.games("wwwwww")
-        assert show()["rating"] > 2000 and show()["league"] == "C League" and show()["needs"] == {"league": "B League", "steps": ["commit to your bot"]}
+        assert show()["rating"] > 1300 and show()["league"] == "C League" and show()["needs"] == {"league": "B League", "steps": ["commit to your bot"]}
         await w.P.commit(w.P.bot(ann), zk)
         for _ in range(3):
             await w.go()
@@ -689,7 +689,7 @@ def test_updates_and_time_away_from_home(tmp_path, monkeypatch):
     async def test(w):
         ann = w.ids["ann-bot"]
         bot = lambda: w.P.bot(ann)
-        lines = [{"name": "B League", "line": 1600}, {"name": "C League", "line": None}]
+        lines = [{"name": "B League", "line": 900}, {"name": "C League", "line": None}]
         w.api.league = SimpleNamespace(config={"entrants": [], "inactive_days": 14, "active_games": 10}, public_on=True, games_on=False, counts=True, doc={"bots": {}, "season": "2027-01", "leagues": lines}, entrants=lambda: {}, public=lambda: {"rows": []})
         w.P.config["per_day"] = 60
         show = lambda: w.P.rating(bot())
@@ -731,16 +731,16 @@ def test_updates_and_time_away_from_home(tmp_path, monkeypatch):
 
 def test_ours_are_placed_before_the_league_opens(tmp_path, monkeypatch):
     async def test(w):
-        rows = {"commanderwars-counterpoint": {"games": 6, "r": 2100.0, "rd": 150.0}, "search-ai": {"games": 7, "r": 2200.0, "rd": 140.0}, "ours:greedy": {"games": 30, "r": 1500.0, "rd": 0.0}, "someone": {"games": 9, "r": 2500.0, "rd": 60.0}}
+        rows = {"commanderwars-counterpoint": {"games": 6, "r": 1400.0, "rd": 150.0}, "search-ai": {"games": 7, "r": 1500.0, "rd": 140.0}, "ours:greedy": {"games": 30, "r": 800.0, "rd": 0.0}, "someone": {"games": 9, "r": 1800.0, "rd": 60.0}}
         w.api.league = SimpleNamespace(config={"entrants": [], "inactive_days": 14, "active_games": 10}, public_on=False, games_on=False, counts=True, doc={"bots": rows, "season": "2027-01", "leagues": [{"name": "C League", "line": None}]}, entrants=lambda: {})
         got = {r["name"]: r for r in (await w.get("/playtest/api/ratings.json"))[1]["rows"]}
-        assert got["Counterpoint"]["rating"] == 2100 and got["Counterpoint"]["pm"] == 300 and got["Counterpoint"]["games"] == 6 and got["Counterpoint"]["league"] is None and got["Counterpoint"]["page"] == "/bots/counterpoint"
+        assert got["Counterpoint"]["rating"] == 1400 and got["Counterpoint"]["pm"] == 300 and got["Counterpoint"]["games"] == 6 and got["Counterpoint"]["league"] is None and got["Counterpoint"]["page"] == "/bots/counterpoint"
         assert got["Greedy"]["games"] == 30 and "someone" not in got        # only ours, until the league opens
         await w.ask()
         await w.games("wlwlwl")
         assert w.P.rating(w.P.bot(w.ids["ann-bot"]))["league"] is None
         w.api.league.counts = False     # a trial's games say nothing
-        assert w.P.anchors()[L.OURS + "commanderwars-counterpoint"] == [1846.0, 108.0]
+        assert w.P.anchors()[L.OURS + "commanderwars-counterpoint"] == [1146.0, 108.0]
     rated(test, tmp_path, monkeypatch)
 
 
@@ -856,7 +856,7 @@ def test_many_requested_games_do_not_end_a_bots_rated_day(tmp_path, monkeypatch)
 
 def test_flakbot_13_is_listed_with_its_league_rating_and_meets_no_ones_bot(tmp_path, monkeypatch):
     async def test(w):
-        rows = {"learned-ai": {"games": 6, "r": 1900.0, "rd": 150.0}}
+        rows = {"learned-ai": {"games": 6, "r": 1200.0, "rd": 150.0}}
         entry = {"id": "learned-ai", "title": "FlakBot 13", "author": "Battle Lab", "kind": "sealed", "version": 1, "commitment": "ab" * 32, "house": True}
         w.api.league = SimpleNamespace(config={"entrants": [entry], "inactive_days": 14, "active_games": 10}, public_on=False, games_on=False, counts=True, doc={"bots": rows, "season": "2027-01", "leagues": [{"name": "C League", "line": None}]}, entrants=lambda: {})
 
@@ -870,9 +870,9 @@ def test_flakbot_13_is_listed_with_its_league_rating_and_meets_no_ones_bot(tmp_p
             assert (x["rating"], x["games"], x["placement"], x["provisional"], x["kind"]) == (None, n, [n, 6], False, "sealed") and L.OURS + "learned" not in w.P.anchors()
         rows.pop("learned-ai")
         assert (await names())["FlakBot 13"]["placement"] == [0, 6]
-        rows["learned-ai"] = {"games": 6, "r": 1900.0, "rd": 150.0}
+        rows["learned-ai"] = {"games": 6, "r": 1200.0, "rd": 150.0}
         x = (await names())["FlakBot 13"]
-        assert (x["rating"], x["pm"], x["games"], x["kind"], x["author"], x["page"]) == (1900, 300, 6, "sealed", "Battle Lab", "/bots/flakbot-13") and "committed" in x["badges"]
+        assert (x["rating"], x["pm"], x["games"], x["kind"], x["author"], x["page"]) == (1200, 300, 6, "sealed", "Battle Lab", "/bots/flakbot-13") and "committed" in x["badges"]
         assert L.OURS + "learned" not in w.P.free(w.P.bot(w.ids["ann-bot"]))     # Cloud Run doesn't play it
     rated(test, tmp_path, monkeypatch)
 

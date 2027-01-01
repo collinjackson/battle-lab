@@ -34,7 +34,7 @@ bot's answers to positions it had before are compared (hashes). An answer that c
 answer twice is noted on the bot's page. Only bots whose connection test showed that they use botSeed, and only labeled versions.
 
 Store: playtest/ladder.json {"season": "2026-12", "leagues": [{"name", "line" (None: the lowest)}] from the top, "seasons": those over, "config", "bots": {BOT ID or OURS + variant: row()}, "sets": {PLAYTEST ID: {"a", "b", "at", "counted", "quiet"}},
-"results": [[node, node, [won, drawn, lost]]] (fit()), "games": the latest, "recent": map ids}; playtest/ladder/season-2026-12.json {"season", "ended", "leagues", "standings", "rows", "results"}; playtest/ladder/BOT ID.json: the answers of the game a version is compared with.
+"results": [[node, node, [won, drawn, lost]]] (fit()), "games": the latest, "recent": map ids, "greedy": its rating when this was written (rescale())}; playtest/ladder/season-2026-12.json {"season", "ended", "leagues", "standings", "rows", "results"}; playtest/ladder/BOT ID.json: the answers of the game a version is compared with.
 
 Routes: GET /playtest/api/ladder.json, /playtest/api/ladder/NAME.json, /playtest/api/ladder/season/2026-12.json (404 while it's off).
 Operator (bearer EXHIBITION_TOKEN): GET and POST /playtest/admin/ladder, a partial config (CONFIG's keys)."""
@@ -46,7 +46,9 @@ import playtest as P
 
 OPEN = os.environ.get("LADDER", "0")     # "1": open; "trial": only the operator sees it (see Trial above); else off
 EVERY_S = 20
-FIXED, START_RD, OURS_RD, NEW_VERSION, DRIFT = 1500, 350.0, 200.0, 80.0, 30.0      # points; the last two: how far a bot moves from one stretch to the next
+# Greedy's rating, which every other one is measured from: changing it moves them all by as much, those in the store too (rescale()).
+FIXED = int(os.environ.get("GREEDY_RATING") or 0) or 800
+START_RD, OURS_RD, NEW_VERSION, DRIFT = 350.0, 200.0, 80.0, 30.0      # points; the last two: how far a bot moves from one stretch to the next
 STRETCH, KEPT_STRETCHES = 100, 6
 PLACEMENT, AGAIN = 6, 2 # games before a new bot has a rating and a league, and before one of an earlier season has them again
 CAREFUL = 0.5           # standard errors taken off a new bot's rating to place it: too low is put right in a few days, too high only next season
@@ -69,7 +71,7 @@ LEAGUE, SECOND = 8, 12  # bots in a league, about; those with a place it takes f
 CONFIG = {
     "leagues": ["C League", "B League", "A League", "S League"],    # from the lowest up: the first alone at first, one more on top as bots come
     # Ours (playtest.HOUSE_BOTS). "start": about what each is worth, until its games say. Greedy always plays: it holds the scale.
-    "ours": [{"bot": "greedy"}, {"bot": "commanderwars-counterpoint", "start": 1800}, {"bot": "search", "start": 2200}],
+    "ours": [{"bot": "greedy"}, {"bot": "commanderwars-counterpoint", "start": FIXED + 300}, {"bot": "search", "start": FIXED + 700}],
     "on": True,         # false: no new games; those under way go on
     "per_day": 12,      # ladder games a day for each bot
     "sets": 4,          # pairs under way at most
@@ -127,6 +129,51 @@ def clean_config(body, base, cos_all):
 
 
 # ---------- ratings ----------
+
+def rescale(doc):
+    """A stored file of ratings (the ladder's, the league's, the practice games' or a season's) in which Greedy is at FIXED, moved by the difference if it was
+    written when Greedy had another rating. "greedy" in it says which; 1500 before that was kept."""
+    by = FIXED - doc.get("greedy", 1500)
+    doc["greedy"] = FIXED
+    if not by:
+        return doc
+    def at(x, *keys):
+        """Moves these of x's (a dict or a list), where they are numbers."""
+        for k in keys:
+            if x and (k in x if isinstance(x, dict) else True) and x[k] is not None:
+                x[k] += by
+    def rating(x):
+        """A bot's ("r"), with what it was worked out from."""
+        at(x, "r")
+        at(x.get("start"), 0)
+        for s in x.get("stretches") or []:
+            at(s, "r")
+        for a in (x.get("anchors") or {}).values():
+            at(a, 0)
+    def game(g):
+        for two in g.get("rated") or []:
+            at(two, 0, 1)
+    for r in [*(doc.get("bots") or {}).values(), *(doc.get("rows") or {}).values()]:
+        for x in (r, r.get("rated"), (r.get("rated") or {}).get("committed")):
+            if x:
+                rating(x)
+        for p in r.get("history") or []:
+            at(p, 1)
+        for c in r.get("changes") or []:
+            at(c.get("start"), 0)
+            at(c.get("end"), 0)
+        for g in r.get("recent") or []:
+            game(g)
+    for g in doc.get("games") or []:
+        game(g)
+    for x in [*(doc.get("leagues") or []), *(doc.get("next_leagues") or [])]:
+        at(x, "line")
+    for x in [*(doc.get("standings") or []), *(doc["ours"] if isinstance(doc.get("ours"), list) else [])]:
+        at(x, "rating")
+    for x in (doc.get("config") or {}).get("ours") or []:
+        at(x, "start")
+    return doc
+
 
 Q = math.log(10) / 400
 
@@ -423,7 +470,7 @@ class Ladder:
         self.dir = "playtest/ladder-trial" if self.trial else "playtest/ladder"
         self.rng = rng or random.Random()
         self.lock = asyncio.Lock()
-        self.doc = {"season": None, "leagues": [{"name": CONFIG["leagues"][0], "line": None}], "seasons": [], "config": dict(CONFIG), "bots": {}, "sets": {}, "results": [], "games": [], "recent": []}
+        self.doc = {"season": None, "leagues": [{"name": CONFIG["leagues"][0], "line": None}], "seasons": [], "config": dict(CONFIG), "bots": {}, "sets": {}, "results": [], "games": [], "recent": [], "greedy": FIXED}
         self.dirty = False
         self.answers = {}       # (playtest, game, bot id) -> (when it was claimed, {position: answer})
         self.wrong = {}         # bot id -> what's wrong with its headers
@@ -443,7 +490,7 @@ class Ladder:
     def load(self):
         raw = self.pt.store.read(self.dir + ".json") if self.on else None     # a file that can't be read raises: it is never written over
         if raw:
-            d = json.loads(raw)
+            d = rescale(json.loads(raw))
             self.doc = {**self.doc, **d, "config": {**CONFIG, **(d.get("config") or {})}}
 
     async def _save(self):
@@ -674,7 +721,7 @@ class Ladder:
         mine = [{"who": w, "name": self.name(w), "rating": round(d["bots"][w]["r"]), "pm": round(2 * d["bots"][w]["rd"]), "games": d["bots"][w]["played"]} for w in self.ours() if (d["bots"].get(w) or {}).get("played")]
         if standings:
             await loop.run_in_executor(None, self.pt.store.write, f"{self.dir}/season-{d['season']}.json",
-                                       json.dumps({"season": d["season"], "ended": int(self.clock()), "leagues": d["leagues"], "next_leagues": leagues, "standings": standings, "ours": mine, "rows": d["bots"], "results": d["results"]}))
+                                       json.dumps({"greedy": FIXED, "season": d["season"], "ended": int(self.clock()), "leagues": d["leagues"], "next_leagues": leagues, "standings": standings, "ours": mine, "rows": d["bots"], "results": d["results"]}))
         after = {**d, "season": now, "leagues": leagues, "seasons": [*d["seasons"], d["season"]] if standings else d["seasons"], "bots": rows, "results": []}
         await loop.run_in_executor(None, self.pt.store.write, self.dir + ".json", json.dumps(after, separators=(",", ":")))
         for k, x in d["bots"].items():      # a bot that called meanwhile
@@ -930,7 +977,7 @@ class Ladder:
         """A season's final standings, or None. Blocking."""
         if season not in self.doc["seasons"]:
             return None
-        d = json.loads(self.pt.store.read(f"{self.dir}/season-{season}.json"))
+        d = rescale(json.loads(self.pt.store.read(f"{self.dir}/season-{season}.json")))
         def line(x):
             b = self.bot(x["who"])
             hide = not b or b.get("deleted") or b.get("hidden") and not self.trial or b.get("held") or b.get("account") in (self.bots.doc.get("blocked") or {})

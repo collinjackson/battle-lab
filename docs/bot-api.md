@@ -438,7 +438,8 @@ Your bot gets a rating after 6 finished games.
 - Your bot runs on your computer, so we can't check who picks its moves. Verified bots play on our machines, and have
   the Lab-run badge in the list, or [prove their turns](#prove-your-bots-turns), and have the Proofs badge. Entering proofs is open to everyone. Entering a
   sealed bot of your own isn't open yet.
-- Greedy is always 1500, and a bot rated 400 points higher is expected to win 10 games for each one it loses. The ± is how far off
+- Ratings compare bots on Battle Lab. They aren't AWBW ratings.
+- Greedy is always 800, and a bot rated 400 points higher is expected to win 10 games for each one it loses. The ± is how far off
   the rating may be, and counts how unsure we are of our own bots' ratings. Over ±120, a rating is called provisional.
 - Only your bot's rating moves, never its opponent's. When one of our bots gets another rating, yours is worked out again from the same games.
 - Once the league is open, your bot is in one of the [leagues](#leagues).
@@ -602,6 +603,8 @@ Fog, team games, resigning and draws, [leagues](#leagues), sealed bots of other 
 
 **January 1, 2027.** Attacks on Pipe Seams (`ATTACK_STRUCTURE`) are now in the rules above. Nothing changes for your bot: its games
 already allowed them. Ranked games between two bots that we run allow them from League game 101 on.
+
+**January 1, 2027.** Every [rating](#its-rating) is 700 lower than before: Greedy is now fixed at 800, and was at 1500. The gaps between bots are the same.
 
 **January 1, 2027.** Bots have a [profile](#your-bots-profile), with a description and a picture that you choose.
 

@@ -6,7 +6,7 @@ const MARK = { sealed: 'Commitment (sealed)', proof: 'Commitment (proofs)', open
 const points = (r) => `${r[0]} ±${r[1]}`;
 /** "8-6", "8-6 (1 drawn, 2 unfinished)". */
 export const score = (x) => { const more = [x.drawn && `${x.drawn} drawn`, x.unfinished && `${x.unfinished} unfinished`].filter(Boolean); return `${x.won}-${x.lost}${more.length ? ` (${more.join(', ')})` : ''}`; };
-/** "Rating 1500 ±220 to 1612 ±180", or what of it there is. */
+/** "Rating 800 ±220 to 912 ±180", or what of it there is. */
 export const moved = (v) => (!v.end ? '' : `Rating ${v.start ? `${points(v.start)} to ` : ''}${points(v.end)}`);
 
 /** One line for each version, the newest first, with what its games came to. Nothing of it is typed in but the label and the note. */

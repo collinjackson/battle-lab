@@ -70,7 +70,7 @@ def world(test, tmp_path, entrants=FOUR, on="1", at=JAN, **config):
 
 # ---------- rules alone ----------
 
-LINES = [{"name": "A", "line": 1800}, {"name": "B", "line": 1500}, {"name": "C", "line": None}]
+LINES = [{"name": "A", "line": 1100}, {"name": "B", "line": 800}, {"name": "C", "line": None}]
 
 
 def placed(rating, league, **more):
@@ -78,10 +78,10 @@ def placed(rating, league, **more):
 
 
 def test_a_new_version_is_placed_again_once_a_week():
-    r = placed(1850, "A")
+    r = placed(1150, "A")
     R.stretch("x", r, {}, True, JAN)
     assert not r["placed"] and r["need"] == 66 and r["stretches"][-1]["spread"] == R.AGAIN_SPREAD and r["league"] == "A"
-    r.update(r=1300.0, rd=80.0, played=65)
+    r.update(r=600.0, rd=80.0, played=65)
     R.place(r, LINES)
     assert not r["placed"] and r["league"] == "A"
     r["played"] = 66
@@ -91,41 +91,41 @@ def test_a_new_version_is_placed_again_once_a_week():
     assert r["placed"] and r["stretches"][-1]["spread"] == L.NEW_VERSION
     R.stretch("x", r, {}, True, JAN + 7 * DAY)
     assert not r["placed"] and r["need"] == 72
-    up = placed(1450, "C")
+    up = placed(750, "C")
     R.stretch("x", up, {}, True, JAN)
-    up.update(r=1900.0, played=66)
+    up.update(r=1200.0, played=66)
     R.place(up, LINES)
     assert up["league"] == "A"
 
 
 def test_a_rating_near_the_line_changes_no_league():
-    for rating, league in ((1790, "A"), (1755, "B"), (1810, "A"), (1845, "A")):
-        r = placed(1850, "A")
+    for rating, league in ((1090, "A"), (1055, "B"), (1110, "A"), (1145, "A")):
+        r = placed(1150, "A")
         R.stretch("x", r, {}, True, JAN)
         r.update(r=float(rating), rd=60.0, played=66)
         R.place(r, LINES)
         assert r["league"] == league, rating
-    r = placed(1700, "B")
+    r = placed(1000, "B")
     R.place(r, LINES)
     assert r["league"] == "B"
-    r["r"] = 1400.0
+    r["r"] = 700.0
     R.place(r, LINES)
     assert r["league"] == "B"       # without a new version nobody goes down in a season
 
 
 def test_a_season_ends_in_the_middle_of_a_placement():
-    rows = {"ours:greedy": {**placed(1500, "C"), "rd": 0.0}, **{f"b{i}": placed(1200 + 60 * i, "B") for i in range(13)}}
+    rows = {"ours:greedy": {**placed(800, "C"), "rd": 0.0}, **{f"b{i}": placed(500 + 60 * i, "B") for i in range(13)}}
     R.stretch("b3", rows["b3"], {}, True, JAN)
     rows["b3"]["played"] = 62
     standings, after, leagues = R.season_over(rows, list(rows), L.CONFIG["leagues"])
     assert after["b3"]["need"] == 4 and after["b4"]["need"] == L.AGAIN and len(standings) == 14 and len(leagues) == 2
-    assert after["ours:greedy"]["r"] == 1500 and after["ours:greedy"]["rd"] == 0 and any(x["who"] == "ours:greedy" and x["place"] for x in standings)
+    assert after["ours:greedy"]["r"] == 800 and after["ours:greedy"]["rd"] == 0 and any(x["who"] == "ours:greedy" and x["place"] for x in standings)
 
 
 def test_leagues_by_what_a_bot_has_done():
     A, B, C = "A League", "B League", "C League"
-    lines = [{"name": A, "line": 1800}, {"name": B, "line": 1500}, {"name": C, "line": None}]
-    r = {**L.row("x", 1900), "rd": 30.0, "games": 6, "played": 6}
+    lines = [{"name": A, "line": 1100}, {"name": B, "line": 800}, {"name": C, "line": None}]
+    r = {**L.row("x", 1200), "rd": 30.0, "games": 6, "played": 6}
     R.settle(r, lines, False, played=True)
     assert r["league"] == B       # new: B at most
     r["games"] = r["played"] = 20
@@ -138,7 +138,7 @@ def test_leagues_by_what_a_bot_has_done():
     R.settle(r, lines, False)
     assert r["league"] == B
     # Short of games: no league until three more, then its old one while its rating fits.
-    for rating, league in ((1490, B), (1300, C), (1900, B)):
+    for rating, league in ((790, B), (600, C), (1200, B)):
         x = {**r, "history": [[JAN + i, 0, 0, i] for i in range(9)], "r": float(rating)}
         R.settle(x, lines, True)
         assert x["league"] is None and x["away"] == 0
@@ -148,7 +148,7 @@ def test_leagues_by_what_a_bot_has_done():
         R.settle(x, lines, True, played=True)
         assert x["league"] == league and x["away"] is None and x["begin"] == JAN + 6, rating
     # The next season: what it finished this one in, and its updates begin anew.
-    rows = {f"b{i:02}": {**placed(1200 + 30 * i, A if i > 9 else B), "updates": [JAN]} for i in range(20)}
+    rows = {f"b{i:02}": {**placed(500 + 30 * i, A if i > 9 else B), "updates": [JAN]} for i in range(20)}
     after = R.season_over(rows, list(rows), L.CONFIG["leagues"])[1]
     assert after["b19"]["ended"] == A and after["b19"]["updates"] == [] and after["b00"]["ended"] == B
 
@@ -217,12 +217,12 @@ def test_from_placement_to_a_league(tmp_path):
             await w.g.tick()
             await w.win("ann")
         d = (await w.call("GET", "/api/bot/ann.json"))[1]
-        assert d["games"] == 6 and d["rating"] > 1600 and d["league"] == "C League" and d["placement"] is None and d["versions"][0]["label"] == "v1"
+        assert d["games"] == 6 and d["rating"] > 900 and d["league"] == "C League" and d["placement"] is None and d["versions"][0]["label"] == "v1"
         assert w.g.today(L.OURS + "greedy") == 18       # everyone's first games are against the one whose rating is known
         await w.g.tick()
         assert w.g.doc["queue"] == {}       # 6 games a day
         d = (await w.call("GET", "/api/league.json"))[1]
-        assert d["rows"][0]["name"] == "Ann" and {x["name"] for x in d["rows"]} == {"Ann", "Bob", "Cat", "Greedy"} and next(x for x in d["rows"] if x["id"] == "greedy")["rating"] == 1500
+        assert d["rows"][0]["name"] == "Ann" and {x["name"] for x in d["rows"]} == {"Ann", "Bob", "Cat", "Greedy"} and next(x for x in d["rows"] if x["id"] == "greedy")["rating"] == 800
         assert (await w.call("GET", "/api/bot/nobody.json"))[0] == 404
         g = G.League(w.p, clock=w.clock, on="1")
         g.load()
@@ -714,14 +714,14 @@ def test_the_runner_says_how_it_is(tmp_path):
 
 
 def test_a_bot_far_from_all_others_still_plays_every_day():
-    rows = {w: placed(r, "C") for w, r in (("top", 2900), ("a", 2100), ("b", 1850), ("c", 1500))}
+    rows = {w: placed(r, "C") for w, r in (("top", 2200), ("a", 1400), ("b", 1150), ("c", 800))}
     now, rng = 10 ** 9, random.Random(1)
     ask = lambda who="top": R.choose(who, rows, list(rows), now, rng)
     rows["top"]["met"] = [["c", now - 9 * 86400], ["a", now - 3600]]
     assert L.choose("top", rows, list(rows), now, rng) is None and ask() is None and ask("a") == "b"      # it has just played; the others go on as before
     now += R.LONELY_S
     assert ask() == "a"                         # the first 200 points past the limit that have anyone (a: 800 away, b: 1050)
-    rows["b"]["r"] = 2110
+    rows["b"]["r"] = 1410
     assert ask() == "b"                         # as near: the one it met longest ago
     rows["top"]["met"] += [["b", now]]
     assert ask() is None

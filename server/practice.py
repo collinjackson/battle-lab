@@ -47,8 +47,8 @@ import tally
 
 OPEN = os.environ.get("PRACTICE", "0")      # "1": open; "trial": only the operator sees it; else off
 PROVISIONAL = os.environ.get("PROVISIONAL", "0")    # "1": open; "trial": signup's testers and the operator; else off
-# Ours before the league has placed them: {variant: (rating, standard error)}, from its trial in December 2026.
-START = {"greedy": (1500, 0), "commanderwars-normal": (1730, 92), "commanderwars-counterpoint": (1846, 108), "jakeman": (1937, 107), "search": (2005, 137)}
+# Ours before the league has placed them: {variant: (rating, standard error)}, from its trial in December 2026: points over Greedy there.
+START = {k: (L.FIXED + over, sd) for k, (over, sd) in {"greedy": (0, 0), "commanderwars-normal": (230, 92), "commanderwars-counterpoint": (346, 108), "jakeman": (437, 107), "search": (505, 137)}.items()}
 LEAGUE_ID = {"search": "search-ai", "learned": "learned-ai"}     # the league's ids of ours, where they aren't the variant's
 KEYS = ("on", "ours", "per_day", "sets", "max_days", "pool", "cos")     # ladder.CONFIG's that mean something here
 AHEAD = 3               # days of the month's money that may be spent before their time (paced())

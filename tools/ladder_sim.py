@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "server"))
 import ladder as L
 
 NAMES = L.CONFIG["leagues"]
-TRUE = {"ours:greedy": 1500, "ours:commanderwars-counterpoint": 1800, "ours:search": 2200}
+TRUE = {"ours:greedy": L.FIXED, "ours:commanderwars-counterpoint": L.FIXED + 300, "ours:search": L.FIXED + 700}
 START = {L.OURS + x["bot"]: x.get("start", L.FIXED) for x in L.CONFIG["ours"]}
 LOOK, PAIR, DAYS = 1200, 3600, 30       # seconds between looks, a pair's length, a season
 

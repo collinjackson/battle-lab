@@ -194,6 +194,8 @@ ENVS+=("PRACTICE=${PRACTICE:-$(live_env PRACTICE 0)}")
 echo "relay.sh: ${ENVS[-1]}" >&2
 # Ratings from practice games: PROVISIONAL=1 opens them, PROVISIONAL=trial is for signup's testers and the operator.
 ENVS+=("PROVISIONAL=${PROVISIONAL:-$(live_env PROVISIONAL 0)}")
+# The League's scale: Greedy's rating there, or 0 for the usual one. Every rating in the store moves with it when the relay starts (server/ladder.py, rescale()).
+ENVS+=("GREEDY_RATING=${GREEDY_RATING:-$(live_env GREEDY_RATING 0)}")
 echo "relay.sh: ${ENVS[-1]}" >&2
 # The league (server/league.py): LEAGUE=1 opens it, LEAGUE=ready plays its games before that, LEAGUE=games shows those of the listed bots too, LEAGUE=trial is for the operator only. Its runner's token is the secret battle-lab-league-token.
 ENVS+=("LEAGUE=${LEAGUE:-$(live_env LEAGUE 0)}")

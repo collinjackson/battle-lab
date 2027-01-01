@@ -193,7 +193,7 @@ def test_a_bot_being_placed_meets_greedy_once():
     def row(games, r, met=()):
         return {**L.row("x"), "games": games, "played": games, "r": r, "rd": 100.0, "met": [list(m) for m in met]}
     G, now = L.ANCHOR, 1_800_000_000
-    rows = {"new": row(2, 1500.0, [(G, now - 60)]), G: row(50, 1500.0), "strong": row(20, 1900.0)}
+    rows = {"new": row(2, 800.0, [(G, now - 60)]), G: row(50, 800.0), "strong": row(20, 1200.0)}
     assert R.choose("new", rows, [G, "strong"], now) == "strong"
     assert R.choose("new", rows, [G], now) is None                                  # the other is busy: wait for it
     assert R.choose("new", rows, [G], now + R.PLACING_WAIT_S) == G                  # but not for ever
@@ -205,7 +205,7 @@ def test_a_newcomer_doesnt_wait_for_a_bot_it_can_never_meet(tmp_path):
     async def test(w):
         all_, maps, now = w.g.entrants(), [{"id": 1, "v": "1", "name": "one"}], int(w.g.clock())
         for x in ("dan", "ann"):
-            w.g.row(x).update(games=20, played=20, r=1800.0, placed=True)
+            w.g.row(x).update(games=20, played=20, r=1100.0, placed=True)
         w.g.row("dora").update(games=2, played=2, met=[[L.ANCHOR, now - 60]])
         assert "ann" in w.g._pair("dora", maps, all_)[0]["who"]
         w.g.doc["queue"]["1"] = {"who": ["ann", "x"]}

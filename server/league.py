@@ -165,7 +165,7 @@ class League:
         self.on_turn = lambda key, turn: None       # server/league_live.py
         self.runner = {"at": clock(), "problem": None, "notes": []}     # what it last said
         self.doc = {"season": None, "leagues": [{"name": CONFIG["leagues"][0], "line": None}], "seasons": [], "config": dict(CONFIG), "bots": {}, "results": [], "serial": 0, "queue": {}, "games": [],
-                    "recent": [], "spent": None, "seat_s": [], "ends": [], "lost": {}, "paused": {},
+                    "greedy": L.FIXED, "recent": [], "spent": None, "seat_s": [], "ends": [], "lost": {}, "paused": {},
                     "rehearsals": {"serial": 0, "day": None, "starts": 0, "queue": {}, "games": []}}
 
     @property
@@ -175,7 +175,7 @@ class League:
     def load(self):
         raw = self.pt.store.read(self.dir + ".json") if self.on else None      # a file that can't be read raises: it is never written over
         if raw:
-            d = json.loads(raw)
+            d = L.rescale(json.loads(raw))
             self.doc = {**self.doc, **d, "config": {**CONFIG, **(d.get("config") or {})}}
 
     async def _write(self, doc):
@@ -723,7 +723,7 @@ class League:
                 rows[x["who"]]["past"] = [*old["past"], {"season": d["season"], "place": x["place"], "of": of, "league": x["league"]}]
         if standings:
             await asyncio.get_running_loop().run_in_executor(None, self.pt.store.write, f"{self.dir}/season-{d['season']}.json",
-                                                             json.dumps({"season": d["season"], "ended": int(self.clock()), "leagues": d["leagues"], "next_leagues": leagues, "standings": standings, "rows": d["bots"], "results": d["results"]}))
+                                                             json.dumps({"greedy": L.FIXED, "season": d["season"], "ended": int(self.clock()), "leagues": d["leagues"], "next_leagues": leagues, "standings": standings, "rows": d["bots"], "results": d["results"]}))
         after = {**d, "season": now, "leagues": leagues, "seasons": [*d["seasons"], d["season"]] if standings else d["seasons"], "bots": rows, "results": []}
         await self._write(after)
         self.doc = after
@@ -826,7 +826,7 @@ class League:
         """A season's final standings, or None. Blocking."""
         if season not in self.doc["seasons"]:
             return None
-        d, there = json.loads(self.pt.store.read(f"{self.dir}/season-{season}.json")), self.entrants()
+        d, there = L.rescale(json.loads(self.pt.store.read(f"{self.dir}/season-{season}.json"))), self.entrants()
         return {"season": season, "ended": d["ended"], "leagues": d["leagues"], "active": L.ACTIVE, "rows": [{**{k: v for k, v in x.items() if k != "who"}, "id": self._id(x["who"]), **({} if self._id(x["who"]) else {"name": self.title(x["who"]), "author": None}), "gone": not self._paged(x["who"], there)} for x in d["standings"]]}
 
 
