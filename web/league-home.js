@@ -8,7 +8,7 @@ import { lateText, placing, resultText } from './league.js';
 
 const FEED = '/league/api/live.json', EVERY_MS = 12000, MOVE_MS = 350;
 const AWBW_ART = true;      // the cards' boards in AWBW's art; false: plain colored squares
-const RULES = 'https://github.com/collinjackson/battle-lab/blob/main/docs/league.md';
+const RULES = '/bots/guide#rated-games';
 const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const href = (page) => page.split('/').map(encodeURIComponent).join('/');
 const bot = (x) => (x.page ? link(href(x.page), x.name) : x.name);
