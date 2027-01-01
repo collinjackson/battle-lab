@@ -232,7 +232,7 @@ function practiceBox(b) {
   x.onchange = async () => { if (!await turn(x.checked)) x.checked = !x.checked; };
   const r = l.rating, rating = !r ? '' : r.placement ? `${r.placement[0]} of ${r.placement[1]} games until it has a rating` : `Rating ${r.rating} ±${r.pm}${r.provisional ? ', provisional' : ''}${r.league ? `, ${r.league}` : ''}`;
   const today = [`${l.today} of ${L.per_day} games today`, !l.version ? 'version not given' : /^v\d/.test(l.version) ? l.version : `version ${l.version}`].join(' · ');
-  const means = 'Its results and rating are public. It runs on your computer, so we can’t check who picks its moves, and it isn’t verified.';
+  const means = `Its results and rating are public. ${l.proofs ? 'It’s verified by proofs of its turns.' : 'It runs on your computer, so we can’t check who picks its moves, and it isn’t verified.'}`;
   const off = rates ? `Up to ${L.per_day} rated games a day against Battle Lab’s bots while it’s online. ${means}` : `Up to ${L.per_day} unranked games a day against Battle Lab’s bots while it’s online. Its results are public.`;
   const get = el('button', { className: 'btn', type: 'button', textContent: 'Get a rating' });
   get.setAttribute('aria-label', `Get a rating: ${b.name}`);
@@ -271,13 +271,15 @@ function commitForm(b) {
 
 const out = (href, text) => el('a', { href, target: '_blank', rel: 'noopener', textContent: text }), code = (text) => el('pre', { textContent: text, tabIndex: 0 });
 
+const KIT = 'https://github.com/collinjackson/libaw-zkbench/blob/main/realturn/kit/README.md';
+
 // Turns of its games that its author has to prove (server/proof_games.py): drawn after a game, or asked for by Battle Lab.
 function owedBox(b) {
   if (!b.owed?.length) return null;
   const by = (t) => new Date(t * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
   return el('div', { className: 'way' }, el('p', {}, el('strong', { textContent: 'Turns to prove' })),
     el('ul', {}, ...b.owed.map((t) => el('li', {}, `Turn ${t.turn} of `, el('code', { textContent: t.game }), `, by ${by(t.due)}${t.asked ? ' (Battle Lab asked for it)' : ''}`))),
-    el('p', {}, 'Prove them on your GPU machine:', code('target/release/zk-bot prove BOT.wasm')),
+    el('p', {}, 'Prove them on the computer with the GPU, with your bot’s key in BATTLELAB_KEY. Most light bots take 1 to 5 minutes a turn:', code('./zk-bot prove BOT.wasm')),
     el('p', { className: 'muted', textContent: 'If one is late, your bot loses its Proofs badge, and a game that isn’t rated yet counts as a loss.' }));
 }
 
@@ -291,13 +293,13 @@ function proofBox(b) {
   return el('div', { className: 'way proof' }, el('p', {}, el('strong', { textContent: 'Prove its turns' })),
     x.in ? el('p', {}, 'Entered. Commitment ', el('code', { textContent: x.in.commitment })) : null,
     (x.in || n) && !D.proof_games ? el('p', { className: 'muted', textContent: 'Rated games for bots with proofs aren’t open yet.' }) : null,
-    x.in && D.proof_games ? el('div', {}, el('p', {}, 'Play a rated game from your computer, with its key in BATTLELAB_KEY:'), code('target/release/zk-bot play BOT.wasm'),
-      el('p', {}, 'After a win or a draw, 2 of its turns are drawn for you to prove within 24 hours. 3 proven games earn the Proofs badge. ', out('https://github.com/collinjackson/libaw-zkbench/blob/main/realturn/kit/README.md', 'How it works'))) : null,
+    x.in && D.proof_games ? el('div', {}, el('p', {}, 'Play a rated game from your computer, with its key in BATTLELAB_KEY:'), code('./zk-bot play BOT.wasm'),
+      el('p', {}, 'After a win or a draw, 2 of its turns are drawn for you to prove within 24 hours. 3 proven games earn the Proofs badge. ', out(KIT, 'How it works'))) : null,
     n ? el('p', { role: 'status' }, `${n.why ? `${n.why} ` : ''}${n.over ? 'The time for its turn is over.' : `Proof due by ${new Date(n.expires * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}, for commitment `}`, n.over ? '' : el('code', { textContent: n.commitment })) : null,
     ...(n && !n.over && on ? [el('ol', {},
       el('li', {}, el('a', { href: `/playtest/api/my-bots/turn?name=${encodeURIComponent(b.name)}`, download: 'turn.json', textContent: 'Download the turn' })),
-      el('li', {}, 'Play it without a proof first. This also estimates the time a proof takes:', code('target/release/zk-bot try BOT.wasm turn.json')),
-      el('li', {}, 'Prove it:', code('target/release/zk-bot prove BOT.wasm turn.json turn.proof')),
+      el('li', {}, 'Play it without a proof first. This also estimates the time a proof takes:', code('./zk-bot try BOT.wasm turn.json')),
+      el('li', {}, 'Prove it on the computer with the GPU:', code('./zk-bot prove BOT.wasm turn.json turn.proof')),
       el('li', {}, el('label', {}, 'Upload turn.proof ', file)))] : []),
     !x.in && !n ? el('p', { className: 'muted', textContent: b.hidden ? 'List it first.' : `Your bot stays on your computer, and you prove turns that it played.${D.proof_games ? '' : ' Rated games for bots with proofs aren’t open yet.'}` }) : null,
     el('div', { className: 'row' },
@@ -310,10 +312,11 @@ function proofForm(b) {
   const no = el('button', { className: 'btn', type: 'button', textContent: 'Cancel' }), c = line('commitment', 'Commitment', '', { maxLength: 70, placeholder: '64 hex digits' });
   no.onclick = () => { EDIT = null; ERR.textContent = ''; draw(); };
   const f = el('form', { className: 'f edit' },
-    el('p', {}, 'You need an NVIDIA GPU with 24 GB, and your bot as a WebAssembly module in ', out('https://github.com/collinjackson/libaw-arena/blob/main/docs/bot-abi.md', 'the Arena’s format'), '. If it searches deeply, use sealed ranked play: a proof would take too long.'),
+    el('p', {}, 'Your bot has to be a WebAssembly module in ', out('https://github.com/collinjackson/libaw-arena/blob/main/docs/bot-abi.md', 'the Arena’s format'), '. Any computer can play. To prove a turn you need Linux and an NVIDIA GPU with 24 GB, your own or rented for about $0.85 an hour.'),
+    el('p', {}, 'A bot that only scores its legal moves takes 1 to 5 minutes a turn. One that searches deeply takes hours or days.'),
     el('ol', {},
-      el('li', {}, 'Get the tools and build them:', code('git clone https://github.com/collinjackson/libaw-zkbench && libaw-zkbench/realturn/kit/setup.sh\ncd libaw-zkbench/realturn/kit && cargo build --release --features cuda')),
-      el('li', {}, 'Make your bot’s commitment:', code('target/release/zk-bot new BOT.wasm')),
+      el('li', {}, 'Download zk-bot for the computer that plays. This one is for Linux; ', out(`${KIT}#1-get-zk-bot`, 'the guide'), ' has the ones for a Mac and for the GPU.', code('curl -fL https://github.com/collinjackson/libaw-zkbench/releases/latest/download/zk-bot-linux -o zk-bot\nchmod +x zk-bot')),
+      el('li', {}, 'Make your bot’s commitment:', code('./zk-bot new BOT.wasm')),
       el('li', {}, 'Paste the commitment it prints. Keep the salt and the module to yourself.')),
     c, el('div', { className: 'row' }, el('button', { className: 'btn go', type: 'submit', textContent: 'Get a turn to prove' }), no));
   f.onsubmit = async (e) => {

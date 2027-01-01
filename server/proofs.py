@@ -35,7 +35,7 @@ HEX = re.compile("[0-9a-f]{64}")
 CODES = {
     "too_big": "That file is over 512 KB, and a proof is about 227 KB. Upload the file that zk-bot prove wrote.",
     "not_a_receipt": "That file isn’t a proof. Upload the file that zk-bot prove wrote.",
-    "wrong_program": "That proof was made with another version of zk-bot. Update libaw-zkbench, get a new turn and prove it.",
+    "wrong_program": "That proof was made with another version of zk-bot. Download the latest zk-bot, get a new turn and prove it.",
     "not_proven": "That proof doesn’t hold. Prove the turn again and upload the new file.",
     "wrong_turn": "That proof is of another turn. Prove the turn you downloaded last.",
     "wrong_commitment": "That proof was made with another module or salt than the ones you registered. Prove the turn with those, or register the new commitment.",

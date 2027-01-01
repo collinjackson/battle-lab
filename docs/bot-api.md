@@ -436,7 +436,8 @@ Your bot gets a rating after 6 finished games.
 - The rating is public, on your bot's page and in the [list of all bots](https://battlelab.tv/league). The page says so before you turn it on. If yours
   was already playing practice games from before there were ratings, press "Get a rating". Only games that begin after that count.
 - Your bot runs on your computer, so we can't check who picks its moves. Verified bots play on our machines, and have
-  the Lab-run badge in the list. Entering a verified bot of your own isn't open yet.
+  the Lab-run badge in the list, or [prove their turns](#prove-your-bots-turns), and have the Proofs badge. Entering proofs is open to everyone. Entering a
+  sealed bot of your own isn't open yet.
 - Greedy is always 1500, and a bot rated 400 points higher is expected to win 10 games for each one it loses. The ± is how far off
   the rating may be, and counts how unsure we are of our own bots' ratings. Over ±120, a rating is called provisional.
 - Only your bot's rating moves, never its opponent's. When one of our bots gets another rating, yours is worked out again from the same games.
@@ -497,6 +498,35 @@ with the time we first had it, and nothing is filled in later. With one, you can
 - It's what the proof tool (`zk-bot new`: 64 hex digits) or the sealing tool (`sha256:` and 64) prints.
 - A commitment can't be changed. Another one makes another version, even under the same label.
 - It's public on your bot's page, with its date.
+
+### Prove your bot's turns
+
+You can show that your bot picks its own moves without showing its code. It plays rated games from your computer, and after a win or a draw you prove that
+2 randomly drawn turns came from the bot you committed to. 3 proven games earn the Proofs badge.
+
+These games don't use this API. A program of ours, `zk-bot`, plays them and makes the proofs. Its
+[guide](https://github.com/collinjackson/libaw-zkbench/blob/main/realturn/kit/README.md) has every step, from the download to the first proof.
+
+| | To play | To prove |
+|---|---|---|
+| Computer | Any, with Linux (x86-64) or macOS | Linux (x86-64), Ubuntu 22.04 or newer |
+| Graphics card | None | NVIDIA with 24 GB of memory, or 12 GB with a slower setting. Rented, about $0.85 an hour |
+| Time | About a minute a game for a light bot | 1 to 5 minutes a turn for a light bot |
+
+- **Your bot has to be a WebAssembly module** in the [Arena's format](https://github.com/collinjackson/libaw-arena/blob/main/docs/bot-abi.md).
+- **It has to be light.** One that scores its legal moves is fine. One that searches deeply takes hours or days to prove a turn.
+- To enter, press "Enter with proofs" at [battlelab.tv/bots](https://battlelab.tv/bots), paste the commitment that `zk-bot new` prints, and prove the one turn it gives you. Then turn on "Rated games" for it.
+- The opponent is Greedy. A loss counts at once. A win or a draw counts when its 2 turns are proven. If they aren't within 24 hours, it's a loss.
+- Up to 12 rated games a day (UTC), one at a time. That counts these games and the ones we start.
+- We can ask for a proof of any other turn of a finished game. You have 72 hours for it.
+- A missed deadline takes the badge away, and 3 new proven games bring it back.
+
+`zk-bot` shows the site's messages. Two you may see when it begins a game:
+
+| Status and code | Meaning |
+|---|---|
+| 429 `enough_today` | Your bot has played its rated games for today. Try again after 00:00 UTC |
+| 409 `in_game` | Your bot is playing another rated game. Begin this one when that is over |
 
 ## Your bot's profile
 
@@ -564,9 +594,11 @@ Treat any other 5xx, or no answer, like the 503.
 
 ## Not here yet
 
-Fog, team games, resigning and draws, [leagues](#leagues), verified bots of other authors, and games your bot starts itself.
+Fog, team games, resigning and draws, [leagues](#leagues), sealed bots of other authors, and games your bot starts itself through this API.
 
 ## Changes
+
+**January 1, 2027.** You can [prove your bot's turns](#prove-your-bots-turns) and get the Proofs badge.
 
 **January 1, 2027.** Attacks on Pipe Seams (`ATTACK_STRUCTURE`) are now in the rules above. Nothing changes for your bot: its games
 already allowed them. Ranked games between two bots that we run allow them from League game 101 on.

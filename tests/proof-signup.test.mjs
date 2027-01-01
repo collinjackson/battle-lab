@@ -25,7 +25,8 @@ test('registering, proving, entered', { skip }, () => site(async (browser, at) =
   await p.goto(`${at}/bots`);
   const box = p.locator('.proof');
   await box.getByRole('button', { name: 'Enter with proofs' }).tap();
-  await p.getByText('You need an NVIDIA GPU with 24 GB').waitFor();
+  await p.getByText('To prove a turn you need Linux and an NVIDIA GPU with 24 GB').waitFor();
+  await p.getByText('releases/latest/download/zk-bot-linux').waitFor();
   await fits(); await shot(p, 'proof-form');
   await p.getByLabel('Commitment', { exact: true }).fill(C);
   await p.getByRole('button', { name: 'Get a turn to prove' }).tap();
@@ -56,7 +57,8 @@ test('rated games are open, and turns to prove', { skip }, () => site(async (bro
   await p.goto(`${at}/bots`);
   await p.getByText('Turns to prove').waitFor();
   const text = await p.locator('.verify').innerText();
-  assert.match(text, /Turn 18 of proof-0a1b2c3d4e5f, by [^\n(]*\n[^]*Turn 3 of proof-ffff00001111, by .*\(Battle Lab asked for it\)[^]*zk-bot prove BOT\.wasm[^]*zk-bot play BOT\.wasm/);
+  assert.match(text, /Turn 18 of proof-0a1b2c3d4e5f, by [^\n(]*\n[^]*Turn 3 of proof-ffff00001111, by .*\(Battle Lab asked for it\)[^]*\.\/zk-bot prove BOT\.wasm[^]*\.\/zk-bot play BOT\.wasm/);
+  assert.doesNotMatch(text, /target\/release/);
   assert.doesNotMatch(text, /aren’t open yet/);
   assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the page is wider than the screen');
   await shot(p, 'proof-owed');
