@@ -463,28 +463,32 @@ function addForm() {
   const contact = contactField(), go = el('button', { className: 'btn go', type: 'submit' });
   const reach = el('label', {}, 'How can we reach you? Your Discord name or similar (optional)', contact, el('span', { className: 'muted', textContent: 'Only you and the people who run Battle Lab can see this.' }));
   const mine = el('div', {}, el('label', {}, 'Is your bot open source? Link to its code (optional)', sourceField())), here = el('div', {});
-  const shown = el('p', { className: 'muted' });
+  const shown = el('p', { className: 'muted' }), secret = el('label', { className: 'opt' }, hidden, 'Hidden: only you can pick it');
   const where = (value, text, disabled = false) => el('label', { className: 'opt' }, el('input', { type: 'radio', name: 'where', value, disabled, checked: value === 'mine' }), text);
   const f = el('form', { className: 'card f add' }, el('h3', { textContent: 'Add a bot' }),
     shown,
     el('label', {}, 'Name (letters, digits and dashes)', name),
-    D.modules ? el('fieldset', {}, el('legend', { textContent: 'Where it runs' }), where('mine', 'On my computer, with an API key'), where('here', 'On Battle Lab: open source, as a WebAssembly module'), D.signup ? null : where('sealed', 'On Battle Lab: private code (coming soon)', true)) : null,
+    D.modules ? el('fieldset', {}, el('legend', { textContent: 'Where it runs' }), where('mine', 'On my computer, with an API key'), where('here', 'On Battle Lab: open source, as a WebAssembly module'), D.signup ? where('sealed', 'On Battle Lab: private code, sealed so that we can’t read it') : where('sealed', 'On Battle Lab: private code (coming soon)', true)) : null,
     mine, here, reach,
-    el('label', { className: 'opt' }, hidden, 'Hidden: only you can pick it'),
+    secret,
     el('div', { className: 'row' }, go));
+  const seals = () => f.elements.where?.value === 'sealed';
   const runs = () => f.elements.where?.value === 'here';
   const rated = () => [el('label', { className: 'opt' }, el('input', { type: 'checkbox', name: 'rated' }), 'Rated games, once it passes its checks'),
     el('p', { className: 'muted', textContent: `Up to ${D.practice.per_day} a day against Battle Lab’s bots. Its results and rating are public. It counts as verified, because Battle Lab runs it. ${turnsOff({}, 'This')}` })];
-  const pick = () => { mine.hidden = runs(); shown.textContent = runs() ? `It’s shown with its repository’s owner, as submitted by ${D.user.login}.` : `Its author is shown as ${D.user.login}.`; here.replaceChildren(...(runs() ? [...moduleFields(), ...(D.rated_modules ? rated() : [])] : [])); go.textContent = runs() ? 'Submit for checks' : 'Add and get its key'; };
+  const pick = () => { mine.hidden = runs() || seals(); secret.style.display = seals() ? 'none' : ''; shown.textContent = runs() ? `It’s shown with its repository’s owner, as submitted by ${D.user.login}.` : `Its author is shown as ${D.user.login}.`; here.replaceChildren(...(runs() ? [...moduleFields(), ...(D.rated_modules ? rated() : [])] : seals() ? [el('p', { className: 'muted', textContent: 'We run it for rated games, with no internet. You need a Google Cloud project, and the next step shows the commands.' })] : [])); go.textContent = runs() ? 'Submit for checks' : seals() ? 'Add and seal it' : 'Add and get its key'; };
   f.onchange = (e) => { if (e.target.name === 'where') pick(); };
   pick();
   f.onsubmit = async (e) => {
     e.preventDefault();
-    const v = { name: name.value, hidden: hidden.checked, contact: contact.value, ...(runs() ? { module: moduleOf(f), ...(f.elements.rated?.checked ? { rated: true } : {}) } : { source: f.elements.source.value }) };
-    if (await change({ do: 'add', ...v })) { if (EDIT) document.querySelector('form.edit .row')?.before(ERR); return; }
+    const sealed = seals(), v = { name: name.value, hidden: !sealed && hidden.checked, contact: contact.value, ...(sealed ? {} : runs() ? { module: moduleOf(f), ...(f.elements.rated?.checked ? { rated: true } : {}) } : { source: f.elements.source.value }) };
+    if (await change({ do: 'add', ...v })) {
+      if (sealed && D.bots.some((b) => b.name === v.name && b.ranked)) { KEY = null; EDIT = v.name; WHICH = 'ranked'; draw(); document.querySelector('form.edit textarea')?.closest('.bot, .card')?.scrollIntoView({ block: 'nearest' }); }     // straight to sealing: it needs no key for that
+      if (EDIT) document.querySelector('form.edit .row')?.before(ERR); return; }
     const g = document.querySelector('form.add');   // refused: what was typed stays
     if (!g) return;
     if (v.module) { g.elements.where.value = 'here'; g.querySelector('[value=here]').dispatchEvent(new Event('change', { bubbles: true })); for (const k in v.module) g.elements[k].value = v.module[k]; if (v.rated) g.elements.rated.checked = true; }
+    else if (sealed) { g.elements.where.value = 'sealed'; g.querySelector('[value=sealed]').dispatchEvent(new Event('change', { bubbles: true })); }
     else g.elements.source.value = v.source;
     g.querySelector('.row').before(ERR); g.elements.bot.value = v.name; g.elements.hidden.checked = v.hidden; g.elements.contact.value = v.contact; g.elements.bot.focus();
   };

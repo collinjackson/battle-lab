@@ -173,3 +173,35 @@ test('one click lets a bot into the league, and one takes it out', { skip }, () 
   await agree.waitFor();
   assert.deepEqual(posts, [{ do: 'league-on', id: 'bot-1' }, { do: 'league-on', id: 'bot-1' }, { do: 'league-off', id: 'bot-1' }]);
 }));
+
+test('a new bot with private code: offered to who can seal, and it leads to sealing', { skip }, () => site(async (browser, at) => {
+  const list = (signup) => ({ ...mine(R, {}, signup), modules: true, practice: { per_day: 6 } });
+  const shut = await open(browser, at, WIDE, list(null)), soon = shut.p.locator('form.add [value=sealed]');
+  assert.equal(await soon.isDisabled(), true);
+  await shut.p.getByText('On Battle Lab: private code (coming soon)').waitFor();
+  assert.deepEqual(shut.bad, []);
+  for (const [size, view] of [['phone', PHONE], ['wide', WIDE]]) {
+    const w = await open(browser, at, view, list(), (w) => {
+      if (w.posts.length === 1) return 'That name is taken.';
+      w.now = { ...list(), key: 'made-up-key' }; w.now.bots = [...w.now.bots, { ...w.now.bots[0], name: 'secret-bot', ranked: { ...R, id: 'secret-bot' } }];
+    });
+    const add = w.p.locator('form.add');
+    await add.getByLabel(/^Name/).fill('taken-bot');
+    await add.getByLabel(/private code, sealed so that we can’t read it/).check();
+    assert.equal(await add.getByText('Hidden: only you can pick it').isVisible(), false);
+    assert.equal(await add.getByText('Is your bot open source?').isVisible(), false);
+    await fits(w.p); await shot(w.p, `sealed-new-${size}`);
+    await add.getByRole('button', { name: 'Add and seal it' }).click();
+    await add.getByText('That name is taken.').waitFor();
+    assert.equal(await add.locator('[value=sealed]').isChecked(), true, 'the choice stays');
+    await add.getByLabel(/^Name/).fill('secret-bot');
+    await add.getByRole('button', { name: 'Add and seal it' }).click();
+    const form = w.p.locator('form.edit');
+    await form.getByLabel('The two blocks').waitFor();
+    assert.match(await form.innerText(), /author seal secret-bot my-folder/);
+    assert.equal(await w.p.locator('.key').count(), 0);
+    assert.deepEqual(w.posts[1], { do: 'add', name: 'secret-bot', hidden: false, contact: '' });
+    await shot(w.p, `sealed-next-${size}`);
+    assert.deepEqual(w.bad, []);
+  }
+}));
