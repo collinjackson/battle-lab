@@ -1,5 +1,7 @@
 """A bot that is ready but held out of the league: rehearsals on the ranked path, nothing public, and one switch into placement games."""
-import json
+import calendar, json, time
+
+import pytest
 
 from test_league import ADMIN, FOUR, KEY, entrant, world
 import ladder as L
@@ -12,7 +14,10 @@ class Signup:
     """server/signup.py's part that the league uses, with one bot."""
 
     def __init__(self):
-        self.on_hold = True
+        self.on_hold, self.left = True, 0
+
+    def tests_left(self):
+        return self.left
 
     def entrants(self, held=False):
         return [entrant(NAME, "sealed", title="Secret Kettle", author="Someone Private", commitment="sha256:" + "e" * 64, note="secret note")] if held is self.on_hold else []
@@ -141,18 +146,39 @@ def test_one_switch_and_it_plays_its_placement_games(tmp_path):
     world(test, tmp_path, OPEN)
 
 
-def test_the_matchmaker_leaves_starts_for_tests(tmp_path):
+def test_games_leave_starts_and_money_for_tests(tmp_path):
     async def test(w):
-        for signup, most in ((None, 8), (Signup(), 8 - G.TEST_STARTS)):
-            w.g.signup = signup
+        g, two = w.g, Signup()
+        two.left = 2
+        for signup, most in ((None, 8), (two, 8 - 2 * G.TEST_STARTS)):
+            g.signup = signup
             w.late[0] += 86400
-            w.g.doc["queue"].clear()
+            g.doc["queue"].clear()
             for _ in range(6):
-                await w.g.tick()
+                await g.tick()
                 while job := await w.claim():
                     await w.play(job)
-            assert w.g.spent()["launches"] == most
-        assert w.g.affords(1)
+            assert g.spent()["launches"] == most
+        assert g.affords(1) and not g.affords(1, g.for_tests())
+        # Starts to spare, and money for a test but not for a game too; once today's tests are over, the game may have it.
+        g.doc["queue"].clear()
+        g.doc["config"].update(launches_day=100, usd_month=31.0)
+        g.doc["seat_s"], usual = [360], g.usd(360)
+        t = time.gmtime(g.clock())
+        share = 31.0 / (calendar.monthrange(t.tm_year, t.tm_mon)[1] - t.tm_mday + 1)
+        g.spent().update(before=0.0, usd=share - 5 * usual)
+        assert g.affords(1) and not g.affords(1, g.for_tests())
+        await g.tick()
+        assert not any(x["kind"] == "sealed" for q in g.doc["queue"].values() for x in q["seats"])
+        with pytest.raises(ValueError, match="money or starts"):
+            await g.rehearse(NAME)
+        two.left = 0
+        assert g.affords(1, g.for_tests())
+        # Near the month's limit too: a test's machine could run for hours, and there is room left for that.
+        two.left = 2
+        g.spent().update(before=30.0 - 4 * g.usd(G.SEAT_MAX_S), usd=30.0 - 4 * g.usd(G.SEAT_MAX_S))
+        g.doc["config"]["usd_month"] = 30.0
+        assert g.affords(1) and not g.affords(1, g.for_tests())
     world(test, tmp_path, launches_day=8)
 
 

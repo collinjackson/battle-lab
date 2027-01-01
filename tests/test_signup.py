@@ -196,6 +196,7 @@ def test_limits(tmp_path):
         await w.enter()
         await w.enter("71", "second", c="b")
         await w.enter("72", "theirs", c="c")
+        assert w.s.tests_left() == 3
         one, two = await w.s.entry(), await w.s.entry()
         assert (one["bot"], two["bot"]) == ("my-bot", "theirs") and one["owner"] != two["owner"] and await w.s.entry() is None       # one at a time per owner
         await w.told(one, "failed", code="start")
@@ -205,7 +206,9 @@ def test_limits(tmp_path):
         s, why = await w.enter()
         assert s == 429 and "2 tests a day" in why
         assert (await w.enter("72", "theirs", c="c"))[0] == 200 and await w.s.entry() is None and (await w.ranked("72", "theirs"))["waits"]     # 3 a day in all
+        assert w.s.tests_left() == 0
         w.late[0] += 86400
+        assert w.s.tests_left() == 3
         assert (await w.s.entry())["bot"] == "theirs"
         await w.enter()
         w.g.doc["config"]["usd_month"] = 0

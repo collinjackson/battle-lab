@@ -223,6 +223,11 @@ class Signup:
             self._fail(x, "ours", None, now)
             t["owners"][who] = max(0, t["owners"].get(who, 0) - 1)
 
+    def tests_left(self):
+        """How many more tests today may have."""
+        t = self.doc["tests"]
+        return max(0, self.config["per_day"] - (t["all"] if t["day"] == P.today(int(self.clock())) else 0)) if self.on else 0
+
     async def entry(self):
         """The next bot to test, for the runner, or None."""
         if not self.on:

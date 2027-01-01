@@ -77,7 +77,7 @@ CONFIG = {
 }
 SEAMS = (113, 114)
 REHEARSAL = 50_000_000  # rehearsals are numbered from here, far past the league's games
-TEST_STARTS = 4         # of the day's starts, those the matchmaker leaves for the tests of bots that are entered (server/signup.py)
+TEST_STARTS = 2         # a test of a bot that is entered (server/signup.py) may take two. Our games leave these, and their money, for every test the day may still have
 LOST_MAX = 2            # machines lost under one bot in a season, after which it is paused: a bot could be doing that itself
 SILENT_S = 1800         # the runner says every few minutes that it's there
 
@@ -195,7 +195,7 @@ class League:
         return seconds / 3600 * self.config["seat_usd_h"]
 
     def affords(self, seats, spare=0):
-        """Whether a pair with this many sealed seats fits, and leaves `spare` of the day's starts: under today's share of what is left of the month by what a seat usually costs, and
+        """Whether a pair with this many sealed seats fits, and leaves `spare` of the day's starts and what they usually cost: under today's share of what is left of the month by what a seat usually costs, and
         under the whole of it if every seat under way lasted as long as it can."""
         if not seats:
             return True
@@ -205,7 +205,11 @@ class League:
         if s["launches"] + sum(x["kind"] == "sealed" for g in self.doc["queue"].values() if g["state"] == "waiting" for x in g["seats"]) + 2 * seats > self.config["launches_day"] - spare:
             return False
         usual = self.usd(statistics.mean(self.doc["seat_s"] or [SEAT_GUESS_S]))
-        return s["usd"] + open_ * usual <= s["before"] + (self.config["usd_month"] - s["before"]) / left and s["usd"] + open_ * self.usd(SEAT_MAX_S) <= self.config["usd_month"]
+        return s["usd"] + (open_ + spare) * usual <= s["before"] + (self.config["usd_month"] - s["before"]) / left and s["usd"] + (open_ + min(spare, 2 * TEST_STARTS)) * self.usd(SEAT_MAX_S) <= self.config["usd_month"]
+
+    def for_tests(self):
+        """The starts that games leave for today's tests."""
+        return TEST_STARTS * self.signup.tests_left() if self.signup else 0
 
     # the matchmaker -------------------------------------------------------
     def _maps(self):
@@ -230,10 +234,10 @@ class League:
         if not me["games"] and who != GREEDY:
             r = L.middle(self.doc["bots"])
             me.update(r=r, start=[r, L.START_RD])
-        sealed = lambda x: all_[x]["kind"] == "sealed"
+        sealed, spare = lambda x: all_[x]["kind"] == "sealed", self.for_tests()
         # Whom it may meet at all, and of those the ones that can play now.
         may = {w: x for w, x in all_.items() if w != who and not self.off(w, x) and (x["author"].casefold() != e["author"].casefold() or e.get("house") and x.get("house"))}
-        them = [w for w, x in may.items() if self.ready(w, x, 0 if me["placed"] else R.PLACING_MORE) and self.affords(sealed(who) + sealed(w), TEST_STARTS if self.signup else 0)]
+        them = [w for w, x in may.items() if self.ready(w, x, 0 if me["placed"] else R.PLACING_MORE) and self.affords(sealed(who) + sealed(w), spare)]
         rows = {w: self.doc["bots"].get(w) or L.row(w) for w in (who, *may)}
         other = R.choose(who, rows, them, self.clock(), self.rng)
         if not other:
@@ -335,7 +339,7 @@ class League:
                 raise ValueError(f"rehearse: {self.config['rehearsal_day']} starts a day")
             maps = await asyncio.get_running_loop().run_in_executor(None, self._maps)
             them = [w for w, e in self.entrants().items() if e["kind"] == "open" and not self.off(w, e)]
-            if not maps or not them or not self.affords(1):
+            if not maps or not them or not self.affords(1, self.for_tests()):
                 raise ValueError("rehearse: no map of the pool is in the store" if not maps else "rehearse: no open bot to meet" if not them else "rehearse: the league's money or starts for today don't allow it")
             m, two, cos = self.rng.choice(maps), [name, self.rng.choice(them)], [self.rng.choice(self.config["cos"]) for _ in range(2)]
             for pair in (two, two[::-1]):
