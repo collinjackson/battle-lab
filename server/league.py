@@ -17,7 +17,7 @@ sha256("libaw-arena/RANDOMNESS/league/ID"), as in the arena's rated seasons; a g
 A game that failed for no fault of a bot (its machine, the referee, a transcript that doesn't check out) is void: played again once, then dropped.
 
 Money: sealed seats are paid by the minute (the runner says for how long). usd_month is shared out by the day: near it every bot gets fewer
-games, and none starts that could take the month past it even at its longest (SEAT_MAX_S). At most launches_day sealed seats start in a day, games played again
+games. None starts that could take the day past its share, were it and all that are running to last as long as they can (SEAT_MAX_S). At most launches_day sealed seats start in a day, games played again
 included; the matchmaker leaves TEST_STARTS of them for newly entered bots. Once a bot's ± is SETTLED_PM or less it starts settled_day games a day, but others may still pick it. Open bots cost nothing here, and go on.
 
 Store: playtest/league.json {"season", "leagues", "seasons", "config", "bots": {ID: ladder.row() and league_rules'}, "results", "serial", "queue": {GAME ID: game},
@@ -207,6 +207,43 @@ class League:
         usual = self.usd(statistics.mean(self.doc["seat_s"] or [SEAT_GUESS_S]))
         return s["usd"] + (open_ + spare) * usual <= s["before"] + (self.config["usd_month"] - s["before"]) / left and s["usd"] + (open_ + min(spare, 2 * TEST_STARTS)) * self.usd(SEAT_MAX_S) <= self.config["usd_month"]
 
+    def share(self, days=0):
+        """What may be spent today, or in so many days if nothing more is spent until then: what is left of the month, shared by its days. None: that is next month."""
+        s, t = self.spent(), time.gmtime(self.clock())
+        left = calendar.monthrange(t.tm_year, t.tm_mon)[1] - t.tm_mday + 1 - days
+        return None if left < 1 else (self.config["usd_month"] - s["before"]) / left if not days else (self.config["usd_month"] - s["usd"]) / left
+
+    def under_way(self):
+        """How many sealed machines may be running now."""
+        games = sum(x["kind"] == "sealed" for q in (self.doc["queue"], self.doc["rehearsals"]["queue"]) for g in q.values() if g["state"] == "claimed" for x in g["seats"])
+        return games + (TEST_STARTS * self.signup.under_way() if self.signup else 0)
+
+    def room(self, seats, test=False):
+        """Whether so many sealed machines can start now and today's share holds even if they and all that are running last as long as they can. Games also leave the next
+        test its longest, or what today's tests usually cost if that is more."""
+        if not seats:
+            return True
+        s, spare = self.spent(), 0 if test else self.for_tests()
+        usual = self.usd(statistics.mean(self.doc["seat_s"] or [SEAT_GUESS_S]))
+        keep = max(spare * usual, min(spare, TEST_STARTS) * self.usd(SEAT_MAX_S))
+        starts = s["launches"] + (TEST_STARTS * self.signup.under_way() if self.signup else 0)      # a test's are counted when it ends
+        return starts + seats + spare <= self.config["launches_day"] and s["usd"] - s["before"] + (self.under_way() + seats) * self.usd(SEAT_MAX_S) + keep <= self.share() + 1e-9
+
+    def test_from(self):
+        """The first day, in days from now, whose limits have room for a test; None: not this month or the next."""
+        need, s, n = TEST_STARTS * self.usd(SEAT_MAX_S), self.spent(), 0
+        if TEST_STARTS > self.config["launches_day"]:
+            return None
+        if s["launches"] + TEST_STARTS <= self.config["launches_day"] and s["usd"] - s["before"] + need <= self.share() + 1e-9:
+            return 0
+        while True:
+            n += 1
+            share = self.share(n)
+            if share is None:
+                return n if need <= self.config["usd_month"] / 31 + 1e-9 else None
+            if need <= share + 1e-9:
+                return n
+
     def for_tests(self):
         """The starts that games leave for today's tests."""
         return TEST_STARTS * self.signup.tests_left() if self.signup else 0
@@ -266,7 +303,7 @@ class League:
             for g in list(re_["queue"].values()):
                 if g["state"] == "claimed" and now - g["since"] > CLAIM_S:
                     s = self.spent()
-                    s["usd"] = round(s["usd"] + self.usd(SEAT_MAX_S), 6)
+                    s["usd"] = round(s["usd"] + self.usd(SEAT_MAX_S) * sum(x["kind"] == "sealed" for x in g["seats"]), 6)
                     self._rehearsed(g, {"status": "void", "reason": "The runner was never heard of again."}, False)
                 elif g["state"] == "waiting" and (g["season"] != L.month(now) or not all(w in held or w in self.entrants() for w in g["who"])):
                     del re_["queue"][str(g["id"])]
@@ -282,7 +319,8 @@ class League:
     async def _start(self, all_):
         maps = None
         for who in sorted(all_, key=lambda w: (w == GREEDY, self.today(w), self.rng.random())):
-            if len(self.doc["queue"]) >= 2 * self.config["pairs"]:
+            # Games that wait for another day's money or starts don't hold up the open bots' games, which cost nothing.
+            if sum(g["state"] == "claimed" or self.room(sum(x["kind"] == "sealed" for x in g["seats"])) for g in self.doc["queue"].values()) >= 2 * self.config["pairs"]:
                 return
             if not self.starts(who, all_[who]):
                 continue
@@ -389,7 +427,7 @@ class League:
         s = self.spent()
         for g in sorted(queue.values(), key=lambda g: g["id"]):
             n = sum(all_[w]["kind"] == "sealed" for w in g["who"] if w in all_)
-            if g["state"] != "waiting" or not n and not open_ or n and s["launches"] + n > self.config["launches_day"] or any(w not in all_ for w in g["who"]) or g["season"] != L.month(self.clock()):
+            if g["state"] != "waiting" or not n and not open_ or not self.room(n) or any(w not in all_ for w in g["who"]) or g["season"] != L.month(self.clock()):
                 continue
             if n > sealed:
                 sealed = 0      # it is next: the seats that are free wait for the ones it lacks

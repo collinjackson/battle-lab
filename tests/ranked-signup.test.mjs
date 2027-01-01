@@ -10,7 +10,7 @@ const T = 1798545600, WIDE = { viewport: { width: 1280, height: 900 } }, hx = (c
 const OPERATOR = 'arena-workload@our-arena-1.iam.gserviceaccount.com';
 const sub = (version, state, more = {}) => ({ version, state, at: T, since: T, reason: null, verified: { sealed: true, commitment: hx('a'), ciphertext: hx('b'), loader: hx('c'), since: '2026-12-28' },
   launch: { bundle: `gs://ann-bots-1-weekend-bot-v${version}/bundle`, kms_key: `projects/ann-bots-1/locations/us-central1/keyRings/sealed/cryptoKeys/weekend-bot-v${version}`, wip: `//iam.googleapis.com/projects/123456789/locations/global/workloadIdentityPools/weekend-bot-v${version}/providers/weekend-bot-v${version}` }, ...more });
-const R = { id: 'weekend-bot', off: false, blocked: false, held: false, waits: false, page: false, in: null, next: null };
+const R = { id: 'weekend-bot', off: false, blocked: false, held: false, waits: null, page: false, in: null, next: null };
 const mine = (ranked, more = {}, signup = { operator: OPERATOR, per_day: 3 }) => ({ user: { login: 'saturday' }, open: true, max: 3, max_games: 4, modules: false, licenses: [], ladder: null, practice: null, league: false, signup,
   bots: [{ name: 'weekend-bot', hidden: false, enabled: true, held: false, state: 'up', key: { hint: 'x7Qa', issued: T }, source: null, contact: null, games: 1, renamed: null, test: null, ladder: null, practice: null, ranked, ...more }] });
 
@@ -48,7 +48,7 @@ test('entering a bot', { skip }, () => site(async (browser, at) => {
     assert.equal(await box.inputValue(), '{"name": "weekend-bot"}', 'what was pasted stays');
     await box.fill('{"verified": {}}\n{"launch": {}}');
     await form.getByRole('button', { name: 'Enter' }).click();
-    await w.box.getByText('Version 1: received, waiting for its checks.').waitFor();
+    await w.box.getByText('Version 1: received. Its test starts when a machine is free.').waitFor();
     assert.deepEqual(w.posts[1], { do: 'enter', name: 'weekend-bot', blocks: '{"verified": {}}\n{"launch": {}}' });
     assert.deepEqual(w.bad, []);
   }
@@ -60,8 +60,15 @@ test('how it stands', { skip }, () => site(async (browser, at) => {
   assert.deepEqual((await at_(R, { hidden: true }))[2], []);
   let [, text, buttons] = await at_({ ...R, next: sub(1, 'testing') });
   assert.match(text, /playing its test game/); assert.deepEqual(buttons, ['Withdraw']);
-  [, text] = await at_({ ...R, waits: true, next: sub(1, 'received') });
-  assert.match(text, /tested on another day/);
+  [, text] = await at_({ ...R, next: sub(1, 'received') });
+  assert.match(text, /Version 1: received\. Its test starts when a machine is free\./);
+  for (const [waits, says] of [
+    [{ why: 'line', ahead: 1, from: '2027-01-02' }, 'received. 1 test is ahead of it, and each can take over an hour.'],
+    [{ why: 'tests', ahead: 2, from: '2027-01-02' }, 'received. Today’s tests are all taken. 2 tests are ahead of it. Its test can start from 00:00 UTC on January 2.'],
+    [{ why: 'owner', ahead: 0, from: '2027-01-02' }, 'received. Your tests for today are used up. Its test can start from 00:00 UTC on January 2.'],
+    [{ why: 'budget', ahead: 0, from: '2027-02-01' }, 'received. Today’s budget for sealed machines is used up. Its test can start from 00:00 UTC on February 1.'],
+    [{ why: 'budget', ahead: 0, from: null }, 'received. Today’s budget for sealed machines is used up. Its test starts once we raise the limit.'],
+  ]) { [, text] = await at_({ ...R, waits, next: sub(1, 'received') }); assert.ok(text.includes(`Version 1: ${says}`), text); }
   [, text, buttons] = await at_({ ...R, next: sub(1, 'failed', { reason: 'Your bot ran out of time.', launch: null }) });
   assert.match(text, /Version 1 failed\. Your bot ran out of time\./); assert.deepEqual(buttons, ['Enter a version', 'Withdraw']);
   [, text, buttons] = await at_({ ...R, blocked: true, in: sub(1, 'entered') });

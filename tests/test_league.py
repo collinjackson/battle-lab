@@ -288,6 +288,57 @@ def test_seats_and_the_days_ceiling(tmp_path):
     world(test, tmp_path)
 
 
+def test_the_days_money_holds_by_itself(tmp_path):
+    """Every sealed seat lasts as long as it can, though all before were short, and two machines run at once: to the end of the month."""
+    async def test(w):
+        g, top = w.g, G.SEAT_MAX_S
+        days, shares, most, two, early = [], [], 0, 0, 0
+        while g.spent()["month"] == "2027-01":
+            g.doc["seat_s"] = [60] * 40
+            running, idle = [], 0
+            while running or idle < 5:         # rounds with open bots' games only
+                for x in g.doc["bots"].values():
+                    x["today"] = 0
+                await g.tick()
+                while (free := 2 - g.under_way()) and (job := await w.claim(free)):
+                    if any(x["kind"] == "sealed" for x in job["seats"].values()):
+                        running.append(job)
+                    else:
+                        assert (await w.play(job))[0] == 200
+                most, two = max(most, g.under_way()), max(two, len(running))
+                if not running:
+                    idle += 1
+                    continue
+                j, idle = running.pop(0), 0
+                seats = {k: {"verified": True, "commitment": x["commitment"], "seconds": top} for k, x in j["seats"].items() if x["kind"] == "sealed"}
+                assert (await w.play(j, seats=seats))[0] == 200
+            s = g.spent()
+            days.append(s["usd"] - s["before"])
+            shares.append(g.share())
+            assert 0 < days[-1] <= shares[-1] + 1e-6 and s["usd"] <= g.config["usd_month"]
+            early += s["launches"] < g.config["launches_day"]
+            g.doc["queue"] = {}
+            w.late[0] += DAY
+        assert most == two == 2 and early == len(days) == 22
+        assert shares == sorted(shares) and max(days) > shares[0]       # what a day leaves goes to those that follow
+    world(test, tmp_path, usd_month=22.0, launches_day=500)
+
+
+def test_games_out_of_money_dont_hold_up_open_bots(tmp_path):
+    async def test(w):
+        g = w.g
+        await g.tick()
+        assert any(x["kind"] == "sealed" for q in g.doc["queue"].values() for x in q["seats"])
+        g.doc["spent"]["usd"] = g.share()
+        g.config["pairs"] = 1
+        for x in g.doc["bots"].values():
+            x["today"] = 0
+        await g.tick()
+        job = await w.claim()
+        assert job and all(x["kind"] == "open" for x in job["seats"].values())
+    world(test, tmp_path)
+
+
 def test_a_settled_bot_starts_fewer_games(tmp_path):
     async def test(w):
         g, all_ = w.g, w.g.entrants()

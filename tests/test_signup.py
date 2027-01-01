@@ -6,6 +6,7 @@ import pytest
 from test_my_bots import ADMIN, ORIGIN, world
 from test_submitted_bots import ME, act, ask, seen
 import league as G
+import playtest as P
 import signup as S
 
 KEY, LOADER = "league-key", S.LOADERS[0]
@@ -205,18 +206,67 @@ def test_limits(tmp_path):
         await w.told({"id": "2", "attempt": 1}, "failed", code="start")
         s, why = await w.enter()
         assert s == 429 and "2 tests a day" in why
-        assert (await w.enter("72", "theirs", c="c"))[0] == 200 and await w.s.entry() is None and (await w.ranked("72", "theirs"))["waits"]     # 3 a day in all
+        assert (await w.enter("72", "theirs", c="c"))[0] == 200 and await w.s.entry() is None and (await w.ranked("72", "theirs"))["waits"] == {"why": "tests", "ahead": 0, "from": P.today(w.g.clock() + 86400)}     # 3 a day in all
         assert w.s.tests_left() == 0
         w.late[0] += 86400
         assert w.s.tests_left() == 3
         assert (await w.s.entry())["bot"] == "theirs"
         await w.enter()
         w.g.doc["config"]["usd_month"] = 0
-        assert await w.s.entry() is None and (await w.ranked())["waits"]
+        assert await w.s.entry() is None and (await w.ranked())["waits"] == {"why": "budget", "ahead": 0, "from": None}
         for _ in range(S.ASKED):
             await w.enter(raw="{}")
         assert (await w.enter())[1].startswith("Too many tries")
     ranked(test, tmp_path, per_owner=2, per_day=3)
+
+
+def test_why_a_test_waits_and_until_when(tmp_path):
+    async def test(w):
+        g, day = w.g, lambda n: P.today(w.g.clock() + n * 86400)
+        while P.today(g.clock())[8:] != "02":        # most of a month is left
+            w.late[0] += 86400
+        for uid, name, c in (("71", "one", "a"), ("72", "two", "b"), ("73", "three", "c")):
+            await w.do(uid, "add", name)
+            await w.enter(uid, name, c=c)
+            w.late[0] += 1
+        assert (await w.ranked("71", "one"))["waits"] is None
+        assert (await w.ranked("72", "two"))["waits"] == {"why": "line", "ahead": 1, "from": day(0)}
+        assert (await w.ranked("73", "three"))["waits"] == {"why": "tests", "ahead": 2, "from": day(1)}       # 2 a day, and both go to those ahead
+        # A test starts only if the day's share holds even if its two machines last as long as they can.
+        top, share = 2 * g.usd(G.SEAT_MAX_S), g.share()
+        g.doc["spent"]["usd"] = share - top + 0.01
+        assert await w.s.entry() is None and (await w.ranked("71", "one"))["waits"] == {"why": "budget", "ahead": 0, "from": day(1)}
+        g.doc["spent"]["usd"] = share - top
+        assert (await w.s.entry())["bot"] == "one" and g.under_way() == 2
+        assert await w.s.entry() is None        # there is room again if the one under way takes less than its longest
+        assert (await w.ranked("72", "two"))["waits"] == {"why": "line", "ahead": 1, "from": day(0)}
+        # So much is spent that the days' shares have to grow first.
+        left = round(g.config["usd_month"] / g.share())
+        g.doc["spent"]["usd"] = g.config["usd_month"] - (left - 3) * top
+        got, n = (await w.ranked("72", "two"))["waits"], g.test_from()
+        assert left > 4 and n == 3 and g.share(n) >= top > g.share(n - 1) and got == {"why": "budget", "ahead": 0, "from": day(n)}
+        g.doc["spent"].update(usd=0.0, launches=g.config["launches_day"])
+        assert (await w.ranked("72", "two"))["waits"] == {"why": "budget", "ahead": 0, "from": day(1)}
+    ranked(test, tmp_path, per_owner=2, per_day=2)
+
+
+def test_games_leave_the_next_test_its_longest(tmp_path):
+    async def test(w):
+        g, seat = w.g, w.g.usd(G.SEAT_MAX_S)
+        g.doc["seat_s"] = [60] * 40
+        g.spent()["usd"] = g.share() - 2 * seat         # only what a test may take is left
+        assert not g.room(1) and g.room(0)
+        await w.do("71", "add", "my-bot")
+        await w.enter()
+        assert (await w.s.entry())["bot"] == "my-bot"
+        g.doc["spent"]["usd"] = g.share() - 4 * seat
+        assert not g.room(1)                            # that test's machines, and the next test's
+        w.s.doc["tests"]["all"] = w.s.config["per_day"]
+        g.config["launches_day"] = 3                    # and it may still start two of these
+        assert g.room(1) and not g.room(2)
+        g.config["launches_day"] = 200
+        assert g.room(2) and not g.room(3)              # it was the day's last
+    ranked(test, tmp_path)
 
 
 def test_off_and_trial(tmp_path):

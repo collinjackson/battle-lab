@@ -252,11 +252,11 @@ class Signup:
                     s["offered"] = now
                     return offer(x, s)
             busy = [x["account"] for x in doc["bots"].values() if x["next"] and x["next"]["state"] in ("checking", "testing")]
-            if t["all"] >= c["per_day"] or not self.league.affords(1 + len(busy)):
+            if t["all"] >= c["per_day"] or not self.league.room(league.TEST_STARTS, True):
                 return None
-            for x in sorted((x for x in doc["bots"].values() if x["next"] and x["next"]["state"] == "received"), key=lambda x: (-x["next"]["attempt"], x["next"]["at"], x["id"])):
+            for x in self._in_line(doc):
                 who, s = x["account"] or "", x["next"]
-                if x["blocked"] or x["account"] in busy or not self.record(x) or s["attempt"] == 1 and t["owners"].get(who, 0) >= c["per_owner"]:
+                if x["account"] in busy or s["attempt"] == 1 and t["owners"].get(who, 0) >= c["per_owner"]:
                     continue
                 t["all"] += 1
                 if s["attempt"] == 1:
@@ -416,17 +416,45 @@ class Signup:
             await self._write(work)
         self.log(f"ranked signup: {bot['name']}: {do} by {by}")
 
+    def under_way(self):
+        """How many tests have been handed out and aren't over."""
+        return sum(bool(x["next"]) and x["next"]["state"] in ("checking", "testing") for x in self.doc["bots"].values())
+
+    def _in_line(self, doc):
+        """The entries that wait for a test, the next one first."""
+        return sorted((x for x in doc["bots"].values() if x["next"] and x["next"]["state"] == "received" and not x["blocked"] and self.record(x)), key=lambda x: (-x["next"]["attempt"], x["next"]["at"], x["id"]))
+
+    def _waits(self, x):
+        """Why this entry's test isn't next: {"why": "tests" (the day's are used up, or will be by those ahead) | "owner" (its owner's are) | "budget" (the day's money or machine
+        starts are) | "line", "ahead": how many are before it, "from": the first day it can be; None: not known}. None: it is next."""
+        line = self._in_line(self.doc)
+        if x not in line:
+            return None
+        now, c, t, ahead = self.clock(), self.config, self.doc["tests"], line.index(x)
+        fresh = t["day"] == P.today(now)
+        left = max(0, c["per_day"] - (t["all"] if fresh else 0))
+        day = lambda n: None if n is None else P.today(now + n * 86400)
+        money = self.league.test_from()
+        tests = 0 if ahead < left else 1 + (ahead - left) // c["per_day"] if c["per_day"] else None
+        if money is None or tests is not None and money > tests:
+            return {"why": "budget", "ahead": ahead, "from": day(money)}
+        if tests != 0:
+            return {"why": "tests", "ahead": ahead, "from": day(tests)}
+        if fresh and x["next"]["attempt"] == 1 and t["owners"].get(x["account"] or "", 0) >= c["per_owner"]:
+            return {"why": "owner", "ahead": ahead, "from": day(1)}
+        before = ahead + self.under_way()
+        return {"why": "line", "ahead": before, "from": day(0)} if before else None
+
     @staticmethod
     def _shown(s):
         return s and {k: s[k] for k in ("version", "verified", "launch", "at", "since", "state", "reason")}
 
     def mine(self, bot):
         """This bot's entry, for its owner."""
-        x, t = self._line(self.doc, bot), self.doc["tests"]
-        full = t["day"] == P.today(self.clock()) and t["all"] >= self.config["per_day"]
+        x = self._line(self.doc, bot)
         s = x and x["next"]
         return {"id": x["id"] if x else bot["name"], "off": bool(x and x["off"]), "blocked": bool(x and x["blocked"]), "in": self._shown(x and x["in"]), "next": self._shown(s),
-                "waits": bool(s and s["state"] == "received" and (full or not self.league.affords(1))), "held": bool(x and x["held"]), "page": bool(self._in(x) and self.league.public_on)}
+                "waits": self._waits(x) if s and s["state"] == "received" else None, "held": bool(x and x["held"]), "page": bool(self._in(x) and self.league.public_on)}
 
     def limits(self, uid):
         """What /bots needs to show the form, or None: not open to this account."""

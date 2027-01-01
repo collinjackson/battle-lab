@@ -259,7 +259,15 @@ async function send(b, file) {
 
 // The way into the league (server/signup.py): the two blocks the seal command prints, and how its test went.
 const SEAL = 'https://github.com/collinjackson/libaw-arena/blob/main/sealed/README.md#seal-your-bot', HELP = 'https://discord.com/users/225477151032475649';
-const STEP = { received: 'received, waiting for its checks', checking: 'being checked', testing: 'playing its test game. This can take over an hour' };
+const STEP = { received: 'received. Its test starts when a machine is free', checking: 'being checked', testing: 'playing its test game. This can take over an hour' };
+// Why a version's test isn't next, and when it can be.
+function waiting(w) {
+  const before = w.ahead === 1 ? '1 test is ahead of it' : `${w.ahead} tests are ahead of it`;
+  if (w.why === 'line') return `received. ${before}, and each can take over an hour`;
+  const why = { tests: 'Today’s tests are all taken', owner: 'Your tests for today are used up', budget: 'Today’s budget for sealed machines is used up' }[w.why];
+  const from = w.from ? `Its test can start from 00:00 UTC on ${new Date(`${w.from}T00:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'long', day: 'numeric' })}` : 'Its test starts once we raise the limit';
+  return `received. ${why}. ${w.ahead ? `${before}. ` : ''}${from}`;
+}
 function rankedBox(b) {
   const r = b.ranked;
   if (b.module || !r || !(D.signup || r.in || r.next || r.blocked)) return null;
@@ -270,7 +278,7 @@ function rankedBox(b) {
     r.blocked ? el('p', {}, 'Battle Lab took it out of ranked play. ', el('a', { href: HELP, target: '_blank', rel: 'noopener', textContent: 'Ask on Discord' })) : null,
     r.in && !r.blocked ? el('p', { textContent: `Version ${r.in.version}: ${b.hidden ? 'not playing while the bot is hidden' : r.off ? 'paused' : 'entered'}.` }) : null,
     r.page ? el('p', {}, el('a', { href: `/league/${encodeURIComponent(r.id)}`, textContent: 'Its league page' })) : null,
-    n && !r.blocked ? el('p', { role: 'status', textContent: n.state === 'failed' ? `Version ${n.version} failed. ${n.reason}` : `Version ${n.version}: ${r.waits ? 'received. Today’s tests are used up, so it is tested on another day' : STEP[n.state]}.` }) : null,
+    n && !r.blocked ? el('p', { role: 'status', textContent: n.state === 'failed' ? `Version ${n.version} failed. ${n.reason}` : `Version ${n.version}: ${r.waits ? waiting(r.waits) : STEP[n.state]}.` }) : null,
     places(r.in), places(n),
     !any && !r.blocked ? el('p', { className: 'muted', textContent: b.hidden ? 'List it first: ranked games and ratings are public.' : 'It plays rated games on Battle Lab’s machines, sealed so that we can’t read it.' }) : null,
     el('div', { className: 'row' },
