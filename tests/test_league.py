@@ -591,6 +591,22 @@ def test_a_map_with_pipe_seams_isnt_used(tmp_path):
         w.g.maps.clear()
         w.p.kept_map = lambda mid: (seam, None)
         assert w.g._maps() == []
+        n = w.g.doc["serial"] + 1
+        for first, used in ((n + 1, []), (n, [7]), (0, [])):
+            w.g.config["seams_from"] = first
+            assert [m["id"] for m in w.g._maps()] == used
+    world(test, tmp_path)
+
+
+def test_seams_can_be_attacked_from_a_published_game_on(tmp_path):
+    async def test(w):
+        await w.g.tick()
+        job = await w.claim()
+        assert job["seams"] is False
+        w.g.config["seams_from"] = job["id"] + 1
+        assert w.g.seams(job["id"]) is False and w.g.seams(job["id"] + 1) and w.g.seams(G.REHEARSAL + 1)
+        for bad in (-1, 1.5, True, G.REHEARSAL + 1):
+            assert (await w.call("POST", "/admin", {"seams_from": bad}, ADMIN))[0] == 400, bad
     world(test, tmp_path)
 
 

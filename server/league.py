@@ -77,7 +77,10 @@ CONFIG = {
     "inactive_days": N.DAYS, "active_games": N.GAMES,      # a bot keeps its league with this many rated games in so many days (league_needs.owed)
     "per_day": 6, "settled_day": 2, "launches_day": 24, "pairs": 4, "max_days": 30,
     "rehearsal_day": 2, "usd_month": 80.0, "seat_usd_h": 0.12,      # an on-demand n2d-standard-2 confidential machine and its disk, 0.11, and the small referee machine
-    # AWBW maps without Pipe Seams (rated games don't allow attacks on them): Caustic Finale, A Hope Forlorn, Amber Valley, End of Entropy, Celeste.
+    # The first game number (rehearsals' are all past it) in which units may attack Pipe Seams; 0: none yet. `arena rerun` holds games to the
+    # rules published for their numbers (libaw-arena's seasons/league.json), so those change first. A map with seams isn't used before then.
+    "seams_from": 0,
+    # AWBW maps without Pipe Seams: Caustic Finale, A Hope Forlorn, Amber Valley, End of Entropy, Celeste.
     "pool": [36927, 77060, 61748, 82950, 80184], "cos": L.CONFIG["cos"],
 }
 SEAMS = (113, 114)
@@ -124,7 +127,7 @@ def clean_config(body, base, cos_all):
     c = {**base, **{k: v for k, v in L.clean_config({k: body[k] for k in ("on", "leagues", "pool", "cos", "per_day", "max_days") if k in body}, L.CONFIG, cos_all).items() if k in body}}
     if "entrants" in body:
         c["entrants"] = clean_entrants(body["entrants"])
-    for k, lo, hi in (("pairs", 0, 20), ("opens_with", 1, 100), ("inactive_days", 1, 365), ("active_games", 0, 100), ("settled_day", 0, 100), ("launches_day", 0, 500), ("rehearsal_day", 0, 20), ("usd_month", 0, 1000), ("seat_usd_h", 0.01, 10)):
+    for k, lo, hi in (("pairs", 0, 20), ("opens_with", 1, 100), ("inactive_days", 1, 365), ("active_games", 0, 100), ("settled_day", 0, 100), ("launches_day", 0, 500), ("rehearsal_day", 0, 20), ("seams_from", 0, REHEARSAL), ("usd_month", 0, 1000), ("seat_usd_h", 0.01, 10)):
         if k in body:
             if isinstance(body[k], bool) or not isinstance(body[k], (int, float) if k.startswith(("usd", "seat")) else int) or not lo <= body[k] <= hi:
                 raise ValueError(f"{k}: a number from {lo} to {hi}")
@@ -142,6 +145,7 @@ class League:
         self.signup = None      # server/signup.py: the bots their owners entered
         self.others = dict      # {bot: (rating, its facts)} of the bots that play from home and take places (server/practice.py)
         self.maps = {}          # map id -> its record, once looked at
+        self.seamed = set()     # the ids of those with Pipe Seams
         self.runner = {"at": clock(), "problem": None, "notes": []}     # what it last said
         self.doc = {"season": None, "leagues": [{"name": CONFIG["leagues"][0], "line": None}], "seasons": [], "config": dict(CONFIG), "bots": {}, "results": [], "serial": 0, "queue": {}, "games": [],
                     "recent": [], "spent": None, "seat_s": [], "ends": [], "lost": {}, "paused": {},
@@ -254,16 +258,26 @@ class League:
         """The starts that games leave for today's tests."""
         return TEST_STARTS * self.signup.tests_left() if self.signup else 0
 
+    def seams(self, n):
+        """Whether units may attack Pipe Seams in game number n."""
+        return 0 < self.config["seams_from"] <= n
+
     # the matchmaker -------------------------------------------------------
     def _maps(self):
         """The pool's maps that are in the store and can be played: [{"id", "v", "name"}]. Blocking."""
         out = []
         for mid in self.config["pool"]:
+            if mid in self.seamed and not self.seams(self.doc["serial"] + 1):
+                continue
             if mid not in self.maps:
                 m, v = self.pt.kept_map(mid)
                 check = self.pt.map_check(m) if m else None
-                if not check or P.policy(check) or P.ghosts(m, check["armies"], self.pt.kinds) or any(t in SEAMS for col in m["Terrain Map"] for t in col):
+                if not check or P.policy(check) or P.ghosts(m, check["armies"], self.pt.kinds):
                     continue
+                if any(t in SEAMS for col in m["Terrain Map"] for t in col):
+                    self.seamed.add(mid)
+                    if not self.seams(self.doc["serial"] + 1):
+                        continue
                 if v is None:
                     v = self.pt.map_version(m)
                     self.pt.keep_version(mid, m, v)
@@ -457,7 +471,7 @@ class League:
                 self.doc["rehearsals"]["starts"] += n
             g.update(state="claimed", since=int(self.clock()))
             await self._write(self.doc)
-            return {"id": g["id"], "attempt": g["attempt"], "map": json.loads(raw), "maps_id": g["map"]["id"], "name": g["map"]["name"], "round": g["round"], "max_days": g["max_days"], "trial": self.trial,
+            return {"id": g["id"], "attempt": g["attempt"], "map": json.loads(raw), "maps_id": g["map"]["id"], "name": g["map"]["name"], "round": g["round"], "max_days": g["max_days"], "trial": self.trial, "seams": self.seams(g["id"]),
                     "seed_of": f"league/{g['id']}", "seats": {str(i + 1): {"bot": all_[w]["id"], "title": all_[w]["title"], **x} for i, (w, x) in enumerate(zip(g["who"], g["seats"]))}}
         return None
 
