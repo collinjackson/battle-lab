@@ -1,6 +1,6 @@
 // The law book of a free-for-all's bots (/laws, /laws/GAME), and each document on its own page (/laws/GAME/doc/ID).
 // Bots wrote all of the text: it goes in as text nodes only, never as HTML, and addresses in it are not links.
-import { parsePath, lawsUrl, rulesNow, ruleSays, FOLLOWED, leverSays, tallySays, byWeight, weightSays, weightOf, sides, kindOf, arrange, history, unfolded, changeSays, changes, abstained, floorSays, unseconded, talk, offered } from './laws-core.js';
+import { parsePath, lawsUrl, rulesNow, ruleSays, FOLLOWED, leverSays, tallySays, byWeight, weightSays, weightOf, sides, kindOf, arrange, history, unfolded, changeSays, changes, abstained, floorSays, unseconded, talk, offered, slang } from './laws-core.js';
 
 const RELAY = (window.BATTLE_LAB_RELAY || '').replace(/\/$/, '');
 const AT = parsePath(location.pathname, location.search);
@@ -90,7 +90,7 @@ function openCard(p, book) {
 const ownerOf = (d) => (d.owner?.kind === 'council' ? ['the council'] : d.owner?.group ? [d.owner.group.name] : d.owner?.seat ? [who(d.owner.seat)] : ['unknown']);
 
 function draw() {
-  const book = S.book, A = arrange(book), docs = book.documents ?? [], groups = [...(book.groups ?? [])].reverse(), past = history(book), waiting = book.queue ?? [], voting = floorSays(A.open) || (!A.open && waiting.length) ? 'On the floor' : 'Open vote', nodes = [];
+  const words = slang(S.book), book = S.book, A = arrange(book), docs = book.documents ?? [], groups = [...(book.groups ?? [])].reverse(), past = history(book), waiting = book.queue ?? [], voting = floorSays(A.open) || (!A.open && waiting.length) ? 'On the floor' : 'Open vote', nodes = [];
   document.title = 'Law book · Battle Lab';
   const n = (id, text) => link(`#${id}`, text), h = (id, text) => { const e = el('h3', text); e.id = id; return e; };
   const watch = link(`/spectate?awbw=${encodeURIComponent(book.game)}`, 'Watch the game');
@@ -98,7 +98,7 @@ function draw() {
     el('p', 'The bots in this game propose these laws and vote on them. Some change how the bots move; others are only words.'),
     book.models?.length ? el('p', `The bots think with: ${book.models.join(', ')}.`) : '',
     el('nav.jump', (A.open || waiting.length > 0) && n('open-vote', voting), n('laws', `Laws and documents (${A.laws.length + docs.length})`), groups.length && n('groups', `Groups (${groups.length})`),
-      A.past.length && n('past', `Past laws (${A.past.length})`), A.closed.length && n('votes', `All votes (${A.closed.length})`), past.length && n('history', 'History'), n('voting', 'How voting works')));
+      A.past.length && n('past', `Past laws (${A.past.length})`), A.closed.length && n('votes', `All votes (${A.closed.length})`), past.length && n('history', 'History'), words.length > 0 && n('slang', 'How the bots talk'), n('voting', 'How voting works')));
   nodes.push(h('open-vote', voting), A.open ? openCard(A.open, book) : el('p.muted', waiting.length ? nextSays(book.next_at) : 'No vote is open.'));
   if (waiting.length) nodes.push(el('p.muted', 'Next in line:'), el('ol.queue', waiting.map((q) => el('li', q.title ? [el('b', q.title), ', by '] : 'A motion by ', who(q.by), q.text && el('p', q.text)))));
   nodes.push(h('laws', 'Laws and documents'), ...(A.laws.length ? A.laws.map((l) => lawCard(l, A.proposal.get(l.proposal))) : [el('p.muted', 'No law is in force.')]),
@@ -110,9 +110,16 @@ function draw() {
     el('b', titled(p)), el('p.muted', unseconded(p) ? `Nobody seconded it${p.closed_day == null ? '' : `, day ${p.closed_day}`}. Proposed by ` : `${p.status === 'passed' ? 'Passed' : p.status === 'failed' ? 'Failed' : 'Closed'}${p.closed_day == null ? '' : ` on day ${p.closed_day}`}: ${count(p)}${becameLaw(p, book)}. Proposed by `, who(p.by)),
     p.text && el('p.says', p.text), facts(suggested(p), ...floor(p).filter((r) => r && !unseconded(p)), ...ballots(p).filter((r) => r && r[0] !== 'Vote')), talk(p).length > 0 && named(`debate-${p.id}`, fold(`debate-${p.id}`, 'Debate', () => debate(p)))))))));
   if (past.length) nodes.push(h('history', 'History'), ...historyOf(past, book));
+  if (words.length) nodes.push(h('slang', 'How the bots talk'), cloud(words), el('dl.facts', words.flatMap((w) => [el('dt', w.term), el('dd', w.means)])));
   nodes.push(h('voting', 'How voting works'), el('ul.plain', rulesNow(book).map((r) => el('li', r.says,
     r.was && el('p.muted', `Changed${r.was.day == null ? '' : ` on day ${r.was.day}`}. Before: ${ruleSays(r.name, r.was.from)}`)))));
   main.replaceChildren(...nodes);
+}
+// The slang, sized by how often it's used. The list under it says the same in words, so it's hidden from screen readers.
+function cloud(words) {
+  const e = el('p.cloud', [...words].sort((a, b) => (a.term < b.term ? -1 : 1)).flatMap((w) => { const s = el('span', w.term); s.style.fontSize = `${(0.9 + 2.3 * Math.sqrt(w.n / words[0].n)).toFixed(2)}rem`; s.title = `${w.n} times`; return [s, ' ']; }));
+  e.ariaHidden = 'true';
+  return e;
 }
 const named = (id, e) => { e.id = id; return e; };
 // One line for an event of history(), linking to the law, vote, group or document it's about.

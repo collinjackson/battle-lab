@@ -1,5 +1,6 @@
 // node tests/laws.test.mjs: the law book's pure parts (the made-up book of fixtures/council-book.json).
 import assert from 'assert/strict';
+import { slang } from '../web/laws-core.js';
 import fs from 'fs';
 import { parsePath, lawsUrl, rulesNow, ruleSays, leverSays, tallySays, byWeight, shares, weightSays, weightOf, sides, arrange, lawLine, voteText, history, unfolded, changeSays, changes, abstained, floorSays, unseconded, talk, offered } from '../web/laws-core.js';
 import { EVENT_TAG, tagOf } from '../web/featured-core.js';
@@ -75,3 +76,7 @@ const mixed = history({ proposals: [{ id: 1, kind: 'law', status: 'failed', clos
 assert.deepEqual([mixed.ordered.map(line), mixed.other.map(line)], [['down 2', 'down 1'], ['founded']]);   // a day partly numbered: only the votes' order is sure
 assert.deepEqual([lawLine({ open: M(11) }), lawLine({ open: { ...M(11), session: { stage: 'motion' } } }).tag, lawLine({ open: { ...M(11), session: { stage: 'vote' } } }).tag], [{ tag: 'Debate', count: '', title: 'Empty center' }, 'Motion', 'Vote']);
 console.log('laws: ok');
+// Slang: counted over laws, votes and documents, a repeated text once; a term used less than 3 times is left out.
+const speech = 'The wolf burned my boots; its guns, guns and more guns.', cant = slang({ laws: [{ text: speech }], proposals: [{ text: speech }, { text: 'Boots stay home, and boots stay off the ground here.' }], documents: [], groups: [{ purpose: 'guns guns guns guns guns guns guns guns' }] });
+assert.deepEqual(cant.map((w) => [w.term, w.n]), [['guns', 3], ['boots', 3]]);
+assert.deepEqual(slang({}), []); assert.deepEqual(slang({ laws: [{ text: 'onetrickwolf onetrickwolf onetrickwolf holds.' }] }), []);

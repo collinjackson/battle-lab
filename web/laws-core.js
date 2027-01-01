@@ -197,3 +197,32 @@ export function changes(before, after, max = 1e6) {
   }
   return out;
 }
+
+// The bots' slang: [term, the forms that count, what they mean by it]. Meanings were read off the laws and debates of game 1784322.
+const SLANG = [
+  ['guns', 'guns?', 'Units that attack. “Guns off Grimm” means don’t attack Grimm.'],
+  ['boots', 'boots?', 'Infantry and Mechs, the units that capture.'],
+  ['road', 'roads?', 'The way from one army to another, and who may use it.'],
+  ['ground', 'ground', 'The land and properties a player holds.'],
+  ['corner', 'corners?', 'A player’s home area.'],
+  ['line', 'lines?', 'Where a player’s units stand, facing the enemy.'],
+  ['lean', 'lean(?:s|ed|ing|ings)?', 'Send the army mainly against one player.'],
+  ['burn', 'burn(?:s|ed|ing)?', 'Attack or destroy.'],
+  ['fair game', 'fair game', 'Still allowed as a target.'],
+  ['march', 'march(?:es|ed|ing)?', 'Move the army a long way.'],
+  ['gate', 'gates?', 'A way into a player’s territory.'],
+  ['fence', 'fence[sd]?', 'A ban on capturing some properties.'],
+  ['bank', 'banks?', 'What a player is worth in funds and units.'],
+  ['paper', 'paper', 'A law that is only words: nothing enforces it.'],
+  ['crews', 'crews?', 'Units, usually the ones that capture.'],
+  ['quiet', 'quiet', 'Without attacks.'],
+  ['spoils', 'spoils', 'Captured properties.'],
+  ['the wolf', 'wolf', 'onetrickwolf.'],
+].map(([term, forms, means]) => ({ term, means, find: new RegExp(`\\b(?:${forms})\\b`, 'gi') }));
+// The slang a book uses at least 3 times, the most used first; a text that appears twice (a law and its vote) counts once.
+export function slang(book) {
+  const texts = new Set(), walk = (x) => { if (typeof x === 'string') { if (x.length > 25) texts.add(x); } else if (x && typeof x === 'object') Object.values(x).forEach(walk); };
+  walk([book.laws, book.proposals, book.documents]);
+  const all = [...texts].join('\n');
+  return SLANG.map(({ term, means, find }) => ({ term, means, n: all.match(find)?.length ?? 0 })).filter((w) => w.n >= 3).sort((a, b) => b.n - a.n);
+}
