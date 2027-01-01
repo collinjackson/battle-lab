@@ -51,6 +51,7 @@ LOADERS = ("sha256:94e37e9c3e618765af3788af04c234af1bf66306b56bb8ff4e1ca04823f08
            "sha256:d148a2d150e2a7fca0b1de2ac03afb1776615e71582086103870867224a81601")       # v4
 # operator: the account sealing needs. testers: Twitch ids. per_owner, per_day: tests a day. allow: commitments that may sit in the operator's own project. exempt: names of bots
 # that may be in rated games beside another of their account (server/one_bot.py).
+HOUSE = "Battle Lab"        # the owner of our own bots' records, which only the operator can write. No author that is shown says whose a bot is
 CONFIG = {"operator": None, "testers": [], "per_owner": 3, "per_day": 8, "allow": [], "exempt": []}
 SEALED_NAME = re.compile(r"(?!gcp-)[a-z][a-z0-9-]{1,18}[a-z0-9]")              # libaw-arena sealed/kit: checkName
 HASH, PROJECT = re.compile(r"sha256:[0-9a-f]{64}"), r"[a-z][a-z0-9-]{4,28}[a-z0-9]"
@@ -202,9 +203,9 @@ class Signup:
         for x in self.doc["bots"].values():
             b = self._in({**x, "held": False}) if held and x["held"] else None if held else self._in(x)
             if b:
-                out.append({"id": x["id"], "title": title_of(x, b), "author": (x.get("as") or {}).get("author") or b["owner"] or "Battle Lab", "kind": x["kind"], "version": x["in"]["version"], "commitment": x["in"]["verified"]["commitment"],
+                out.append({"id": x["id"], "title": title_of(x, b), "author": (x.get("as") or {}).get("author") or b["owner"] or HOUSE, "kind": x["kind"], "version": x["in"]["version"], "commitment": x["in"]["verified"]["commitment"],
                             **{k: v for k, v in (x["about"] or {}).items() if v}, **({"repo": True if x.get("as") or b.get("hidden") else b["source"]} if self.bots.on_github(b) else {}), **({"off": True} if x["off"] else {}), **({"page": False} if b.get("hidden") else {}),
-                            **({"house": True} if not x["account"] and b["owner"] == "Battle Lab" else {})})        # it may meet our others
+                            **({"house": True} if not x["account"] and b["owner"] == HOUSE else {})})        # it may meet our others, whatever author it is shown with
         return out
 
     def public(self, name):

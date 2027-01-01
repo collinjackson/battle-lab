@@ -35,7 +35,7 @@ def house():
     """Our own bots, and the open ones we run: {their page's name: {"who" (their id in the practice games), "league" (and there), "pick" (on the playtest form), ...}}"""
     out = {}
     for i, f in P.FLAKBOTS.items():
-        out[slug(f["name"])] = {"name": f["name"], "author": "Battle Lab", "about": f["note"], "source": None, "version": None, "variant": f["variant"], "pick": i}
+        out[slug(f["name"])] = {"name": f["name"], "author": P.FLAKBOT_AUTHOR, "about": f["note"], "source": None, "version": None, "variant": f["variant"], "pick": i}
     for v in P.OPEN_BOTS:
         h = P.HOUSE_BOTS[v]
         out[slug(h["label"])] = {"name": h["label"], "author": h["author"], "about": h["note"], "source": h["link"], "version": h["version"], "variant": v, "pick": v}

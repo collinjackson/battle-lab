@@ -881,7 +881,7 @@ def test_a_rated_bot_from_home_never_meets_the_same_one_twice_running():
 def test_flakbot_13_is_listed_with_its_league_rating_and_meets_no_ones_bot(tmp_path, monkeypatch):
     async def test(w):
         rows = {"learned-ai": {"games": 6, "r": 1200.0, "rd": 150.0}}
-        entry = {"id": "learned-ai", "title": "FlakBot 13", "author": "Battle Lab", "kind": "sealed", "version": 1, "commitment": "ab" * 32, "house": True}
+        entry = {"id": "learned-ai", "title": "FlakBot 13", "author": "flakintelligence", "kind": "sealed", "version": 1, "commitment": "ab" * 32, "house": True}
         w.api.league = SimpleNamespace(config={"entrants": [entry], "inactive_days": 14, "active_games": 10}, public_on=False, games_on=False, counts=True, doc={"bots": rows, "season": "2027-01", "leagues": [{"name": "C League", "line": None}]}, entrants=lambda: {})
 
         async def names():
@@ -896,10 +896,23 @@ def test_flakbot_13_is_listed_with_its_league_rating_and_meets_no_ones_bot(tmp_p
         assert (await names())["FlakBot 13"]["placement"] == [0, 6]
         rows["learned-ai"] = {"games": 6, "r": 1200.0, "rd": 150.0}
         x = (await names())["FlakBot 13"]
-        assert (x["rating"], x["pm"], x["games"], x["kind"], x["author"], x["page"]) == (1200, 300, 6, "sealed", "Battle Lab", "/bots/flakbot-13") and "committed" in x["badges"]
+        assert (x["rating"], x["pm"], x["games"], x["kind"], x["author"], x["page"]) == (1200, 300, 6, "sealed", "flakintelligence", "/bots/flakbot-13") and "committed" in x["badges"]
         assert L.OURS + "learned" not in w.P.free(w.P.bot(w.ids["ann-bot"]))     # Cloud Run doesn't play it
         monkeypatch.setattr(pt, "CLOUD_RATED", ("learned",))
         assert L.OURS + "learned" in w.P.free(w.P.bot(w.ids["ann-bot"])) and w.P.anchors()[L.OURS + "learned"] == [1200.0, 150.0]
+    rated(test, tmp_path, monkeypatch)
+
+
+def test_nobody_elses_bot_can_look_like_it_is_by_our_bots_author(tmp_path, monkeypatch):
+    async def test(w):
+        add = lambda name, login, uid: w.change("add", name, None, account={"id": uid, "login": login})
+        for login in ("fl4kintelligence", "FlakInte11igence", "flak_intelligence"):
+            with pytest.raises(api_bots.Refusal, match="too close"):
+                await add("copy-bot", login, "99")
+        assert (await add("fair-bot", "flak_fan", "99"))[0]["owner"] == "flak_fan"
+        # Its own account can: it is that author's bot then, with no more rights than anyone's.
+        assert (await add("real-bot", "flakintelligence", "55"))[0]["owner"] == PR.wrote("search-ai") == PR.wrote("learned-ai") == pt.FLAKBOT_AUTHOR
+        assert PR.wrote("greedy") == "hevol-awbw"
     rated(test, tmp_path, monkeypatch)
 
 

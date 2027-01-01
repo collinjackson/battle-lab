@@ -337,6 +337,9 @@ class ApiBots:
                 raise ValueError("Write the description in other words.")
         if account:
             owner, by, caps, rules = str(account["login"]), "owner", None, None
+            import playtest as pt
+            if do in ("add", "rename") and owner.casefold() != pt.FLAKBOT_AUTHOR and skeleton(owner) == skeleton(pt.FLAKBOT_AUTHOR):
+                raise Refusal(403, "Your Twitch name is too close to the one that our own bots are listed under. Ask on Discord.")
         async with self.lock:
             entry = None
             if do == "add":

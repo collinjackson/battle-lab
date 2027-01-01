@@ -60,7 +60,7 @@ CONFIG = {**{k: L.CONFIG[k] for k in KEYS}, "ours": [{"bot": b} for b in ("greed
 def wrote(i):
     """Who wrote one of ours, by its id here or in the league: as on its page (server/profiles.py). None: not ours."""
     h = P.HOUSE_BOTS.get(next((v for v, x in LEAGUE_ID.items() if x == i), i))
-    return h and h.get("author", "Battle Lab")
+    return h and h.get("author", P.FLAKBOT_AUTHOR)
 
 
 def paced(spent, month_usd, now):

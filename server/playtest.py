@@ -242,6 +242,7 @@ FLAKBOT_LABEL = "FlakBot"   # on records from before there were two
 FLAKBOT13 = "flakbot-13"
 FLAKBOTS = {FLAKBOT: {"name": "FlakBot 53", "variant": FLAKBOT_VARIANT, "note": "Plans each whole turn with a search over move sequences."},
             FLAKBOT13: {"name": "FlakBot 13", "variant": "learned", "note": "Learned by playing itself and studying human games."}}
+FLAKBOT_AUTHOR = "flakintelligence"   # who both are by wherever a bot's author is shown: a Twitch name, as every author's. Shown only: who may do what never asks it
 FLAKBOT_AWBW = "FlakBot"   # its AWBW username: reports link its profile
 CLOUD_BOTS = tuple(b for b in re.split(r"[,+]", os.environ.get("PLAYTEST_CLOUD_BOTS", "search")) if b in HOUSE_BOTS)   # "+": gcloud splits its settings at commas
 # The bots it plays besides in the matchmaker's own games (rec["ladder"]) only, as the build that the league rates: playtests people ask for stay with the VM's.
