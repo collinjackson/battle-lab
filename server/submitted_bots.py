@@ -71,7 +71,7 @@ def routes(app, pt, reg, bots, api, session, modules, ids=None):
         playing = (modules.playing(b["name"], who or OPERATOR) or {}).get("id")
         return {"id": b["id"], "name": called(b), "was": list(b.get("was", ())), "owner": b.get("owner"), "account": bool(who), "module": bool(b.get("module")),
                 "source": b.get("source"), "contact": b.get("contact"), "description": (b.get("profile") or {}).get("description"), "picture": (pictures.shown((b.get("profile") or {}).get("picture"), reg.cos_all) or {}).get("label"),
-                "notes": [v for v in version_notes.versions(b, api.practice, modules, api.signup, who in (bots.doc.get("unwritten") or {}), api.league) if v["note"]],
+                "notes": [v for v in version_notes.versions(b, api.practice, modules, api.signup, who in (bots.doc.get("unwritten") or {}), api.league) if v["note"] or (b.get("names") or {}).get(v["version"])],
                 "unwritten": who in (bots.doc.get("unwritten") or {}), "created": b["created"], "seen": api.seen.get(b["name"]), "state": state_of(b, api, modules),
                 "today": reg.used_today(b["name"]), "played": reg.doc["played"].get(b["name"], 0), "enabled": b["enabled"], "held": bool(b.get("held")),
                 "hidden": bool(b.get("hidden")), "blocked": who in (bots.doc.get("blocked") or {}), "deleted": b.get("deleted"), "key": bool(b.get("key")),
@@ -138,7 +138,7 @@ def routes(app, pt, reg, bots, api, session, modules, ids=None):
             elif do in ("clear-description", "clear-picture"):
                 await bots.change("profile", x["name"], u["login"], profile={do.removeprefix("clear-"): None})
             elif do == "clear-note":
-                await bots.note(x["name"], b["to"], None, by=u["login"])
+                await bots.note(x["name"], b["to"], None, by=u["login"], title="" if (x.get("names") or {}).get(b["to"]) else None)
             elif do in ("league-on", "league-off"):
                 line = next((e for e in api.signup.admin() if e["bot"] == key), None) if api.signup else None
                 if not line:

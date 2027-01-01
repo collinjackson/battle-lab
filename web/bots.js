@@ -3,7 +3,8 @@
 // stored, and gone when it's dismissed, another change is made or the page is left.
 import { picker, pictureBox } from './bot-picture.js';
 import { codeId } from './ladder.js';
-import { backText, needsText, updatesText, updateText, warnText } from './versions.js';
+import { markdown } from './markdown.js';
+import { backText, needsText, noteInput, titleInput, updatesText, updateText, versionLabel, warnText } from './versions.js';
 
 const API = '/playtest/api/my-bots';
 const $ = (id) => document.getElementById(id);
@@ -84,35 +85,34 @@ function versions({ playing, last }) {
   return out;
 }
 
-// What changed in a version (server/version_notes.py): its author's own words, never needed.
+// What changed in a version, and its name (server/version_notes.py): its author's own words, never needed.
 function noteField(value = '') {
-  const x = el('textarea', { name: 'note', className: 'words', rows: 3, value }), left = el('span', { className: 'muted' });
-  x.oninput = () => { const n = [...x.value.trim()].length; left.textContent = `${n} of ${D.max_note} characters`; x.setCustomValidity(n > D.max_note ? `Keep it to ${D.max_note} characters.` : ''); };
-  x.oninput();
-  return D.unwritten || !D.max_note ? '' : el('label', {}, 'What changed? (optional, public)', x, left);
+  return D.unwritten || !D.max_note ? '' : el('label', {}, 'What changed? (optional, public)', ...noteInput(value, D.max_note, { className: 'words' }));
 }
 const noteOf = (f) => (f.elements.note?.value.trim() ? { note: f.elements.note.value } : {});
 function setNote(f, value) { const x = f.elements.note; if (x) { x.value = value ?? ''; x.oninput(); } }
-const versionName = (v) => v.label || 'this version';
+/** The version a bot plays as, for its card. had: what it said it was. */
+const playsAs = (b, had) => { const v = b.notes?.find((x) => x.current), t = v ? versionLabel(v) : had; return !t ? 'version not given' : /^v\d/.test(t) ? t : `version ${t}`; };
 function noteBox(b) {
   const v = b.notes?.[0];
   if (!v || D.unwritten || b.held) return null;
-  return el('div', {}, v.note ? el('p', {}, `What changed in ${versionName(v)}: “${v.note}”`) : null,
-    EDIT === b.name ? null : edit(b, v.note || b.notes.length > 1 ? 'Edit version notes' : `What changed in ${versionName(v)}?`, 'note'));
+  return el('div', {}, v.note ? el('div', { className: 'note' }, el('p', { textContent: `What changed in ${versionLabel(v)}:` }), ...markdown(v.note)) : null,
+    EDIT === b.name ? null : edit(b, 'Edit version names and notes', 'note'));
 }
 function noteForm(b) {
   const no = el('button', { className: 'btn', type: 'button', textContent: 'Cancel' });
   no.onclick = () => { EDIT = null; ERR.textContent = ''; draw(); };
-  const pick = el('select', { name: 'version' }, ...b.notes.map((v) => el('option', { value: v.version, textContent: v.label || 'Version not given' })));
-  const f = el('form', { className: 'f edit' }, b.notes.length > 1 ? el('label', {}, 'Version', pick) : '', noteField(b.notes[0].note ?? ''),
+  const pick = el('select', { name: 'version' }, ...b.notes.map((v) => el('option', { value: v.version, textContent: versionLabel(v) })));
+  const named = (v) => D.max_title && 'name' in v ? el('label', {}, 'Name (optional, public)', titleInput(v.name, D.max_title)) : '', title = el('div', {}, named(b.notes[0]));
+  const f = el('form', { className: 'f edit' }, b.notes.length > 1 ? el('label', {}, 'Version', pick) : '', title, noteField(b.notes[0].note ?? ''),
     el('div', { className: 'row' }, el('button', { className: 'btn go', type: 'submit', textContent: 'Save' }), no));
-  pick.onchange = () => setNote(f, b.notes.find((v) => v.version === pick.value).note);
+  pick.onchange = () => { const v = b.notes.find((x) => x.version === pick.value); setNote(f, v.note); title.replaceChildren(named(v)); };
   f.onsubmit = async (e) => {
     e.preventDefault();
-    const version = pick.value, note = f.elements.note.value;
-    if (await change({ do: 'note', name: b.name, version, note })) return;
+    const version = pick.value, note = f.elements.note.value, t = f.elements.title?.value;
+    if (await change({ do: 'note', name: b.name, version, note, ...(t == null ? {} : { title: t }) })) return;
     const g = document.querySelector('form.edit');
-    if (g) { if (g.elements.version) g.elements.version.value = version; setNote(g, note); g.querySelector('.row').before(ERR); g.elements.note.focus(); }
+    if (g) { if (g.elements.version) { g.elements.version.value = version; g.elements.version.onchange(); } setNote(g, note); if (g.elements.title) g.elements.title.value = t; g.querySelector('.row').before(ERR); g.elements.note.focus(); }
   };
   return f;
 }
@@ -268,7 +268,7 @@ function practiceBox(b) {
   const x = el('input', { type: 'checkbox', checked: l.on, disabled: shut && !l.on });
   x.onchange = async () => { if (!await turn(x.checked)) x.checked = !x.checked; };
   const r = l.rating, rating = !r ? '' : r.placement ? `${r.placement[0]} of ${r.placement[1]} games until it has a rating` : `Rating ${r.rating} ±${r.pm}${r.provisional ? ', provisional' : ''}${r.league ? `, ${r.league}` : ''}`;
-  const today = [`${l.today} of ${L.per_day} games today`, !l.version ? 'version not given' : /^v\d/.test(l.version) ? l.version : `version ${l.version}`].join(' · ');
+  const today = [`${l.today} of ${L.per_day} games today`, playsAs(b, l.version)].join(' · ');
   const means = `Its results and rating are public. ${here ? 'It counts as verified, because Battle Lab runs it.' : l.proofs ? 'It’s verified by proofs of its turns.' : 'It runs on your computer, so we can’t check who picks its moves, and it isn’t verified.'}`;
   const off = rates ? `Up to ${L.per_day} rated games a day against Battle Lab’s bots${here ? '' : ' while it’s online'}. ${means}` : `Up to ${L.per_day} unranked games a day against Battle Lab’s bots while it’s online. Its results are public.`;
   const get = el('button', { className: 'btn', type: 'button', textContent: 'Get a rating' });

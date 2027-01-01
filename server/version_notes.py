@@ -1,23 +1,29 @@
-"""The history of a bot's versions, for its page, and what its author says changed in each: optional, plain text, and only their word.
+"""The history of a bot's versions, for its page, with what its author calls each and says changed in it: optional, and only their word.
+
+A version is its commitment or its file's SHA-256. Its author can name it: "names" in the bot's record, {key(): text, or null for no name}. Until they do, its name is the
+one it came with: the release's tag, as typed when it was submitted, or the Bot-Version header. Changing a name changes neither of those records, and a tag is never looked up again.
 
 A note is kept in the bot's record (server/api_bots.py): "notes": {key(): {"text" or null (taken away), "at", "first": when it was first written}}. So it is never
 part of a version: writing or correcting one changes no version and no result. One kept here comes before the one in the Bot-Version-Note header, and hides it when
-it was taken away. Everything else in the history comes from the record of the games, and a part that the record lacks is left out.
+it was taken away. Its simple markdown is kept as typed, and web/markdown.js shows it. Everything else in the history comes from the record of the games, and a part that the record lacks is left out.
 
 A version in the league is shown only while it is the one that plays, or once it has played a rated game that everyone could see (mark()). What is shown of it then
-comes from those games alone. If that leaves some out, the others have no numbers. The notes of the operator's own entrants are those in the league's file, "notes"
+comes from those games alone. Nothing says that there are others. The notes of the operator's own entrants are those in the league's file, "notes"
 (server/league.py); the "note" of an entry is never shown.
 """
-from urllib.parse import quote
-
 from one_bot import bare
 
-KEPT, LONGEST, DAY = 200, 300, 86400     # notes of a bot; characters of one
+KEPT, LONGEST, NAME, DAY = 200, 300, 30, 86400     # notes of a bot; characters of a note and of a name
 
 
 def key(v):
     """A version's name for its notes. v: {"label"[, "commitment": {"value"}]}."""
     return f"{v.get('label') or ''}|{bare((v.get('commitment') or {}).get('value') or '')}"
+
+
+def submitted(s):
+    """The same, of a file submitted from a release (server/modules.py). Its label is as long as a Bot-Version may be."""
+    return key({"label": s["tag"][:40], "commitment": {"value": s["sha256"]}})
 
 
 def sealed(n):
@@ -29,6 +35,12 @@ def shown(bot, k, own=None, silent=False):
     """What its page says about that version, or None. own: the note that came with it; silent: its account may not write here."""
     kept = (bot.get("notes") or {}).get(k)
     return kept["text"] if kept else None if silent else own
+
+
+def called(bot, k, own=None):
+    """The version's name, or None. own: the one that it came with."""
+    names = bot.get("names") or {}
+    return names[k] if k in names else own
 
 
 def written(text, at, kept=None, own=None, noted=None):
@@ -98,7 +110,7 @@ def count_rated(r, rated):
 
 
 def history(bot=None, practice=None, modules=None, league=None, entry=None, notes=None, silent=False, rates=True, now=None):
-    """[{"key", "label", "at", "id", "kind", "current", "unnumbered", "release", "rating", "games", "note"...}], the newest first. bot: an author's, or None; practice: it has
+    """[{"key", "name", "label" (the one it came with), "at", "id", "kind", "current", "source", "rating", "games", "note"...}], the newest first. bot: an author's, or None; practice: it has
     practice games that the viewer may see; league: (the league, who) if it is shown there; entry: one of ours as the operator entered it; notes: of an entrant of the
     operator's; rates: whether the viewer may see ratings; now: [rating, ±] of the bot today."""
     import ladder as L
@@ -118,8 +130,8 @@ def history(bot=None, practice=None, modules=None, league=None, entry=None, note
         plays = modules.playing(bot["name"], bot.get("account"))
         for s in modules.doc["subs"].values():
             if s["bot"] == bot["name"] and s["account"] == (bot.get("account") or "operator") and s["status"] == "passed" and not s.get("retired"):
-                k = key({"label": s["tag"], "commitment": {"value": s["sha256"]}})
-                out[k] = {"from": s["done"], "kept": True, **out.get(k, {}), "label": s["tag"], "id": "sha256:" + s["sha256"], "kind": "open", "at": s["done"], "release": f"{s['repo']}/releases/tag/{quote(s['tag'], safe='')}", "current": s is plays}
+                k = submitted(s)
+                out[k] = {"from": s["done"], "kept": True, **out.get(k, {}), "label": s["tag"], "id": "sha256:" + s["sha256"], "kind": "open", "at": s["done"], "source": f"{s['repo']}/tree/{s['commit']}", "current": s is plays}
     if league and entry:
         for x in out.values():
             x["current"] = False
@@ -129,22 +141,23 @@ def history(bot=None, practice=None, modules=None, league=None, entry=None, note
         own = None if silent else x.get("own")
         n = x.get("games", 0)
         rating = None if n == 0 or x.get("silent") else now if x["current"] and now else x.get("rating")
-        rows.append({"key": k, "label": x["label"], "at": x["at"], "id": x["id"] and ("sha256:" + bare(x["id"]) if x.get("kind") in ("sealed", "open") else x["id"]), "kind": x.get("kind"), "current": x["current"], **({"unnumbered": True} if x.get("unnumbered") else {}),
-                     **({"release": x["release"]} if x.get("release") else {}),
+        label = None if k.startswith("league:") else x["label"]        # the league's numbers are its own
+        rows.append({"key": k, "name": called(bot or {}, k, label), "label": label, "at": x["at"], "id": x["id"] and ("sha256:" + bare(x["id"]) if x.get("kind") in ("sealed", "open") else x["id"]), "kind": x.get("kind"), "current": x["current"],
+                     **({"source": x["source"]} if x.get("source") else {}),
                      **({"rating": list(rating) if rating else None, "games": n, "kept": x["kept"]} if rates else {}), **written(shown({"notes": kept}, k, own), x["at"], kept.get(k), own, x.get("noted"))})
     return rows
 
 
 def versions(bot, practice, modules, signup, silent=False, league=None):
-    """[{"version": key, "label", "note"}] of what its author can write about: those of its history, and before them one that isn't in force yet. The newest first."""
+    """[{"version": key, "name", "label", "id", "at", "current", "note"}] of what its author can write about: those of its history, and before them one that isn't in force yet. The newest first."""
     out = []
     if modules and bot.get("module"):
         mine = [s for s in modules.doc["subs"].values() if s["bot"] == bot["name"] and s["account"] == bot.get("account") and not s.get("retired") and s["status"] in ("queued", "checking")]
-        out += [(key({"label": s["tag"], "commitment": {"value": s["sha256"]}}), s["tag"]) for s in sorted(mine, key=lambda s: -s["at"])]
+        out += [(submitted(s), s["tag"], "sha256:" + s["sha256"], s["at"]) for s in sorted(mine, key=lambda s: -s["at"])]
     x = signup.line(bot) if signup and not bot.get("module") else None
     if x and x["next"] and x["next"]["state"] != "failed":
-        out.append((sealed(x["next"]["version"]), f"v{x['next']['version']}"))
-    out = [{"version": k, "label": label, "note": shown(bot, k)} for k, label in out]
+        out.append((sealed(x["next"]["version"]), None, (x["next"].get("verified") or {}).get("commitment"), x["next"].get("at")))
+    out = [{"version": k, "name": called(bot, k, label), "label": label, "id": i, "at": at, "current": False, "note": shown(bot, k)} for k, label, i, at in out]
     entry = x and x["in"] and {"version": x["in"]["version"], "kind": "sealed", "commitment": x["in"]["verified"]["commitment"]}
-    there = [{"version": v["key"], "label": v["label"] or v["key"].removeprefix("league:").split("|")[0] or None, "note": v["note"]} for v in history(bot, practice, modules, (league, x["id"]) if entry and league else None, entry, silent=silent, rates=False)]
+    there = [{"version": v["key"], **{k: v[k] for k in ("name", "label", "id", "at", "current", "note")}} for v in history(bot, practice, modules, (league, x["id"]) if entry and league else None, entry, silent=silent, rates=False)]
     return out + [v for v in there if v["version"] not in {y["version"] for y in out}]

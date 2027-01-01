@@ -27,7 +27,7 @@ const table = (...bodies) => el('table', {}, el('thead', {}, el('tr', {}, el('th
 
 function season(d) {
   const row = (r) => el('tr', {}, el('td', { className: 'rank', textContent: r.place ?? '' }),
-    el('td', { className: 'who' }, el('strong', {}, named(r)), el('small', { textContent: [r.author, ...r.versions.map((v) => v.label)].filter(Boolean).join(' · ') }),
+    el('td', { className: 'who' }, el('strong', {}, named(r)), el('small', { textContent: r.author ?? '' }),
       r.moved ? el('small', { className: r.moved, textContent: `${r.moved === 'up' ? '▲ up' : '▼ down'} to ${r.next}` }) : ''),
     rating(r), el('td', { className: 'num', textContent: r.games }));
   const placed = d.rows.filter((r) => r.place), idle = d.rows.filter((r) => !r.place), parts = d.leagues.map((x) => [x.name, placed.filter((r) => r.league === x.name)]);

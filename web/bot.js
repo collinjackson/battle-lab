@@ -1,8 +1,8 @@
-// A bot's profile (/bots/NAME; server/profiles.py). Names, version labels, notes and descriptions are other people's words: they only ever become text.
+// A bot's profile (/bots/NAME; server/profiles.py). Names, notes and descriptions are other people's words: they only ever become text.
 import { author, authorLink, badges, isVerified, repoLink } from './badges.js';
 import { pictureBox } from './bot-picture.js';
 import { chart, codeId, count, day, el, link, monthText, progress, short, shortId, versionText } from './ladder.js';
-import { backText, needsText, versionHistory } from './versions.js';
+import { backText, needsText, versionHistory, versionLabel, versionShort } from './versions.js';
 
 /** "3 of 6 games until it has a rating", or '' once it has one. */
 export const placingText = (r) => (r?.placement && r.rating == null ? `${r.placement[0]} of ${r.placement[1]} games until it has a rating` : '');
@@ -21,9 +21,11 @@ export const games = (x) => x.won + x.lost + x.drawn + x.unfinished;
 export const totals = (x) => [`${x.won} won`, `${x.lost} lost`, x.drawn && `${x.drawn} drawn`, x.unfinished && `${x.unfinished} unfinished`].filter(Boolean).join(', ');
 /** What else there is to say of a record: [[label, value]], only what is known. */
 export const facts = (x) => [['Average win', x.win_day && `day ${x.win_day}`], ['Average turn', x.turn_s != null && `${x.turn_s} s`], ['Lost on time', x.lost_by.time], ['Lost by going offline', x.lost_by.left], ['Lost by failing', x.lost_by.failed]].filter(([, v]) => v);
-/** The part of a rating's history that one version played. v: {label, at, to}. */
+// "n" is a version's place in the page's "versions". One that isn't there, or from a relay that doesn't send it yet, goes by the label it came with.
+const same = (a, b) => (a?.n != null || b?.n != null ? a?.n === b?.n : (a?.label ?? null) === (b?.label ?? null));
+/** The part of a rating's history that one version played. v: {n, label, at, to}. */
 export function historyOf({ history, changes }, v) {
-  return history.filter(([at]) => at >= v.at && at <= v.to + 5 && changes.filter((c) => c.at <= at).at(-1)?.label === v.label);
+  return history.filter(([at]) => at >= v.at && at <= v.to + 5 && same(changes.filter((c) => c.at <= at).at(-1), v));
 }
 
 const named = (x) => (x.page ? link(x.page.split('/').map(encodeURIComponent).join('/'), x.name) : x.name);
@@ -36,15 +38,16 @@ function group(all, title, first, rows, open) {
     el('table', {}, el('thead', {}, el('tr', {}, el('th', { textContent: first }), ...cols.map(([t]) => el('th', { className: 'num', textContent: t, ...(t === 'Unfin.' ? { title: 'Unfinished' } : {}) })))),
       el('tbody', {}, ...rows.map((x) => el('tr', {}, el('td', { className: 'who' }, named(x)), ...cols.map(([, f]) => el('td', { className: 'num', textContent: f(x) })))))));
 }
-const versionName = (v) => (v.label ? versionText(v.label) : 'Version not given');
+/** The version as its history has it. x: one of a part's, with "n". */
+const known = (d, x) => d.versions?.[x.n] ?? { label: x.label, at: x.at };
 
-function record(rec, v, title = 'Record') {
+function record(d, rec, v, title = 'Record') {
   const x = v ?? rec.all, f = facts(x), by = (...a) => group(games(x), ...a);
   return [el('h3', { textContent: title }), el('p', { textContent: `${count(games(x), 'game')}: ${totals(x)}` }),
     f.length ? el('dl', { className: 'facts' }, ...f.map(([k, t]) => el('div', {}, el('dt', { textContent: k }), el('dd', { textContent: t })))) : '',
     rec.since ? el('p', { className: 'muted', textContent: `Counted since ${day(rec.since)}.` }) : '',
     by('By opponent', 'Opponent', x.by.opponent, true), by('By seat', 'Seat', x.by.seat.map((s) => ({ ...s, name: `Player ${s.name}` }))), by('By map', 'Map', x.by.map), by('By CO', 'CO', x.by.co),
-    !v && rec.versions.length > 1 ? by('By version', 'Version', rec.versions.map((y) => ({ ...y, name: versionName(y) }))) : ''];
+    !v && rec.versions.length > 1 ? by('By version', 'Version', rec.versions.map((y) => ({ ...y, name: versionLabel(known(d, y)) }))) : ''];
 }
 
 const gameItem = (g) => el('li', {}, el('div', {}, el('strong', { className: g.result, textContent: RESULT[g.result] }), ' against ', named(g.them), g.replay ? el('span', { className: 'replay' }, link(`/replay?game=${encodeURIComponent(g.replay)}&kind=arena`, 'Replay')) : ''),
@@ -56,12 +59,12 @@ function results(d) {
   let part = d.parts[0], v = null;
   const choose = (label, options, at, pick) => { const s = el('select', {}, ...options.map((t, i) => el('option', { value: i, textContent: t }))); s.value = at; s.onchange = () => { pick(Number(s.value)); draw(label); }; return el('label', {}, label, s); };
   const draw = (focus) => {
-    const vs = part.record?.versions ?? [], recent = v ? part.recent.filter((g) => (g.me.version ?? null) === v.label) : part.recent, history = v ? historyOf(part, v) : part.history;
+    const vs = part.record?.versions ?? [], recent = v ? part.recent.filter((g) => same({ n: g.me.n, label: g.me.version }, v)) : part.recent, history = v ? historyOf(part, v) : part.history;
     const filters = [d.parts.length > 1 ? choose('Games', d.parts.map((p) => ({ league: 'League', practice: 'Practice games' }[p.kind])), d.parts.indexOf(part), (i) => { part = d.parts[i]; v = null; }) : '',
-      vs.length > 1 ? choose('Version', ['All versions', ...vs.map((x) => `${versionName(x)}, ${short(x.at)}`)], vs.indexOf(v) + 1, (i) => { v = vs[i - 1] ?? null; }) : ''].filter(Boolean);
+      vs.length > 1 ? choose('Version', ['All versions', ...vs.map((x) => `${versionLabel(known(d, x))}, ${short(x.at)}`)], vs.indexOf(v) + 1, (i) => { v = vs[i - 1] ?? null; }) : ''].filter(Boolean);
     root.replaceChildren(...[filters.length ? el('div', { className: 'filters' }, ...filters) : '',
-      ...(history.length > 1 ? [el('h3', { textContent: 'Rating' }), chart({ name: d.name, history, changes: part.changes })] : []),
-      ...(part.record ? record(part.record, v, d.ours && part.kind === 'practice' ? 'Games against bots from home' : 'Record') : []),
+      ...(history.length > 1 ? [el('h3', { textContent: 'Rating' }), chart({ name: d.name, history, changes: part.changes.map((c) => ({ at: c.at, label: versionShort(known(d, c)), full: versionLabel(known(d, c)) })) })] : []),
+      ...(part.record ? record(d, part.record, v, d.ours && part.kind === 'practice' ? 'Games against bots from home' : 'Record') : []),
       ...(recent.length ? [el('h3', { textContent: 'Latest games' }), el('ul', { className: 'games' }, ...recent.map(gameItem))] : [])].filter(Boolean));
     if (focus) [...root.querySelectorAll('.filters label')].find((x) => x.firstChild.textContent === focus)?.querySelector('select').focus();
   };
@@ -69,6 +72,8 @@ function results(d) {
   return root;
 }
 
+/** The version that plays now: "v0.4.1 (f2948…cf823)", "version f2948…cf823". The ID stays on one line. */
+const current = (d) => { const v = d.versions?.find((x) => x.current), t = v ? versionLabel(v) : d.version, [, words, id] = /^(.*?)(\(?\w{5}…\w{5}\)?)?$/.exec(t ? versionText(t) : ''); return t ? el('span', {}, words, id ? el('span', { className: 'which', textContent: id }) : '') : ''; };
 const by = (d) => { const t = author({ ...d, repo: d.source }); return t.startsWith('submitted') ? `S${t.slice(1)}` : `By ${t}`; };
 function header(d) {
   const r = d.rating, rated = r?.rating != null, up = d.outlook ? progress({ ...r, outlook: d.outlook }) : null;
@@ -79,7 +84,7 @@ function header(d) {
     d.hidden ? el('p', { className: 'muted', textContent: 'This bot is hidden: other people can’t see this page.' }) : '',
     el('div', { className: 'head' }, pictureBox(d.picture, d.name, 96), el('div', { className: 'id' },
       el('div', { className: 'top' }, el('h2', { textContent: d.name }), badges(d.badges, { size: 30, proven: d.verified?.proven }), repo, state ? el('span', { className: `tag ${state === 'Online' ? 'up' : ''}`, textContent: state }) : ''),
-      el('p', { className: 'muted' }, ...[d.author ? el('span', {}, ...authorLink(by(d), { ...d, repo: d.source })) : '', d.version ? versionText(d.version) : '', d.source && !repo ? link(d.source, 'Source ↗', { target: '_blank', rel: 'nofollow ugc noopener' }) : ''].filter(Boolean).flatMap((x, i) => (i ? [' · ', x] : [x]))))),
+      el('p', { className: 'muted' }, ...[d.author ? el('span', {}, ...authorLink(by(d), { ...d, repo: d.source })) : '', current(d), d.source && !repo ? link(d.source, 'Source ↗', { target: '_blank', rel: 'nofollow ugc noopener' }) : ''].filter(Boolean).flatMap((x, i) => (i ? [' · ', x] : [x]))))),
     d.about ? el('p', { className: 'about', textContent: d.about }) : '',
     rated ? el('div', { className: 'figures' }, r.league ? figure(r.league, '', 'league') : '', figure(r.rating, r.pm ? `±${r.pm}` : '', ['rating', r.provisional ? 'provisional' : '', r.inactive ? 'inactive' : ''].filter(Boolean).join(', '))) : '',
     d.fixed ? el('p', { className: 'muted', textContent: 'This rating never changes: every other rating is measured from it.' }) : '',
@@ -99,10 +104,10 @@ const before = (d) => {
   if (!log.length) return id ? [{ label: d.version, at: d.commitment.at ?? null, id, kind: d.commitment.kind ?? 'sealed', current: true, rating: null, games: null, kept: false, note: null }] : [];
   return log.map((v, i) => ({ label: v.label, at: v.at, id: v.commitment?.value ?? null, kind: v.commitment?.kind, current: !i, rating: v.end, games: null, kept: false, note: v.note }));
 };
-/** Its author's note on a version, kept by /bots's own route. */
-const save = (d) => async (v, note) => {
+/** Its author's note on a version and name for it, kept by /bots's own route. */
+const save = (d) => async (v, note, title) => {
   try {
-    const r = await fetch('/playtest/api/my-bots', { method: 'POST', cache: 'no-store', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ do: 'note', name: d.name, version: v.key, note }) });
+    const r = await fetch('/playtest/api/my-bots', { method: 'POST', cache: 'no-store', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ do: 'note', name: d.name, version: v.key, note, ...(title == null ? {} : { title }) }) });
     if (!r.ok) return (await r.json().catch(() => ({}))).error || 'That didn’t work. Try again.';
   } catch { return 'Battle Lab can’t be reached. Try again.'; }
   await main(document.getElementById('bot'));

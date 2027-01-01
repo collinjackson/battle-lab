@@ -149,24 +149,35 @@ class Profiles:
         r, rate = pr.doc["bots"].get(b["id"]) or pr.fresh(b["id"]), d.get("rating")
         shows = bool(rate) and rate["rating"] is not None
         history = [*r["history"], [int(self.clock()), rate["rating"], rate["pm"], rate["games"]]] if shows and r["history"] else []
-        return {"kind": "practice", "history": history, "changes": [{k: x[k] for k in ("label", "at")} for x in r["changes"]], "record": tally.record(r, self._practice_who), "log": d["log"],
+        return {"kind": "practice", "history": history, "changes": [{"label": x["label"], "at": x["at"], "key": version_notes.key(x)} for x in r["changes"]], "record": tally.record(r, self._practice_who), "log": d["log"],
                 "recent": self._practice_games(r["recent"], b["id"])}, d
 
     def _versions(self, kind, x, lg, practice, d, uid, operator):
-        """Its versions (version_notes.history()). Its author's own have "key", to write a note with."""
+        """Its versions (version_notes.history()), and whether the viewer may name them and write notes."""
         pr, g, silent = self.practice, self.league, kind == "bot" and x.get("account") in (self.bots.doc.get("unwritten") or {})
         there = g.entrants()
         if kind == "bot":
             line = self.signup.line(x) if lg else None
             rows = version_notes.history(x, pr if practice else None, self.pt.runner.modules, (g, next(w for w, e in there.items() if e["id"] == line["id"])) if line else None, line and {**there[line["id"]], **({"since": line["in"]["since"]} if line["account"] else {})}, silent=silent,
                                          rates=pr.shows(x, uid, operator) or bool(lg), now=self._today(d))
-            writes = d["mine"] and not silent and not x.get("held")
-            return [v if writes else {k: y for k, y in v.items() if k != "key"} for v in rows]
+            return rows, d["mine"] and not silent and not x.get("held")
         i = (self.house.get(x) or {}).get("league", x)
         who = next((w for w, e in there.items() if e["id"] == i), None) if g.counts or lg else None
         if not who or not (lg or self.practice.lists(uid, operator)):
-            return []
-        return [{k: y for k, y in v.items() if k != "key"} for v in version_notes.history(league=(g, who), entry=there[who], notes=g.doc["notes"].get(i) or {}, now=self._today(d))]
+            return [], False
+        return version_notes.history(league=(g, who), entry=there[who], notes=g.doc["notes"].get(i) or {}, now=self._today(d)), False
+
+    @staticmethod
+    def _point(part, rows):
+        """Gives every version in a part of the page its place in "versions", as "n", or null: so each has the same name everywhere. The league's numbers are left out."""
+        there, league = {v["key"]: i for i, v in enumerate(rows)}, part["kind"] == "league"
+        place = lambda x: {**{k: y for k, y in x.items() if k not in ("key", *(("label",) if league else ()))}, "n": there.get(x["key"])}
+        out = {**part, "changes": [place(x) for x in part["changes"]], "record": part["record"] and {**part["record"], "versions": [place(x) for x in part["record"]["versions"]]}}
+        # A game has the version that played it, or else the one in force when it ended.
+        then = lambda g: next((there.get(x["key"]) for x in reversed(part["changes"]) if x["at"] <= g["at"] and x["label"] == g["me"]["version"]), None)
+        own = lambda g: {k: y for k, y in g["me"].items() if k != "key" and not (league and k == "version")}
+        out["recent"] = [{**g, "me": {**own(g), "n": there.get(g["me"]["key"]) if "key" in g["me"] else then(g)}, "them": {k: y for k, y in g["them"].items() if not (league and k == "version")}} for g in part["recent"]]
+        return out
 
     @staticmethod
     def _today(d):
@@ -199,11 +210,13 @@ class Profiles:
         recent = []
         for raw, x in zip(r["recent"], d["recent"]):
             i = next(i for i, s in enumerate(raw["seats"]) if s["who"] == who)
-            seat = lambda n: {**named(raw["seats"][n]["who"]), **{k: x["seats"][n][k] for k in ("co", "version")}}
+            seat = lambda n: {**named(raw["seats"][n]["who"]), **{k: x["seats"][n][k] for k in ("co", "version")}}        # "version" is left out below (_point())
             recent.append({**{k: x[k] for k in ("map", "at", "day", "limit", "fuel", "time", "failed", "unsigned")}, "how": None, "left": None, "forfeit": bool(x["forfeit"]), "late": x["late"].get(str(i + 1)),
-                           "result": "drawn" if not x["winner"] else "won" if x["winner"] == i + 1 else "lost", "seat": i + 1, "me": seat(i), "them": seat(1 - i), "replay": g.href(raw)})
+                           "result": "drawn" if not x["winner"] else "won" if x["winner"] == i + 1 else "lost", "seat": i + 1, "me": {**seat(i), "key": f"league:{raw['seats'][i]['version']}"}, "them": seat(1 - i), "replay": g.href(raw)})
         rec = tally.record(r, named)
-        return {"kind": "league", "history": d["history"], "changes": d["changes"], "record": rec and {**rec, **({} if d["whole"] else {"versions": []})}, "recent": recent}, d
+        for v in rec["versions"] if rec else ():
+            v["key"] = f"league:{v['label']}"
+        return {"kind": "league", "history": d["history"], "changes": [{**x, "key": f"league:{x['label']}"} for x in d["changes"]], "record": rec and {**rec, **({} if d["whole"] else {"versions": []})}, "recent": recent}, d
 
     # the page ---------------------------------------------------------------
     def find(self, name, uid, operator):
@@ -274,11 +287,12 @@ class Profiles:
                 d.update(rating={**self.practice._shown(lg["rating"], lg["pm"], lg["games"], lg["placement"]), "league": lg["league"], **{k: lg[k] for k in ("inactive", "needs", "back") if k in lg}}, version=lg["version"])
             d.update(verified={"kind": lg["kind"]}, badges=lg["badges"], source=d["source"] or lg["source"], name=d.get("name") or lg["name"], author=d.get("author") or lg["author"], off=lg["off"],
                      **{k: lg[k] for k in ("past", "sealed", "outlook", "alone")})
-        d["versions"] = self._versions(kind, x, lg, practice, d, uid, operator)
-        if any(v.get("unnumbered") for v in d["versions"]):
+        rows, writes = self._versions(kind, x, lg, practice, d, uid, operator)
+        d["versions"] = [v if writes else {k: y for k, y in v.items() if k != "key"} for v in rows]
+        if any(v["key"].startswith("league:") for v in rows):
             d["version"] = None
         parts = [p for p in (league, practice) if p and (p["record"] or p["recent"] or p["history"])]
-        return {**d, "fixed": bool(d["rating"]) and kind == "house" and h["who"] == L.ANCHOR, "parts": parts, "playtests": self._pass()[1].get(key, []) if not d["hidden"] else []}
+        return {**d, "fixed": bool(d["rating"]) and kind == "house" and h["who"] == L.ANCHOR, "parts": [self._point(p, rows) for p in parts], "playtests": self._pass()[1].get(key, []) if not d["hidden"] else []}
 
 
 def routes(app, profiles, worker_token=None, session=lambda r: None):

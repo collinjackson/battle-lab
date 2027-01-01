@@ -104,20 +104,21 @@ def contact_of(text):
     return s or None
 
 
-def description(text, longest=DESCRIPTION_MAX, what="description"):
+def description(text, longest=DESCRIPTION_MAX, what="description", lines=False):
     """An author's description, or other words, as kept: one paragraph of plain text, None for an empty one; ValueError if it's too long. Control characters, those that turn
-    text around or can't be seen, and piles of accents are taken out."""
+    text around or can't be seen, and piles of accents are taken out. lines: line breaks stay, and no more than one empty line in a row."""
     s, out, marks = unicodedata.normalize("NFC", str(text or "")), [], 0
-    for c in s:
+    for c in s.replace("\r\n", "\n") if lines else s:
         kind = unicodedata.category(c)
         if c.isspace() or kind in ("Zl", "Zp"):
-            c = " "
+            c = "\n" if lines and (c in "\r\n" or kind in ("Zl", "Zp")) else " "
         elif kind[0] == "C":
             continue
         marks = marks + 1 if kind[0] == "M" else 0
         if marks <= 2:
             out.append(c)
-    s = " ".join("".join(out).split())
+    s = "\n".join(" ".join(x.split()) for x in "".join(out).split("\n")).strip()
+    s = re.sub(r"\n{3,}", "\n\n", s)
     if len(s) > longest:
         raise ValueError(f"The {what} is {len(s)} characters long. Keep it to {longest}.")
     return s or None
@@ -432,7 +433,7 @@ class ApiBots:
                     bot["hidden"] = do == "hide"
                 elif do == "delete":
                     bot.update(enabled=False, deleted=now)
-                    for k in ("ladder", "practice", "profile", "notes"):
+                    for k in ("ladder", "practice", "profile", "notes", "names"):
                         bot.pop(k, None)
                 if not uid and do == "on":
                     bot.pop("held", None)
@@ -631,9 +632,10 @@ class ApiBots:
                 self.log(f"bot api: source links: {type(e).__name__}: {str(e)[:120]}")
             await asyncio.sleep(LOOK_S)
 
-    async def note(self, name, version, text, by="owner", account=None):
-        """What changed in a version (server/version_notes.py); "" or None takes it away. version: its key(), one of the bot's: the caller checks. account: as change()'s."""
-        text, uid = description(text, version_notes.LONGEST, "note"), account and account["id"]
+    async def note(self, name, version, text, by="owner", account=None, title=None, seen=None):
+        """What changed in a version, and what it's called (server/version_notes.py); "" or None takes the note away, and title "" the name. title None: the name stays.
+        version: its key(), one of the bot's: the caller checks. account: as change()'s. seen(bot): its versions, as version_notes.versions(), to change only what is new."""
+        text, uid = description(text, version_notes.LONGEST, "note", lines=True), account and account["id"]
         def work(doc, now):
             b = next((b for b in doc["bots"].values() if b["name"] == bot_id(name) and not b.get("deleted")), None)
             if not b or uid and b.get("account") != uid:
@@ -642,9 +644,19 @@ class ApiBots:
                 raise Refusal(403, f"Battle Lab turned {called(b)} off.")
             if uid:
                 self._spend(doc, now, uid, "note")
-            notes = {k: v for k, v in (b.get("notes") or {}).items() if k != version}
-            b["notes"] = dict([*notes.items(), (version, {"text": text, "at": now, "first": ((b.get("notes") or {}).get(version) or {}).get("first") or text and now or None})][-version_notes.KEPT:])
+            there = seen(b) if seen else []
+            v = next((v for v in there if v["version"] == version), None)
+            to = " ".join(str(title or "").split())
+            if title is not None and (not seen or to != (v and v["name"] or "")):       # as it was, it may be longer, or another release's tag too
+                to = description(to, version_notes.NAME, "name")
+                if to and any(to.casefold() == str(x["name"]).casefold() for x in there if x["name"] and x["version"] != version):
+                    raise Refusal(409, f"Another version of {called(b)} is called {to}.")
+                b["names"] = dict([*((k, x) for k, x in (b.get("names") or {}).items() if k != version), (version, to)][-version_notes.KEPT:])
             b["log"] = [*b["log"], {"at": now, "by": by, "what": "note"}][-LOG:]
+            if v and text == v["note"]:
+                return
+            notes = {k: x for k, x in (b.get("notes") or {}).items() if k != version}
+            b["notes"] = dict([*notes.items(), (version, {"text": text, "at": now, "first": ((b.get("notes") or {}).get(version) or {}).get("first") or text and now or None})][-version_notes.KEPT:])
         async with self.lock:
             await self._write(work)
         self.log(f"bot api: {name}: note by {by}{f' (account {uid})' if uid else ''}")

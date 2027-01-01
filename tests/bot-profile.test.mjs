@@ -15,22 +15,22 @@ const TANK = { kind: 'unit', name: 'Tank', army: 'os', label: 'Orange Star Tank'
 const by = { opponent: [row('FlakBot 53', '/bots/flakbot-53', 1, 20), row('Counterpoint', '/bots/counterpoint', 8, 13, 1), row('JakeMan', '/bots/jakeman', 12, 9, 0, 2), row('Greedy', '/bots/greedy', 19, 3, 1), row('An unlisted bot', null, 2, 1)],
   seat: [row('1', null, 24, 20, 1, 1), row('2', null, 18, 26, 1, 1)], map: [row('Caustic Finale', null, 22, 24, 1, 2), row('Amber Valley', null, 20, 22, 1)], co: [row('Sami', null, 30, 20, 2, 2), row('Max', null, 12, 26)] };
 const ALL = { ...n(42, 46, 2, 2), by, win_day: 13.4, turn_s: 2.6, lost_by: { time: 3, left: 2 } };
-const version = (label, at, to, x) => ({ label, at, to, by, lost_by: {}, ...x });
-const V2 = version('v0.4.1', T - 9 * D, T, { ...n(28, 22, 1), win_day: 12.1, turn_s: 2.1 }), V1 = version('v0.3.0', T - 24 * D, T - 9 * D - 3600, { ...n(14, 24, 1, 2), by: { ...by, map: [] } });
+const version = (n, label, at, to, x) => ({ n, label, at, to, by, lost_by: {}, ...x });
+const V2 = version(0, 'v0.4.1', T - 9 * D, T, { ...n(28, 22, 1), win_day: 12.1, turn_s: 2.1 }), V1 = version(1, 'v0.3.0', T - 24 * D, T - 9 * D - 3600, { ...n(14, 24, 1, 2), by: { ...by, map: [] } });
 const history = Array.from({ length: 30 }, (_, i) => [T - 24 * D + i * 0.8 * D, Math.round(1560 + 210 * (1 - Math.exp(-i / 9)) + 32 * Math.sin(i * 1.3)), Math.round(190 - i * 4), 6 + i * 3]);
 history.push([T, 1771, 74, 92]);       // as the relay sends it: the last point is the rating now
-const game = (i, result, name, map, more) => ({ map, at: T - i * 5400, day: 14, how: null, result, left: null, seat: 1, me: { name: 'weekend-bot', co: 'Sami', version: i < 3 ? 'v0.4.1' : 'v0.3.0' }, them: { name, page: `/bots/${name.toLowerCase().replace(' ', '-')}`, co: 'Max', version: null },
+const game = (i, result, name, map, more) => ({ map, at: T - i * 5400, day: 14, how: null, result, left: null, seat: 1, me: { name: 'weekend-bot', co: 'Sami', version: i < 3 ? 'v0.4.1' : 'v0.3.0', n: i < 3 ? 0 : 1 }, them: { name, page: `/bots/${name.toLowerCase().replace(' ', '-')}`, co: 'Max', version: null },
   replay: `/playtest/api/p/0123456789/game/${i}.json`, ...more });
 const RECENT = [game(1, 'won', 'Greedy', 'Caustic Finale', { how: 'HQ captured' }), game(2, 'lost', 'FlakBot 53', 'Amber Valley', { day: 30, how: 'day limit' }), game(3, 'unfinished', 'JakeMan', 'Celeste', { day: null, replay: null, left: { by: 'me' } })];
-const PRACTICE = { kind: 'practice', history, changes: [{ label: 'v0.3.0', at: T - 24 * D }, { label: 'v0.4.1', at: T - 9 * D }], record: { all: ALL, versions: [V2, V1], since: null }, recent: RECENT,
+const PRACTICE = { kind: 'practice', history, changes: [{ n: 1, label: 'v0.3.0', at: T - 24 * D }, { n: 0, label: 'v0.4.1', at: T - 9 * D }], record: { all: ALL, versions: [V2, V1], since: null }, recent: RECENT,
   log: [{ label: 'v0.4.1', note: 'Buys Anti-Air when it sees a Bomber.', at: T - 9 * D, to: T, start: [1700, 120], end: [1771, 74], ...n(28, 22, 1), how: null, commitment: null, against: [] }] };
 const R = { rating: 1771, pm: 74, games: 92, placement: null, provisional: false, league: null, inactive: false, needs: null };
-const ID = (c) => `sha256:${c.repeat(64)}`, note = '<b>Buys</b> Anti-Air when it sees a Bomber. https://example.com';
-const VERSIONS = [{ key: 'v0.4.1|', label: 'v0.4.1', at: T - 9 * D, id: ID('8'), kind: 'sealed', current: true, rating: [1771, 74], games: 51, kept: true, note, edited: T - D },
-  { key: 'v0.3.0|', label: 'v0.3.0', at: T - 24 * D, id: 'b'.repeat(64), kind: 'proof', current: false, rating: [1700, 120], games: 41, kept: true, note: null },
-  { key: 'v0.2.0|', label: 'v0.2.0', at: T - 30 * D, id: ID('c'), kind: 'open', release: 'https://github.com/example/weekend-bot/releases/tag/v0.2.0', current: false, rating: null, games: 2, kept: true, note: 'First open one.', written: T - 2 * D },
-  { key: '|', label: null, at: T - 40 * D, id: null, kind: null, current: false, rating: null, games: null, kept: false, note: null }];
-const BOT = { ours: false, hidden: false, mine: false, own: true, name: 'weekend-bot', author: 'saturday', about: 'Plays Sami and captures early. <b>Loses</b> to Bombers, mostly: https://example.com', picture: TANK, source: 'https://github.com/example/weekend-bot', state: 'up', playing: true, verified: null, pick: 'weekend-bot',
+const long = (from, to) => from + '0'.repeat(64 - from.length - to.length) + to, ID = (c) => `sha256:${c.repeat(64)}`, note = 'Plays the **air war** better:\n- buys Anti-Air when it sees a Bomber\n- keeps Fighters near its `HQ`\n\nHow it got there: [my notes](https://example.com/notes).';
+const VERSIONS = [{ key: 'v0.4.1|', name: 'v0.4.1', label: 'v0.4.1', at: T - 9 * D, id: `sha256:${long('f2948', 'cf823')}`, kind: 'sealed', current: true, rating: [1771, 74], games: 51, kept: true, note, edited: T - D },
+  { key: 'v0.3.0|', name: null, label: 'v0.3.0', at: T - 24 * D, id: long('a41d7', '09b5e'), kind: 'proof', current: false, rating: [1700, 120], games: 41, kept: true, note: null },
+  { key: 'v0.2.0|', name: 'Early bird', label: 'v0.2.0', at: T - 30 * D, id: `sha256:${long('7c0e2', 'd318a')}`, kind: 'open', source: 'https://github.com/example/weekend-bot/tree/dddddddddddddddddddddddddddddddddddddddd', current: false, rating: null, games: 2, kept: true, note: 'First open one.', written: T - 2 * D },
+  { key: '|', name: null, label: null, at: T - 40 * D, id: null, kind: null, current: false, rating: null, games: null, kept: false, note: null }];
+const BOT = { ours: false, hidden: false, mine: false, own: true, name: 'weekend-bot', author: 'saturday', about: 'Plays Sami and captures early. Loses to Bombers, mostly: https://example.com', picture: TANK, source: 'https://github.com/example/weekend-bot', state: 'up', playing: true, verified: null, pick: 'weekend-bot',
   version: 'v0.4.1', commitment: null, rating: R, parts: [PRACTICE], versions: VERSIONS.map(({ key, ...v }) => v), playtests: [{ id: '00112233', map: 'Ridge Draft', at: T - 2 * D, games: 2, bots: [{ name: 'weekend-bot', page: '/bots/weekend-bot' }, { name: 'FlakBot 53', page: '/bots/flakbot-53' }] }] };
 const LEAGUE = { ...PRACTICE, kind: 'league', record: { all: { ...ALL, ...n(50, 30), lost_by: { failed: 1 }, by: { opponent: [row('JakeMan', '/bots/jakeman', 30, 22), row('Greedy', '/bots/greedy', 20, 8)], seat: [row('1', null, 26, 14), row('2', null, 24, 16)], map: [row('Celeste', null, 50, 30)], co: [row('Sami', null, 50, 30)] } }, versions: [], since: T - 30 * D }, recent: [game(0, 'won', 'JakeMan', 'Celeste', { forfeit: true, failed: 'no_answer' })], log: [] };
 const COS = ['Andy', 'Jake', 'Jess', 'Max', 'Sami'], UNITS = ['Infantry', 'Mech', 'Recon', 'APC', 'Tank', 'Md.Tank', 'Neotank', 'Mega Tank', 'Artillery', 'Rocket', 'Anti-Air', 'Missile', 'Piperunner', 'B-Copter', 'T-Copter', 'Fighter', 'Bomber', 'Stealth', 'Black Bomb', 'Battleship', 'Carrier', 'Cruiser', 'Sub', 'Lander', 'Black Boat'];
@@ -67,7 +67,7 @@ test('the link to a repository', { skip }, () => site(async (browser, at) => {
     const { p, bad } = await open(browser, at, '/bots/weekend-bot', view, () => ({ ...BOT, ...more }));
     await p.getByRole('heading', { name: 'weekend-bot' }).waitFor(); if (theme) await p.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
     await p.waitForFunction(() => [...document.querySelectorAll('.repo img')].every((i) => i.complete));
-    const mark = p.getByRole('link', { name: 'weekend-bot on GitHub' }), plain = await p.getByRole('link', { name: 'Source ↗' }).count();
+    const mark = p.getByRole('link', { name: 'weekend-bot on GitHub' }), plain = await p.locator('.head').getByRole('link', { name: 'Source ↗' }).count();
     const seen = await mark.evaluateAll((l) => l.flatMap((a) => [...a.querySelectorAll('img')].filter((i) => i.getClientRects().length).map((i) => [new URL(i.src).pathname, i.naturalWidth > 0 && Math.abs(i.clientWidth / i.clientHeight - 98 / 96) < .06])));
     const box = (await mark.count()) ? await mark.boundingBox() : null; assert.ok(!box || box.width >= 36 && box.height >= 36, JSON.stringify(box));
     assert.equal(await p.locator('button .repo, button img').count(), 0); assert.deepEqual(bad, []); await fits(p); await p.context().close();
@@ -100,11 +100,14 @@ test('a profile', { skip }, () => site(async (browser, at) => {
     const { p, bad } = await open(browser, at, '/bots/weekend-bot', view, (q) => (q.url().endsWith('/profile/weekend-bot.json') ? BOT : null));
     await p.getByRole('heading', { name: 'weekend-bot' }).waitFor();
     const text = await p.locator('#bot').innerText();
-    assert.match(text, /By saturday · v0\.4\.1 · Source/); assert.ok(text.includes(BOT.about)); assert.match(text, /1771 ±74\s+rating/); assert.match(text, /92 games: 42 won, 46 lost, 2 drawn, 2 unfinished/);
-    assert.match(text, /Version history\s+v0\.4\.1\s*Current since .* · Rating 1771 ±74 after 51 rated games/); assert.ok(text.includes(`${note} edited`)); assert.doesNotMatch(text, /author’s note|Reported by/); assert.match(text, /v0\.3\.0 .* · Rating 1700 ±120 after 41 rated games/); assert.match(text, /No rating: 2 rated games/);
-    assert.equal(await p.locator('.note a, .note b, .note button').count(), 0);      // a note stays text, and only its author may change it
-    assert.equal(await p.getByRole('link', { name: 'Release ↗' }).getAttribute('href'), VERSIONS[2].release); await p.getByText('1 older').click(); assert.match(await p.locator('.older').innerText(), /Version not given/);
-    assert.equal(await p.locator('.about a, .about b').count(), 0);      // what the author writes stays text
+    assert.match(text, /By saturday · v0\.4\.1 \(f2948…cf823\) · Source/); assert.ok(text.includes(BOT.about)); assert.match(text, /1771 ±74\s+rating/); assert.match(text, /92 games: 42 won, 46 lost, 2 drawn, 2 unfinished/);
+    assert.match(text, /Version history\s+v0\.4\.1\s*f2948…cf823\s*Current\s+since .* · Rating 1771 ±74 after 51 rated games/); assert.match(text, /Plays the air war better:\s+buys Anti-Air when it sees a Bomber\s+keeps Fighters near its HQ\s+How it got there: my notes\. edited /); assert.doesNotMatch(text, /author’s note|Reported by/); assert.match(text, /a41d7…09b5e\s+Dec .* · Rating 1700 ±120 after 41 rated games/); assert.match(text, /No rating: 2 rated games/);
+    assert.deepEqual(await p.getByRole('link', { name: 'my notes' }).evaluate((a) => [a.href, a.rel, a.target]), ['https://example.com/notes', 'nofollow ugc noopener', '_blank']);
+    assert.equal(await p.locator('.versions button:not(.copy-id)').count(), 0);      // only its author may change it
+    assert.equal(await p.locator('.versions').getByRole('link', { name: 'Source ↗' }).getAttribute('href'), VERSIONS[2].source);
+    assert.deepEqual(await p.getByLabel('Version').locator('option').evaluateAll((o) => o.map((x) => x.textContent.replace(/, \w+ \d+$/, ''))), ['All versions', 'v0.4.1 (f2948…cf823)', 'a41d7…09b5e']);
+    assert.deepEqual(await p.locator('.chart text.v').allTextContents(), ['a41d7…09b5e', 'v0.4.1', '1771']); await p.getByText('1 older').click(); assert.match(await p.locator('.older').innerText(), /Version of \w+ \d+, 2026/);
+    assert.equal(await p.locator('.about a').count(), 0);      // what the author writes stays text
     assert.equal(await p.locator('#bot').getByRole('link', { name: 'Playtest', exact: true }).getAttribute('href'), '/maps/playtest?bot=weekend-bot'); assert.equal(await p.getByRole('link', { name: 'Edit profile' }).count(), 0);
     assert.equal(await p.getByRole('img', { name: 'Orange Star Tank' }).count(), 1);
     assert.deepEqual(await p.locator('summary').allInnerTexts(), ['1 older', 'By opponent 92 games', 'By seat 92 games', 'By map 92 games', 'By CO 92 games', 'By version 92 games']);
@@ -149,29 +152,34 @@ test('league and practice games, and bots with little to show', { skip }, () => 
 
 test('the history from a relay that lacks it, and of one of ours', { skip }, () => site(async (browser, at) => {
   const { versions, ...old } = BOT, lines = (p) => p.locator('.versions li').allInnerTexts(), seen = async (d) => { const x = await open(browser, at, '/bots/weekend-bot', PHONE, () => d); await x.p.locator('.versions li').first().waitFor(); assert.deepEqual(x.bad, []); return lines(x.p); };
-  assert.match((await seen(old))[0], /^v0\.4\.1\s*Current since .* · Rating 1771 ±74\s+Buys Anti-Air/);
-  assert.match((await seen({ ...old, parts: [], commitment: { value: ID('8') } }))[0], /^v0\.4\.1\s*Current\s+Commitment 88888…88888/);
-  const ours = { label: null, unnumbered: true, at: null, id: ID('9'), kind: 'sealed', rating: [1400, 90], games: null, kept: false, note: 'Attacks sooner.' };
+  assert.match((await seen(old))[0], /^v0\.4\.1\s*Current\s+since .* · Rating 1771 ±74\s+Buys Anti-Air/);
+  assert.match((await seen({ ...old, parts: [], commitment: { value: ID('8') } }))[0], /^v0\.4\.1\s*88888…88888\s*Current/);
+  const ours = { name: null, label: null, at: null, id: ID('9'), kind: 'sealed', rating: [1400, 90], games: null, kept: false, note: 'Attacks sooner.' };
+  const X = '<b>Loses</b> <img src=x onerror=alert(1)>', rude = await open(browser, at, '/bots/weekend-bot', PHONE, () => ({ ...BOT, about: X, versions: [{ ...VERSIONS[0], name: X, note: `${X} [x](javascript:alert(1)) [${X}](https://example.com) **open ${'x'.repeat(200)}` }] }));
+  await rude.p.locator('.note a').waitFor(); assert.equal(await rude.p.locator('#bot b:not(.figures b), #bot img[src=x]').count(), 0); assert.equal(await rude.p.locator('.note a').count(), 1); await fits(rude.p); assert.deepEqual(rude.bad, []);
   const [a, b] = await seen({ ...BOT, versions: [{ ...ours, current: true }, { ...ours, current: false, at: T }] });
-  assert.match(a, /^Current version Rating 1400 ±90\s+Commitment 99999…99999\s+Attacks sooner\.$/); assert.match(b, /^Earlier version Dec/);
+  assert.match(a, /^99999…99999\s*Current\s+Rating 1400 ±90\s+Attacks sooner\.$/); assert.match(b, /^99999…99999\s+Dec/);
 }));
 
 test('an author writes notes on their bot’s page', { skip }, () => site(async (browser, at) => {
   for (const [size, view] of [['phone', { ...PHONE, ...LIGHT }], ['wide', { ...WIDE, ...DARK }]]) {
-    const posts = [];
+    const posts = [], WHY = 'Another version of weekend-bot is called v0.4.1.';
     let refuse = true, versions = VERSIONS;
     const { p, bad } = await open(browser, at, '/bots/weekend-bot', view, (q) => {
-      if (q.method() === 'POST') { posts.push(q.postDataJSON()); if (refuse) return { error: 'Not that.' }; versions = VERSIONS.map((v) => (v.key === posts.at(-1).version ? { ...v, note: posts.at(-1).note || null } : v)); return {}; }
+      if (q.method() === 'POST') { posts.push(q.postDataJSON()); if (refuse) return { error: WHY }; versions = VERSIONS.map((v) => (v.key === posts.at(-1).version ? { ...v, name: posts.at(-1).title || null, note: posts.at(-1).note || null } : v)); return {}; }
       return { ...BOT, mine: true, versions };
     });
-    await p.getByRole('button', { name: 'Edit the note: v0.4.1' }).waitFor(); await fits(p); await full(p, `versions-${size}`);
-    await p.getByRole('button', { name: 'Add a note: v0.3.0' }).click();
-    const box = p.getByLabel('What changed in v0.3.0?'), save = p.getByRole('button', { name: 'Save' });
-    await box.fill('x'.repeat(301)); assert.ok(await save.isDisabled()); await box.fill('New opening.'); await save.click();
-    await p.getByText('Not that.').waitFor(); assert.equal(await box.inputValue(), 'New opening.'); await fits(p); await full(p, `versions-edit-${size}`);
-    refuse = false; await save.click(); await p.getByText('New opening.').waitFor();
-    assert.deepEqual(posts.at(-1), { do: 'note', name: 'weekend-bot', version: 'v0.3.0|', note: 'New opening.' });
-    await p.getByRole('button', { name: 'Edit the note: v0.3.0' }).click(); await p.getByRole('button', { name: 'Cancel' }).click(); await p.getByText('New opening.').waitFor();
+    await p.getByRole('button', { name: 'Edit v0.4.1 (f2948…cf823)' }).waitFor(); await fits(p); await full(p, `versions-${size}`);
+    await p.getByRole('button', { name: 'Edit a41d7…09b5e' }).click();
+    const box = p.getByLabel('What changed?'), title = p.getByLabel('Name (optional, public)'), save = p.getByRole('button', { name: 'Save' });
+    assert.equal(await title.inputValue(), ''); assert.equal(await title.getAttribute('maxlength'), '30'); await title.fill('v0.4.1');
+    await box.fill('x'.repeat(301)); await p.getByText('Markdown works. 301 of 300 characters').waitFor(); await save.click(); assert.equal(posts.length, 0);
+    await box.fill('New opening:\n- two Infantry first\n- then a **Tank**'); await save.click();
+    await p.getByText(WHY).waitFor(); assert.match(await box.inputValue(), /^New opening:/); await fits(p); await full(p, `versions-edit-${size}`);
+    refuse = false; await title.fill('Fast start'); await save.click(); await p.getByText('New opening:').waitFor(); assert.equal(await p.locator('.note strong').last().innerText(), 'Tank');
+    assert.deepEqual(posts.at(-1), { do: 'note', name: 'weekend-bot', version: 'v0.3.0|', note: 'New opening:\n- two Infantry first\n- then a **Tank**', title: 'Fast start' });
+    await p.getByRole('button', { name: 'Edit Fast start (a41d7…09b5e)' }).click(); await p.getByRole('button', { name: 'Cancel' }).click(); await p.getByText('New opening:').waitFor();
+    await p.getByRole('button', { name: 'Edit Early bird (7c0e2…d318a)' }).click(); await title.fill(''); await save.click(); await p.getByRole('button', { name: 'Edit 7c0e2…d318a' }).waitFor(); assert.equal(posts.at(-1).title, '');
     assert.deepEqual(bad, []);
   }
 }));

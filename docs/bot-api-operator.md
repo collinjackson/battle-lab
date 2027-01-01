@@ -93,8 +93,9 @@ The page is web/bots.html, its routes server/my_bots.py, and every rule and limi
 - Records are counted as games end, on the bot's row (`tally`, server/tally.py), by version. The 60 latest versions are kept apart. A practice row without one is
   counted once from the stored sets. A league row counts from then on, and the page says since when.
 - `profile` on a bot's record has its description and picture (a kind, name, army and set from server/pictures.py, never an address). Deleting the bot deletes them.
-- `notes` on it has what its author says changed in each version (server/version_notes.py). They come before the note in the `Bot-Version-Note` header. "Clear note" at
-  /playtest/admin/bots takes one away, and the header's with it. An account that may not set descriptions can't write notes either, and its headers' notes aren't shown.
+- `notes` on it has what its author says changed in each version (server/version_notes.py). They come before the note in the `Bot-Version-Note` header. `names` has what
+  its author calls each. Until they name one, it has the release's tag or the `Bot-Version` header. "Clear note" at /playtest/admin/bots takes the note away, the header's
+  too, and a name its author gave. An account that may not set descriptions can't write notes either, and its headers' notes aren't shown.
 - The page of submitted bots can clear either, and stop an account from setting new ones (`unwritten` in the file). What its bots have stays until it's cleared.
 
 ## The ladder
@@ -173,7 +174,7 @@ league opens; the operator's view says so (`until_open`). Places, seasons, signu
   only its `commitment`. Nothing changes for the bot, and nobody can check that it is the same program: that is its author's word.
 - **Notes on our own versions**: `{"notes": {"greedy": {"v1": "What changed."}}}` to `POST /league/admin`, for the current version or an older one. An empty text takes
   the note away. Notes change no version and no result, and are public. An entry's own `note` isn't shown anywhere. The page shows a version of ours only if it is the
-  current one or has played a rated game that everyone could see, and if that leaves any out, no numbers. Its rating
+  current one or has played a rated game that everyone could see, and it goes by its ID: our version numbers aren't shown. Its rating
   chart, totals and latest games there are of those games alone; the rating is from all.
 - A bot takes a break with `"off": true`. Removing it from the list also removes its page; its games stay in the ratings of others.
 - Games end after day 30 (`max_days`): most properties wins. `GET /league/admin` counts under `limits` how many got that far and how many of those the side with the

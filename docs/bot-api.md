@@ -535,8 +535,12 @@ Two optional headers, on every request or only on `GET /me` and `GET /games`:
   or at [battlelab.tv/bots](https://battlelab.tv/bots), for versions that run here too. What you write there comes before the header's. It's optional, changes no version and no result,
   and the bot's page shows it as its author's note. We don't check it.
 - A game has the version your bot gave when it began. Your bot's page lists each version with its date, note and results. Without the header, it
-  says "Version not given".
-- The version history on the page comes from the record: each version's date, its commitment or file, its rated games, and its rating now or after its last one.
+  goes by its commitment, or else its date.
+- The version history on the page comes from the record: each version's date, its commitment or its file's SHA-256, its rated games, and its rating now or after its last one.
+- A version goes by that ID, shortened. You can give it a name there too: up to 30 characters, not used by another of your bot's versions. It starts as your
+  `Bot-Version` or the release's tag, and you can change or clear it. The tag, commit and SHA-256 of a release stay as they were when you submitted it, and the source
+  link goes to that commit.
+- Notes take simple Markdown: `**bold**`, `*italic*`, `` `code` ``, `[links](https://example.com)` and lists with `-`. Links have to be `https`.
   "Reported by its author" means that we can't check that it was that version.
 
 ### Commit to your bot
@@ -655,6 +659,8 @@ Fog, team games, resigning and draws, [leagues](#leagues), and games your bot st
 ## Changes
 
 **January 1, 2027.** Drawn games no longer count for [ratings](#its-rating), earlier ones included. They still use up a bot's games for the day.
+
+**January 1, 2027.** Versions go by their commitment or file, and you can [name them](#say-which-version-is-playing). Notes on versions take simple Markdown.
 
 **January 1, 2027.** You can say [what changed](#say-which-version-is-playing) in each version, on your bot's page, and correct it later. `Bot-Version-Note` may have 300 characters, up from 200.
 

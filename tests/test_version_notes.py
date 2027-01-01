@@ -7,10 +7,18 @@ from test_my_bots import ADMIN
 from test_practice import ACCOUNT, L, rated
 from test_rated_modules import NAME, here
 import version_notes as V
+from api_bots import description
+
+
+def brief(rows):
+    """Of version_notes.versions(), what the notes are about."""
+    return [{k: v[k] for k in ("version", "name", "note")} for v in rows]
 
 
 def test_words():
     b = {"notes": {"v1|": {"text": "Mine.", "at": 1}, "v2|": {"text": None, "at": 1}}}
+    assert [V.called({"names": {"v1|": "First", "v2|": None}}, k, "v0") for k in ("v1|", "v2|", "v3|")] == ["First", None, "v0"]
+    assert description(" a\r\n\n\n\n- b \u202e  c\u2028d ", 300, lines=True) == "a\n\n- b c\nd" and description("a\nb") == "a b"
     assert V.key({"label": "v1"}) == "v1|" and V.key({"label": None, "commitment": {"value": "sha256:ab"}}) == "|ab" and V.sealed(3) == "league:v3"
     assert [V.shown(b, k, "Header.") for k in ("v1|", "v2|", "v3|")] == ["Mine.", None, "Header."] and V.shown(b, "v3|", "Header.", silent=True) is None
     assert L.version_in({"Bot-Version": "1", "Bot-Version-Note": "x" * 300})[0]["note"] == "x" * 300 and L.version_in({"Bot-Version": "1", "Bot-Version-Note": "x" * 301})[1]
@@ -29,10 +37,10 @@ def test_a_note_changes_no_version_and_no_result(tmp_path, monkeypatch):
         before = json.dumps(w.P.doc["bots"][ann], sort_keys=True)
         log = lambda: {x["label"]: x["note"] for x in w.P.page("ann-bot")["log"]}
         mine = lambda: V.versions(w.P.bot(ann), w.P, None, None)
-        assert log() == {"v1": "From the header.", "v2": None} and mine() == [{"version": "v2|", "label": "v2", "note": None}, {"version": "v1|", "label": "v1", "note": "From the header."}]
+        assert log() == {"v1": "From the header.", "v2": None} and brief(mine()) == [{"version": "v2|", "name": "v2", "note": None}, {"version": "v1|", "name": "v1", "note": "From the header."}]
         await bots.note("ann-bot", "v2|", " Builds\nless \u202e infantry. ", account=ACCOUNT)
         await bots.note("ann-bot", "v1|", "Corrected.", account=ACCOUNT)
-        assert log() == {"v1": "Corrected.", "v2": "Builds less infantry."} and {v["label"]: v["note"] for v in w.P.page("ann-bot")["versions"]} == log()
+        assert log() == {"v1": "Corrected.", "v2": "Builds\nless infantry."} and {v["label"]: v["note"] for v in w.P.page("ann-bot")["versions"]} == log()
         assert json.dumps(w.P.doc["bots"][ann], sort_keys=True) == before
         # Taken away, it stays away, whatever the header says; and an account that may not write shows nothing of it.
         await bots.note("ann-bot", "v1|", None, by="operator")
@@ -40,7 +48,7 @@ def test_a_note_changes_no_version_and_no_result(tmp_path, monkeypatch):
         assert log()["v1"] is None
         await bots.unwrite(True, "operator", "77")
         says("v3", "Hello.")
-        assert V.versions(w.P.bot(ann), w.P, None, None, True)[0] == {"version": "v3|", "label": "v3", "note": None}
+        assert brief(V.versions(w.P.bot(ann), w.P, None, None, True))[0] == {"version": "v3|", "name": "v3", "note": None}
         try:
             await bots.note("ann-bot", "v2|", "No.", account=ACCOUNT)
             assert False
@@ -55,7 +63,7 @@ def test_with_a_module_and_on_the_form(tmp_path):
         assert s == 400 and "301 characters" in d["error"] and (await w.mine("71"))["bots"] == []
         s, d, _ = await w.do("71", "add", module=MOD, note="Its first one.")
         k = f"v1|{SHA}"
-        assert s == 200 and d["max_note"] == 300 and d["bots"][0]["notes"] == [{"version": k, "label": "v1", "note": "Its first one."}]
+        assert s == 200 and d["max_note"] == 300 and d["max_title"] == 30 and brief(d["bots"][0]["notes"]) == [{"version": k, "name": "v1", "note": "Its first one."}] and d["bots"][0]["notes"][0]["id"] == "sha256:" + SHA
         s, d, _ = await w.do("71", "note", version=k, note="<b>Its</b> first.")
         assert d["bots"][0]["notes"][0]["note"] == "<b>Its</b> first."
         assert (await w.do("71", "note", version="v9|", note="x"))[0] == 404 and (await w.do("72", "note", version=k, note="x"))[0] == 404 and (await w.do("71", "note", version=k, note=["x"]))[0] == 400
@@ -88,10 +96,13 @@ def test_the_operator_takes_one_away(tmp_path, monkeypatch):
     async def test(w):
         await w.do("71", "add", module=MOD, note="Rude.")
         k, bot = f"v1|{SHA}", w.bots.named("my-bot")["id"]
-        assert (await sb.seen(w))["my-bot"]["notes"] == [{"version": k, "label": "v1", "note": "Rude."}]
+        assert brief((await sb.seen(w))["my-bot"]["notes"]) == [{"version": k, "name": "v1", "note": "Rude."}]
         assert (await sb.act(w, "71", "clear-note", bot, k))[0] == 404 and (await w.mine("71"))["bots"][0]["notes"][0]["note"] == "Rude."
         assert (await sb.act(w, sb.ME, "clear-note", bot, k))[0] == 200
         assert (await sb.seen(w))["my-bot"]["notes"] == [] and (await w.mine("71"))["bots"][0]["notes"][0]["note"] is None
+        # A name that its author gave goes with the note; the release's tag is back in neither.
+        assert (await w.do("71", "note", version=k, note="", title="Rude"))[0] == 200 and brief((await sb.seen(w))["my-bot"]["notes"]) == [{"version": k, "name": "Rude", "note": None}]
+        assert (await sb.act(w, sb.ME, "clear-note", bot, k))[0] == 200 and (await sb.seen(w))["my-bot"]["notes"] == [] and (await w.mine("71"))["bots"][0]["notes"][0]["name"] is None
         # Its author can write another, until that is turned off for the account.
         assert (await w.do("71", "note", version=k, note="Kind."))[0] == 200
         await sb.act(w, sb.ME, "profile-off", bot)
@@ -158,10 +169,10 @@ def test_the_history_of_one_that_runs_here(tmp_path, monkeypatch):
         import test_profiles
         p = test_profiles.made(w, w.P)
         (v,) = p.page(NAME)["versions"]
-        assert (v["label"], v["id"], v["current"], v["release"], v["games"]) == ("v1", f"sha256:{SHA}", True, f"{MOD['repo']}/releases/tag/v1", 0)
+        assert (v["label"], v["id"], v["current"], v["source"], v["games"]) == ("v1", f"sha256:{SHA}", True, f"{MOD['repo']}/tree/{'a' * 40}", 0)
         await w.games("ww")
         (v,) = p.page(NAME)["versions"]
-        assert v["games"] == 2 and v["release"]
+        assert v["games"] == 2 and v["source"] and v["name"] == "v1"
     here(test, tmp_path, monkeypatch)
 
 
@@ -192,13 +203,13 @@ def test_ours_show_only_what_everyone_could_see(tmp_path):
         e.update(version=3, sha256="3" * 64)
         d = p.page("greedy")
         (v,) = d["versions"]
-        assert v["unnumbered"] and v["label"] is None and v["current"] and v["at"] is None and v["rating"] is None and v["games"] is None and not v["kept"] and v["note"] is None and d["version"] is None
+        assert v["name"] is None and v["label"] is None and v["id"][-3:] == "333" and v["current"] and v["at"] is None and v["rating"] is None and v["games"] is None and not v["kept"] and v["note"] is None and d["version"] is None
         for text in (json.dumps(d), json.dumps(g.page("greedy"))):
             assert "Private" not in text and "1" * 64 not in text and "2" * 64 not in text and "v2" not in text
         # Its first game is public: that is when it began, and its games are counted. The others stay unsaid.
         await game(True)
         (v,) = page()
-        assert v["at"] == g.doc["bots"][L.ANCHOR]["changes"][-1]["at"] and v["games"] == 1 and v["unnumbered"] and v["label"] is None
+        assert v["at"] == g.doc["bots"][L.ANCHOR]["changes"][-1]["at"] and v["games"] == 1 and v["label"] is None
         e.update(version=4, sha256="4" * 64)
         four, three = page()
         assert (four["id"][-3:], three["id"][-3:], four["games"], three["games"], three["current"]) == ("444", "333", None, 1, False)
@@ -207,7 +218,7 @@ def test_ours_show_only_what_everyone_could_see(tmp_path):
         await game(True)
         four = page()[0]
         assert four["at"] is None and four["games"] is None and not four["kept"]
-        assert not any(k in json.dumps(p.page("greedy")["versions"]) for k in ("key", "v3", "v4"))
+        assert not any(k in json.dumps(p.page("greedy")["versions"]) for k in ("key", "v3", "v4", "league:"))
         # A note is one that was written for the page.
         g.doc["notes"] = g.noted({"greedy": {"v3": "Third.", "v4": "Fourth."}})
         assert [v["note"] for v in page()] == ["Fourth.", "Third."]
@@ -216,7 +227,6 @@ def test_ours_show_only_what_everyone_could_see(tmp_path):
         for bad in ([], {"nobody": {"v1": "x"}}, {"greedy": {"v9": "x"}}, {"greedy": {"v1": "x" * 301}}, {"greedy": {"v1": 5}}, {"greedy": "x"}):
             with pytest.raises(ValueError):
                 g.noted(bad)
-        # With nothing out of sight, they have their numbers.
         (v,) = p.page("jakeman")["versions"]
         assert v["current"]
         row = g.doc["bots"]["jakeman"]
@@ -224,7 +234,7 @@ def test_ours_show_only_what_everyone_could_see(tmp_path):
         assert p.page("jakeman")["versions"][0]["games"] is None
         row["changes"] = []
         (v,) = p.page("jakeman")["versions"]
-        assert v["label"] == "v1" and "unnumbered" not in v and v["games"] == 0
+        assert v["label"] is None and v["id"] == "sha256:" + "c" * 64 and v["games"] == 0
     ranked(test, tmp_path, league="1")
 
 
@@ -257,6 +267,7 @@ def test_the_chart_and_the_totals_of_ours_are_of_public_games(tmp_path):
         for winner in (1, 1, 2):
             await game(True, winner)
         d, l = p.page("jakeman"), g.page("jakeman")
+        assert "v1" not in json.dumps(d) and [x["me"]["n"] for x in d["parts"][0]["recent"]] == [0, 0, 0]
         (part,), a = d["parts"], d["parts"][0]["record"]["all"]
         assert (a["won"], a["lost"]) == (2, 1) and [m["name"] for m in a["by"]["map"]] == ["Field"] and a["by"]["opponent"][0]["won"] == 2 and part["record"]["since"] is None
         assert [h[3] for h in part["history"]] == [1, 2, 3, 3] and len(part["recent"]) == 3 and d["rating"]["games"] == 3 and l["opponents"][0]["won"] == 2
@@ -273,3 +284,67 @@ def test_the_chart_and_the_totals_of_ours_are_of_public_games(tmp_path):
         g.doc["config"]["entrants"] = [x for x in g.doc["config"]["entrants"] if x["id"] != "jakeman"]
         assert g.facing("jakeman", {**e, "house": False})["games"] == 12
     ranked(test, tmp_path, league="1")
+
+
+def test_a_version_has_the_name_its_author_gives_it(tmp_path, monkeypatch):
+    async def test(w):
+        import test_profiles
+        ann, bots, p = w.ids["ann-bot"], w.api.practice.bots, test_profiles.made(w, w.P)
+        seen = lambda b: V.versions(b, w.P, None, None)
+        call = lambda k, title, note="": bots.note("ann-bot", k, note, account=ACCOUNT, title=title, seen=seen)
+        names = lambda: [v["name"] for v in p.page("ann-bot")["versions"]]
+        async def no(k, title, why):
+            try:
+                await call(k, title)
+            except ValueError as e:
+                assert why in str(e), e
+            else:
+                assert False, title
+        await w.ask()
+        for label in ("v1", "v2"):
+            await w.go()
+            w.P.said(w.P.bot(ann), {L.VERSION: label}, True)
+            await w.games("ww")
+            w.late[0] += 86400
+        before = json.dumps(w.P.doc["bots"][ann], sort_keys=True)
+        assert names() == ["v2", "v1"]
+        await call("v1|", "  Fast \u202e start ", "**Quick.**")
+        assert names() == ["v2", "Fast start"] and w.P.bot(ann)["names"] == {"v1|": "Fast start"} and [v["label"] for v in p.page("ann-bot")["versions"]] == ["v2", "v1"]
+        await no("v2|", "FAST START", "Another version of ann-bot is called FAST START.")
+        await no("v2|", "x" * 31, "31 characters")
+        # A new name leaves the note as it was, with its date; without one (an older page), the name stays.
+        at = w.P.bot(ann)["notes"]["v1|"]
+        await call("v1|", "Opening", "**Quick.**")
+        assert names() == ["v2", "Opening"] and w.P.bot(ann)["notes"]["v1|"] == at and "v2|" not in w.P.bot(ann)["notes"]
+        await call("v1|", None, "Quick.")
+        assert names() == ["v2", "Opening"]
+        # Without a name, it's what it was: here the version its bot reported.
+        await call("v1|", "")
+        assert names() == ["v2", None] and p.page("ann-bot")["versions"][1]["label"] == "v1" and json.dumps(w.P.doc["bots"][ann], sort_keys=True) == before
+        # Every part of the page points at the same list.
+        (part,) = p.page("ann-bot")["parts"]
+        assert [x["n"] for x in part["changes"]] == [1, 0] and [x["n"] for x in part["record"]["versions"]] == [0, 1] and [g["me"]["n"] for g in part["recent"]] == [0, 0, 1, 1] and '"key"' not in json.dumps(part)
+    rated(test, tmp_path, monkeypatch)
+
+
+def test_the_same_tag_with_another_file_is_another_version(tmp_path, monkeypatch):
+    async def test(w):
+        import test_profiles
+        p, mods = test_profiles.made(w, w.P), w.m
+        await w.games("ww")
+        (one,) = p.page(NAME)["versions"]
+        first = json.dumps(next(iter(mods.doc["subs"].values())), sort_keys=True)
+        await w.version("v1", w.host.wasm + b"2")
+        two = p.page(NAME)["versions"]
+        assert [(v["name"], v["current"]) for v in two] == [("v1", True), ("v1", False)] and two[0]["id"] != two[1]["id"] == one["id"] and two[1]["games"] == 2 and two[0]["games"] == 0
+        assert {k: v for k, v in two[1].items() if k != "current"} == {k: v for k, v in one.items() if k != "current"} and json.dumps(next(iter(mods.doc["subs"].values())), sort_keys=True) == first
+        # Each can be changed though the other has that name too; only another name has to be new.
+        bots, seen = w.runner.api_bots, lambda b: V.versions(b, w.P, mods, None)
+        k = V.key({"label": "v1", "commitment": {"value": two[1]["id"]}})
+        await bots.note(NAME, k, "The first v1.", account=ACCOUNT, title="v1", seen=seen)
+        assert [(v["name"], v["note"]) for v in p.page(NAME)["versions"]] == [("v1", None), ("v1", "The first v1.")]
+        # A new name, or none, changes nothing of what was submitted.
+        await bots.note(NAME, k, "", account=ACCOUNT, title="", seen=seen)
+        v = p.page(NAME)["versions"][1]
+        assert (v["name"], v["label"]) == (None, "v1") and json.dumps(next(iter(mods.doc["subs"].values())), sort_keys=True) == first
+    here(test, tmp_path, monkeypatch)

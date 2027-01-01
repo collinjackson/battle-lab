@@ -3,6 +3,8 @@
 
 row["tally"]: {"versions": {KEY: one()}, "older": one() of the versions let go, "since": when counting began, if the bot had played before that; else null}"""
 
+from one_bot import bare
+
 KEPT, RESULTS, BY = 60, ("won", "drawn", "lost", "unfinished"), ("opponent", "seat", "map", "co")
 
 
@@ -60,9 +62,9 @@ def shown(v, who):
 
 
 def record(row, who):
-    """The record for a page, or None: {"all", "versions": [the newest first], "since"}."""
+    """The record for a page, or None: {"all", "versions": [the newest first; "key" is version_notes.key()'s], "since"}."""
     t = row.get("tally")
     if not t or not t["versions"]:
         return None
-    vs = sorted(t["versions"].values(), key=lambda v: (-v["to"], -v["at"]))
-    return {"all": shown(merged([*vs, t["older"]]), who), "versions": [{"label": v["label"], "at": v["at"], "to": v["to"], **shown(v, who)} for v in vs], "since": t["since"]}
+    vs = sorted(t["versions"].items(), key=lambda x: (-x[1]["to"], -x[1]["at"]))
+    return {"all": shown(merged([*t["versions"].values(), t["older"]]), who), "versions": [{"key": "|".join((v["label"] or "", bare(k.partition("|")[2]))), "label": v["label"], "at": v["at"], "to": v["to"], **shown(v, who)} for k, v in vs], "since": t["since"]}

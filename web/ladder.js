@@ -47,7 +47,7 @@ export function ticks(lo, hi) {
   return out;
 }
 
-/** Where the chart's points, band and version marks go, for a width. history: [[at, rating, pm, games], ...]. */
+/** Where the chart's points, band and version marks go, for a width. history: [[at, rating, pm, games], ...]; changes: [{at, label[, full: in the tooltip]}]. */
 export function plot(history, changes, W, H = 220) {
   const box = { l: 40, r: W - 46, t: 24, b: H - 22 };
   const t0 = history[0][0], t1 = Math.max(history.at(-1)[0], t0 + 1);
@@ -112,7 +112,7 @@ export function chart(d) {
       const at = s.getBoundingClientRect(), px = (e.clientX - at.left) * W / at.width;
       const q = d.history.reduce((a, b) => (Math.abs(p.x(b[0]) - px) < Math.abs(p.x(a[0]) - px) ? b : a)), v = d.changes.filter((c) => c.at <= q[0]).at(-1), qx = p.x(q[0]);
       hair.setAttribute('x1', qx); hair.setAttribute('x2', qx); hair.setAttribute('visibility', 'visible');
-      tip.replaceChildren(el('b', { textContent: `${q[1]} ±${q[2]}` }), `${day(q[0])}, ${count(q[3], 'game')}`, el('br'), versionText(v?.label));
+      tip.replaceChildren(el('b', { textContent: `${q[1]} ±${q[2]}` }), `${day(q[0])}, ${count(q[3], 'game')}`, el('br'), v?.full ?? versionText(v?.label));
       tip.hidden = false;
       tip.style.left = `${qx + 10 + tip.offsetWidth > W ? Math.max(0, qx - 10 - tip.offsetWidth) : qx + 10}px`;
     };

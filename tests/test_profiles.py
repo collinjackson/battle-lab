@@ -292,7 +292,7 @@ def test_the_league(tmp_path):
         assert p.page("greedy")["parts"][0]["record"]["all"]["by"]["opponent"][0]["page"] == "/bots/my-bot"
         # Its id in the league stays when it's renamed: both lead to it.
         await w.bots.rename("my-bot", "Other-Name", None, account={"id": "71", "login": "ann"})
-        assert p.page("my-bot")["name"] == p.page("other-name")["name"] == "Other-Name" and p.page("greedy")["parts"][0]["recent"][0]["them"] == {"name": "Other-Name", "page": "/bots/Other-Name", "co": "Max", "version": "v1"}
+        assert p.page("my-bot")["name"] == p.page("other-name")["name"] == "Other-Name" and p.page("greedy")["parts"][0]["recent"][0]["them"] == {"name": "Other-Name", "page": "/bots/Other-Name", "co": "Max"}
         # Held out of the league: not a word of it, and its old games don't name it.
         await w.s.hold("my-bot", True, "boss")
         d = p.page("other-name")
