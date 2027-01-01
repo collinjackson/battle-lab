@@ -7,10 +7,10 @@
 // aria-current itself later (the replay page is Arena, Battleground or Spectate by its query).
 (function () {
   const SECTIONS = [
-    ['Spectate', [
+    ['Watch', [
       ['arena', '/arena', 'Arena', 'Bot games played off AWBW, live'],
       ['bg', '/battleground', 'Battleground', "AWBW Battleground's stream game"],
-      ['spectate', '/spectate', 'Custom', 'Replay any AWBW game, finished or live'],
+      ['spectate', '/spectate', 'Spectate', 'Replay any AWBW game, finished or live'],
     ]],
     ['Maps', [
       ['editor', '/editor', 'Edit', 'Make AWBW maps'],

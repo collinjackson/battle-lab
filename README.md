@@ -17,7 +17,7 @@ effects. It also runs bot games, with a play-money market for betting on them.
   **Bet** tab, or trade on the **Trade** tab.
 - **Battleground** (`/battleground`): [AWBW Battleground](https://twitch.tv/awbwbattleground)'s stream game,
   with commentary, recaps, its prediction market and Twitch chat.
-- **Spectate** (`/spectate`, "Custom" in the menu): replay any AWBW game by its number or link, or
+- **Spectate** (`/spectate`): replay any AWBW game by its number or link, or
   follow one still being played. Fog games are left out until they finish. A finished game from a
   recap opens in **Replay** (`/replay?id=...`).
 - **Stream**: the Arena, with some Battleground games mixed in, plays on
