@@ -39,15 +39,18 @@ export const isVerified = (list) => known(list).some((k) => k === 'hosted' || k 
 export const badgeTexts = (list, proven) => known(list).map((k) => [k, BADGES[k].name, `${BADGES[k].text}${k === 'proofs' && proven ? ` ${proven.proven} of ${proven.asked} random turns proven.` : ''}`]);
 
 const lines = (texts) => texts.map(([k, name, text]) => el('div', {}, badgeIcon(k, 30), el('p', {}, el('b', { textContent: name }), ` ${text}`)));
+/** GitHub's own mark, as its files come: black on a light page, white on a dark one (lab.css shows one of them). */
+const mark = (size) => ['black', 'white'].map((c) => el('img', { className: `on-${c === 'black' ? 'light' : 'dark'}`, src: `/github-mark-${c}.svg`, alt: '', style: `height:${size}px` }));
 /** What each badge means, for under a list. */
-export const badgeKey = () => el('div', { className: 'badge-key' }, ...lines(badgeTexts(ORDER)), el('p', { textContent: 'A bot with a public GitHub repository has a link to it beside its name.' }));
+export const badgeKey = () => el('div', { className: 'badge-key' }, ...lines(badgeTexts(ORDER)),
+  el('div', {}, el('span', { className: 'repo' }, ...mark(30)), el('p', {}, el('b', { textContent: 'GitHub' }), ' Its code is in a public repository. The mark beside a name links to it.')));
 
 /** The link to a bot's repository on GitHub, for after its badges: GitHub's own mark, as its files come (docs/sources.md), black on a light page and white on a dark one.
  * GitHub's rules allow no other color or drawing of it, and no badge or tile around it. '' for any other address. */
 export function repoLink(url, name, size = SIDE) {
   if (!/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/.test(url ?? '')) return '';
   return el('a', { className: 'repo', href: url, target: '_blank', rel: 'nofollow ugc noopener', title: `${name} on GitHub`, ariaLabel: `${name} on GitHub` },
-    ...['black', 'white'].map((c) => el('img', { className: `on-${c === 'black' ? 'light' : 'dark'}`, src: `/github-mark-${c}.svg`, alt: '', style: `height:${size}px` })));
+    ...mark(size));
 }
 
 // One explanation for the whole page: the lists around it are drawn again while it shows.
