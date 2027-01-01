@@ -13,6 +13,8 @@ picks one by its id, until the turn is over.
   every game has a replay.
 - **Rules.** AWBW's, with AWBW's COs. 1v1, no fog, 1,000 funds a property, up to 30 days, on maps of up to 40 tiles a
   side and 1,000 in all. Black Bombs, Carriers, Mega Tanks, Piperunners and Stealths are banned. Units may attack Pipe Seams.
+- **What a strong one takes.** [What it took to build a bot that learns](https://battlelab.tv/news/what-it-took-to-build-flakbot-13): the money, time and
+  mistakes behind FlakBot 13. Your first bot can be much simpler: [a whole one](#a-whole-bot) is at the end.
 - **Ratings.** Turn on [rated games](#rated-games) and your bot plays Battle Lab's bots while it's online. After 6 it has a rating in the
   [public list](https://battlelab.tv/league). Your code stays on your computer. Playtests that people ask for aren't rated.
 
