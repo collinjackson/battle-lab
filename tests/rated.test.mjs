@@ -62,11 +62,16 @@ const HOUSE = { ...board(8), game: 1798800001, live: true, names: { 1: 'Fangbot'
 const MARKET = { market: { id: 7, status: 'open', title: 'Arena game #1798800001: Fangbot vs Moonbot', external_id: '1798800001', outcomes: [{ id: 1, name: 'Fangbot', price: 0.5 }, { id: 2, name: 'Moonbot', price: 0.5 }] }, phase: 'live', trades: [], model: [], updated_at: '2027-01-01T00:00:00Z' };
 const LIBAW = join(WEB, '../vendor/libaw'), no = skip || (!existsSync(join(LIBAW, 'web/replay.html')) && 'needs tools/vendor_libaw.sh');
 
-/** S: what the relay says now: {feed, games: {key: its replay}, me}. */
+/** S: what the relay says now: {feed, games: {key: its replay}, me}. The page's clock stands still but for run() and until(), which let the page finish its
+ * requests after each of its seconds: how fast the machine is changes nothing. */
 async function arena(browser, at, S, view, q = '') {
   const c = await browser.newContext(view), p = await c.newPage(), bad = [], asked = [];
   p.on('pageerror', (e) => { if (!/Failed to fetch/.test(e.message)) bad.push(e.message); });
-  await p.clock.install();
+  const T0 = Date.parse('2027-01-01T00:00:00Z'), open = new Set();
+  await p.clock.install({ time: T0 });
+  await p.clock.pauseAt(T0 + 1000);
+  p.on('request', (r) => open.add(r));
+  for (const e of ['requestfinished', 'requestfailed']) p.on(e, (r) => open.delete(r));
   await p.route((u) => u.origin !== at, (r) => r.abort());
   await p.route((u) => u.origin === at && !/^\/[^/]*\.(js|css|svg|html)$/.test(u.pathname), (r) => {
     const u = new URL(r.request().url()).pathname, f = u.startsWith('/libaw/') && join(LIBAW, u.slice(7)), json = (d) => (d ? r.fulfill({ json: d }) : r.fulfill({ status: 404, json: {} }));
@@ -82,8 +87,20 @@ async function arena(browser, at, S, view, q = '') {
   });
   if (S.holds) await p.addInitScript(() => localStorage.setItem('battle-lab-market-session', 'x'));
   await p.goto(`${at}/arena${q}`);
-  const run = async (s) => { for (let i = 0; i < s; i++) { await p.clock.runFor(1000); await p.waitForTimeout(15); } };
-  return { p, c, bad, asked, run, seats: () => p.locator('#players').innerText(), text: (id) => p.locator(id).innerText() };
+  // Nothing is being asked for, and a while later still nothing: what an answer led to has begun too.
+  const settled = async () => { for (let quiet = 0; quiet < 3;) { await p.waitForTimeout(5); await p.evaluate(() => 0); quiet = open.size ? 0 : quiet + 1; } };
+  const run = async (s) => { for (let i = 0; i < s; i++) { await p.clock.runFor(1000); await settled(); } };
+  /** Runs the page's clock until the text in `where` matches, for at most s of its seconds. */
+  const until = async (where, what, s = 60) => {
+    for (let i = 0; ; i++) {
+      const now = await p.locator(where).evaluateAll((l) => l.map((e) => e.innerText).join(' '));
+      if (what.test(now)) return;
+      assert.ok(i < s, `${where} after ${s} s: ${now}`);
+      await run(1);
+    }
+  };
+  await settled();
+  return { p, c, bad, asked, run, until, seats: () => p.locator('#players').innerText(), text: (id) => p.locator(id).innerText() };
 }
 const live = (n) => ({ format: 'libaw-game', meta: { live: true }, turns: Array.from({ length: n }, (_, i) => board(i)) });
 const ended = (n) => ({ format: 'libaw-game', meta: {}, turns: [...live(n - 1).turns, board(n - 1, { over: { winners: ['1'], losers: ['2'], message: '' } })] });
@@ -91,10 +108,9 @@ const ended = (n) => ({ format: 'libaw-game', meta: {}, turns: [...live(n - 1).t
 test('from a rated game to its result, and to the Arena’s own game', { skip: no }, () => site(async (browser, at) => {
   for (const [size, view] of [['phone', PHONE], ['wide', { viewport: { width: 1280, height: 900 } }], ['dark', { viewport: { width: 1280, height: 900 }, colorScheme: 'dark' }]]) {
     const S = { feed: feed([game('r1', 'out', 'b'), game('r2', 'a', 'c')]), games: { r1: live(2), r2: live(2) } };
-    const { p, bad, asked, run, seats, text } = await arena(browser, at, S, view);
-    await run(12);
+    const { p, bad, asked, run, until, seats, text } = await arena(browser, at, S, view);
+    await until('#mmeta', /^Live · .*Day 1/);
     assert.equal(await text('#mtitle'), 'OUT vs B');
-    assert.match(await text('#mmeta'), /^Live · .*Day 1/);
     assert.match(await seats(), /OUT\s+1600 ±80[^]*B\s+1100 ±80/);
     assert.equal(await p.locator('#players').getByRole('link', { name: 'OUT' }).getAttribute('href'), '/bots/OUT');
     assert.equal(await text('#bbar .bb-grow'), 'Featured rated game');
@@ -126,16 +142,13 @@ test('from a rated game to its result, and to the Arena’s own game', { skip: n
     assert.match(await seats(), /OUT/);
     // It ends: for a moment it's in no list, then among the results. The next one waits for it.
     S.games.r1 = ended(3); S.feed = feed([game('r2', 'a', 'c')]);
-    await run(14);
-    assert.equal(await text('#gameover span'), 'OUT wins');
+    await until('#gameover span', /^OUT wins$/);
     S.feed = feed([game('r2', 'a', 'c')], [game('r1', 'out', 'b')]);
     await run(3);
     assert.match(await seats(), /OUT/);
-    await run(30);
-    assert.equal(await text('#mtitle'), 'A vs C');
+    await until('#mtitle', /^A vs C$/);
     S.games.r2 = ended(3); S.feed = feed([], [game('r2', 'a', 'c')]);
-    await run(50);
-    assert.match(await seats(), /Fangbot[^]*Moonbot/);
+    await until('#players', /Fangbot[^]*Moonbot/, 90);
     assert.equal(await p.locator('#rated-line').isVisible(), false);
     assert.equal(await p.getByRole('tab', { name: 'League' }).count(), 0);
     assert.deepEqual(bad, []);
@@ -186,9 +199,8 @@ test('an address can name the game, and can turn rated games off', { skip: no },
 
 test('the stream', { skip: no }, () => site(async (browser, at) => {
   for (const [name, view, q] of [['stream', { viewport: { width: 1280, height: 720 } }, '?stream=1'], ['stream-phone', { viewport: { width: 1080, height: 1920 } }, '?stream=1&layout=vertical']]) {
-    const S = { feed: feed([game('r1', 'out', 'b')]), games: { r1: live(2) } }, { p, bad, run, text } = await arena(browser, at, S, view, q);
-    await run(8);
-    assert.match(await text('#sx-pt'), /^Rated · Live/);
+    const S = { feed: feed([game('r1', 'out', 'b')]), games: { r1: live(2) } }, { p, bad, run, until, text } = await arena(browser, at, S, view, q);
+    await until('#sx-pt', /^Rated · Live/);
     assert.match(await text('#sx-seats'), /OUT[^]*1600[^]*B[^]*1100/);
     assert.match(await text('#sx-stand'), /League[^]*OUT\s+1600 ±80/);
     assert.equal(await text('#sx-day'), 'Day 1');       // not the day limit of the game underneath
@@ -202,8 +214,7 @@ test('the stream', { skip: no }, () => site(async (browser, at) => {
     S.games.r1 = ended(3); S.feed = feed([], [game('r1', 'out', 'b')]);
     await run(28);
     assert.match(await text('#sx-seats'), /OUT/);
-    await run(25);
-    assert.match(await text('#sx-seats'), /Fangbot[^]*Moonbot/);
+    await until('#sx-seats', /Fangbot[^]*Moonbot/);
     assert.equal(await text('#sx-pt'), 'Bot game, not rated');
     assert.match(await text('#sx-result'), /The Arena’s last game\s+Fangbot wins/i);
     await shot(p, `arena-${name}-back`);
