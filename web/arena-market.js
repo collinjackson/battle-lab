@@ -11,7 +11,7 @@
 import { esc, gold, RELAY, COS, meter, portrait } from './lab.js';
 import { seatCard, statsLine, kGold, portraitCache } from './seat-card.js';
 import { streamMapLine } from './map-credit.js';
-import { sources } from './bot-picture.js';
+import { sources, standing } from './bot-picture.js';
 import { rated } from './lab.js';
 import { pickResult } from './rated-core.js';
 import { params as rotation, bgLive, bgUrl, switchedOff, RESULT_MS, tourneyLive, tourneyUrl, featuredUrl } from './stream-rotation.js';
@@ -604,15 +604,15 @@ function oddsBar(label, outs, get) {
 // row per bot with its army colour, CO portrait and meter, funds, income, units and army value, under
 // its team's line (team games) with the team's odds, the seat to move lit up.
 const pic = portraitCache(portrait, () => streamSeats());   // CO -> portrait URL ('' while loading or none)
-// A rated bot's own picture, once one of its addresses has loaded.
+// A rated bot's own picture, once one of its addresses has loaded: {pic} or {unit}, for seatCard(). A unit is drawn at twice its size, in a box of 40 or 30 pixels.
 const faces = new Map();
 function face(p) {
-  if (!p.rated?.picture) return '';
+  if (!p.rated?.picture) return null;
   const k = JSON.stringify(p.rated.picture);
   if (!faces.has(k)) {
-    faces.set(k, '');
+    faces.set(k, null);
     const from = sources(p.rated.picture), img = new Image();
-    img.onload = () => { faces.set(k, img.src); streamSeats(); };
+    img.onload = () => { faces.set(k, p.rated.picture.kind === 'unit' ? { unit: `${standing(p.rated.picture, img.naturalWidth, img.naturalHeight, 2)} color-mix(in srgb, var(--army) 35%, transparent)` } : { pic: img.src }); streamSeats(); };
     img.onerror = () => { if (from.length) img.src = from.shift(); };
     img.src = from.shift();
   }
@@ -642,7 +642,7 @@ function streamSeats() {
   const row = (p, odds) => {
     const won = over?.winners?.map(String).includes(String(p.pid));
     const on = over ? won : String(p.pid) === String(A.current);
-    return seatCard({ army: p.army, on, toMove: on && !over, won, out: !!p.eliminated, pic: face(p) || pic(COS[p.coId]), name: p.username, co: COS[p.coId] ?? '', funds: p.funds ?? 0,
+    return seatCard({ army: p.army, on, toMove: on && !over, won, out: !!p.eliminated, ...(face(p) ?? { pic: pic(COS[p.coId]) }), name: p.username, co: COS[p.coId] ?? '', funds: p.funds ?? 0,
       meter: meter(p), noPowers: 'No CO powers', stats: statsLine({ ...p, armyValue: p.armyValue ?? 0 }), short: `+${kGold(p.income)}/day · ${p.unitCount} units`,
       pct: odds ? `<b class="sx-pct" style="color:${odds.color}" title="${odds.title ?? 'Win model'}">${odds.text}${odds.market ? `<small class="sx-mkt"> · ${odds.market}</small>` : ''}</b>` : '' });
   };

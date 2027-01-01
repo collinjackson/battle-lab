@@ -5,7 +5,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import test from 'node:test';
 import { covered, endText, facts, historyOf, placingText, totals } from '../web/bot.js';
-import { scale, sources } from '../web/bot-picture.js';
+import { scale, sources, standing } from '../web/bot-picture.js';
 import { PHONE, WEB, shot, site, skip } from './playtest-browser.mjs';
 
 const T = 1798545600, D = 86400, WIDE = { viewport: { width: 1280, height: 900 } }, DARK = { colorScheme: 'dark' }, LIGHT = { colorScheme: 'light' };
@@ -83,10 +83,11 @@ test('the link to a repository', { skip }, () => site(async (browser, at) => {
   for (const other of ['https://gitlab.com/example/weekend-bot', 'https://github.com.example.org/a/b', 'https://example.org/github.com/b']) assert.deepEqual(await look({ source: other, badges: ['open'] }, { ...PHONE, ...LIGHT }), NONE, other);
 }));
 
+/** art: whether ART's files are there, or what stands in for a file of this name: an SVG, or null for a 404. */
 async function open(browser, at, path, view, answer, art = true) {
   const c = await browser.newContext(view), p = await c.newPage(), bad = [], asked = [];
   p.on('pageerror', (e) => bad.push(e.message));
-  await p.route('https://awbw.amarriner.com/**', (r) => { const f = join(process.env.ART ?? '/nonexistent', basename(new URL(r.request().url()).pathname)); asked.push(basename(f)); return art && existsSync(f) ? r.fulfill({ body: readFileSync(f), contentType: f.endsWith('png') ? 'image/png' : 'image/gif' }) : r.fulfill({ status: 404, body: '' }); });
+  await p.route('https://awbw.amarriner.com/**', (r) => { const f = join(process.env.ART ?? '/nonexistent', basename(new URL(r.request().url()).pathname)); asked.push(basename(f)); if (typeof art === 'function') { const body = art(basename(f)); return r.fulfill(body ? { body, contentType: 'image/svg+xml' } : { status: 404, body: '' }); } return art && existsSync(f) ? r.fulfill({ body: readFileSync(f), contentType: f.endsWith('png') ? 'image/png' : 'image/gif' }) : r.fulfill({ status: 404, body: '' }); });
   await p.route((u) => /^\/bots(\/[^.]*)?$/.test(u.pathname), (r) => r.fulfill({ body: readFileSync(join(WEB, new URL(r.request().url()).pathname === '/bots' ? 'bots.html' : 'bot.html'), 'utf8'), contentType: 'text/html' }));
   await p.route('**/playtest/api/**', (r) => { const a = answer(r.request()); return a ? r.fulfill({ status: a.error ? 400 : 200, json: a }) : r.fulfill({ status: 404, json: {} }); });
   await p.goto(at + path);
@@ -228,6 +229,37 @@ test('the form on /bots', { skip }, () => site(async (browser, at) => {
   await off.p.getByText('Battle Lab turned off descriptions and pictures for this account.').waitFor(); assert.equal(await off.p.getByRole('button', { name: /^Edit profile/ }).count(), 0);
 }));
 
+const art = (w, h, color) => `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="100%" height="100%" fill="${color}"/></svg>`, RED = [255, 0, 0], GREEN = [0, 255, 0], BLUE = [0, 0, 255];
+/** The colors of an element as it's drawn, at each [x, y] in it. */
+async function colors(p, box, at) {
+  return p.evaluate(async ([png, at]) => { const i = new Image(); i.src = `data:image/png;base64,${png}`; await i.decode(); const c = Object.assign(document.createElement('canvas'), { width: i.width, height: i.height }).getContext('2d'); c.drawImage(i, 0, 0); return at.map(([x, y]) => [...c.getImageData(x, y, 1, 1).data].slice(0, 3)); }, [(await box.screenshot()).toString('base64'), at]);
+}
+const boxes = (p, list, size) => p.evaluate(async ([list, size]) => { const { pictureBox } = await import('/bot-picture.js'); document.querySelector('#bot').replaceChildren(...list.map((x) => pictureBox(x, 'weekend-bot', size))); }, [list, size]);
+
+test('where a unit stands', () => {
+  const at = 'https://awbw.amarriner.com/terrain/aw2/';
+  assert.equal(standing(TANK, 13, 13, 3), `url(${at}ostank.gif) calc(50% + -1.5px) calc(50% + 1.5px) / 39px 39px no-repeat, url(${at}plain.gif) 50% 50% / 48px auto`);
+  assert.equal(standing({ kind: 'unit', name: 'Black Boat', army: 'ge' }, 16, 16, 6), `url(${at}geblackboat.gif) calc(50% + 0px) calc(50% + 0px) / 96px 96px no-repeat, url(${at}sea.gif) 50% 50% / 96px auto`);
+  assert.match(standing(TANK, 16, 17, 2), /calc\(50% \+ -1px\) \/ 32px 34px/);       // one that is taller than its tile keeps its feet
+});
+
+test('a unit stands on a tile, and is shown without one', { skip }, () => site(async (browser, at) => {
+  const ship = { kind: 'unit', name: 'Cruiser', army: 'os', label: 'Orange Star Cruiser' }, city = { kind: 'building', name: 'City', army: 'os', label: 'Orange Star City' };
+  const files = { 'ostank.gif': art(13, 13, '#f00'), 'oscruiser.gif': art(16, 14, '#f00'), 'orangestarcity.gif': art(16, 22, '#f00'), 'plain.gif': art(16, 16, '#0f0'), 'sea.gif': art(16, 16, '#00f') };
+  const draw = async (size, without = []) => { const x = await open(browser, at, '/bots/weekend-bot', { ...WIDE, ...DARK }, () => BOT, (f) => (without.includes(f) ? null : files[f])); await boxes(x.p, [TANK, ship, city], size); await x.p.waitForTimeout(200); return { ...x, box: (i) => x.p.locator('.bot-pic').nth(i) }; };
+  for (const size of [32, 48, 96]) {
+    const { p, box, bad } = await draw(size), k = size / 16, mid = size / 2, seen = (i) => colors(p, box(i), [[mid, 0], [mid, mid], [mid, 2 * k - 1], [mid, 2 * k], [mid, 15 * k - 1], [mid, 15 * k]]);
+    assert.deepEqual(await seen(0), [GREEN, RED, GREEN, RED, RED, GREEN], `a 13 by 13 unit in ${size} pixels`);        // whole pixels of the tile above and below it
+    assert.deepEqual((await seen(1)).slice(0, 2), [BLUE, RED]);
+    assert.equal(await box(2).locator('img').count(), 1); assert.equal(await box(2).evaluate((e) => e.style.background), '');       // a building is as it was
+    assert.deepEqual(await box(0).evaluate((e) => [e.textContent, e.getAttribute('role'), e.getAttribute('aria-label')]), ['', 'img', 'Orange Star Tank']); assert.deepEqual(bad, []);
+  }
+  const bare = await draw(48, ['plain.gif']), [corner, middle] = await colors(bare.p, bare.box(0), [[24, 1], [24, 24]]);
+  assert.deepEqual(middle, RED); assert.notDeepEqual(corner, GREEN);
+  const gone = await draw(48, ['ostank.gif']);
+  assert.deepEqual(await gone.box(0).evaluate((e) => [e.textContent, e.style.background]), ['W', '']);
+}));
+
 test('every kind of picture beside a portrait', { skip: skip || (!process.env.ART && 'set ART') }, () => site(async (browser, at) => {
   const { p } = await open(browser, at, '/bots/weekend-bot', { ...WIDE, ...LIGHT }, () => BOT), c = (kind, name, label = name, army) => ({ kind, name, label, army });
   const all = [CO, c('co', 'Max'), TANK, c('unit', 'Md.Tank', 'Umber Wilds Md.Tank', 'uw'), c('unit', 'Infantry', 'Orange Star Infantry', 'os'), c('unit', 'Battleship', 'Orange Star Battleship', 'os'), c('building', 'HQ', 'Orange Star HQ', 'os'), c('building', 'Com Tower', 'Orange Star Com Tower', 'os'), c('building', 'City', 'Orange Star City', 'os'),
@@ -235,7 +267,7 @@ test('every kind of picture beside a portrait', { skip: skip || (!process.env.AR
   await p.evaluate(async (list) => { const { pictureBox } = await import('/bot-picture.js'); document.querySelector('#bot').replaceChildren(...[96, 48].flatMap((s) => { const d = document.createElement('p'); d.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px'; d.append(...list.map((x) => pictureBox(x, 'weekend-bot', s))); return d; })); }, all);
   await p.waitForTimeout(300);
   const drawn = await p.locator('.bot-pic img').evaluateAll((l) => l.map((i) => [i.width / i.naturalWidth, i.getBoundingClientRect(), i.parentElement.getBoundingClientRect()]));
-  assert.equal(drawn.length, 26);
+  assert.equal(drawn.length, 18); assert.equal(await p.locator('.bot-pic[style*="plain.gif"]').count(), 6); assert.equal(await p.locator('.bot-pic[style*="sea.gif"]').count(), 2);      // the units are backgrounds
   for (const [k, a, b] of drawn) { assert.ok(Number.isInteger(k)); assert.ok(a.left >= b.left && a.right <= b.right && a.top >= b.top && a.bottom <= b.bottom); }
   await shot(p, 'pictures');
 }));

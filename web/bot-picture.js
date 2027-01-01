@@ -2,6 +2,7 @@
 // A picture is {kind, name, army, set, label}; set: which of AWBW's two portraits of a CO ('aw2' or 'ds'), if it matters; label is its name in words ("Orange Star Tank").
 const SITE = 'https://awbw.amarriner.com/terrain/';
 const TILE = { Road: 'hroad', Bridge: 'hbridge', River: 'vriver', Shoal: 'hshoal', Pipe: 'hpipe', 'Pipe Seam': 'hpipeseam', 'Teleport Tile': 'teleporter' };
+const SHIPS = new Set(['Battleship', 'Carrier', 'Cruiser', 'Sub', 'Lander', 'Black Boat']);
 const flat = (s) => s.toLowerCase().replace(/\s+/g, '');
 
 /** Where AWBW may have it, the first place first. */
@@ -12,7 +13,14 @@ export function sources(p) {
 /** How many times its own size a picture is drawn in a box: a whole number, so that its pixels stay square. A tile is 16 wide, a building up to 32 tall, a portrait 48. */
 export const scale = (w, h, box) => Math.max(1, Math.min(Math.floor(box / h), w > 16 ? Math.floor(box / w) : Math.floor((box * 0.84) / 16)));
 
-/** The picture in a box of 48 or 96 pixels. Until it loads, if it can't, and for a bot without one: the first letter of its name. */
+/** A unit's picture as CSS background layers, the last one open for a color: the unit, width by height, on the tile it stands on, both drawn k times their size and
+    their pixels in line. The tile repeats, for a box that isn't a whole number of tiles. If it can't load, the unit is there without it. */
+export function standing(p, width, height, k) {
+  const off = (n, down) => `calc(50% + ${n % 2 ? (down ? k : -k) / 2 : 0}px)`;
+  return `url(${sources(p)[0]}) ${off(width)} ${off(height, height < 16)} / ${width * k}px ${height * k}px no-repeat, url(${sources({ kind: 'terrain', name: SHIPS.has(p.name) ? 'Sea' : 'Plain' })[0]}) 50% 50% / ${16 * k}px auto`;
+}
+
+/** The picture in a box of 32, 48 or 96 pixels. Until it loads, if it can't, and for a bot without one: the first letter of its name. */
 export function pictureBox(p, name, box = 48) {
   const out = document.createElement('span');
   out.className = 'bot-pic';
@@ -24,7 +32,10 @@ export function pictureBox(p, name, box = 48) {
   out.title = p.label;
   const img = new Image(), from = sources(p);
   img.alt = '';
-  img.onload = () => { const k = scale(img.naturalWidth, img.naturalHeight, box); img.width = img.naturalWidth * k; img.height = img.naturalHeight * k; out.replaceChildren(img); };
+  img.onload = () => {
+    if (p.kind === 'unit') { out.replaceChildren(); out.style.background = `${standing(p, img.naturalWidth, img.naturalHeight, box / 16)} var(--chip)`; return; }
+    const k = scale(img.naturalWidth, img.naturalHeight, box); img.width = img.naturalWidth * k; img.height = img.naturalHeight * k; out.replaceChildren(img);
+  };
   img.onerror = () => { if (from.length) img.src = from.shift(); };
   img.src = from.shift();
   return out;

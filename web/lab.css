@@ -668,7 +668,7 @@ html.bgstream .sx-cta { flex: none; margin-top: auto; }
 .sx-seat.out .sx-pn b, .sx-team.out b { text-decoration: line-through; }
 .sx-out { grid-area: funds; color: var(--muted); font-size: 11px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; white-space: nowrap; }
 .sx-seat.on { background: color-mix(in srgb, var(--army) 22%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--army) 60%, transparent); }
-.sx-pic { grid-area: pic; width: 40px; height: 40px; border-radius: 5px; background: color-mix(in srgb, var(--army) 35%, transparent); overflow: hidden; align-self: start; margin-top: 2px; }
+.sx-pic { grid-area: pic; width: 40px; height: 40px; border-radius: 5px; background: color-mix(in srgb, var(--army) 35%, transparent); overflow: hidden; align-self: start; margin-top: 2px; image-rendering: pixelated; }
 .sx-pic img { width: 100%; height: 100%; object-fit: cover; object-position: top; image-rendering: pixelated; display: block; }
 .sx-pn { grid-area: pn; display: flex; align-items: baseline; gap: 6px; min-width: 0; white-space: nowrap; }
 .sx-pn b { font-size: 15px; overflow: hidden; text-overflow: ellipsis; }
@@ -777,9 +777,9 @@ html.stream.vertical .sx-line p { margin: 2px 0 0; font-size: 15px; line-height:
 .site-foot a:hover { color: var(--ink); }
 html.stream .site-foot { display: none !important; }
 body:has(> .site-foot) { height: auto; min-height: 100%; }   /* so a page taller than the window pushes the footer down instead of sliding under it */
-/* A bot's picture (bot-picture.js): AWBW's art at a whole number of times its size, on a plain tile. */
-.bot-pic { display: inline-grid; place-items: center; flex: none; width: var(--box); height: var(--box); overflow: hidden; border-radius: 8px; background: var(--chip); color: var(--muted); font-size: calc(var(--box) * .45); font-weight: 700; line-height: 1; vertical-align: middle; }
-.bot-pic img { display: block; max-width: none; image-rendering: pixelated; }
+/* A bot's picture (bot-picture.js): AWBW's art at a whole number of times its size; a unit stands on a terrain tile that fills the box. */
+.bot-pic { display: inline-grid; place-items: center; flex: none; width: var(--box); height: var(--box); overflow: hidden; border-radius: 8px; background: var(--chip); color: var(--muted); font-size: calc(var(--box) * .45); font-weight: 700; line-height: 1; vertical-align: middle; image-rendering: pixelated; }
+.bot-pic img { display: block; max-width: none; }
 .pic-now { display: flex; align-items: center; gap: 10px; }
 .pic-panel { display: grid; gap: 10px; margin-top: 10px; }
 .pic-panel[hidden] { display: none; }

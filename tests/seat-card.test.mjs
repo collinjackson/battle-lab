@@ -29,6 +29,7 @@ assert.ok(!hidden.includes('sx-funds') && !hidden.includes('sx-st') && !hidden.i
 assert.ok(seatCard({ name: 'B', funds: null, fundsUnknown: true }).includes('>?<'));
 assert.ok(seatCard({ name: 'B', meter: '', noPowers: 'No CO powers' }).includes('No CO powers'));
 assert.ok(seatCard({ name: 'B', won: true, out: false }).includes('sx-won'));
+{ const u = seatCard({ name: 'B', pic: 'x.png', unit: 'url(a.gif) 50% 50%, url("b.gif")' }); assert.ok(u.includes('<span class="sx-pic" style="background:url(a.gif) 50% 50%, url(&quot;b.gif&quot;)"></span>')); }   // a unit on its tile, in place of a portrait
 assert.ok(seatCard({ name: 'B', out: true }).includes('sx-seat out'));
 // Eliminated: "Eliminated" in place of the funds, and no meter or stats.
 const gone = seatCard({ name: 'B', out: true, funds: 214000, meter: '<div class="stars"></div>', stats: '+0/day · 0 units' });

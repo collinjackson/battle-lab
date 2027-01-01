@@ -42,7 +42,7 @@ export function statsLine(p) {
 }
 
 // The card. s: {army (colour), on (lit: to move, or a winner), toMove (the ▶ marker), won ("Wins"),
-// out (eliminated), pic (portrait URL or ''), name, co, after (HTML after the CO, e.g. a turn clock),
+// out (eliminated), pic (portrait URL or ''), unit (or CSS background layers, a bot's own picture: bot-picture.js's standing()), name, co, after (HTML after the CO, e.g. a turn clock),
 // funds (number, or null: left out, or '?' with fundsUnknown), meter (meterHtml's; '' gives
 // noPowers if set, else no meter), pct (HTML: odds), stats (text), short (text: a shorter stats line
 // for tight layouts)}.
@@ -55,7 +55,7 @@ export function seatCard(s) {
   const meter = s.meter || (s.noPowers ? `<span class="sx-muted">${esc(s.noPowers)}</span>` : '');
   const stats = s.short != null ? `<span class="sx-long">${esc(s.stats)}</span><span class="sx-short">${esc(s.short)}</span>` : esc(s.stats ?? '');
   return `<div class="sx-seat${s.on ? ' on' : ''}${s.out ? ' out' : ''}" style="--army:${s.army ?? 'var(--muted)'}">` +
-    `<span class="sx-pic">${s.pic ? `<img src="${esc(s.pic)}" alt="">` : ''}</span>` +
+    `<span class="sx-pic"${s.unit ? ` style="background:${esc(s.unit)}"` : ''}>${s.pic && !s.unit ? `<img src="${esc(s.pic)}" alt="">` : ''}</span>` +
     `<span class="sx-pn">${s.toMove ? '<i class="sx-to" aria-label="To move">▶</i>' : ''}<b>${esc(s.name)}</b>${s.co ? `<small>${esc(s.co)}</small>` : ''}` +
     `${s.won ? '<em class="sx-won">Wins</em>' : ''}${s.after ?? ''}</span>` +
     funds +
