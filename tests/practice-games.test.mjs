@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { gameText, ratingText, record } from '../web/bot.js';
+import { gameText, needsText, ratingText, record } from '../web/bot.js';
 import { PHONE, WEB, shot, site, skip } from './playtest-browser.mjs';
 
 const T = 1798545600, D = 86400, WIDE = { viewport: { width: 1280, height: 900 } };
@@ -72,6 +72,8 @@ test('the switch', { skip }, () => site(async (browser, at) => {
 test('the rating', { skip }, () => site(async (browser, at) => {
   const R = (rating, pm, games, placement = null) => ({ rating, pm, games, placement, provisional: pm > 120 });
   assert.deepEqual([R(1812, 236, 8), R(1790, 88, 90), R(null, null, 3, [3, 6])].map(ratingText), ['Rating 1812 ±236, provisional', 'Rating 1790 ±88', '3 of 6 games until it has a rating']);
+  const A = { ...R(1812, 90, 30), league: 'B League', needs: { league: 'A League', check: 'verified', step: 'Get verified' } };
+  assert.deepEqual([ratingText(A), needsText(A), needsText(R(1790, 88, 90))], ['Rating 1812 ±90, B League', 'Get verified to enter A League.', '']);
   assert.equal(gameText(game(0, 'X', { left: true, winner: 2 })), 'Greedy won, weekend-bot left');
   for (const [size, view] of [['phone', PHONE], ['wide', WIDE]]) {
     const { p } = await open(browser, at, '/bots/weekend-bot', view, () => ({ ...BOT, rating: R(1812, 236, 8) }));
@@ -81,6 +83,9 @@ test('the rating', { skip }, () => site(async (browser, at) => {
     assert.doesNotMatch(await p.locator('#bot').innerText(), /sealed|aren’t rated/i);
     await fits(p); await shot(p, `rating-bot-${size}`);
   }
+  const up = await open(browser, at, '/bots/weekend-bot', PHONE, () => ({ ...BOT, rating: A }));
+  await up.p.getByText('Get verified to enter A League.').waitFor();
+  await fits(up.p); await shot(up.p, 'rating-needs');
   // The switch says that the rating is public, and asks for it; a second bot of the owner's plays unrated.
   const P0 = { rated: false, rating: null, verified: null, hidden_ok: false, on: false, today: 0, games: 0, version: 'v1' };
   const mine = (...ps) => ({ user: { login: 'saturday' }, open: true, max: 3, max_games: 4, modules: false, licenses: [], ladder: null, practice: { per_day: 12 },

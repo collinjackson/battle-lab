@@ -301,9 +301,10 @@ def outlook(r, leagues):
     return {"line": line, "next": {**leagues[at - 1], "at": leagues[at - 1]["line"] + shown(r)[1]} if at else None, "track": leagues[league_at(shown(r)[0], leagues)]["name"] if clearly(r, line) < 0 else None}
 
 
-def season_over(rows, there, names, everyone=False):
+def season_over(rows, there, names, everyone=False, lay=None):
     """(standings, the rows a new season begins with, its leagues), from a season's last rows, which stay as they are. there: the ids of
-    others' bots that are on the ladder now; names: the leagues there can be, from the lowest up. everyone: ours take places too (server/league.py)."""
+    others' bots that are on the ladder now; names: the leagues there can be, from the lowest up. everyone: ours take places too (server/league.py).
+    lay: who gets which league from {bot: its new rating}, if not by sizes() alone (league_needs.layout)."""
     all_ = sorted((w for w in rows if (everyone or not ours(w)) and rows[w]["played"]), key=lambda w: (-rows[w]["r"], w))
     active, idle = [w for w in all_ if rows[w]["played"] >= ACTIVE], [w for w in all_ if rows[w]["played"] < ACTIVE]
     stay = [w for w in active if w in there]
@@ -322,6 +323,8 @@ def season_over(rows, there, names, everyone=False):
         to.update(dict.fromkeys(stay[at:at + n], name))
         at += n
         leagues.append({"name": name, "line": round((out[stay[at - 1]]["r"] + out[stay[at]]["r"]) / 2) if at < len(stay) else None})
+    if lay:
+        to, leagues = lay({w: out[w]["r"] for w in stay})
     def moved(w):
         a, b = rows[w]["league"], to.get(w)
         up = names.index(b) - names.index(a) if a in names and b in names else 0

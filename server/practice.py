@@ -21,16 +21,19 @@ accepted that its rating is public ("rated" on its record's "practice": when) ge
   - one bot of an owner at a time (api_bots.change). Once the bot has a rating in the league, it has none here.
 Commitments: a bot may say which bot it is without showing it (ladder.COMMITMENTS), by the Bot-Commitment header or at /bots. A game has the one in force when it
 began, with its version ("versions" on the game), and nothing is filled in later. Another commitment makes another version.
-ratings() is the list of everyone: these bots ("kind": "own", on their authors' computers: not verified, never with a league) and the league's ("sealed", "open").
+Leagues: while the league is open, a bot here is in the highest one that its rating reaches and whose check it has done (league_needs.py). For a league that
+asks for a commitment, only games played under one count. A lost check moves it down once the game it plays is over (_place()).
+ratings() is the list of everyone: these bots ("kind": "own", on their authors' computers) and the league's ("sealed", "open").
 
-Store: playtest/practice.json {"config", "bots": {BOT ID: ladder.row(), its versions with "against": {OURS + variant: [won, drawn, lost, unfinished]}, "rated": {"r", "rd", "games", "stretches", "results", "anchors", "since"},
-"commitments": {VALUE: when we first had it}, "committed": the one set at /bots or null}, "sets", "recent"}.
+Store: playtest/practice.json {"config", "bots": {BOT ID: ladder.row(), its versions with "against": {OURS + variant: [won, drawn, lost, unfinished]}, "rated": {"r", "rd", "games", "stretches", "results", "anchors", "since", "league", "season", "played",
+"committed": {the same rating's fields, from the games under a commitment}}, "commitments": {VALUE: when we first had it}, "committed": the one set at /bots or null}, "sets", "recent"}.
 Routes: GET /playtest/api/practice/NAME.json, /playtest/api/ratings.json (404 while they're off). Operator (bearer EXHIBITION_TOKEN): GET and POST /playtest/admin/practice, a partial config."""
 import asyncio, calendar, hmac, os, statistics, time
 
 from aiohttp import web
 
 import ladder as L
+import league_needs as N
 import league_rules as R
 import playtest as P
 
@@ -152,24 +155,86 @@ class Practice(L.Ladder):
         x.update(r=r, rd=rd, anchors=anchors)
 
     async def _moved(self):
-        """After a rating of ours changed: every rating here again."""
-        now = self.anchors()
-        for r in self.doc["bots"].values():
-            x = r.get("rated")
-            if x and x["anchors"] != now:
-                await asyncio.get_running_loop().run_in_executor(None, self._refit, x, now)
-                self.dirty = True
+        """After a rating of ours changed: every rating here again. And leagues, for bots that aren't playing."""
+        now, playing = self.anchors(), {w for pid in self.doc["sets"] if (rec := self.pt.recs.get(pid)) and any(s["state"] == "claimed" for s in rec["slots"]) for w in rec["ladder"]["who"]}
+        for who, r in list(self.doc["bots"].items()):
+            if x := r.get("rated"):
+                for y in filter(None, (x, x.get("committed"))):
+                    if y["anchors"] != now:
+                        await asyncio.get_running_loop().run_in_executor(None, self._refit, y, now)
+                        self.dirty = True
+                if who not in playing and self.bot(who):
+                    self._place(self.bot(who), x)
 
-    def _count_rated(self, me, other, i, version):
-        """A game against `other`. i: 0 won, 1 drawn, 2 lost; version: whether it's the first of a new one."""
+    def _count_rated(self, me, other, i, version, committed=False):
+        """A game against `other`. i: 0 won, 1 drawn, 2 lost; version: whether it's the first of a new one; committed: whether it had a commitment."""
         now = self.anchors()
-        x = self.row(me).setdefault("rated", {"r": 0.0, "rd": L.START_RD, "games": 0, "stretches": [], "results": [], "anchors": now, "since": int(self.clock())})
+        fresh = lambda: {"r": 0.0, "rd": L.START_RD, "games": 0, "stretches": [], "results": [], "anchors": now}
+        x = self.row(me).setdefault("rated", {**fresh(), "since": int(self.clock())})
+        for y in (x, x.setdefault("committed", fresh())) if committed else (x,):
+            self._add(y, me, other, i, version, now)
+        if self.bot(me):
+            self._place(self.bot(me), x, played=True)
+
+    def _add(self, x, me, other, i, version, now):
         results = {(a, b): n for a, b, n in x["results"]}
         pair = (L.stretch(me, x, results, version=version), other)
         results[pair] = [n + (k == i) for k, n in enumerate(results.get(pair, (0, 0, 0)))]
         x["results"] = [[a, b, n] for (a, b), n in results.items()]
         x["games"] += 1
         self._refit(x, now)
+
+    # leagues ---------------------------------------------------------------
+    def checks(self, b, x):
+        """The checks this bot has done (league_needs.py). A commitment: in force now, and for its placement games."""
+        badge = getattr(self.api, "proven", None)
+        said = (self.doc["bots"].get(b["id"]) or {}).get("said") or {}
+        return N.checks(committed=bool(said.get("commitment")) and (x.get("committed") or {}).get("games", 0) >= L.PLACEMENT, proven=bool(badge and badge(b["id"])))
+
+    @staticmethod
+    def _for(x, name, done):
+        """The rating that counts for a league."""
+        return x["committed"] if N.NEEDS.get(name) == "commitment" and "verified" not in done else x
+
+    def _place(self, b, x, played=False):
+        """Its league. Up as in the league, when its rating is over the line by its ±, after a game; down when it has lost the check; anew in a new season."""
+        league, before = getattr(self.api, "league", None), (x.get("league"), x.get("season"), x.get("played"))
+        if not (league and league.public_on and league.doc["season"]) or x["games"] < L.PLACEMENT:
+            x["league"] = None
+        else:
+            done, season = self.checks(b, x), league.doc["season"]
+            can = [y for y in league.doc["leagues"] if N.may(y["name"], done)]
+            over = lambda y, off=0.0: y["line"] is None or (z := self._for(x, y["name"], done))["r"] - off * z["rd"] >= y["line"]
+            at = next((i for i, y in enumerate(can) if y["name"] == x.get("league")), None)
+            if x.get("season") != season:
+                x.update(season=season, played=0)
+                at = None
+            x["played"] = x.get("played", 0) + played
+            if at is None:      # new to the season or the leagues, or it lost its league's check
+                x["league"] = next(y for y in can if over(y, 0 if before[0] else L.CAREFUL))["name"]
+            elif played:
+                x["league"] = next((y["name"] for y in can[:at] if L.clearly(self._for(x, y["name"], done), y["line"]) > 0), x["league"])
+        self.dirty |= before != (x.get("league"), x.get("season"), x.get("played"))
+
+    def _needs(self, b, x):
+        """{"league", "check", "step"}: the next league that the bot's rating reaches and whose check it lacks, or None."""
+        league = getattr(self.api, "league", None)
+        if not x.get("league") or not league:
+            return None
+        names, done = [y["name"] for y in league.doc["leagues"]], self.checks(b, x)
+        at = names.index(x["league"]) if x["league"] in names else len(names)
+        y = next((y for y in league.doc["leagues"][:at][::-1] if not N.may(y["name"], done) and x["r"] >= (y["line"] or 0)), None)
+        check = y and N.NEEDS.get(y["name"], "every_game")
+        return y and {"league": y["name"], "check": check, "step": N.STEP[check]}
+
+    def placed(self):
+        """For the end of a season (league_rules.season_over): {bot: (rating, its checks)} of those here that take a place."""
+        out = {}
+        for b in self.bots.bots.values():
+            x = (self.doc["bots"].get(b["id"]) or {}).get("rated")
+            if x and x.get("league") and x.get("played", 0) >= L.ACTIVE and not self.rating_trial and self.rated(b) and self.joined(b):
+                out["own:" + b["id"]] = (x["r"], self.checks(b, x))
+        return out
 
     def _rows(self, b, them):
         if not self.rated(b):
@@ -197,7 +262,9 @@ class Practice(L.Ladder):
         if not self.rating_on or not (x or self.asked(b)) or self.verified(b):
             return None
         games = x["games"] if x else 0
-        return self._shown(*L.shown(x), games) if games >= L.PLACEMENT else self._shown(None, None, games, [games, L.PLACEMENT])
+        if games < L.PLACEMENT:
+            return self._shown(None, None, games, [games, L.PLACEMENT])
+        return {**self._shown(*L.shown(x), games), "league": x.get("league"), "needs": self._needs(b, x)}
 
     def shows(self, b, uid=None, operator=False):
         """Whether this viewer may see the bot's rating, and in a trial its page because of it."""
@@ -208,7 +275,7 @@ class Practice(L.Ladder):
         league, out = getattr(self.api, "league", None), []
         for b in self.bots.bots.values():
             if self.joined(b) and self.asked(b) and self.shows(b, uid, operator) and (self.seen(b) or self.rating_trial) and (x := self.rating(b)):
-                out.append({"kind": "own", "name": self.name(b["id"]), "author": b.get("owner"), "page": f"/bots/{self.name(b['id'])}", "league": None, "version": ((self.doc["bots"].get(b["id"]) or {}).get("said") or {}).get("label"), **x})
+                out.append({"kind": "own", "name": self.name(b["id"]), "author": b.get("owner"), "page": f"/bots/{self.name(b['id'])}", "league": x.pop("league", None), "version": ((self.doc["bots"].get(b["id"]) or {}).get("said") or {}).get("label"), **{k: v for k, v in x.items() if k != "needs"}})
         if league and league.public_on:
             out += [{**{k: x[k] for k in ("kind", "name", "author", "league", "version")}, "page": f"/league/{x['id']}", "off": x["off"], **self._shown(x["rating"], x["pm"], x["games"], x["placement"])} for x in league.public()["rows"]]
         else:
@@ -264,7 +331,7 @@ class Practice(L.Ladder):
         end = 1 if winner is None else 0 if winner == i + 1 else 2
         x[3 if left and not rated else end] += 1
         if rated:
-            self._count_rated(me, who[1 - i], end, new)
+            self._count_rated(me, who[1 - i], end, new, bool((said.get(me) or {}).get("commitment")))
         v["games"] += 1
         r["games"] += 1
         r["recent"] = [{"id": rec["id"], "n": s["n"], "map": rec["map"]["name"], "at": now, "day": (s.get("stats") or {}).get("day") or s.get("live_day"), "winner": winner, "left": left,

@@ -9,6 +9,7 @@ A bot with nobody near its rating still plays: choose()."""
 import random
 
 import ladder as L
+import league_needs as N
 
 AGAIN_EVERY_S = 7 * 86400
 AGAIN_SPREAD = 200.0    # points a new version may be from the old one, one standard deviation
@@ -67,9 +68,11 @@ def place(r, leagues):
     r.update(placed=True, was=None, league=leagues[up if up < at else down if down > at else at]["name"])
 
 
-def season_over(rows, there, names):
-    """ladder.season_over() with every bot in the standings, Greedy among them. A re-placement under way goes on."""
-    standings, out, leagues = L.season_over(rows, there, names, everyone=True)
+def season_over(rows, there, names, others=None, opens_with=N.OPENS_WITH):
+    """ladder.season_over() with every bot in the standings, Greedy among them. A re-placement under way goes on. others: {bot: (rating, its checks)} of the
+    bots on their authors' computers, which take places in the leagues they qualify for."""
+    lay = lambda ratings: N.layout({**(others or {}), **{w: (r, N.checks(run=True)) for w, r in ratings.items()}}, names, L.sizes, opens_with)
+    standings, out, leagues = L.season_over(rows, there, names, everyone=True, lay=lay)
     for w, r in out.items():
         old = rows[w]
         if not old["placed"] and old["games"] >= L.PLACEMENT:

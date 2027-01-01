@@ -8,6 +8,7 @@ from test_bot_api import Bot
 from test_ladder import ADMIN, JAN, L, pytestmark, world  # noqa: F401
 import api_bots
 import bot_api
+import league_needs as N
 import playtest as pt
 import practice as PR
 
@@ -227,7 +228,7 @@ def test_a_rating_from_practice_games(tmp_path, monkeypatch):
         assert w.P.anchors() == before and set(w.P.doc["bots"]) == {ann}        # ours aren't moved
         status, all_ = await w.get("/playtest/api/ratings.json")
         assert status == 200 and [(x["name"], x["kind"]) for x in all_["rows"] if x["kind"] != "own"] == [("FlakBot 53", "sealed"), ("Counterpoint", "open"), ("Greedy", "open")]
-        assert next(x for x in all_["rows"] if x["kind"] == "own") == {"kind": "own", "name": "ann-bot", "author": w.P.bot(ann)["owner"], "page": "/bots/ann-bot", "league": None, "version": None, **d}
+        assert next(x for x in all_["rows"] if x["kind"] == "own") == {"kind": "own", "name": "ann-bot", "author": w.P.bot(ann)["owner"], "page": "/bots/ann-bot", "version": None, **{k: v for k, v in d.items() if k != "needs"}} and d["needs"] is None and d["league"] is None
         assert [x["rating"] for x in all_["rows"]] == sorted((x["rating"] for x in all_["rows"]), reverse=True) and ann not in json.dumps(all_) and '"77"' not in json.dumps(all_)
         assert w.L.doc["bots"] == {}
     rated(test, tmp_path, monkeypatch)
@@ -322,7 +323,7 @@ def test_ours_have_their_league_ratings_once_placed(tmp_path, monkeypatch):
         await w.games("wlwlwl")
         old, games = dict(w.row()), w.row()["results"]
         rows = {"commanderwars-counterpoint": {"games": 6, "r": 2100.0, "rd": 90.0}, "search-ai": {"games": 5, "r": 900.0, "rd": 90.0}}
-        league = w.api.league = SimpleNamespace(public_on=True, doc={"bots": rows}, entrants=lambda: {"ann-bot": {"id": "ann-bot"}}, _line=lambda who, e: {"rating": league.at}, at=None, public=lambda: {"rows": []})
+        league = w.api.league = SimpleNamespace(public_on=True, doc={"bots": rows, "season": "2027-01", "leagues": [{"name": "C League", "line": None}]}, entrants=lambda: {"ann-bot": {"id": "ann-bot"}}, _line=lambda who, e: {"rating": league.at}, at=None, public=lambda: {"rows": []})
         now = w.P.anchors()
         assert now[L.OURS + "commanderwars-counterpoint"] == [2100.0, 90.0] and now[L.OURS + "search"] == [2005.0, 137.0] and now[GREEDY] == [1500.0, 0.0]
         await w.P.tick()
@@ -407,3 +408,78 @@ def test_commitments(tmp_path, monkeypatch):
         await w.games("ww")
         assert len(row()["changes"]) == n + 1 and "commitment" not in row()["changes"][-1] and len(row()["versions"]) == 2
     rated(test, tmp_path, monkeypatch)
+
+
+def test_what_a_league_needs():
+    run, none, zk = N.checks(run=True), N.checks(), N.checks(proven=True)
+    assert [[N.may(x, c) for x in N.NEEDS] for c in (none, N.checks(committed=True), zk, N.checks(every_game=True), run)] == [[True, False, False, False], [True, True, False, False], [True, True, True, False], [True] * 4, [True] * 4]
+    assert not N.may("Another League", zk) and N.may("Another League", run) and set(N.NEEDS.values()) - {None} == set(N.STEP) and list(N.NEEDS) == L.CONFIG["leagues"]
+
+
+def test_places_go_to_bots_that_qualify():
+    names, run, none = L.CONFIG["leagues"], N.checks(run=True), N.checks()
+    # The strongest two aren't verified: they take places in C, and the lines above are the others'.
+    bots = {"x0": (2500, none), "x1": (2400, none), **{f"b{i:02}": (2000 - 10 * i, run) for i in range(18)}}
+    to, leagues = N.layout(bots, names, L.sizes)
+    sizes = {n: sum(v == n for v in to.values()) for n in names}
+    assert [x["name"] for x in leagues] == ["A League", "B League", "C League"]
+    assert to["x0"] == to["x1"] == "C League" and to["b00"] == leagues[0]["name"] and len(to) == 20 and sizes[leagues[0]["name"]] == L.sizes(20, 4)[0]
+    assert all(x["line"] is None or x["line"] < 2000 for x in leagues)
+    # With too few that qualify, a league doesn't open.
+    few = {**{f"x{i:02}": (2500 - i, none) for i in range(15)}, **{f"b{i}": (1900 - i, run) for i in range(5)}}
+    assert [x["name"] for x in N.layout(few, names, L.sizes)[1]] == ["C League"]
+    assert [x["name"] for x in N.layout({**few, "b5": (1000, run)}, names, L.sizes)[1]] == ["B League", "C League"]
+    assert N.layout({}, names, L.sizes) == ({}, [{"name": "C League", "line": None}])
+    # Everyone verified: as it always was.
+    all_ = {f"b{i:02}": (2000 - 10 * i, run) for i in range(28)}
+    to, leagues = N.layout(all_, names, L.sizes)
+    assert [sum(v == x["name"] for v in to.values()) for x in leagues] == L.sizes(28, 4)
+    committed = {k: (r, N.checks(committed=True)) for k, (r, _) in all_.items()}
+    assert {x["name"] for x in N.layout(committed, names, L.sizes)[1]} == {"B League", "C League"}
+
+
+def test_a_home_bots_league(tmp_path, monkeypatch):
+    async def test(w):
+        ann, zk, badge = w.ids["ann-bot"], "ab" * 32, set()
+        w.api.proven = lambda who: {"proven": 6, "asked": 6} if who in badge else None
+        lines = [{"name": "A League", "line": 1700}, {"name": "B League", "line": 1600}, {"name": "C League", "line": None}]
+        w.api.league = SimpleNamespace(public_on=True, doc={"bots": {}, "season": "2027-01", "leagues": lines}, entrants=lambda: {}, public=lambda: {"rows": []})
+        show = lambda: w.P.rating(w.P.bot(ann))
+        await w.ask()
+        await w.games("wwwwww")
+        assert show()["rating"] > 2000 and show()["league"] == "C League" and show()["needs"] == {"league": "B League", "check": "commitment", "step": "Commit to your bot"}
+        await w.P.commit(w.P.bot(ann), zk)
+        for _ in range(3):
+            await w.go()
+            await w.P.commit(w.P.bot(ann), zk)      # its calls here give no version
+            await w.games("ww")
+        x = w.row()
+        assert x["games"] == 12 and x["committed"]["games"] == 6 and show()["league"] == "B League" and show()["needs"]["league"] == "A League" and show()["needs"]["step"] == "Get verified"
+        # The proofs' icon: up after its next game, and down when it's gone, but not in the middle of one.
+        w.P.config["per_day"] = 40
+        badge.add(ann)
+        await w.P.tick()
+        assert show()["league"] == "B League"
+        await w.games("w")
+        assert show()["league"] == "A League" and show()["needs"] is None
+        job = await w.claim()
+        badge.clear()
+        await w.P.tick()
+        assert show()["league"] == "A League"
+        await w.play(job, w.P.seats(w.p.get(job["id"]), job["n"]).index(ann) + 1)
+        await w.P.tick()
+        assert show()["league"] == "B League"
+        rows = w.P.ratings()["rows"]
+        assert [r["league"] for r in rows if r["kind"] == "own"] == ["B League"] and "needs" not in rows[0]
+        # Places at a season's end: once it has played enough. A new season places it again.
+        assert w.P.placed() == {}
+        x["played"] = L.ACTIVE
+        assert w.P.placed() == {"own:" + ann: (x["r"], N.checks(committed=True))}
+        w.api.league.doc.update(season="2027-02", leagues=lines[2:])
+        await w.P.tick()
+        assert show()["league"] == "C League" and x["played"] == 0 and show()["needs"] is None
+        # The league isn't open: no leagues.
+        w.api.league.public_on = False
+        await w.P.tick()
+        assert show()["league"] is None
+    rated(test, tmp_path, monkeypatch, config={**ALL, "per_day": 40})

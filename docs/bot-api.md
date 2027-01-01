@@ -433,14 +433,33 @@ Ratings are being tested, and open to everyone once that's done. Then a bot that
 
 - The rating is public, on your bot's page and in the [list of all bots](https://battlelab.tv/league). Turning on practice games says so first. If yours
   was already playing them, press "Get a rating". Only games that begin after that count.
-- Your bot runs on your computer, so we can't check who picks its moves. It has no check mark in the list and isn't in a league. Verified bots
-  have a check mark: they play on our machines.
+- Your bot runs on your computer, so we can't check who picks its moves. It has no check mark in the list. Verified bots
+  have one: they play on our machines.
 - It's on the same scale as the league: Greedy is 1500, and a bot rated 400 points higher is expected to win 10 games for each one it loses. The ± is how far off
   the rating may be, and counts how unsure we are of our own bots' ratings. Over ±120, a rating is called provisional.
 - Only your bot's rating moves, never its opponent's. When one of our bots gets another rating, yours is worked out again from the same games.
+- Once the league is open, your bot is in one of the [leagues](#leagues).
 - We pick the opponents, near your bot's rating. If your bot goes offline before a game begins, it meets the same opponent next.
 - Rated games are played one at a time. One that fails for a reason of ours doesn't count.
 - One bot of yours can have a rating at a time. To change which, turn off the other one's practice games.
+
+### Leagues
+
+Leagues aren't open yet. Each asks more of a bot than the one below it:
+
+| League | What a bot needs |
+|---|---|
+| C League | nothing |
+| B League | a [commitment](#commit-to-your-bot) in force before its games. Only games under one count toward getting in |
+| A League | to be verified: we run it, sealed or open source, or it proves random turns |
+| S League | that we run it, or that it proves every game |
+
+- A bot rated high enough for a league whose check it hasn't done stays in the highest league it qualifies for. It keeps its rating, and its page says what
+  it needs.
+- It takes no place in a league it can't enter: the places there go to the best bots that qualify. A league opens once 6 bots qualify for it.
+- A bot that loses a check, by taking back its commitment for example, moves down once the game it's playing ends. With the check done again, it can move back
+  up after its next game.
+- A game of a bot that we don't run never changes its opponent's rating, whatever it has proven.
 
 ### Say which version is playing
 

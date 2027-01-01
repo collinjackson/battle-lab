@@ -2254,6 +2254,7 @@ def make_app(store=None, background=True):
     # Bots their owners enter in it themselves (server/signup.py): new ones only with RANKED_SIGNUP=1.
     app["signup"] = signup.Signup(app["playtest"].store, app["playtest_runner"].api_bots, app["league"], log=log, operators=submitted_bots.operators(os.environ.get("OPERATOR_TWITCH_IDS")))
     app["signup"].load()
+    app["league"].others = app["practice"].placed
     app["league"].signup = app["playtest_runner"].api.signup = app["signup"]
     signup.routes(app, app["signup"], worker_token=EXHIBITION_TOKEN)
     # Bots that prove their turns (server/proof_signup.py): off without PROOF_SIGNUP=1. They play no rated games.

@@ -50,6 +50,7 @@ import asyncio, calendar, hmac, json, os, random, re, statistics, time
 from aiohttp import web
 
 import ladder as L
+import league_needs as N
 import league_rules as R
 import playtest as P
 
@@ -69,7 +70,7 @@ CONFIG = {
     # {"id" (its name in libaw-arena's bots.json), "title", "author", "kind": "open" | "sealed", "version": 1, "note", "source", "commitment" (sealed), "sha256" (open:
     # its module's), "house": true (ours), "off": true (it takes a break)}. Greedy always plays: it holds the scale.
     "entrants": [],
-    "leagues": L.CONFIG["leagues"],
+    "leagues": L.CONFIG["leagues"], "opens_with": N.OPENS_WITH,       # bots that qualify for a league (server/league_needs.py) before it opens
     "per_day": 6, "settled_day": 2, "launches_day": 24, "pairs": 4, "max_days": 30,
     "rehearsal_day": 2, "usd_month": 80.0, "seat_usd_h": 0.12,      # an on-demand n2d-standard-2 confidential machine and its disk, 0.11, and the small referee machine
     # AWBW maps without Pipe Seams (rated games don't allow attacks on them): Caustic Finale, A Hope Forlorn, Amber Valley, End of Entropy, Celeste.
@@ -119,7 +120,7 @@ def clean_config(body, base, cos_all):
     c = {**base, **{k: v for k, v in L.clean_config({k: body[k] for k in ("on", "leagues", "pool", "cos", "per_day", "max_days") if k in body}, L.CONFIG, cos_all).items() if k in body}}
     if "entrants" in body:
         c["entrants"] = clean_entrants(body["entrants"])
-    for k, lo, hi in (("pairs", 0, 20), ("settled_day", 0, 100), ("launches_day", 0, 500), ("rehearsal_day", 0, 20), ("usd_month", 0, 1000), ("seat_usd_h", 0.01, 10)):
+    for k, lo, hi in (("pairs", 0, 20), ("opens_with", 1, 100), ("settled_day", 0, 100), ("launches_day", 0, 500), ("rehearsal_day", 0, 20), ("usd_month", 0, 1000), ("seat_usd_h", 0.01, 10)):
         if k in body:
             if isinstance(body[k], bool) or not isinstance(body[k], (int, float) if k.startswith(("usd", "seat")) else int) or not lo <= body[k] <= hi:
                 raise ValueError(f"{k}: a number from {lo} to {hi}")
@@ -135,6 +136,7 @@ class League:
         self.dir = "playtest/league-trial" if self.trial else "playtest/league"
         self.lock = asyncio.Lock()
         self.signup = None      # server/signup.py: the bots their owners entered
+        self.others = dict      # {bot: (rating, its checks)} of the bots that play from home and take places (server/practice.py)
         self.maps = {}          # map id -> its record, once looked at
         self.runner = {"at": clock(), "problem": None, "notes": []}     # what it last said
         self.doc = {"season": None, "leagues": [{"name": CONFIG["leagues"][0], "line": None}], "seasons": [], "config": dict(CONFIG), "bots": {}, "results": [], "serial": 0, "queue": {}, "games": [],
@@ -550,7 +552,7 @@ class League:
         if d["queue"]:
             return False
         all_ = self.entrants()
-        standings, rows, leagues = R.season_over(d["bots"], [w for w, e in all_.items() if not e.get("off")], self.config["leagues"])
+        standings, rows, leagues = R.season_over(d["bots"], [w for w, e in all_.items() if not e.get("off")], self.config["leagues"], self.others(), self.config["opens_with"])
         of = sum(1 for x in standings if x["place"])
         for x in standings:
             old = d["bots"][x["who"]]
