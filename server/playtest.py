@@ -1401,7 +1401,12 @@ class Playtests:
                 why += [f"{OUTSIDE_NAMES.get(o, o)} is offline. Games wait up to an hour for it to come back." for o in self.session_bots(rec) if not self.runner.api.online(o)]
                 for o in sorted(outside_of(rec)):
                     e = self.bots.get(o) if self.bots else None
-                    if e and self.playing(o) >= self.at_once(e):
+                    nm, rated = e and (e.get("awbw") or e.get("label") or o), self.practice if e and not background(rec) else None
+                    if rated and rated.finishing(o):
+                        why.append(f"{nm} is finishing a rated game. Yours starts after it.")
+                    elif rated and rated.first((o,)) == o:
+                        why.append(f"{nm} plays a rated game next. Yours starts after it.")
+                    elif e and self.playing(o) >= self.at_once(e):
                         k = self.at_once(e)
                         why.append(f"{e.get('awbw') or e.get('label') or o} plays {k} game{'s' if k > 1 else ''} at a time on Battle Lab. The rest wait here until one ends.")
                 if self.cloud.waits(rec):
@@ -2033,6 +2038,8 @@ class Playtests:
                     continue
                 if worker == "hosted" and not self._outside_free(bot):
                     continue   # its games anywhere count, not only the relay's own (HostedRunner.tick counts those)
+                if not background(rec) and self.practice and self.practice.first(outside_of(rec)):
+                    continue   # its bot's rated game has waited long enough
                 if any(self._kept_for_older(o, rec, now) for o in outside_of(rec)):
                     continue
                 if big_run(rec) and not budget_open:
@@ -2111,6 +2118,8 @@ class Playtests:
     def _kept_for_older(self, name, rec, now):
         """Whether this bot's free places all go to older users' sets waiting for it, which another player takes (the
         relay's own runner, the VM worker), so this set waits. KEEP_S at most, then one game passes."""
+        if (rec.get("ladder") or {}).get("rated") and self.practice and self.practice.first((name,)):
+            return False
         e = self.bots.get(name) if self.bots else None
         free = (self.at_once(e) if e else 0) - self.playing(name)
         older = sorted((r for r in self.recs.values() if r is not rec and not background(r) and name in outside_of(r) and self.turn_of(r) < self.turn_of(rec)),
@@ -2175,7 +2184,7 @@ class Playtests:
             return all(playtest_bots.arena_ok(self.bots.get(o) if self.bots else None) and self._outside_free(o) for o in outs)
         if worker == "stream":
             return hs == {"search"} and not outs
-        if not all(self._outside_free(o) for o in outs):
+        if not all(self._outside_free(o, asked=not (rec.get("ladder") or {}).get("rated")) for o in outs):
             return False
         if worker == "offline" and self.cloud.plays(rec):
             return False   # this relay runs those on Cloud Run (CloudRunner); the VM plays the rest
@@ -2308,13 +2317,13 @@ class Playtests:
         caps = e["caps"]
         return caps["at_once"] if "at_once_unsaid" not in caps else self.runner.at_once(e) if self.runner else caps["at_once_unsaid"]
 
-    def _outside_free(self, name, cap=True):
+    def _outside_free(self, name, cap=True, asked=True):
         """Whether an outside bot may start another game now: enabled, under its daily and at-once
-        caps (cap=False: whatever it plays now), and not known to be down."""
+        caps (cap=False: whatever it plays now; asked=False: for a rated game, whatever people have asked of it today), and not known to be down."""
         e = self.bots.get(name) if self.bots else None
         if not e or not e.get("enabled"):
             return False
-        if self.bots.used_today(name) >= e["caps"]["per_day"]:
+        if asked and self.bots.used_today(name) >= e["caps"]["per_day"]:
             return False
         if cap and self.playing(name) >= self.at_once(e):
             return False

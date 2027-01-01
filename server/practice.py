@@ -7,7 +7,7 @@ How a set is made, played, counted and let go is the ladder's (server/ladder.py,
   - opponents are ours only (CONFIG), the one met longest ago first;
   - a game the bot left (offline, or turned off) is "unfinished": neither won nor lost. One that failed for a reason of ours isn't counted;
   - a playtest somebody asked for never waits for an unranked practice game: one in its way stops at once and isn't counted (_make_way). It does wait for a
-    rated game that has begun, or asking for one would be a way out of a loss;
+    rated game that has begun, or asking for one would be a way out of a loss. And once a bot's next rated game has waited TURN_S for playtests, it goes first (first());
   - no ratings, seasons, or replays of old games to compare versions;
   - the ladder's part of Cloud Run's month (LADDER_USD) is shared out by the day, so that a few busy bots don't use it up in the first week. Placement games don't wait for a day's share.
 The records are playtests with "ladder": {"practice": true, "who", ...} on them, so everything that sets the ladder's games apart from people's playtests holds.
@@ -52,6 +52,7 @@ START = {"greedy": (1500, 0), "commanderwars-normal": (1730, 92), "commanderwars
 LEAGUE_ID = {"search": "search-ai"}     # the league's ids of ours, where they aren't the variant's
 KEYS = ("on", "ours", "per_day", "sets", "max_days", "pool", "cos")     # ladder.CONFIG's that mean something here
 AHEAD = 3               # days of the month's money that may be spent before their time (paced())
+TURN_S = 1800           # a bot's next rated game waits this long for the playtests people ask for, then goes first
 KEPT_TIMES = 200        # when a bot's last rated games ended
 CONFIG = {**{k: L.CONFIG[k] for k in KEYS}, "ours": [{"bot": b} for b in ("greedy", "commanderwars-normal", "jakeman", "commanderwars-counterpoint", "search")]}
 
@@ -74,6 +75,7 @@ class Practice(L.Ladder):
         super().__init__(pt, registry, clock=clock, rng=rng, on=on, log=lambda m: log(m.replace("ladder:", "practice:", 1)))
         self.dir = "playtest/practice-trial" if self.trial else "playtest/practice"
         self.doc["config"] = {**CONFIG, "quiet_every": 0}
+        self.since = {}     # _wait(); a restart begins it again
         self.rating_on, self.rating_trial = self.on and provisional in ("1", "trial"), provisional == "trial"
 
     def load(self):
@@ -461,14 +463,49 @@ class Practice(L.Ladder):
                 self.log(f"practice: {pid} stopped: a requested playtest needs its place")
         return full
 
+    def _rated_slots(self, b):
+        return [s for r in self.pt.recs.values() if (x := r.get("ladder") or {}).get("practice") and x.get("rated") and b["id"] in x["who"] for s in r["slots"]]
+
+    def finishing(self, name):
+        """Whether this bot is playing a rated game now."""
+        b = self.bots.named(name)
+        return bool(b) and any(s["state"] == "claimed" for s in self._rated_slots(b))
+
+    def _could(self, b):
+        """Whether a rated game of this bot could be next, but for the playtests people ask of it."""
+        slots = self._rated_slots(b)
+        if not (self.on and self.rating_on and self.config["on"] and self.joined(b) and self.rated(b) and self.api.online(b["name"]) and self.pt.cloud.ladder_room()) or any(s["state"] == "claimed" for s in slots):
+            return False
+        return any(s["state"] == "pending" for s in slots) or self.today(b["id"]) + 2 <= self.config["per_day"] and (self._placing(b) or paced(self.pt.cloud.ladder_usd(), P.LADDER_USD, self.clock()))
+
+    def _wait(self):
+        """Since when the next rated game of each bot has been waiting."""
+        now = self.clock()
+        self.since = {b["id"]: self.since.get(b["id"], now) for b in self.bots.bots.values() if self._could(b)}
+
+    def due(self, b):
+        return self.clock() - self.since.get(b["id"], self.clock()) >= TURN_S and self._could(b)
+
+    def first(self, names):
+        """Whose rated game goes before a playtest that somebody asked of these bots, or None: one of theirs or of their accounts' that is due and there to be
+        played, when its account has one place left at most."""
+        for name in names:
+            mates = self.bots.housemates(name)
+            b = next((b for b in map(self.bots.named, sorted(mates)) if b and self.due(b) and any(s["state"] == "pending" for s in self._rated_slots(b))), None)
+            if b and self.reg.get(name)["caps"]["at_once"] - sum(1 for r in self.pt.recs.values() if mates & P.outside_of(r) for s in r["slots"] if s["state"] == "claimed") <= 1:
+                return b["name"]
+        return None
+
     async def _start(self):
+        self._wait()
         if await self._make_way() or self.pt.cloud.in_flight() + 2 > P.CLOUD_MAX:
             return
         await super()._start()
 
     def ready(self, b, games=2):
-        """As on the ladder, and the day's money lasts. A bot on its way to a rating doesn't wait for that, only for the month's."""
-        return super().ready(b, games) and (self._placing(b) or paced(self.pt.cloud.ladder_usd(), P.LADDER_USD, self.clock()))
+        """As on the ladder, or its turn has come (due()), and the day's money lasts. A bot on its way to a rating doesn't wait for that, only for the month's."""
+        there = super().ready(b, games) or self.due(b) and not any(b["id"] in (x["a"], x["b"]) for x in self.doc["sets"].values())
+        return there and (self._placing(b) or paced(self.pt.cloud.ladder_usd(), P.LADDER_USD, self.clock()))
 
     def _placing(self, b):
         """Whether the bot is to have a rating and doesn't yet."""

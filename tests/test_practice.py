@@ -790,3 +790,65 @@ def test_why_a_bot_waits(tmp_path, monkeypatch):
         w.P.config["sets"] = 0
         assert waits() == {"why": "line", "from": None}
     rated(test, tmp_path, monkeypatch)
+
+
+def test_requested_playtests_hold_up_a_rated_game_only_so_long(tmp_path, monkeypatch):
+    async def test(w):
+        async def ask(n=2):
+            rec, err = await w.p.create({"id": "operator", "login": "t"}, "test", {"map": "7", "bots": ["greedy", "ann-bot"], "games": n, "cos": ["Andy", "Max"]})
+            assert err is None, err
+            return rec["id"]
+        say = lambda pid: w.p.public(w.p.get(pid)).get("notice") or ""
+        mine = lambda: [p for p, r in w.p.recs.items() if r.get("ladder")]
+        bot = lambda: w.P.bot(w.ids["ann-bot"])
+        async def at_once(job):
+            return job
+        w.p.handed = at_once        # no CO step
+        await w.ask()
+        asked = [await ask(), await ask()]
+        await w.go()
+        assert not mine() and not w.P.due(bot())
+        job = await w.claim()
+        assert job["id"] == asked[0]        # what people ask for comes first
+        w.late[0] += PR.TURN_S - 60
+        await w.go()
+        assert not mine()
+        w.late[0] += 60
+        await w.go()
+        (pid,) = mine()                     # until its rated game has waited long enough
+        assert w.p.get(job["id"])["slots"][job["n"]]["state"] == "claimed" and "plays a rated game next" in say(asked[1])
+        await w.play(job)
+        job = await w.claim()
+        assert job["id"] == pid and "is finishing a rated game" in say(asked[1])
+        await w.go()
+        assert pid in w.p.recs and not await w.claim()      # played to its end, and nothing beside it
+        await w.play(job, 1)
+        await w.go()
+        assert w.row()["games"] == 1 and "rated" not in say(asked[1])
+        job = await w.claim()
+        assert job["id"] in asked           # then theirs again, before the pair's second game
+        await w.play(job)
+        w.late[0] += PR.TURN_S
+        await w.go()
+        assert (await w.claim())["id"] == pid
+    rated(test, tmp_path, monkeypatch)
+
+
+def test_many_requested_games_do_not_end_a_bots_rated_day(tmp_path, monkeypatch):
+    async def test(w):
+        await w.ask()
+        for _ in range(w.reg.get("ann-bot")["caps"]["per_day"]):
+            w.reg.count_game("ann-bot")
+        await w.go()
+        assert not w.p.recs
+        w.late[0] += PR.TURN_S
+        await w.go()
+        assert len(w.p.recs) == 1 and (await w.claim())["id"] in w.p.recs
+        # An unrated bot's practice games still leave room for what people ask for.
+        await w.change("practice", "bob-bot", "test", on=True)
+        for _ in range(w.reg.get("bob-bot")["caps"]["per_day"]):
+            w.reg.count_game("bob-bot")
+        w.late[0] += 2 * PR.TURN_S
+        await w.go()
+        assert not any(w.ids["bob-bot"] in r["ladder"]["who"] for r in w.p.recs.values())
+    rated(test, tmp_path, monkeypatch)

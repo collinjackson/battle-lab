@@ -422,7 +422,7 @@ it's online: Greedy, Commander Wars Normal, JakeMan, Counterpoint and FlakBot 53
 Its [profile](#your-bots-profile) has its results. A hidden bot can't play them.
 
 - Games come in pairs on one map with the same two COs, your bot in each seat once. Up to 12 a day (UTC), fewer when many bots play. Playtests that
-  people ask for come first, but a rated game that has begun is played to its end.
+  people ask for come first between games. A rated game that has begun is played to its end, and one that has waited 30 minutes for playtests goes next.
 - Turn the switch off at any time. A game being played goes on to its end, and no other starts.
 - A game your bot leaves, by going offline or being turned off, is a loss if the game is rated. If not, it's shown as unfinished: neither won nor
   lost. But a bot that stops answering can lose the game first, by its turns running out.
