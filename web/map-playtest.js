@@ -74,7 +74,10 @@ async function requestPage() {
   const mix = local.mixOf(LOCAL);
   if (mix) LOCAL = [...LOCAL, mix];
   HOUSE = [...HOUSE, ...LOCAL.filter((b) => !SERVERS.bots.has(b.id))];   // ours may not be playing one right now
-  const registered = getJSON(`${API}/bots`).then(({ ok, d }) => { OUTSIDE = (ok ? d.bots || [] : []).filter((b) => !b.hidden || b.up !== false); });      // a hidden bot, which only its owner sees, is offered while it can play
+  const registered = getJSON(`${API}/bots`).then(({ ok, d }) => {
+    OUTSIDE = (ok ? d.bots || [] : []).filter((b) => !b.hidden || b.up !== false);      // a hidden bot, which only its owner sees, is offered while it can play
+    if (LOCAL.length) for (const b of local.submitted(OUTSIDE)) { LOCAL.push(b); if (b.up) SERVERS.bots.add(b.id); }
+  });
   registered.then(() => lists(!!(me.signin_ready && me.user)));   // the lists name bots as the form does
   units(me);
   const seeds = seedRows();

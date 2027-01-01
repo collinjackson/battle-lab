@@ -18,6 +18,8 @@ export const mixSizes = (mix) => [1, 2, 3, 6, 13, 31, 63].map((k) => k * mix.len
 const OPENINGS_FROM = 9;   // a set this big has random openings; a smaller one plays exactly the servers' games
 /** Of the relay's open bots, those this site has a module of. */
 export const localBots = (me) => (me.local_bots ?? []).filter((b) => HERE.has(b.id)).map((b) => ({ ...b, link: HERE.get(b.id) }));
+/** Of the registered bots, the ones that are public modules (server/modules.py), as localBots() has them: id is the name they're picked by. */
+export const submitted = (bots) => bots.filter((b) => /^[0-9a-f]{64}$/.test(b.module)).map((b) => ({ id: b.name, label: b.label ?? b.name, note: b.note, author: b.author, link: b.link, license: b.license, version: b.version, module: b.module, up: b.up }));
 export const canPlay = () => typeof WebAssembly === 'object' && typeof Worker === 'function' && typeof CompressionStream === 'function' && typeof indexedDB === 'object' && !!indexedDB;
 /** Games at once: a core stays free, and a small device plays fewer. */
 export const lanes = (cores = navigator.hardwareConcurrency || 2, memory = navigator.deviceMemory ?? 8) => Math.min(memory < 4 ? 2 : 4, Math.max(1, cores - 1));
@@ -59,7 +61,7 @@ export async function gameOf(at) {
 /** A new set, kept here. ask: {map (facts, with local), cos, teams, rules, lineup (two of localBots(), or mixOf() twice), games, seeds ([luck] or null), caveat}. */
 export async function create({ map, cos, teams, rules, lineup, games: n, seeds, caveat }) {
   const id = [...crypto.getRandomValues(new Uint8Array(5))].map((b) => b.toString(16).padStart(2, '0')).join('');
-  const luck = crypto.getRandomValues(new Uint32Array(n)), { mix } = lineup[0], about = (b) => ({ kind: 'house', id: b.id, label: b.label, note: b.note, author: b.author, link: b.link, license: b.license });
+  const luck = crypto.getRandomValues(new Uint32Array(n)), { mix } = lineup[0], about = (b) => ({ kind: 'house', id: b.id, label: b.label, note: b.note, author: b.author, link: b.link, license: b.license, ...(b.module ? { version: b.version, module: b.module } : {}) });
   const rec = { id, created: Date.now() / 1000, status: 'stopped', map: { id: map.id, name: map.name, author: map.author, width: map.width, height: map.height, armies: map.armies, v: map.local.v }, board: map.local.map,
     cos, teams, rules, lineup: lineup.map(about), games: n, ...(mix ? { mix: mix.map(about) } : {}), ...(n >= OPENINGS_FROM ? { openings: true } : {}),
     caveat: lineup[0].id === lineup[1].id ? caveat : MATCHUP, slots: Array.from({ length: n }, (_, i) => ({ n: i, state: 'pending', luck: seeds?.[i] ?? luck[i] % 2 ** 31, ...(mix ? { pair: [Math.floor(i / mix.length) % mix.length, i % mix.length] } : {}) })) };
@@ -120,7 +122,7 @@ export async function play(rec, changed) {
       s = rec.slots.find((x) => x.state === 'pending');
       if (!s) { w.terminate(); workers.splice(workers.indexOf(w), 1); if (!workers.length) finish('done'); return; }
       s.state = 'claimed';
-      w.postMessage({ id: rec.id, n: s.n, map: rec.board, mapName: rec.map.name, cos: rec.cos, teams: teamsOf(rec), bots: pairOf(rec, s).map((b) => b.id), labels: pairOf(rec, s).map((b) => b.label), ...rec.rules, seed: s.luck, openings: rec.openings });
+      w.postMessage({ id: rec.id, n: s.n, map: rec.board, mapName: rec.map.name, cos: rec.cos, teams: teamsOf(rec), bots: pairOf(rec, s).map((b) => b.id), labels: pairOf(rec, s).map((b) => b.label), modules: pairOf(rec, s).map((b) => b.module), ...rec.rules, seed: s.luck, openings: rec.openings });
     };
     // A game that broke (out of memory, say) is played once more, in a new worker.
     const broke = () => {

@@ -12,7 +12,8 @@ const load = (async () => {
 load.catch(() => {});   // each job says so
 const bots = {}, EACH = 8;   // games for one referee: its memory never shrinks, and a new one for every game would pile up (meter.rs)
 let table = null, played = 0;
-const bot = (ref, id, label) => (bots[id] ??= get(`/workshop/bots/${id}.wasm`).then((r) => r.arrayBuffer()).then((b) => loadBot(ref, label, new Uint8Array(b), FUEL)));
+/** module: the hash of a submitted bot's version, which the set keeps; the others are the site's own files. */
+const bot = (ref, id, label, module) => (bots[module ?? id] ??= get(module ? `/playtest/api/hosted-bots/${module}.wasm` : `/workshop/bots/${id}.wasm`).then((r) => r.arrayBuffer()).then((b) => loadBot(ref, label, new Uint8Array(b), FUEL)));
 
 onmessage = async ({ data: job }) => {
   let step = 'load';
@@ -20,7 +21,7 @@ onmessage = async ({ data: job }) => {
     const { module, tables } = await load;
     if (!table || played++ % EACH === 0) table = await referee(module);
     const ref = table;
-    const two = [await bot(ref, job.bots[0], job.labels[0]), await bot(ref, job.bots[1], job.labels[1])];
+    const two = [await bot(ref, job.bots[0], job.labels[0], job.modules?.[0]), await bot(ref, job.bots[1], job.labels[1], job.modules?.[1])];
     step = 'play';
     const doc = playGame(ref, job, two, ({ day, odds }) => postMessage({ n: job.n, day, odds })), fault = doc.meta.bot_fault ?? null;
     doc.meta.playtest = `local:${job.id}`;

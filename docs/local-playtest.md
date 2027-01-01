@@ -1,7 +1,7 @@
 # Playtests in the browser
 
 On [/maps/playtest](pages.md#map-playtest), a set of games between open bots (Greedy, JakeMan, Commander Wars Normal,
-Counterpoint) can be played by the visitor's own browser. It needs no account, uses none of the daily allowance and doesn't
+Counterpoint, and every submitted bot that is a public WebAssembly module) can be played by the visitor's own browser. It needs no account, uses none of the daily allowance and doesn't
 wait in the queue. The relay only looks up the map: it gets no playtest and no result, so these games count in no statistics or
 ratings, and nobody else can open them.
 

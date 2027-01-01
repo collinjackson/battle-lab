@@ -47,9 +47,10 @@ const OPEN = [['greedy', 'Greedy'], ['jakeman', 'JakeMan'], ['commanderwars-norm
   .map(([id, label]) => ({ id, label, rules, note: '', author: 'someone', link: 'https://example.com', license: 'MIT' }));
 const ME = { signin_ready: true, user: null, left_today: null, daily: 10, waiting: 0, cap: 12, cos: ['Andy', 'Max'], units: ['Infantry', 'Stealth', 'Black Bomb'], caveat: 'A first look.', local_bots: OPEN,
   bots: [{ id: 'flakbot', label: 'FlakBot 53', default: true, rules }, ...OPEN] };
+const SUBMITTED = 'ab'.repeat(32);
 const TYPES = { js: 'text/javascript', wasm: 'application/wasm', json: 'application/json', svg: 'image/svg+xml' };
 
-async function open(browser, at, me, { phone = false, map = MAP } = {}) {
+async function open(browser, at, me, { phone = false, map = MAP, bots = [] } = {}) {
   const ctx = await browser.newContext({ ...(phone ? PHONE : {}), acceptDownloads: true }), asked = [], errors = [];
   await ctx.route((u) => u.origin !== at && u.protocol !== 'blob:', (r) => r.abort());
   await ctx.route(/\/(libaw|workshop)\//, (r) => {
@@ -58,9 +59,10 @@ async function open(browser, at, me, { phone = false, map = MAP } = {}) {
   });
   await ctx.route('**/playtest/api/**', (r) => {
     const api = new URL(r.request().url()).pathname.replace('/playtest/api/', '');
+    if (api === `hosted-bots/${SUBMITTED}.wasm`) return r.fulfill({ path: join(VENDOR, 'workshop/bots/greedy.wasm'), contentType: 'application/wasm' });
     if (api === 'new') { asked.push(r.request().postDataJSON()); return r.fulfill({ status: 429, json: { error: 'stubbed' } }); }
     if (api === 'map' && !map) return r.fulfill({ status: 401, json: { error: 'Battle Lab doesn’t have this map yet. Sign in to load it from AWBW.' } });
-    return r.fulfill({ json: { me: { ...ME, ...me }, map, bots: { bots: [] } }[api] ?? { playtests: [] } });
+    return r.fulfill({ json: { me: { ...ME, ...me }, map, bots: { bots } }[api] ?? { playtests: [] } });
   });
   const p = await ctx.newPage();
   p.on('pageerror', (e) => { if (!/NetworkError|Load failed|access control checks/.test(e.message)) errors.push(e.message); });   // Firefox and WebKit report the requests stopped above
@@ -212,6 +214,17 @@ test('1,000 games: pages of 100, a closed tab, and the last replay', { skip }, (
   assert.equal(await two.locator('#seed-rows .gn').count(), 100);
   assert.deepEqual(errors, []);
   await ctx.close();
+}));
+
+test('a submitted bot plays here too, signed out, as the version it was picked with', { skip }, () => site(async (browser, at) => {
+  const mine = { name: 'tank-rush', author: 'ann', note: 'Submitted by ann. Open source, runs on Battle Lab.', version: 'v2', module: SUBMITTED, link: 'https://github.com/ann/tank-rush', license: 'MIT', rules: { ...rules, funds: [1000, 1500, 2000, 2500, 3000] }, caps: {}, games: 0, up: true, free_games: 8, credit_per_game: 1 };
+  const { ctx, p, asked, errors } = await open(browser, at, {}, { bots: [mine, { ...mine, name: 'on-a-laptop', module: undefined, session: true }] });
+  await p.locator('select[name=bot]').selectOption('on-a-laptop'); assert.ok(await p.locator('#place').isHidden());
+  await p.locator('select[name=bot]').selectOption('tank-rush'); assert.ok(await p.locator('input[name=place][value=here]').isChecked()); assert.ok(await p.locator('input[name=place][value=servers]').isEnabled());
+  await p.locator('input[name=map]').fill('12345'); await p.getByRole('link', { name: 'Test Map' }).waitFor();
+  await p.locator('#go').click(); await p.waitForURL(/local=/); await over(p);
+  assert.match(await p.locator('main').innerText(), /tank-rush, submitted by ann\. Open source \(MIT\), version v2/);
+  assert.deepEqual(asked, []); assert.deepEqual(errors, []); await ctx.close();
 }));
 
 test('signed in: our servers on request, and what they can’t play only here', { skip }, () => site(async (browser, at) => {
