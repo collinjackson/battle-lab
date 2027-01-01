@@ -10,6 +10,7 @@ Store playtest/api-bots.json, written only through _write():
                  "source" (where its owner says its code is: source_link(); their claim, not checked),
                  "repo" ({"link", "ok", "at"}: whether that link was a public repository on GitHub when we asked (repos.py); none: not asked yet, or another host),
                  "module": true (it runs here: server/modules.py; it has no key),
+                 "cos": [CO, ...] (its owner's order, for a bot that runs here and can't be asked: co_pick.preferred(). Nobody else is told; none: no list),
                  "profile": {"description", "picture"} (what its owner put on its page, server/profiles.py; "picture" is one of server/pictures.py's; none: neither),
                  "contact" (how to reach its owner; private: only its owner and the operator are ever shown it),
                  "held": "bot" | "account" (Battle Lab turned it off, or blocked its account: its owner can't turn it on),
@@ -44,6 +45,7 @@ import asyncio, contextlib, hashlib, hmac, json, re, secrets, time, unicodedata
 
 from aiohttp import web
 
+import co_pick
 import pictures
 import repos
 import version_notes
@@ -53,7 +55,7 @@ NAME = "playtest/api-bots.json"
 FRESH_S = 60            # another instance's change is seen within this
 LOG = 200
 GAMES, PER_DAY, PER_DAY_WAS = 4, 60, 20      # games at once a bot's owner may choose; games a day of a bot added at /bots, and before Dec 30, 2026
-DO = ("add", "on", "off", "hide", "show", "rotate", "revoke", "delete", "details", "games", "ladder", "practice", "profile")
+DO = ("add", "on", "off", "hide", "show", "rotate", "revoke", "delete", "details", "games", "ladder", "practice", "profile", "cos")
 # One account, at /bots: bots it has (off ones too), bots it adds in a day, keys it replaces in a day, changes of any
 # kind in a day, names it has ever used. ALL_NEW: bots added in a day by everyone together. RENAMES and PROFILES: an account's in a day. Days are UTC.
 BOTS, NEW, KEYS, CHANGES, NAMES, ALL_NEW, RENAMES, PROFILES = 3, 3, 10, 60, 12, 30, 3, 20
@@ -340,12 +342,12 @@ class ApiBots:
             raise Refusal(429, "Too many changes today. Try again after 00:00 UTC.")
         a["changes"] += 1
 
-    async def change(self, do, name, by, owner=None, caps=None, rules=None, hidden=False, account=None, source=None, contact=None, module=False, games=None, on=None, rated=False, hidden_ok=False, module_ok=False, profile=None, private=False, dry=False):
+    async def change(self, do, name, by, owner=None, caps=None, rules=None, hidden=False, account=None, source=None, contact=None, module=False, games=None, on=None, rated=False, hidden_ok=False, module_ok=False, profile=None, cos=None, private=False, dry=False):
         """(record, the new key or None). ValueError with what's wrong. account: {"id", "login"} of the signed-in
         owner asking (server/my_bots.py), who may change only their own; None: the operator, who may change any. module: with
         "add", a bot that runs on Battle Lab (server/modules.py), which has no key. rated: with "practice", on: a provisional rating too;
         only its owner can ask for that (one_bot.only() turns their others off). hidden_ok: even for a hidden bot (server/practice.py's trial). module_ok: and for one that runs here, rated. profile: with "profile", {"description", "picture"}, each of them
-        or both; None or "" clears one. private: with "add", a bot whose author will seal it (server/signup.py): it has no key until they ask for one ("rotate"). dry: only raises what would stand in the way."""
+        or both; None or "" clears one. cos: with "cos", the order in which it takes COs, [] for none. private: with "add", a bot whose author will seal it (server/signup.py): it has no key until they ask for one ("rotate"). dry: only raises what would stand in the way."""
         if do not in DO:
             raise ValueError("do: " + ", ".join(DO))
         if do == "games" and (isinstance(games, bool) or not isinstance(games, int) or not 1 <= games <= GAMES):
@@ -356,6 +358,8 @@ class ApiBots:
         typed, name = name, bot_id(name)
         given = {**({} if source is None else {"source": source_link(source)}), **({} if contact is None else {"contact": contact_of(contact)})}
         about = {}
+        if do == "cos":
+            cos = co_pick.order_of(cos, self.reg.cos_all)
         if do == "profile":
             if not isinstance(profile, dict) or not profile or set(profile) - {"description", "picture"}:
                 raise ValueError("profile: description, picture")
@@ -426,6 +430,10 @@ class ApiBots:
                     del bot["repo"]     # another link, or the same one again after a no
                 if do == "profile":
                     bot["profile"] = {k: v for k, v in {**(bot.get("profile") or {}), **about}.items() if v}
+                if do == "cos":
+                    bot.pop("cos", None)
+                    if cos:
+                        bot["cos"] = cos
                 key = None
                 if do == "rotate":
                     bot.pop("private", None)
@@ -458,7 +466,7 @@ class ApiBots:
                     bot["hidden"] = do == "hide"
                 elif do == "delete":
                     bot.update(enabled=False, deleted=now)
-                    for k in ("ladder", "practice", "profile", "notes", "names"):
+                    for k in ("ladder", "practice", "profile", "cos", "notes", "names"):
                         bot.pop(k, None)
                 if not uid and do == "on":
                     bot.pop("held", None)

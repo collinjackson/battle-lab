@@ -1856,10 +1856,24 @@ class Playtests:
 
     def _waits_for_pick(self, rec, s):
         """Whether a game waits for the CO its pair's other game will have: ours, on a side left to the other bot."""
-        if s.get("cos") or not any(not self._picks(rec, s["n"], i) for i in co_pick.choices(rec.get("cos") or [])):
+        if s.get("cos") or self._each_picks(rec) or not any(not self._picks(rec, s["n"], i) for i in co_pick.choices(rec.get("cos") or [])):
             return False
         pair = next((x for x in rec["slots"] if x["n"] == s["n"] ^ 1), None)
         return bool(pair) and not pair.get("cos") and pair["state"] in ("pending", "claimed")
+
+    @staticmethod
+    def _each_picks(rec):
+        """Whether both bots pick a CO of their own in each game: a rated set for a tier (server/practice.py). Anywhere else, ours has the CO that the other bot picked on that side."""
+        return bool((rec.get("ladder") or {}).get("picks"))
+
+    def own_pick(self, rec, s, i):
+        """(CO, offer) of player i + 1 in such a set, which takes no part in the CO step: one of ours picks by the operator's list, one that can't be asked by its owner's, and without either it's a drawn one."""
+        offer = self.offer_of(rec["cos"][i], rules_of(rec), [o] if (o := seat_spec(rec, s["n"], i + 1).get("outside")) else []) or [co_pick.DEFAULT]
+        order = self.practice.order_of(o) if self.practice else []
+        return co_pick.preferred(order, offer) or self.spare_of(rec, s, i, offer), offer
+
+    def spare_of(self, rec, s, i, offer):
+        return co_pick.drawn(self.tiers, rules_of(rec), offer, f"{s['seed']}/{i + 1}")
 
     def _begin_step(self, rec, s):
         """A game with a bot of the bot API was claimed: its CO step runs until the job is handed out (started)."""
@@ -1873,18 +1887,21 @@ class Playtests:
         pid, n, r, loop = rec["id"], s["n"], rules_of(rec), asyncio.get_running_loop()
         names = outside_names(lineup_of(rec))
         pair = next((x for x in rec["slots"] if x["n"] == n ^ 1), {})
-        bots, cos = {}, {}
+        bots, cos, spare, hidden = {}, {}, {}, {}
         for i, co in enumerate(rec["cos"]):
             own = seat_spec(rec, n, i + 1).get("outside")
             offer = [s["cos"][i]] if s.get("cos") else self.offer_of(co, r, [own] if len(self.session_bots(rec)) == 2 else names) or [co_pick.DEFAULT]
             if self._picks(rec, n, i):
                 bots[i + 1] = (self.bots.get(own), self.session_ctx(rec, s), offer)
+                spare[i + 1] = self.spare_of(rec, s, i, offer)
+            elif self._each_picks(rec) and not s.get("cos"):
+                hidden[i + 1] = self.own_pick(rec, s, i)
             else:
                 cos[i + 1] = offer[0] if len(offer) == 1 else (pair.get("cos") or {i: co_pick.default(offer)})[i]
         m = await loop.run_in_executor(None, self.map_of, rec)
         def position(got):
             return playtest_bots.start_turn(m, rec["map"].get("armies") or [], [got[1], got[2]], r["funds"], self.runner.terrain, self.runner.units, self.runner.co_table)
-        got = await self.runner.api.setup(bots, cos, position, stop=self.closing.is_set)
+        got = await self.runner.api.setup(bots, cos, position, stop=self.closing.is_set, spare=spare, hidden=hidden)
         async with self.lock:
             if self.opened.is_set() and s["state"] == "claimed" and s.get("at") == at:
                 s["cos"] = [got[1], got[2]]

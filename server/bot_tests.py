@@ -128,7 +128,7 @@ class Test:
         self.entry, self.bot_id, self.at = entry, bot_id, int(time.time())
         self.plays, self.refusals, self.stopped = [], {}, None
         self.play = None
-        self.co, self.steps = None, False       # what its first game's CO step came to, and whether it took part in one
+        self.co, self.steps, self.chose = None, False, False       # what its first game's CO step came to, whether it took part in one, and whether it picked
 
     def refused(self, day, what, code):
         if code in PLAIN:
@@ -151,7 +151,7 @@ class Test:
                "slowest": {"action": round(max((m["s"] for m in moves), default=0), 1),
                            "turn": round(max(turns.values(), default=0), 1), "turnLimit": bot_api.TURN_S}}
         if self.co:
-            out["co"] = {"picked": self.co, "steps": self.steps}
+            out["co"] = {"picked": self.co, "steps": self.steps, "chose": self.chose}
         return {**out, "seed": seed_report(self.plays)} if state == "done" else out
 
 

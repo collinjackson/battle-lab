@@ -73,7 +73,7 @@ def test_the_four_results(tmp_path, monkeypatch, make, odd, result):
     async def test(w):
         t = await one_test(w, Small(w.bot, make(), odd))
         assert t["state"] == "done" and t["seed"]["result"] == result and t["late"] == 0, t
-        assert t["co"] == {"picked": "Andy", "steps": False}        # it knows nothing of the CO step, and passes
+        assert t["co"] == {"picked": "Andy", "steps": False, "chose": False}        # it knows nothing of the CO step, and passes
         assert t["actions"] > 30 and {"ACTIVATE_POWER", "ATTACK"} <= set(t["kinds"]), t
         assert 0 <= t["slowest"]["action"] <= t["slowest"]["turn"] < 60
         assert [(r["code"], r["times"], r["day"]) for r in t["refused"]] == ([("BOT_OPTION_EXPIRED", 1, 10)] if odd else [])

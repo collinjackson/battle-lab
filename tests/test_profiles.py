@@ -120,8 +120,10 @@ def test_hidden_bots_and_others_without_a_page(tmp_path):
     async def test(w):
         await w.do("71", "add", login="ann", contact="ann#1234")
         await w.do("71", "profile", login="ann", description="Builds Tanks.", picture=TANK)
+        await w.do("71", "cos", login="ann", cos=["Sami", "Andy"])
         p = made(w)
         d = p.page("MY-bot")
+        assert "Sami" not in json.dumps([d, p.page("my-bot", "72")])        # the order of its COs is its owner's alone
         assert d["name"] == "my-bot" and d["author"] == "ann" and d["about"] == "Builds Tanks." and d["parts"] == [] and d["rating"] is None and not d["mine"]
         assert p.picture("my-bot") == d["picture"] and d["picture"]["label"] == "Orange Star Tank" and p.picture("nobody") is p.picture("flakbot-53") is None
         assert not {"71", "ann#1234"} & set(json.dumps(d).replace('"', " ").split())

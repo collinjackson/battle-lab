@@ -59,6 +59,7 @@ import asyncio, calendar, gzip, hashlib, hmac, json, math, os, random, re, secre
 from aiohttp import web
 
 import badges
+import co_pick
 import ladder as L
 import league_needs as N
 import league_rules as R
@@ -468,16 +469,28 @@ class League:
             return None
         return self._two(who, other, maps, all_)
 
+    def _cos(self, two, all_):
+        """(tier, the COs of a pair's two games, by seat). As in rated games from home (server/practice.py, "picks"): the pair is for a tier, and in each game each bot has the first CO on offer
+        from its list, or a drawn one of the strongest tier. Without "picks", tier None: two COs, and the same seat has the same one in both."""
+        pt = self.pt
+        if not (pt.practice and pt.practice.config["picks"] and pt.tiers):
+            return None, [[self.rng.choice(self.config["cos"]) for _ in range(2)]] * 2
+        tier = self.rng.choice(co_pick.RATED)
+        offer = co_pick.offered(pt.tiers, tier, co_pick.STANDARD, pt.cos)
+        order = lambda w: pt.practice.config["prefer"] if all_[w].get("house") else self.signup.order_of(w) if self.signup else []
+        return tier, [[co_pick.preferred(order(w), offer) or co_pick.drawn(pt.tiers, co_pick.STANDARD, offer, self.rng.random()) for w in pair] for pair in (two, two[::-1])]
+
     def _two(self, who, other, maps, all_, **more):
-        """The games of a pair: one map and two COs, the bots swapping seats."""
+        """The games of a pair on one map, the bots swapping seats."""
         late = self.doc["recent"][-(len(maps) - 1):] if len(maps) > 1 else []
         # First a map that this bot had least lately, then one that the league hasn't just had.
         had = [g["map"] for g in self.row(who)["recent"][:2 * len(maps)]]
         m = min(maps, key=lambda m: (had.count(m["name"]), m["id"] in late, self.rng.random()))
-        two, cos, now = [who, other], [self.rng.choice(self.config["cos"]) for _ in range(2)], int(self.clock())
+        two, now = [who, other], int(self.clock())
         self.rng.shuffle(two)
+        tier, games = self._cos(two, all_)
         rnd = (now + DRAND_WAIT_S - DRAND_START) // DRAND_S + 2
-        return [{"id": self.doc["serial"] + 1 + n, "who": pair, "seats": [{"kind": all_[w]["kind"], "co": c} for w, c in zip(pair, cos)], "map": m, "round": rnd, "at": now, "season": self.doc["season"],
+        return [{"id": self.doc["serial"] + 1 + n, "who": pair, "seats": [{"kind": all_[w]["kind"], "co": c} for w, c in zip(pair, games[n])], **({} if tier is None else {"tier": tier}), "map": m, "round": rnd, "at": now, "season": self.doc["season"],
                  "max_days": self.config["max_days"], "state": "waiting", "attempt": 1, "since": now, "reason": None, **more, **self.drawn(self.doc["serial"] + 1 + n)} for n, pair in enumerate((two, two[::-1]))]
 
     def regulars(self):
@@ -616,10 +629,11 @@ class League:
             them = [w for w, e in self.entrants().items() if e["kind"] == "open" and not self.off(w, e)]
             if not maps or not them or not self.affords(1, self.for_tests()):
                 raise ValueError("rehearse: no map of the pool is in the store" if not maps else "rehearse: no open bot to meet" if not them else "rehearse: the league's money or starts for today don't allow it")
-            m, two, cos = self.rng.choice(maps), [name, self.rng.choice(them)], [self.rng.choice(self.config["cos"]) for _ in range(2)]
-            for pair in (two, two[::-1]):
+            m, two = self.rng.choice(maps), [name, self.rng.choice(them)]
+            tier, games = self._cos(two, {**self.entrants(), **held})
+            for pair, cos in zip((two, two[::-1]), games):
                 d["serial"] += 1
-                d["queue"][str(REHEARSAL + d["serial"])] = {"id": REHEARSAL + d["serial"], "who": pair, "bot": name, "seats": [{"co": c} for c in cos], "map": m, "round": (now + DRAND_WAIT_S - DRAND_START) // DRAND_S + 2,
+                d["queue"][str(REHEARSAL + d["serial"])] = {"id": REHEARSAL + d["serial"], "who": pair, "bot": name, "seats": [{"co": c} for c in cos], **({} if tier is None else {"tier": tier}), "map": m, "round": (now + DRAND_WAIT_S - DRAND_START) // DRAND_S + 2,
                                                             "at": now, "season": L.month(now), "max_days": self.config["max_days"], "state": "waiting", "attempt": 1, "since": now, "reason": None, **self.drawn(REHEARSAL + d["serial"])}
             await self._write(self.doc)
 
@@ -902,7 +916,7 @@ class League:
             if w not in who:        # its own games move a bot once they're on its record, below
                 self._settled(w, moved=True)
         after = [self._now(self.doc["bots"][w]) for w in who]
-        game = {"id": g["id"], "attempt": g["attempt"], "season": g["season"], "map": g["map"]["name"], "at": now, "public": public, "day": d.get("day"), "winner": winner, "forfeit": 3 - winner if d["status"] == "forfeit" else None,
+        game = {"id": g["id"], "attempt": g["attempt"], "season": g["season"], "map": g["map"]["name"], **({"tier": g["tier"]} if "tier" in g else {}), "at": now, "public": public, "day": d.get("day"), "winner": winner, "forfeit": 3 - winner if d["status"] == "forfeit" else None,
                 "round": g["round"], **self.sworn(g), "time": d.get("time"), "fuel": d.get("fuel"), "unsigned": d.get("unsigned") is True, "late": d.get("late") or {}, "failed": d.get("failed"), "rated": [a and b and [a[0], b[0]] for a, b in zip(before, after)], "seats": [{"who": w, "co": x["co"], "version": f"v{x['version']}", "kind": x["kind"]} for w, x in zip(who, g["seats"])]}
         for i, (w, r) in enumerate(zip(who, two)):
             x = g["seats"][i]
@@ -1010,7 +1024,7 @@ class League:
 
     def _game(self, g):
         there, end = self.entrants(), next((e for e in reversed(self.doc["ends"]) if e[0] == g["id"]), None)
-        return {**{k: g[k] for k in ("id", "attempt", "map", "at", "day", "winner", "forfeit", "round")}, **self.sworn(g), "limit": {"props": end[5]} if end and end[3] else None,
+        return {**{k: g[k] for k in ("id", "attempt", "map", "at", "day", "winner", "forfeit", "round")}, "tier": g.get("tier"), **self.sworn(g), "limit": {"props": end[5]} if end and end[3] else None,
                 "fuel": bool((g.get("fuel") or {}).get("lost")), "unsigned": g.get("unsigned", False), "late": g.get("late") or {}, "failed": g.get("failed"), "time": round(t["limit_ms"] / 60_000, 1) if (t := g.get("time")) and t["lost"] else None,
                 "seats": [{"id": self._id(x["who"]), "name": self.title(x["who"]), "gone": not self._paged(x["who"], there), **{k: x[k] for k in ("co", "version", "kind")}, "version": self._numbered(x["who"], there.get(x["who"]), x["version"])} for x in g["seats"]]}
 

@@ -208,6 +208,11 @@ class Signup:
                             **({"house": True} if not x["account"] and b["owner"] == HOUSE else {})})        # it may meet our others, whatever author it is shown with
         return out
 
+    def order_of(self, name):
+        """The order in which a bot of the league takes COs, its owner's (api_bots.py, "cos"). Never shown to others."""
+        x = self.doc["bots"].get(name)
+        return (self.bots.bots.get(x["bot"]) or {}).get("cos") or [] if x else []
+
     def public(self, name):
         """The public block of a bot that is in, for its league page."""
         x = self.doc["bots"].get(name)

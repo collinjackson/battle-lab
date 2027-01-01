@@ -21,6 +21,7 @@ from collections import deque
 
 from aiohttp import web
 
+import co_pick
 import one_bot
 import pictures
 import proofs
@@ -32,7 +33,7 @@ from bot_tests import CantTest
 from modules import LICENSES, Problem, fields
 from playtest_bots import bot_id, read_capped
 
-OWNER = ("add", "rotate", "hide", "show", "on", "off", "delete", "details", "version", "rename", "test", "games", "ladder", "practice", "profile", "note", "commit", "enter", "pause", "resume", "withdraw", "prove", "unprove")
+OWNER = ("add", "rotate", "hide", "show", "on", "off", "delete", "details", "version", "rename", "test", "games", "ladder", "practice", "profile", "cos", "note", "commit", "enter", "pause", "resume", "withdraw", "prove", "unprove")
 RANKED = ("enter", "pause", "resume", "withdraw")
 BODY = 20480            # what the seal command prints, pasted
 PER_MINUTE = 30         # changes asked for, by one account; the daily limits count those made
@@ -51,11 +52,16 @@ def routes(app, bots, api, session, modules=None, clock=time.monotonic, tests=No
     def answer(doc, status=200):
         return web.json_response(doc, status=status, headers={"Cache-Control": "no-store"})
 
+    def tiers():
+        """The COs that a rated pair may be for, a row a tier, for the owner's list; None while nobody picks."""
+        pt, p = api.pt, api.practice
+        return [{"tier": t, "cos": [c for c in co_pick.offered(pt.tiers, t, co_pick.STANDARD, pt.cos) if c not in co_pick.offered(pt.tiers, t + 1, co_pick.STANDARD, pt.cos)]} for t in co_pick.RATED] if pt.tiers and p and p.config["picks"] else None
+
     async def page(u, **more):
         mine = sorted(bots.of(u["id"]), key=lambda b: b["created"]) if u else []
-        return answer({"user": {"login": u["login"]} if u else None, "open": not bots.doc.get("closed"), "max": BOTS, "max_games": GAMES, "max_description": DESCRIPTION_MAX, "max_note": version_notes.LONGEST, "max_title": version_notes.NAME, "unwritten": bool(u and u["id"] in (bots.doc.get("unwritten") or {})), "modules": bool(modules and modules.on), "licenses": LICENSES if modules and modules.on else [], "finds_license": True, "ladder": api.ladder.limits() if api.ladder else None, "practice": api.practice.limits() if api.practice else None, "rated_modules": bool(modules and modules.on and api.practice and api.practice.modules_on and (api.practice.rates(u["id"]) if u else not api.practice.rating_trial)), "league": bool(api.league and api.league.public_on), "signup": api.signup.limits(u["id"]) if api.signup and u else None, "proofs": bool(api.proof_signup and u and api.proof_signup.open_to(u["id"])), "proof_games": bool(u and getattr(api, "proof_games", None) and api.proof_games.open_to({"account": u["id"]})),
+        return answer({"user": {"login": u["login"]} if u else None, "open": not bots.doc.get("closed"), "max": BOTS, "max_games": GAMES, "max_description": DESCRIPTION_MAX, "max_note": version_notes.LONGEST, "max_title": version_notes.NAME, "unwritten": bool(u and u["id"] in (bots.doc.get("unwritten") or {})), "modules": bool(modules and modules.on), "licenses": LICENSES if modules and modules.on else [], "finds_license": True, "co_tiers": tiers(), "ladder": api.ladder.limits() if api.ladder else None, "practice": api.practice.limits() if api.practice else None, "rated_modules": bool(modules and modules.on and api.practice and api.practice.modules_on and (api.practice.rates(u["id"]) if u else not api.practice.rating_trial)), "league": bool(api.league and api.league.public_on), "signup": api.signup.limits(u["id"]) if api.signup and u else None, "proofs": bool(api.proof_signup and u and api.proof_signup.open_to(u["id"])), "proof_games": bool(u and getattr(api, "proof_games", None) and api.proof_games.open_to({"account": u["id"]})),
                        "bots": [{"name": called(b), **({"exempt": True} if api.signup and b["name"] in api.signup.config["exempt"] else {}), "hidden": bool(b.get("hidden")), **({"private": True} if b.get("private") else {}), "enabled": b["enabled"], "held": bool(b.get("held")), "state": state_of(b, api, modules), **({"module": modules.shown(b)} if b.get("module") and modules else {}),
-                                 "key": {"hint": b["key"]["hint"], "issued": b["key"]["issued"]} if b["key"] else None, "test": await tests.shown(b) if tests and b["key"] else None, "games": ((bots.reg.get(b["name"]) or {}).get("caps") or {}).get("at_once", 1), "source": b.get("source"), "repo": {None: "waiting", True: "public", False: "none"}[(b.get("repo") or {}).get("ok")] if repos.github(b.get("source")) else None, "contact": b.get("contact"), "description": (b.get("profile") or {}).get("description"), "picture": pictures.shown((b.get("profile") or {}).get("picture"), bots.reg.cos_all), "notes": noted(b), "created": b["created"], "renamed": renamed_by_us(b), "ladder": api.ladder.mine(b) if api.ladder else None, "practice": api.practice.mine(b) if api.practice else None, "ranked": api.signup.mine(b) if api.signup else None, "proof": api.proof_signup.mine(b) if api.proof_signup else None, "owed": api.proof_games.owed(b["id"]) if getattr(api, "proof_games", None) else []} for b in mine], **more})
+                                 "key": {"hint": b["key"]["hint"], "issued": b["key"]["issued"]} if b["key"] else None, "test": await tests.shown(b) if tests and b["key"] else None, "games": ((bots.reg.get(b["name"]) or {}).get("caps") or {}).get("at_once", 1), "source": b.get("source"), "repo": {None: "waiting", True: "public", False: "none"}[(b.get("repo") or {}).get("ok")] if repos.github(b.get("source")) else None, "contact": b.get("contact"), "description": (b.get("profile") or {}).get("description"), "picture": pictures.shown((b.get("profile") or {}).get("picture"), bots.reg.cos_all), "cos": b.get("cos") or [], "notes": noted(b), "created": b["created"], "renamed": renamed_by_us(b), "ladder": api.ladder.mine(b) if api.ladder else None, "practice": api.practice.mine(b) if api.practice else None, "ranked": api.signup.mine(b) if api.signup else None, "proof": api.proof_signup.mine(b) if api.proof_signup else None, "owed": api.proof_games.owed(b["id"]) if getattr(api, "proof_games", None) else []} for b in mine], **more})
 
     def too_many(uid):
         now = clock()
@@ -196,7 +202,7 @@ def routes(app, bots, api, session, modules=None, clock=time.monotonic, tests=No
             private = b["do"] == "add" and b.get("private") is True
             if private and not (api.signup and api.signup.open_to(u["id"])):
                 return answer({"error": "Sealed bots aren't open yet."}, 409)
-            _, key = await bots.change(b["do"], b["name"], None, private=private, hidden=b.get("hidden", False), account=u, source=b.get("source"), contact=b.get("contact"), games=b.get("games"), on=b.get("on"), rated=rated, hidden_ok=rated and api.practice.rating_trial, module_ok=rated and api.practice.modules_on, profile={k: b[k] for k in ("description", "picture") if k in b})
+            _, key = await bots.change(b["do"], b["name"], None, private=private, hidden=b.get("hidden", False), account=u, source=b.get("source"), contact=b.get("contact"), games=b.get("games"), on=b.get("on"), rated=rated, hidden_ok=rated and api.practice.rating_trial, module_ok=rated and api.practice.modules_on, profile={k: b[k] for k in ("description", "picture") if k in b}, cos=b.get("cos"))
             if rated and b["do"] == "practice" and b.get("on") is True:
                 await one_bot.only(bots, bots.named(b["name"]))
         except (Refusal, CantTest) as e:

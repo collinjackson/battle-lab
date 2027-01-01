@@ -446,14 +446,18 @@ class BotApi:
         action = fut.result()
         return (action, None) if action else (None, "asked again")
 
-    async def setup(self, bots, cos, position, stop=lambda: False):
+    async def setup(self, bots, cos, position, stop=lambda: False, spare=None, hidden=None):
         """The CO step of a game about to begin. bots: {player: (entry, ctx, offer)} for the seats a bot of this API plays, offer
         the COs it may pick from; cos: {player: CO} for the others; position(cos): the starting position with those COs, by
         player. {player: CO} for everyone once each bot is ready or its time is up: its last pick, else the only CO on offer,
-        else Andy, else the first. stop(): the game isn't to begin after all."""
+        else spare[player], else Andy, else the first. hidden: {player: (CO, offer)} for a side that has picked from an offer too, which the
+        other isn't told before the game begins. stop(): the game isn't to begin after all."""
         import co_pick
         await self._tables()
         sides = {**{p: Side(co) for p, co in cos.items()}, **{p: Side(offer[0] if len(offer) == 1 else None, offer) for p, (_, _, offer) in bots.items()}}
+        for p, (co, offer) in (hidden or {}).items():
+            sides[p] = Side(co if len(offer) == 1 else None, offer)
+            sides[p].ready = True
         game, seats, picks = Setup(sides), {}, lambda: {p: x.co or co_pick.default(x.offer) for p, x in sides.items()}
         state = position(picks())
         for p, (entry, ctx, _) in bots.items():
@@ -470,7 +474,7 @@ class BotApi:
             if any(s.over for s in seats.values()):
                 break
             await asyncio.sleep(0.2)
-        got = picks()
+        got = {**{p: x.co or (spare or {}).get(p) or co_pick.default(x.offer) for p, x in sides.items()}, **{p: co for p, (co, _) in (hidden or {}).items()}}
         state = position(got)
         for s in seats.values():
             s.setup = None
@@ -742,6 +746,8 @@ class BotApi:
             raise bad()
         if name not in side.offer:
             raise no("BOT_CO_DISABLED")
+        if "test" in s.ctx:
+            s.ctx["test"].chose = True
         if name != side.co:
             side.co, side.ready = name, False
             s.bump()

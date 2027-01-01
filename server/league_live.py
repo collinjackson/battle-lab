@@ -27,6 +27,7 @@ from urllib.parse import quote
 
 from aiohttp import web
 
+import co_pick
 import ladder as L
 import league_needs as N
 import playtest as P
@@ -284,7 +285,7 @@ class Live:
                     two = [home.get(w) for w in pr.seats(rec, s["n"])]
                     if s["state"] not in ("pending", "claimed") or not all(two):
                         continue
-                    x = {"key": f"home:{pid}-{s['n']}", "map": rec["map"]["name"], "seats": [self._seat(r, co) for r, co in zip(two, rec["cos"])]}
+                    x = {"key": f"home:{pid}-{s['n']}", "map": rec["map"]["name"], "seats": [self._seat(r, co) for r, co in zip(two, [None, None] if s.get("step") or not s.get("cos") and co_pick.choices(rec["cos"]) else s.get("cos") or rec["cos"])]}
                     if s["state"] == "pending":
                         waiting.append(x)
                         continue

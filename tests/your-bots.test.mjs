@@ -158,3 +158,19 @@ test('verification: one line, its ways, and what is under way', { skip }, () => 
   // No visitor reads of sealing, and no word of it while it's closed.
   for (const x of [await go('#verified'), await go('#private'), await open(browser, at, '/bots/new#private', mine([]))]) { await x.p.locator('.verify[open]').waitFor(); assert.doesNotMatch((await x.p.locator('main').innerText()).replace(/libaw-arena\/sealed\S*( seal)?/g, ''), /seal/i); }
 }));
+
+test('the order of a bot’s COs, for one that runs here', { skip }, () => site(async (browser, at) => {
+  const co_tiers = [{ tier: 2, cos: ['Kindle', 'Max'] }, { tier: 3, cos: ['Andy', 'Von Bolt'] }, { tier: 4, cos: ['Adder'] }], b = bot('tank-rush', { key: null, module: { playing: MODULE, last: MODULE }, cos: [] });
+  const w = await open(browser, at, '/bots/tank-rush#settings', mine([b], { co_tiers }), { profiles: { 'tank-rush': profile('tank-rush') } }), { p } = w, form = p.locator('form.edit'), picked = async () => (await form.locator('ol li span').allInnerTexts()).map((t) => t.replace(/\s+/g, ' '));
+  await p.getByText('No order set.').waitFor();
+  await p.getByRole('button', { name: 'Edit COs: tank-rush' }).click();
+  for (const co of ['Andy', 'Von Bolt', 'Max']) await form.getByRole('button', { name: `Add ${co}` }).click();
+  await form.getByRole('button', { name: 'Move Max up' }).click(); await form.getByRole('button', { name: 'Move Max up' }).click(); await form.getByRole('button', { name: 'Remove Von Bolt' }).click();
+  assert.deepEqual(await picked(), ['Max Tier 2', 'Andy Tier 3']); assert.equal(await form.getByRole('button', { name: 'Add Von Bolt' }).count(), 1); assert.equal(await form.getByRole('button', { name: 'Move Max up' }).isDisabled(), true);
+  await fits(p); await shot(p, 'bot-cos');
+  w.answer = () => ({ error: 'Too many changes.' }); await form.getByRole('button', { name: 'Save' }).click(); await p.getByText('Too many changes.').waitFor(); assert.deepEqual(await picked(), ['Max Tier 2', 'Andy Tier 3']);
+  w.answer = (x) => mine([{ ...b, cos: x.cos }], { co_tiers }); await form.getByRole('button', { name: 'Save' }).click(); await p.getByText('Max, Andy. Only you see this order.').waitFor();
+  assert.deepEqual(w.posts.at(-1), { do: 'cos', name: 'tank-rush', cos: ['Max', 'Andy'] }); assert.deepEqual(w.bad, []);
+  // Not for a bot that is asked before each game, nor while the relay draws the COs.
+  for (const [x, more] of [[bot('weekend-bot'), { co_tiers }], [{ ...b, name: 'weekend-bot' }, {}]]) { const n = await open(browser, at, '/bots/weekend-bot#settings', mine([x], more), { profiles: { 'weekend-bot': profile('weekend-bot') } }); await n.p.getByRole('heading', { name: 'Profile' }).waitFor(); assert.equal(await n.p.getByText('COs in rated games').count(), 0); assert.deepEqual(n.bad, []); }
+}));

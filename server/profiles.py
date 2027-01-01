@@ -136,7 +136,7 @@ class Profiles:
             i = next((i for i, s in enumerate(g["seats"]) if s["who"] == me), 0)
             seat = lambda s: {**self._practice_who(s["who"]), "co": s["co"], "version": s["version"]}
             left = g["left"] and {"by": "me" if not L.ours(g["seats"][i]["who"]) else "them"}
-            out.append({**{k: g.get(k) for k in ("map", "at", "day", "how")}, "result": "unfinished" if g["left"] and not g["winner"] else "drawn" if not g["winner"] else "won" if g["winner"] == i + 1 else "lost",
+            out.append({**{k: g.get(k) for k in ("map", "tier", "at", "day", "how")}, "result": "unfinished" if g["left"] and not g["winner"] else "drawn" if not g["winner"] else "won" if g["winner"] == i + 1 else "lost",
                         "left": left or None, "seat": i + 1, "me": seat(g["seats"][i]), "them": seat(g["seats"][1 - i]), "replay": None if g["left"] else f"/playtest/api/p/{g['id']}/game/{g['n']}.json"})
         return out
 
@@ -211,7 +211,7 @@ class Profiles:
         for raw, x in zip(r["recent"], d["recent"]):
             i = next(i for i, s in enumerate(raw["seats"]) if s["who"] == who)
             seat = lambda n: {**named(raw["seats"][n]["who"]), **{k: x["seats"][n][k] for k in ("co", "version")}}        # "version" is left out below (_point())
-            recent.append({**{k: x[k] for k in ("map", "at", "day", "limit", "fuel", "time", "failed", "unsigned")}, "how": None, "left": None, "forfeit": bool(x["forfeit"]), "late": x["late"].get(str(i + 1)),
+            recent.append({**{k: x[k] for k in ("map", "tier", "at", "day", "limit", "fuel", "time", "failed", "unsigned")}, "how": None, "left": None, "forfeit": bool(x["forfeit"]), "late": x["late"].get(str(i + 1)),
                            "result": "drawn" if not x["winner"] else "won" if x["winner"] == i + 1 else "lost", "seat": i + 1, "me": {**seat(i), "key": f"league:{raw['seats'][i]['version']}"}, "them": seat(1 - i), "replay": g.href(raw)})
         rec = tally.record(r, named)
         for v in rec["versions"] if rec else ():

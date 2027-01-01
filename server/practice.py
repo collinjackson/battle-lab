@@ -41,6 +41,7 @@ import asyncio, calendar, hmac, json, math, os, statistics, time
 from aiohttp import web
 
 import badges
+import co_pick
 import ladder as L
 import league as LG
 import league_needs as N
@@ -63,7 +64,8 @@ AHEAD = 3               # days of the month's money that may be spent before the
 TURN_S = 1800           # a bot's next rated game waits this long for the playtests people ask for, then goes first
 HOME_PAIRS_H = 1        # pairs of games (so twice as many games) that bots on their authors' computers begin in an hour, all of them together
 KEPT_TIMES = 200        # when a bot's last rated games ended
-CONFIG = {**{k: L.CONFIG[k] for k in KEYS}, "ours": [{"bot": b} for b in ("greedy", "commanderwars-normal", "jakeman", "commanderwars-counterpoint", "search")]}
+CONFIG = {**{k: L.CONFIG[k] for k in KEYS}, "ours": [{"bot": b} for b in ("greedy", "commanderwars-normal", "jakeman", "commanderwars-counterpoint", "search")],
+          "picks": False, "prefer": []}       # whether each bot picks a CO of its own in a rated pair (_cos()); the order in which ours take one. None on offer, or []: as co_pick.drawn()
 
 
 def wrote(i):
@@ -91,7 +93,7 @@ class Practice(L.Ladder):
     def load(self):
         super().load()
         self.doc = L.tidy(self.doc, self._undrawn, self.log)
-        self.doc["config"] = {**CONFIG, **{k: v for k, v in self.config.items() if k in (*KEYS, "pictures")}, "quiet_every": 0}
+        self.doc["config"] = {**CONFIG, **{k: v for k, v in self.config.items() if k in (*KEYS, "picks", "prefer", "pictures")}, "quiet_every": 0}
 
     @staticmethod
     def _undrawn(doc):
@@ -594,10 +596,27 @@ class Practice(L.Ladder):
         return [w for w in self.ours() if w.removeprefix(L.OURS) in P.CLOUD_BOTS + P.CLOUD_RATED]
 
     def _record(self, *a, **more):
-        me = next(w for w in a[0] if not L.ours(w))
-        rec = super()._record(*a, practice=True, **({"rated": True} if self.rated(self.bot(me)) else {}), **more)
+        me, picks = next(w for w in a[0] if not L.ours(w)), bool(co_pick.choices(a[2]))
+        rec = super()._record(*a, practice=True, **({"rated": True} if self.rated(self.bot(me)) else {}), **({"picks": True} if picks else {}), **more)
         rec["by"]["login"] = "practice"
+        if picks and not self.pt.session_bots(rec):      # nobody here takes part in the CO step
+            for s in rec["slots"]:
+                s["cos"] = [self.pt.own_pick(rec, s, i)[0] for i in range(2)]
         return rec
+
+    def order_of(self, name):
+        """The order in which a bot that can't be asked takes COs: its owner's (api_bots.py, "cos"), or without a name ours ("prefer"). Never shown to others."""
+        return next((b.get("cos") or [] for b in self.bots.bots.values() if b["name"] == name and not b.get("deleted")), []) if name else self.config["prefer"]
+
+    def _cos(self, two, rules):
+        """With "picks" on, a rated pair is for a tier, drawn here: in each game each bot picks a CO of its own from that tier or a weaker one (co_pick.py), and the two aren't told of each
+        other's before the game. A bot that plays none of those gets fixed COs, as before."""
+        me = next(w for w in two if not L.ours(w))
+        if self.config["picks"] and self.pt.tiers and self.rated(self.bot(me)):
+            names = [self.bot(w)["name"] for w in two if not L.ours(w)]
+            if open_ := [t for t in co_pick.RATED if all(self.pt.offer_of(co_pick.choice(t), rules, [n]) for n in names)]:
+                return [co_pick.choice(self.rng.choice(open_))] * 2
+        return super()._cos(two, rules)
 
     async def _turn(self):
         if self.pt.opened.is_set():
@@ -728,8 +747,8 @@ class Practice(L.Ladder):
         was, after = before, self._now(r)
         L.line(r, who[1 - i], kind, before, after, self._how(me), now, had=had)
         version_notes.count_rated(r, rated and end != 1)
-        r["recent"] = [{"id": rec["id"], "n": s["n"], "map": rec["map"]["name"], "at": now, "day": (s.get("stats") or {}).get("day") or s.get("live_day"), "winner": winner, "left": left, "how": "day limit" if (how := str((s.get("stats") or {}).get("reason") or "")).lower().startswith("day limit") else how or None, **({"rated": [after and was and [was[0], after[0]] if w == me else None for w in who]} if rated else {}),
-                        "seats": [{"who": w, "co": rec["cos"][k], "version": (said.get(w) or {}).get("label")} for k, w in enumerate(who)]}, *r["recent"]][:L.KEPT_RECENT]
+        r["recent"] = [{"id": rec["id"], "n": s["n"], "map": rec["map"]["name"], **({"tier": co_pick.tier_of(rec["cos"][0])} if rec["ladder"].get("picks") else {}), "at": now, "day": (s.get("stats") or {}).get("day") or s.get("live_day"), "winner": winner, "left": left, "how": "day limit" if (how := str((s.get("stats") or {}).get("reason") or "")).lower().startswith("day limit") else how or None, **({"rated": [after and was and [was[0], after[0]] if w == me else None for w in who]} if rated else {}),
+                        "seats": [{"who": w, "co": (s.get("cos") or rec["cos"])[k], "version": (said.get(w) or {}).get("label")} for k, w in enumerate(who)]}, *r["recent"]][:L.KEPT_RECENT]
         self.log(f"practice: {rec['id']} game {s['n']}: {[self.name(w) for w in who]}, " + ("the bot left" if left else f"winner {winner}"))
 
     # the record (server/tally.py) -------------------------------------------
@@ -741,7 +760,7 @@ class Practice(L.Ladder):
         """One game of a set. i: as L.line()'s."""
         who = self.seats(rec, s["n"])
         n = who.index(me)
-        self._tally(r, i, at, (s.get("versions") or {}).get(me), opponent=who[1 - n], seat=n + 1, map=rec["map"]["name"], co=rec["cos"][n], day=(s.get("stats") or {}).get("day"), lost="left" if s["state"] != "done" else None)
+        self._tally(r, i, at, (s.get("versions") or {}).get(me), opponent=who[1 - n], seat=n + 1, map=rec["map"]["name"], co=(s.get("cos") or rec["cos"])[n], day=(s.get("stats") or {}).get("day"), lost="left" if s["state"] != "done" else None)
 
     async def _settle(self):
         new = {who: r for who, r in self.doc["bots"].items() if r["games"] and "tally" not in r}
@@ -846,19 +865,23 @@ def routes(app, practice, worker_token=None, session=lambda r: None):
                         raise ValueError("ratings are open: nobody's is taken away")
                     await practice.start_over()
                     body = {}
-                if not isinstance(body, dict) or set(body) - {*KEYS, "pictures"}:
-                    raise ValueError("a JSON object of: " + ", ".join((*KEYS, "pictures")))
-                new = body.pop("pictures", {})
+                if not isinstance(body, dict) or set(body) - {*KEYS, "picks", "prefer", "pictures"}:
+                    raise ValueError("a JSON object of: " + ", ".join((*KEYS, "picks", "prefer", "pictures")))
+                new, picks, prefer = body.pop("pictures", {}), body.pop("picks", practice.config["picks"]), body.pop("prefer", practice.config["prefer"])
+                if not isinstance(picks, bool):
+                    raise ValueError("picks: true or false")
+                if not isinstance(prefer, list) or not all(c in practice.pt.cos for c in prefer) or len(set(prefer)) != len(prefer):
+                    raise ValueError("prefer: different CO names from the playtest list, the one to take first at the top")
                 if not isinstance(new, dict) or set(new) - set(P.HOUSE_BOTS):
                     raise ValueError("pictures: {one of " + ", ".join(P.HOUSE_BOTS) + ": a picture, or null for none}")
                 new = {k: pictures.clean(v, practice.reg.cos_all) for k, v in new.items()}
-                cfg = {**L.clean_config(body, practice.config, practice.pt.cos), "pictures": {k: v for k, v in {**practice.config.get("pictures", {}), **new}.items() if v}}
+                cfg = {**L.clean_config(body, practice.config, practice.pt.cos), "picks": picks, "prefer": prefer, "pictures": {k: v for k, v in {**practice.config.get("pictures", {}), **new}.items() if v}}
             except ValueError as e:
                 return answer({"error": str(e)}, 400)
             async with practice.lock:
                 practice.doc["config"] = cfg
                 await practice._save()
-        return answer({"open": practice.public_on, "trial": practice.trial, "config": {**{k: practice.config[k] for k in KEYS}, "pictures": practice.config.get("pictures", {})}, "sets": practice.doc["sets"], "usd": practice.pt.cloud.ladder_usd(),
+        return answer({"open": practice.public_on, "trial": practice.trial, "config": {**{k: practice.config[k] for k in (*KEYS, "picks", "prefer")}, "pictures": practice.config.get("pictures", {})}, "sets": practice.doc["sets"], "usd": practice.pt.cloud.ladder_usd(),
                        "ratings": "trial" if practice.rating_on and practice.rating_trial else practice.rating_on, "anchors": practice.anchors()})
 
     app.router.add_get("/playtest/api/ratings.json", ratings)

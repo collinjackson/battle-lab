@@ -43,6 +43,7 @@ import asyncio, hashlib, hmac, json, math, operator, os, random, re, secrets, st
 
 from aiohttp import web
 
+import co_pick
 import playtest as P
 import version_notes
 
@@ -752,11 +753,16 @@ class Ladder:
             self.rng.shuffle(two)
             late = self.doc["recent"][-(len(maps) - 1):] if len(maps) > 1 else []
             for m in sorted(maps, key=lambda m: (m["id"] in late, self.rng.random())):
-                cos, rules, size = [self.rng.choice(self.config["cos"]) for _ in two], self.rules(), (m["width"], m["height"])
-                if not any(self.refusal(w, rules, size, cos) for w in two):
+                rules, size = self.rules(), (m["width"], m["height"])
+                cos = self._cos(two, rules)
+                if not any(self.refusal(w, rules, size, [c for c in cos if co_pick.tier_of(c) is None]) for w in two):
                     return self._record(two, m, cos, rules, [(secrets.randbelow(P.SEED_MAX), secrets.randbelow(P.SEED_MAX)) for _ in two])
             them = [x for x in them if x != who]
         return None
+
+    def _cos(self, two, rules):
+        """The two COs of a pair, which both games have."""
+        return [self.rng.choice(self.config["cos"]) for _ in two]
 
     def _again(self, b):
         """The game that this version of the bot is compared with, to be played again, or None. Blocking."""
@@ -929,9 +935,9 @@ class Ladder:
                 r.update(r=x["r"], rd=x["rd"])
                 if not ours(w):
                     place(r, self.doc["leagues"])
-        game = {"season": rec["ladder"]["season"], "id": rec["id"], "n": s["n"], "map": rec["map"]["name"], "at": now, "day": (s.get("stats") or {}).get("day") or s.get("live_day"), "winner": winner,
+        game = {"season": rec["ladder"]["season"], "id": rec["id"], "n": s["n"], "map": rec["map"]["name"], **({"tier": co_pick.tier_of(rec["cos"][0])} if rec["ladder"].get("picks") else {}), "at": now, "day": (s.get("stats") or {}).get("day") or s.get("live_day"), "winner": winner,
                 "forfeit": None if gone is None else gone + 1,
-                "seats": [{"who": w, "co": rec["cos"][i], "version": (said.get(w) or {}).get("label")} for i, w in enumerate(who)]}
+                "seats": [{"who": w, "co": (s.get("cos") or rec["cos"])[i], "version": (said.get(w) or {}).get("label")} for i, w in enumerate(who)]}
         for i, (w, r) in enumerate(zip(who, two)):
             mine = score if i == 0 else 1 - score
             r["against"].setdefault(who[1 - i], [0, 0, 0])[0 if mine == 1 else 2 if mine == 0 else 1] += 1     # won, drawn, lost
@@ -1049,7 +1055,7 @@ class Ladder:
         return {"name": self.name(who) if page else "a bot that left", "ours": ours(who), "gone": not page}
 
     def _game(self, g):
-        return {**{k: g[k] for k in ("id", "n", "map", "at", "day", "winner", "forfeit")},
+        return {**{k: g[k] for k in ("id", "n", "map", "at", "day", "winner", "forfeit")}, "tier": g.get("tier"),
                 "seats": [{**self._who(x["who"]), "co": x["co"], "version": version_notes.fit(x["version"])} for x in g["seats"]]}
 
     def public(self):

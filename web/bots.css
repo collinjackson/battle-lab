@@ -86,3 +86,10 @@ p.verify { cursor: auto; }
 .pic-field { margin-top: 12px; font-size: .85rem; }
 .pic-now { margin-top: 6px; min-height: 48px; }
 .pic-panel label { margin: 0; }
+.f ol.cos li { display: flex; align-items: center; gap: 6px; margin: 4px 0; max-width: 420px; }
+.f ol.cos { padding: 0; counter-reset: co; }
+.cos li::before { counter-increment: co; content: counter(co) "."; min-width: 1.6em; text-align: right; color: var(--muted); }
+.cos li span { flex: 1; }
+.cos small { color: var(--muted); }
+.co-rows > div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 10px 0; }
+.co-rows strong { flex-basis: 100%; font-size: .85rem; }

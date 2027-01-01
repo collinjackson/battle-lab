@@ -188,6 +188,31 @@ function profileForm(b) {
   return f;
 }
 
+// The order in which a bot that runs here takes COs in rated games (server/co_pick.py). Only its owner sees it.
+const ownCos = (b) => D.co_tiers && (b.module || b.private || b.ranked?.in || b.ranked?.next);
+const tierOf = (co) => D.co_tiers.find((r) => r.cos.includes(co))?.tier;
+const CO_HELP = 'Each pair of rated games is for a tier, 2, 3 or 4, drawn at random. In each game your bot plays the first CO on this list from that tier or a weaker one. If there is none, we draw one from the strongest tier on offer.';
+function cosForm(b) {
+  let order = [...b.cos];
+  const list = el('ol', { className: 'cos' }), add = el('div', { className: 'co-rows' });
+  const no = el('button', { className: 'btn', type: 'button', textContent: 'Cancel' }), go = el('button', { className: 'btn go', type: 'submit', textContent: 'Save' });
+  no.onclick = () => { EDIT = null; ERR.textContent = ''; draw(); };
+  const f = el('form', { className: 'f edit' }, el('p', { textContent: CO_HELP }), list, add, el('div', { className: 'row' }, go, no));
+  const set = (to, at, label) => { order = to; show(); (at.querySelector(`[aria-label="${label}"]:not(:disabled)`) ?? at.querySelector('button:not(:disabled)') ?? go).focus(); };
+  function show() {
+    const put = (text, label, off, work, cls = '') => { const x = el('button', { className: `btn ${cls}`, type: 'button', textContent: text, disabled: off }); x.setAttribute('aria-label', label); x.onclick = work; return x; };
+    list.replaceChildren(...order.map((co, i) => el('li', {}, el('span', {}, co, tierOf(co) ? el('small', { textContent: ` Tier ${tierOf(co)}` }) : ''),
+      put('↑', `Move ${co} up`, !i, () => set(order.with(i, order[i - 1]).with(i - 1, co), list, `Move ${co} up`)), put('✕', `Remove ${co}`, false, () => set(order.filter((x) => x !== co), add, `Add ${co}`)))));
+    list.hidden = !order.length;
+    add.replaceChildren(...D.co_tiers.map((r) => [r.tier, r.cos.filter((c) => !order.includes(c))]).filter(([, cos]) => cos.length).map(([tier, cos]) => el('div', {}, el('strong', { textContent: `Tier ${tier}` }),
+      ...cos.map((co) => put(co, `Add ${co}`, false, () => set([...order, co], add, ''), 'co')))));
+  }
+  show();
+  f.onsubmit = async (e) => { e.preventDefault(); if (!await change({ do: 'cos', name: b.name, cos: order })) refused(f, go); };
+  return f;
+}
+const cosText = (b) => el('p', { textContent: b.cos.length ? `${b.cos.join(', ')}. Only you see this order.` : 'No order set. We draw a CO for each rated game.' });
+
 // The connection test (server/bot_tests.py). Its box is redrawn alone while it runs, so that a form being filled in stays.
 const KIND = { ATTACK: 'attacks', ATTACK_STRUCTURE: 'attacks on a Pipe Seam', CAPTURE: 'captures', BUILD: 'builds', ACTIVATE_POWER: 'a power', JOIN: 'joins', LOAD: 'loads', UNLOAD: 'unloads', SUPPLY: 'supplies' };
 const secs = (s) => (s < 0.1 ? 'under 0.1 s' : `${s} s`);
@@ -198,7 +223,7 @@ function testLines(t) {
   if (!t.actions) return [...out, 'It never submitted an action.'];
   out.push(!t.moves ? 'It connected, and only ended its turns.' : `Connected. It took its lease and submitted ${t.actions} legal actions${kinds.length ? `: ${kinds.join(', ')}` : ''}.`);
   for (const r of t.refused) out.push(`Refused on day ${r.day}${r.times > 1 ? `, ${r.times} times` : ''}: ${r.did}. ${r.why} (${r.code})`);
-  if (t.co) out.push(t.co.steps ? `It took part in picking its CO: ${t.co.picked}.` : `It didn’t pick a CO, so it played ${t.co.picked}. That’s allowed.`);
+  if (t.co) out.push(t.co.chose ?? t.co.steps ? `It picked its CO: ${t.co.picked}.` : `It didn’t pick a CO, so it played ${t.co.picked}. That’s allowed. In rated games it would get one at random from the strongest tier on offer.`);
   out.push(`Slowest action: ${secs(t.slowest.action)}. Slowest turn: ${secs(t.slowest.turn)} (limit ${t.slowest.turnLimit} s).${t.late ? ` ${t.late === 1 ? 'One answer' : `${t.late} answers`} came too late.` : ''}`);
   const s = t.seed;
   if (s) {
@@ -602,6 +627,7 @@ function settingsTab(b) {
     ...(b.module ? [] : [h('Key'), b.key ? el('p', { textContent: `Ends in ${b.key.hint}, made ${when(b.key.issued)}` }) : null, b.key ? gamesField(b) : null,
       b.held ? null : row(b.key && b.enabled ? act('Test connection', { do: 'test' }) : null, act(b.key ? 'Replace key' : b.private ? 'Get a key for playtests' : 'Get a key', { do: 'rotate' }, b.key ? `Replace ${b.name}’s key? The old one stops working at once.` : '')), testBox(b)]),
     h('Profile'), b.description ? el('p', { className: 'about', textContent: b.description }) : null, D.unwritten ? el('p', { textContent: 'Battle Lab turned off descriptions and pictures for this account.' }) : on('profile') ? profileForm(b) : b.held ? null : row(edit(b, 'Edit profile', 'profile')),
+    ...(ownCos(b) ? [h('COs in rated games'), ...(on('cos') ? [cosForm(b)] : [cosText(b), b.held ? null : row(edit(b, 'Edit COs', 'cos'))])] : []),
     h(b.module ? 'Contact' : 'Source and contact'), b.source ? el('p', {}, el('a', { href: b.source, target: '_blank', rel: 'nofollow ugc noopener', title: b.source, textContent: 'Source ↗' })) : null,
     b.contact ? el('p', { textContent: `We can reach you at: ${b.contact} (private)` }) : null,
     b.repo === 'none' ? el('p', { className: 'muted', textContent: 'GitHub shows no public repository at your source link, so your bot has no link to it beside its name. Once there is one, save the link again.' })

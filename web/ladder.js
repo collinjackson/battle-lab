@@ -130,7 +130,7 @@ export function chart(d) {
 
 const gameItem = (g, me) => el('li', {},
   link(replayOf(g), g.map), `: ${resultText(g)}`,
-  el('br'), el('small', {}, ...g.seats.flatMap((s, i) => [i ? ' vs ' : '', s.name === me || s.gone ? s.name : link(page(s.name), s.name), ` (${s.co}${s.ours ? '' : `, ${versionText(s.version)}`})`]), ` · ${short(g.at)}`));
+  el('br'), el('small', {}, g.tier ? `Tier ${g.tier}: ` : '', ...g.seats.flatMap((s, i) => [i ? ' vs ' : '', s.name === me || s.gone ? s.name : link(page(s.name), s.name), ` (${s.co}${s.ours ? '' : `, ${versionText(s.version)}`})`]), ` · ${short(g.at)}`));
 const games = (list, me) => el('ul', { className: 'games' }, ...list.map((g) => gameItem(g, me)));
 
 const table = (last, ...bodies) => el('table', {}, el('thead', {}, el('tr', {}, el('th', { className: 'rank', textContent: '#' }), el('th', { textContent: 'Bot' }), el('th', { className: 'num', textContent: 'Rating' }), el('th', { className: 'num', textContent: last }))), ...bodies);

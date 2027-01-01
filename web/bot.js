@@ -52,7 +52,7 @@ function record(d, rec, v, title = 'Record') {
 }
 
 const gameItem = (g) => el('li', {}, el('div', {}, el('strong', { className: g.result, textContent: RESULT[g.result] }), ' against ', named(g.them), g.replay ? el('span', { className: 'replay' }, link(`/replay?game=${encodeURIComponent(g.replay)}&kind=arena`, 'Replay')) : ''),
-  el('small', { textContent: [`${g.me.co} vs ${g.them.co}`, g.map, endText(g), short(g.at)].filter(Boolean).join(' · ') }));
+  el('small', { textContent: [`${g.me.co} vs ${g.them.co}`, g.tier && `Tier ${g.tier}`, g.map, endText(g), short(g.at)].filter(Boolean).join(' · ') }));
 
 /** The chart, record and games: of the league or practice games, and of one version or all. */
 function results(d) {

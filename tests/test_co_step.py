@@ -92,10 +92,10 @@ def test_a_bot_that_does_nothing(tmp_path, monkeypatch):
         await fresh(w, ["Max", "Sami"])
         t0 = asyncio.get_running_loop().time()
         assert (await claim(w))["cos"] == ["Max", "Sami"] and 0.4 < asyncio.get_running_loop().time() - t0 < 1.3
-        rec, err = await fresh(w, [T2, "Max"])      # a choice: longer, then Andy
+        rec, err = await fresh(w, [T2, "Max"])      # a choice: longer, then one of the strongest tier on offer
         assert err is None
         t0 = asyncio.get_running_loop().time()
-        assert (await claim(w))["cos"] == ["Andy", "Max"] and asyncio.get_running_loop().time() - t0 > 1.4
+        assert (await claim(w))["cos"] == ["Sami", "Max"] and asyncio.get_running_loop().time() - t0 > 1.4
         rec, _ = await fresh(w, [T2, "Max"])        # its last pick, though it never said ready
         t = asyncio.ensure_future(claim(w))
         p, _ = await in_setup(w)

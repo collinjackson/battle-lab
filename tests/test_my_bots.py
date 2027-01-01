@@ -574,3 +574,26 @@ def test_the_ladders_switch(tmp_path):
         s, d, _ = await w.do("71", "ladder", on=True)
         assert s == 409 and "hidden" in d["error"]
     world(test, tmp_path)
+
+
+def test_the_order_of_its_cos_is_its_owners(tmp_path):
+    async def test(w):
+        import co_pick
+        await w.do("71", "add", login="ann")
+        for bad in (None, "Andy", ["Nobody"], ["Andy", "Andy"], [1]):
+            assert (await w.do("71", "cos", cos=bad))[0] == 400, bad
+        assert (await w.do("72", "cos", cos=["Andy"]))[0] == 404
+        s, d, _ = await w.do("71", "cos", cos=["Sami", "Andy"])
+        assert s == 200 and d["bots"][0]["cos"] == ["Sami", "Andy"] and d["co_tiers"] is None
+        assert "Sami" not in json.dumps([w.reg.public(), w.reg.get("my-bot")])        # nobody else is told
+        assert (await w.do("71", "profile", description="A bot."))[1]["bots"][0]["cos"] == ["Sami", "Andy"]
+        w.p.tiers = {"high_funds_min": 2000, "lists": {k: {"0": ["Grit"], "1": ["Hawke"], "2": ["Sami"], "3": ["Max"], "4": ["Andy"]} for k in co_pick.LISTS}}
+        w.runner.api.practice = SimpleNamespace(config={"picks": True}, limits=lambda: None, mine=lambda b: None, rating_trial=False, modules_on=False, public_on=False, doc={"bots": {}})
+        w.runner.api.practice.rates = lambda uid: False
+        assert (await w.mine("71"))["co_tiers"] == [{"tier": 2, "cos": ["Sami"]}, {"tier": 3, "cos": []}, {"tier": 4, "cos": ["Andy"]}]
+        w.runner.api.practice = None
+        assert (await w.do("71", "cos", cos=[]))[1]["bots"][0]["cos"] == []
+        await w.do("71", "cos", cos=["Andy"])
+        await w.do("71", "delete")
+        assert (await w.do("71", "add"))[1]["bots"][0]["cos"] == []
+    world(test, tmp_path)
