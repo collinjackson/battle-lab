@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { ago, closedText, groups, playing } from '../web/league-home.js';
+import { ago, beat, closedText, groups, playing } from '../web/league-home.js';
 import { PHONE, WEB, shot, site, skip } from './playtest-browser.mjs';
 
 const T = 1798800000, WIDE = { viewport: { width: 1280, height: 900 } }, B = 'B League', C = 'C League';
@@ -19,6 +19,14 @@ const FEED = { at: T, season: '2027-01', seasons: ['2026-12'], mine: false, leag
   games: [game('g1', seat('sami-rush', 2030, 2050), seat('greedy', 800, 800)), game('g0', seat('flakbot-53', 2000, 1990), seat('greedy'), { winner: 2, forfeit: 1, failed: 'no_answer' })],
   next: [{ key: 'n1', map: 'Some Field', seats: [seat('greedy'), seat('flakbot-53')] }] };
 
+test('a result says each name once', () => {
+  const g = (more) => beat(game('x', seat('greedy'), seat('flakbot-53'), more));
+  assert.deepEqual(g({}), ['Greedy beat FlakBot 53', 'Day 17']);
+  assert.deepEqual(g({ winner: 2, day: 30, limit: { props: [22, 30] } }), ['FlakBot 53 beat Greedy', 'Day limit, on properties, 30–22']);
+  assert.deepEqual(g({ winner: null, limit: { props: [9, 9] } }), ['Greedy and FlakBot 53 drew', 'Day limit, same number of properties, 9–9']);
+  assert.deepEqual(g({ forfeit: 2, failed: 'left' }), ['Greedy beat FlakBot 53', 'By forfeit: the other bot left']);
+  assert.equal(g({ time: 60 })[1], 'The other bot ran out of time (60 minutes)');
+});
 test('the list in leagues', () => {
   const g = groups(FEED);
   assert.deepEqual(g.map((x) => [x.name, x.rows.map((r) => [r.place, r.name])]), [[B, [[1, 'FlakBot 53']]], [C, [[2, 'Sami-Rush'], [3, 'Greedy']]], ['First games', [[undefined, '<b>tag</b>']]], ['Inactive', [[undefined, 'Idler']]]]);
@@ -61,9 +69,9 @@ test('the page', { skip }, () => site(async (browser, at) => {
     assert.equal(await bot('sami-rush').getByRole('link').count(), 1);       // a game that can't be watched yet is no link
     assert.equal(await p.getByRole('link', { name: 'Watch FlakBot 53 vs Greedy in the Arena, day 9' }).getAttribute('href'), '/arena?game=p1');
     assert.equal(await p.getByText('Watch in the Arena', { exact: true }).count(), 1);
-    assert.match(await p.getByText('Greedy won: FlakBot 53 stopped answering').innerText(), /./);
+    assert.match(await bot('g0').innerText(), /^Greedy beat FlakBot 53\s+By forfeit: no answer · Some Field · 5 min ago\s*$/);
     const change = await p.locator('.change').allInnerTexts();
-    assert.match(change[0], /^Sami-Rush 2050 ▲20$/);
+    assert.match(change[0], /^2050 ▲20$/);
     assert.equal(change.filter((t) => t.includes('▼')).length, 0);
     assert.match(await p.locator('.fixed').getAttribute('title'), /never changes/);
     assert.equal(await p.getByRole('link', { name: 'Create bot' }).getAttribute('href'), '/bots/new');

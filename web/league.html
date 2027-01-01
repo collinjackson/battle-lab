@@ -86,8 +86,8 @@
   .home .seat { padding: 0; display: flex; gap: 10px; align-items: center; min-width: 0; line-height: 1.25; }
   .home .seat div { min-width: 0; overflow-wrap: anywhere; }
   .home .sides p { margin: 0; font-size: .85rem; }
-  .home .result { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 16px; padding: 9px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
-  .home .change { display: flex; flex-wrap: wrap; gap: 0 14px; color: var(--muted); font-size: .85rem; font-variant-numeric: tabular-nums; }
+  .home .result { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+  .home .change { display: grid; text-align: right; color: var(--muted); font-size: .85rem; font-variant-numeric: tabular-nums; }
   .home .change .up { color: var(--up); }
   .home .next li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 16px; padding: 7px 0; border-bottom: 1px solid var(--line); }
   .home .links { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 0; }
@@ -97,7 +97,6 @@
     .home .head { grid-column: 1 / -1; }
     .home .count { display: none; }
     .home .board-list { position: sticky; top: 12px; }
-    .home .result { flex-wrap: nowrap; } .home .change { display: grid; flex: none; text-align: right; }
   }
   @media (prefers-color-scheme: dark) { :root:not([data-theme=light]) .home { --on: #3ddc84; } }
   :root[data-theme=dark] .home { --on: #3ddc84; }
