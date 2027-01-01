@@ -1,5 +1,5 @@
 """The league (server/league.py, server/league_rules.py): who plays, what a result has to show, new versions, money and seasons. The runner is played by the test."""
-import asyncio, calendar, json, random
+import asyncio, calendar, hashlib, json, random
 from types import SimpleNamespace
 
 import pytest
@@ -607,6 +607,74 @@ def test_seams_can_be_attacked_from_a_published_game_on(tmp_path):
         assert w.g.seams(job["id"]) is False and w.g.seams(job["id"] + 1) and w.g.seams(G.REHEARSAL + 1)
         for bad in (-1, 1.5, True, G.REHEARSAL + 1):
             assert (await w.call("POST", "/admin", {"seams_from": bad}, ADMIN))[0] == 400, bad
+    world(test, tmp_path)
+
+
+def test_a_games_secret_is_committed_to_and_shown_to_nobody(tmp_path):
+    async def test(w):
+        await w.g.tick()
+        old = await w.claim()
+        assert "secret" not in old and "secret_sha256" not in w.g.public()["next"][0]
+        for bad in (-1, 1.5, True, G.REHEARSAL + 1):
+            assert (await w.call("POST", "/admin", {"dice_from": bad}, ADMIN))[0] == 400, bad
+        w.g.config["dice_from"] = w.g.doc["serial"] + 1
+        while (job := old) or (job := await w.claim()):
+            old = None
+            await w.play(job)
+        w.late[0] += DAY
+        await w.g.tick()
+        q = list(w.g.doc["queue"].values())
+        assert len({g["secret"] for g in q}) == len(q) >= 2 and all(len(bytes.fromhex(g["secret"])) == 32 for g in q)
+        w.g.load()      # what the store has, as after a restart
+        assert list(w.g.doc["queue"].values()) == q
+        said = {x["id"]: x["secret_sha256"] for x in (await w.call("GET", "/api/league.json"))[1]["next"]}
+        assert said == {g["id"]: hashlib.sha256(bytes.fromhex(g["secret"])).hexdigest() for g in q}
+        job = await w.claim()
+        mine = w.g.doc["queue"][str(job["id"])]["secret"]
+        assert job["secret"] == mine and job["seed_of"] == f"league/{job['id']}"
+
+        async def everywhere():
+            pages = [await w.call("GET", "/api/league.json"), *[await w.call("GET", f"/api/bot/{x}.json") for x in ("ann", "bob", "cat", "greedy")], await w.call("GET", "/admin", key=ADMIN), await w.call("POST", "/admin", {"per_day": 6}, ADMIN)]
+            assert all(s == 200 for s, _ in pages)
+            return json.dumps(pages) + "".join(w.logs)
+        assert mine not in await everywhere() and said[job["id"]] in await everywhere()
+        # Void: played again with the same secret. Then it counts, and what was committed to stays with it.
+        assert (await w.play(job, status="void", winner=None))[0] == 200
+        again = await w.claim()
+        while again["id"] != job["id"]:
+            await w.play(again)
+            again = await w.claim()
+        assert again["attempt"] == 2 and again["secret"] == mine and again["round"] == job["round"]
+        await w.play(again)
+        d = (await w.call("GET", "/api/league.json"))[1]
+        assert next(g for g in d["games"] if g["id"] == job["id"])["secret_sha256"] == said[job["id"]] and mine not in await everywhere()
+    world(test, tmp_path)
+
+
+def test_a_waiting_game_without_a_secret_goes(tmp_path):
+    async def test(w):
+        await w.g.tick()
+        old = set(w.g.doc["queue"])
+        w.g.config["dice_from"] = 1
+        await w.g.tick()
+        q = w.g.doc["queue"]
+        assert old and q and not old & set(q) and all("secret" in g for g in q.values())
+        await w.g.tick()
+        assert w.g.doc["queue"] == q
+    world(test, tmp_path)
+
+
+def test_a_rehearsal_has_a_secret_too(tmp_path):
+    async def test(w):
+        assert w.g.drawn(G.REHEARSAL + 1) == {}
+        w.g.config["dice_from"] = 51
+        assert w.g.drawn(50) == {} and len(w.g.drawn(51)["secret"]) == 64 and w.g.drawn(G.REHEARSAL + 1)
+        w.g.held = lambda: {"dan": {**entrant("dan", "sealed"), "house": False}}
+        await w.g.rehearse("dan")
+        q = w.g.doc["rehearsals"]["queue"]
+        assert len(q) == 2 and all(len(g["secret"]) == 64 for g in q.values())
+        d = json.dumps(await w.call("GET", "/admin", key=ADMIN))
+        assert all(g["secret"] not in d and w.g.sworn(g)["secret_sha256"] in d for g in q.values())
     world(test, tmp_path)
 
 

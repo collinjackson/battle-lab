@@ -1,5 +1,5 @@
 """LEAGUE=games (server/league.py, server/league_live.py): before the league opens everyone sees the games between its listed bots, and no sign of any other."""
-import gzip, json, re
+import gzip, hashlib, json, re
 
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
@@ -122,6 +122,24 @@ def test_a_game_of_two_listed_bots_from_waiting_to_its_result(tmp_path, monkeypa
         assert set(doc["turns"][0]) <= {*G.TURN_KEYS, "names"} and [p["name"] for p in doc["meta"]["players"]] == [x["name"] for x in r["seats"]] == list(doc["turns"][0]["names"].values())
         assert not await places(w)
         assert w.g.health() and w.g.counts and not w.g.public_on
+    site(test, tmp_path, monkeypatch)
+
+
+def test_the_commitment_to_a_games_luck_is_there_from_the_start(tmp_path, monkeypatch):
+    async def test(w):
+        w.g.config["dice_from"] = 1
+        await w.g.tick()
+        said = {x["key"]: x["secret_sha256"] for x in (await w.feed())["next"]}
+        j = await w.job()
+        assert said and hashlib.sha256(bytes.fromhex(j["secret"])).hexdigest() in said.values() and len(set(said.values())) == len(said)
+        assert await w.progress(j) == 200
+        d = await w.feed()
+        g = d["playing"][0]
+        assert said[g["key"]] == g["secret_sha256"] and j["secret"] not in json.dumps(d)
+        assert j["secret"].encode() not in (await w.call("GET", replay(g)))[2]
+        await w.end(j, winner=2)
+        d = await w.feed()
+        assert d["games"][0]["secret_sha256"] == g["secret_sha256"] and j["secret"] not in json.dumps(d)
     site(test, tmp_path, monkeypatch)
 
 

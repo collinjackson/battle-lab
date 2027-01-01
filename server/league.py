@@ -14,7 +14,9 @@ meet, but ours ("house") do. A bot's "version" is the author's; a commitment tha
 Rules: server/ladder.py's (matchmaking, ratings, 6 placement games, monthly seasons, leagues) and server/league_rules.py's (a new version is placed again).
 
 Luck: a pair is published with the number of a drand quicknet round that isn't out yet. A game's seed is the first 8 bytes of
-sha256("libaw-arena/RANDOMNESS/league/ID"), as in the arena's rated seasons; a game played again keeps it.
+sha256("libaw-arena/RANDOMNESS/league/ID"), as in the arena's rated seasons; a game played again keeps it. From game `dice_from` on it has a secret
+of ours in it too, made with the pair (League.drawn): its sha256, "secret_sha256", is published with the pair, and the secret is in the game's record.
+The seed is then all of sha256("libaw-arena/draw/SECRET/RANDOMNESS/league/ID"). We could know a game's luck once its round is out; no one else can before it's over.
 
 A game that failed for no fault of a bot (its machine, the referee, a transcript that doesn't check out) is void: played again once, then dropped.
 
@@ -36,7 +38,7 @@ With LEAGUE=games those stay 404, and GET /league/api/watch/CODE/replay.json has
 (League.code) tells nothing of other games; the replay has the moves and our names for the bots, and nothing else of the record. Any other CODE is the same 404.
 Operator (bearer EXHIBITION_TOKEN): GET and POST /league/admin, a partial config. The runner (bearer LEAGUE_TOKEN, good for nothing else):
   POST /league/work/claim   {"sealed": seats it can start now, 0 to 2, "open": whether it has room for a game without any,
-                             "have": ["ID-ATTEMPT"] of the games it has claimed: any other is offered again, for its answer was lost} -> {"job": null | {"id", "attempt", "map", "cos", "round", "seats", ...}}
+                             "have": ["ID-ATTEMPT"] of the games it has claimed: any other is offered again, for its answer was lost} -> {"job": null | {"id", "attempt", "map", "cos", "round", "secret" (from `dice_from` on), "seats", ...}}
   POST /league/work/state   {"problem": why it plays nothing, or null, "notes": what to see to soon}, every few minutes. /health has "league": "ok", "off", "behind", "stopped" or "silent" once the league is open
   POST /league/work/progress?id=&attempt=       a game being played: {"turns": [the storyboard of each turn that is over]}, gzipped, now and then. Only an open league's own games
   POST /league/work/file?id=&attempt=&name=     one of FILES, sent before the result
@@ -50,7 +52,7 @@ Operator (bearer EXHIBITION_TOKEN): GET and POST /league/admin, a partial config
                              "unsigned": true, in a forfeit whose loser signed no transcript that shows it; "lost": 1 | 2, in a void: the seat whose machine was out of reach.
                              A game is played again once; if the same seat's machine is lost again, that seat loses.
                              LOST_MAX lost machines in a season pause a sealed bot, until the operator sends {"resume": [ID]} to /league/admin. /health says "paused"."""
-import asyncio, calendar, gzip, hmac, json, math, os, random, re, secrets, statistics, time
+import asyncio, calendar, gzip, hashlib, hmac, json, math, os, random, re, secrets, statistics, time
 
 from aiohttp import web
 
@@ -85,6 +87,8 @@ CONFIG = {
     # The first game number (rehearsals' are all past it) in which units may attack Pipe Seams; 0: none yet. `arena rerun` holds games to the
     # rules published for their numbers (libaw-arena's seasons/league.json), so those change first. A map with seams isn't used before then.
     "seams_from": 0,
+    # The same for a game's seed being drawn with a secret of ours too (drawn()), and played with the dice that take it.
+    "dice_from": 0,
     # AWBW maps without Pipe Seams: Caustic Finale, A Hope Forlorn, Amber Valley, End of Entropy, Celeste.
     "pool": [36927, 77060, 61748, 82950, 80184], "cos": L.CONFIG["cos"],
 }
@@ -132,7 +136,7 @@ def clean_config(body, base, cos_all):
     c = {**base, **{k: v for k, v in L.clean_config({k: body[k] for k in ("on", "leagues", "pool", "cos", "per_day", "max_days") if k in body}, L.CONFIG, cos_all).items() if k in body}}
     if "entrants" in body:
         c["entrants"] = clean_entrants(body["entrants"])
-    for k, lo, hi in (("pairs", 0, 20), ("opens_with", 1, 100), ("inactive_days", 1, 365), ("active_games", 0, 100), ("settled_day", 0, 100), ("launches_day", 0, 500), ("rehearsal_day", 0, 20), ("seams_from", 0, REHEARSAL), ("usd_month", 0, 1000), ("seat_usd_h", 0.01, 10)):
+    for k, lo, hi in (("pairs", 0, 20), ("opens_with", 1, 100), ("inactive_days", 1, 365), ("active_games", 0, 100), ("settled_day", 0, 100), ("launches_day", 0, 500), ("rehearsal_day", 0, 20), ("seams_from", 0, REHEARSAL), ("dice_from", 0, REHEARSAL), ("usd_month", 0, 1000), ("seat_usd_h", 0.01, 10)):
         if k in body:
             if isinstance(body[k], bool) or not isinstance(body[k], (int, float) if k.startswith(("usd", "seat")) else int) or not lo <= body[k] <= hi:
                 raise ValueError(f"{k}: a number from {lo} to {hi}")
@@ -275,6 +279,20 @@ class League:
         """Whether units may attack Pipe Seams in game number n."""
         return 0 < self.config["seams_from"] <= n
 
+    def drawn(self, n):
+        """What is settled of game number n's luck with its pair: a secret of ours, or nothing before `dice_from`. Only its sha256 is shown, from
+        now on; the runner gets it with the game, and the game's record has it."""
+        return {"secret": secrets.token_hex(32)} if 0 < self.config["dice_from"] <= n else {}
+
+    @staticmethod
+    def sworn(g):
+        """A game's secret as everyone may see it: the sha256 of its 32 bytes."""
+        return {"secret_sha256": hashlib.sha256(bytes.fromhex(g["secret"])).hexdigest()} if g.get("secret") else {k: g[k] for k in ("secret_sha256",) if k in g}
+
+    def shut(self, queue):
+        """A queue without its secrets."""
+        return {n: {**{k: v for k, v in g.items() if k != "secret"}, **self.sworn(g)} for n, g in queue.items()}
+
     # the matchmaker -------------------------------------------------------
     def _maps(self):
         """The pool's maps that are in the store and can be played: [{"id", "v", "name"}]. Blocking."""
@@ -323,7 +341,7 @@ class League:
         self.rng.shuffle(two)
         rnd = (now + DRAND_WAIT_S - DRAND_START) // DRAND_S + 2
         return [{"id": self.doc["serial"] + 1 + n, "who": pair, "seats": [{"kind": all_[w]["kind"], "co": c} for w, c in zip(pair, cos)], "map": m, "round": rnd, "at": now, "season": self.doc["season"],
-                 "max_days": self.config["max_days"], "state": "waiting", "attempt": 1, "since": now, "reason": None} for n, pair in enumerate((two, two[::-1]))]
+                 "max_days": self.config["max_days"], "state": "waiting", "attempt": 1, "since": now, "reason": None, **self.drawn(self.doc["serial"] + 1 + n)} for n, pair in enumerate((two, two[::-1]))]
 
     async def tick(self):
         if not self.on or not self.pt.opened.is_set() or self.signup and not await self.signup.ready():
@@ -347,7 +365,8 @@ class League:
                     del re_["queue"][str(g["id"])]
             all_ = self.entrants()
             for g in list(self.doc["queue"].values()):
-                if g["state"] == "waiting" and (g["season"] != L.month(now) or self.games_on and not self.seen(g["who"]) or any(w not in all_ or self.off(w, all_[w]) for w in g["who"])):
+                # One paired before `dice_from` was set, or by a relay that didn't know it, has no secret and can't get one: its round may be out.
+                if g["state"] == "waiting" and (g["season"] != L.month(now) or self.drawn(g["id"]) and "secret" not in g or self.games_on and not self.seen(g["who"]) or any(w not in all_ or self.off(w, all_[w]) for w in g["who"])):
                     self._drop(g)
             turned = await self._turn()
             if turned and self.config["on"]:
@@ -429,7 +448,7 @@ class League:
             for pair in (two, two[::-1]):
                 d["serial"] += 1
                 d["queue"][str(REHEARSAL + d["serial"])] = {"id": REHEARSAL + d["serial"], "who": pair, "bot": name, "seats": [{"co": c} for c in cos], "map": m, "round": (now + DRAND_WAIT_S - DRAND_START) // DRAND_S + 2,
-                                                            "at": now, "season": L.month(now), "max_days": self.config["max_days"], "state": "waiting", "attempt": 1, "since": now, "reason": None}
+                                                            "at": now, "season": L.month(now), "max_days": self.config["max_days"], "state": "waiting", "attempt": 1, "since": now, "reason": None, **self.drawn(REHEARSAL + d["serial"])}
             await self._write(self.doc)
 
     def _rehearsed(self, g, d, good):
@@ -490,7 +509,7 @@ class League:
             g.update(state="claimed", since=int(self.clock()))
             await self._write(self.doc)
             return {"id": g["id"], "attempt": g["attempt"], "map": json.loads(raw), "maps_id": g["map"]["id"], "name": g["map"]["name"], "round": g["round"], "max_days": g["max_days"], "trial": self.trial, "seams": self.seams(g["id"]),
-                    "seed_of": f"league/{g['id']}", "seats": {str(i + 1): {"bot": all_[w]["id"], "title": all_[w]["title"], **x} for i, (w, x) in enumerate(zip(g["who"], g["seats"]))}}
+                    "seed_of": f"league/{g['id']}", **{k: g[k] for k in ("secret",) if k in g}, "seats": {str(i + 1): {"bot": all_[w]["id"], "title": all_[w]["title"], **x} for i, (w, x) in enumerate(zip(g["who"], g["seats"]))}}
         return None
 
     def claimed(self, gid, attempt):
@@ -665,7 +684,7 @@ class League:
                 self._settled(w, moved=True)
         after = [self._now(self.doc["bots"][w]) for w in who]
         game = {"id": g["id"], "attempt": g["attempt"], "season": g["season"], "map": g["map"]["name"], "at": now, "day": d.get("day"), "winner": winner, "forfeit": 3 - winner if d["status"] == "forfeit" else None,
-                "round": g["round"], "time": d.get("time"), "fuel": d.get("fuel"), "unsigned": d.get("unsigned") is True, "late": d.get("late") or {}, "failed": d.get("failed"), "rated": [a and b and [a[0], b[0]] for a, b in zip(before, after)], "seats": [{"who": w, "co": x["co"], "version": f"v{x['version']}", "kind": x["kind"]} for w, x in zip(who, g["seats"])]}
+                "round": g["round"], **self.sworn(g), "time": d.get("time"), "fuel": d.get("fuel"), "unsigned": d.get("unsigned") is True, "late": d.get("late") or {}, "failed": d.get("failed"), "rated": [a and b and [a[0], b[0]] for a, b in zip(before, after)], "seats": [{"who": w, "co": x["co"], "version": f"v{x['version']}", "kind": x["kind"]} for w, x in zip(who, g["seats"])]}
         for i, (w, r) in enumerate(zip(who, two)):
             x = g["seats"][i]
             L.line(r, who[1 - i], 1 if winner is None else 0 if winner == i + 1 else 2, before[i], self._now(r), x["kind"], now, {"value": x.get("commitment") or x.get("sha256"), "kind": x["kind"]})
@@ -757,14 +776,14 @@ class League:
 
     def _game(self, g):
         there, end = self.entrants(), next((e for e in reversed(self.doc["ends"]) if e[0] == g["id"]), None)
-        return {**{k: g[k] for k in ("id", "attempt", "map", "at", "day", "winner", "forfeit", "round")}, "limit": {"props": end[5]} if end and end[3] else None,
+        return {**{k: g[k] for k in ("id", "attempt", "map", "at", "day", "winner", "forfeit", "round")}, **self.sworn(g), "limit": {"props": end[5]} if end and end[3] else None,
                 "fuel": bool((g.get("fuel") or {}).get("lost")), "unsigned": g.get("unsigned", False), "late": g.get("late") or {}, "failed": g.get("failed"), "time": round(t["limit_ms"] / 60_000, 1) if (t := g.get("time")) and t["lost"] else None,
                 "seats": [{"id": self._id(x["who"]), "name": self.title(x["who"]), "gone": not self._paged(x["who"], there), **{k: x[k] for k in ("co", "version", "kind")}} for x in g["seats"]]}
 
     def public(self):
         rows = sorted((self._line(w, e) for w, e in self.entrants().items() if not e.get("off") or (self.doc["bots"].get(w) or {}).get("played")), key=lambda x: (x["rating"] is None, -(x["rating"] or 0), x["name"]))
         return {"season": self.doc["season"], "seasons": self.doc["seasons"][::-1], "leagues": self.doc["leagues"], "placement": L.PLACEMENT, "active": L.ACTIVE, "per_day": self.config["per_day"], "rows": rows,
-                "next": [{"id": g["id"], "map": g["map"]["name"], "round": g["round"], "seats": [{"name": self.title(w), "co": x["co"]} for w, x in zip(g["who"], g["seats"])]} for g in sorted(self.doc["queue"].values(), key=lambda g: g["id"])],
+                "next": [{"id": g["id"], "map": g["map"]["name"], "round": g["round"], **self.sworn(g), "seats": [{"name": self.title(w), "co": x["co"]} for w, x in zip(g["who"], g["seats"])]} for g in sorted(self.doc["queue"].values(), key=lambda g: g["id"])],
                 "games": [self._game(g) for g in self.doc["games"][:12]]}
 
     def alone(self, who, r):
@@ -932,8 +951,8 @@ def routes(app, league, worker_token=None, token=TOKEN):
                     league.doc["paused"].pop(ids[x], None)
                     league.doc["lost"].pop(ids[x], None)
                 await league._write(league.doc)
-        return answer({"open": league.public_on, "trial": league.trial, "config": league.config, "queue": league.doc["queue"], "spent": league.doc["spent"], "health": league.health(), "runner": league.runner, "paused": league.doc["paused"], "lost": league.doc["lost"],
-                       "rehearsals": league.doc["rehearsals"], "held": sorted(league.held()), "until_open": league.waits(), "limits": league.limits(), "ends": league.doc["ends"]})
+        return answer({"open": league.public_on, "trial": league.trial, "config": league.config, "queue": league.shut(league.doc["queue"]), "spent": league.doc["spent"], "health": league.health(), "runner": league.runner, "paused": league.doc["paused"], "lost": league.doc["lost"],
+                       "rehearsals": {**league.doc["rehearsals"], "queue": league.shut(league.doc["rehearsals"]["queue"])}, "held": sorted(league.held()), "until_open": league.waits(), "limits": league.limits(), "ends": league.doc["ends"]})
 
     add = app.router.add_get
     add("/league/api/league.json", public(lambda r: league.public()))

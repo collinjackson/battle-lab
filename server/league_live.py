@@ -194,7 +194,7 @@ class Live:
                 if not all(two) or not lg.seen(g["who"]):
                     continue
                 key = f"{g['id']}-{g['attempt']}"
-                x = {"key": "league:" + (key if lg.public_on else lg.code(g["id"])), "map": g["map"]["name"], "seats": [self._seat(r, s["co"]) for r, s in zip(two, g["seats"])]}
+                x = {"key": "league:" + (key if lg.public_on else lg.code(g["id"])), "map": g["map"]["name"], **lg.sworn(g), "seats": [self._seat(r, s["co"]) for r, s in zip(two, g["seats"])]}
                 if g["state"] != "claimed":
                     waiting.append(x)
                     continue
