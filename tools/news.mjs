@@ -155,7 +155,7 @@ ${THEME}
 <body data-page="news">
 <header>
   <h1><a href="/" style="color:inherit;text-decoration:none">Battle Lab</a></h1>
-  <nav class="pages site-nav" aria-label="Site"></nav><script src="/nav.js"></script>
+  <nav class="pages site-nav" data-current="news" aria-label="Site"></nav><script src="/nav.js"></script>
   <div class="controls" id="controls"></div>
 </header>
 <main class="news">

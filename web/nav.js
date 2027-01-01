@@ -20,8 +20,8 @@
       ['playtest', '/maps/playtest', 'Playtest', 'Bots try out a map'],
       ...(league ? [] : [['bots', '/bots', 'Bots', 'Add your own bot, and manage its keys and games']]),
     ]],
-    ['Data', [
-      ['stats', '/stats', 'Stats', 'The AWBW replay archive in numbers'],
+    ['Read', [
+      ['news', '/news', 'News', "What's new on Battle Lab"],
     ]],
   ];
   const nav = document.currentScript && document.currentScript.previousElementSibling;

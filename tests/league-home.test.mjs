@@ -156,10 +156,10 @@ const MENU = (p) => p.locator('.nav-panel a').allTextContents();
 test('the menu has League only for who may see it, and Bots for the others', { skip }, () => site(async (browser, at) => {
   const shut = await open(browser, at, '/league', PHONE, [null]);
   await shut.p.getByText('The league isn’t open.').waitFor();
-  assert.deepEqual(await MENU(shut.p), ['Arena', 'Battleground', 'Spectate', 'Maps', 'Playtest', 'Bots', 'Stats']);
+  assert.deepEqual(await MENU(shut.p), ['Arena', 'Battleground', 'Spectate', 'Maps', 'Playtest', 'Bots', 'News']);
   const { p } = await open(browser, at, '/league', PHONE, [FEED]);
   await p.locator('#nav-league').waitFor({ state: 'attached' });
-  assert.deepEqual(await MENU(p), ['League', 'Arena', 'Battleground', 'Spectate', 'Maps', 'Playtest', 'Stats']);
+  assert.deepEqual(await MENU(p), ['League', 'Arena', 'Battleground', 'Spectate', 'Maps', 'Playtest', 'News']);
   assert.equal(await p.locator('.nav-toggle-text').textContent(), 'League');
   await p.goto(`${at}/bots`);
   assert.equal(await p.locator('.nav-toggle-text').textContent(), 'League');
