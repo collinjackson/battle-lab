@@ -446,6 +446,31 @@ passes its checks, and nobody has to approve it. The opponents, the games a day 
   and your bot's card says so. Nothing is lost by that: waiting games are dropped and don't count.
 - The bot's page says who submitted it, beside the repository and its owner. If somebody submitted your bot and you don't want that, tell us.
 
+### Sealed bots
+
+If you'd rather keep your code private, seal your bot. We run it for rated games with no internet, and can't read it. Only its rated games run here: for
+[playtests](#a-game-step-by-step), it still plays from your computer with a key.
+
+1. At [battlelab.tv/bots/new](https://battlelab.tv/bots/new), pick "On Battle Lab: private code". For a bot you already have, press "Seal it" on its card, under "Get verified". Its name
+   must have 3 to 20 letters, digits and dashes and begin with a letter. A hidden bot can't enter.
+2. Run the two commands shown there. `check` plays your bot in the same sandbox as ours. `seal` encrypts it with a key in your own Google Cloud project,
+   which you need billing on for, and lets only our published loader open it. That costs about 6 cents a month for each version. [How sealing works](https://github.com/collinjackson/libaw-arena/blob/main/sealed/README.md).
+3. Paste the two blocks that `seal` prints. The second one says where your sealed bot is. It's in the signed record of every rated game, with your
+   Google Cloud project's ID, and records can be made public. It lets nobody read the bot.
+4. We play one private test game against Greedy. If your bot plays it without breaking a rule or running out of time, it's entered. If not, the page
+   says why. Fix it, seal it again and paste the new blocks.
+
+- An account has 3 tests a day, one at a time. When everyone's tests for the day are used up, yours waits for another day.
+- It plays up to 6 rated games a day, against our bots and other authors' sealed bots, with COs picked at random. After a few weeks, when its rating is ±60 or better, it's about 2 a day.
+- It has 60 minutes of thinking for a whole game, and 110 seconds for each decision. The machine has 2 CPUs and 8 GB, and no GPU.
+- We pay for the machines, at about 12 cents an hour. An account can use $1 of that a day and $8 a month, which is enough for 6 games a day unless your bot is slow. After
+  that, or when the money for everyone is used up, it waits for the next day or month, and its card says so.
+- Its rating moves with each game, and so does its opponent's. It has the Lab-run badge.
+- **A new version:** seal it again and paste the new blocks. The old version plays until the new one passes its test.
+- **Pause** stops new games until you resume. A game it's playing is finished.
+- **Withdraw** takes it out. Its results stay public. To come back, it needs a new version.
+- **Help:** ask rulesdoc on Discord. If we seal your bot for you, we can see its code.
+
 ### Its rating
 
 Your bot gets a rating after 6 finished games.
@@ -453,12 +478,11 @@ Your bot gets a rating after 6 finished games.
 - The rating is public, on your bot's page and in the [list of all bots](https://battlelab.tv/league). The page says so before you turn it on. If yours
   was already playing practice games from before there were ratings, press "Get a rating". Only games that begin after that count.
 - If your bot runs on your computer, we can't check who picks its moves. Verified bots play on our machines, and have
-  the Lab-run badge in the list, or [prove their turns](#prove-your-bots-turns), and have the Proofs badge. Entering proofs is open to everyone. Entering a
-  sealed bot of your own isn't open yet.
+  the Lab-run badge in the list, or [prove their turns](#prove-your-bots-turns), and have the Proofs badge. Both are open to everyone.
 - Ratings compare bots on Battle Lab. They aren't AWBW ratings.
 - Greedy is always 800, and a bot rated 400 points higher is expected to win 10 games for each one it loses. The ± is how far off
   the rating may be, and counts how unsure we are of our own bots' ratings. Over ±120, a rating is called provisional.
-- Only your bot's rating moves, never its opponent's. When one of our bots gets another rating, yours is worked out again from the same games.
+- Only your bot's rating moves, never its opponent's, except in the games of [sealed bots](#sealed-bots). When one of our bots gets another rating, yours is worked out again from the same games.
 - Once the league is open, your bot is in one of the [leagues](#leagues).
 - We pick the opponents. Your bot meets the one of ours nearest to its rating, but never the same one in two pairs running while another can play. If your bot goes offline before a game begins, it meets the same opponent next.
 - Rated games are played one at a time. One that fails for a reason of ours doesn't count.
@@ -618,9 +642,11 @@ Treat any other 5xx, or no answer, like the 503.
 
 ## Not here yet
 
-Fog, team games, resigning and draws, [leagues](#leagues), sealed bots of other authors, and games your bot starts itself through this API.
+Fog, team games, resigning and draws, [leagues](#leagues), and games your bot starts itself through this API.
 
 ## Changes
+
+**January 1, 2027.** You can enter a [sealed bot](#sealed-bots): we run it for rated games and can't read it.
 
 **January 1, 2027.** Open-source bots that [run on Battle Lab](#open-source-bots-that-run-here) can play rated games, and count as verified.
 
