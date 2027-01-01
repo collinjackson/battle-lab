@@ -244,6 +244,8 @@ FLAKBOTS = {FLAKBOT: {"name": "FlakBot 53", "variant": FLAKBOT_VARIANT, "note": 
             FLAKBOT13: {"name": "FlakBot 13", "variant": "learned", "note": "Learned by playing itself and studying human games."}}
 FLAKBOT_AWBW = "FlakBot"   # its AWBW username: reports link its profile
 CLOUD_BOTS = tuple(b for b in re.split(r"[,+]", os.environ.get("PLAYTEST_CLOUD_BOTS", "search")) if b in HOUSE_BOTS)   # "+": gcloud splits its settings at commas
+# The bots it plays besides in the matchmaker's own games (rec["ladder"]) only, as the build that the league rates: playtests people ask for stay with the VM's.
+CLOUD_RATED = tuple(b for b in re.split(r"[,+]", os.environ.get("PLAYTEST_CLOUD_RATED", "")) if b in HOUSE_BOTS and b not in CLOUD_BOTS)
 MAP_FAIL_FOR = 3600
 NO_PLACE_FREE, HOLD_S = 5, 60
 MAP_FRESH = 600     # seconds a fetched map_info is reused before a new playtest fetches it again
@@ -2188,8 +2190,8 @@ class Playtests:
             return hs == {"search"} and not outs
         if not all(self._outside_free(o, asked=not (rec.get("ladder") or {}).get("rated")) for o in outs):
             return False
-        if worker == "offline" and self.cloud.plays(rec):
-            return False   # this relay runs those on Cloud Run (CloudRunner); the VM plays the rest
+        if worker == "offline" and (self.cloud.plays(rec) or rec.get("ladder") and hs & set(CLOUD_RATED)):
+            return False   # this relay runs those on Cloud Run (CloudRunner); the VM plays the rest, but never another build of a bot in a rated game
         if worker == "offline" and self.session_bots(rec) and self.session_games() >= SESSION_LANES:
             return False
         return True
@@ -2736,7 +2738,7 @@ class CloudExtra:
         """Whether this playtest's games go to Cloud Run now (else to the bot VM's worker)."""
         if self.pt.backend != "cloudrun" or rec.get("teams") or rec.get("bot") or background(rec) and not rec.get("ladder"):
             return False
-        if not {variant_of(x) for x in lineup_of(rec) if "house" in x} <= set(CLOUD_BOTS) or outside_of(rec) and not CLOUD_OUTSIDE:
+        if not {variant_of(x) for x in lineup_of(rec) if "house" in x} <= {*CLOUD_BOTS, *(CLOUD_RATED if rec.get("ladder") else ())} or outside_of(rec) and not CLOUD_OUTSIDE:
             return False
         if rec.get("ladder"):
             return self.pt.clock() >= self.rest and self.ladder_room()
@@ -2815,7 +2817,7 @@ class CloudRunner:
     async def tick(self):
         got = []
         while self.in_flight() < self.max:
-            j = await self.pt.claim("cloudrun", rules=ALL_RULES, bots=CLOUD_BOTS + ((OUTSIDE, OUTSIDE2) if CLOUD_OUTSIDE else ()), save=False)
+            j = await self.pt.claim("cloudrun", rules=ALL_RULES, bots=CLOUD_BOTS + CLOUD_RATED + ((OUTSIDE, OUTSIDE2) if CLOUD_OUTSIDE else ()), save=False)
             if not j:
                 break
             got.append((j["id"], j["n"]))

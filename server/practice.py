@@ -189,7 +189,7 @@ class Practice(L.Ladder):
             r = league.doc["bots"].get(LEAGUE_ID.get(v, v)) if league and league.counts else None
             if r and r["games"] >= L.PLACEMENT:
                 out[w] = [round(r["r"], 1), round(r["rd"], 1)]
-            elif w not in out and v in P.CLOUD_BOTS:
+            elif w not in out and v in P.CLOUD_BOTS + P.CLOUD_RATED:
                 out[w] = [self.fresh(w)["r"], L.OURS_RD]
         return out
 
@@ -460,7 +460,7 @@ class Practice(L.Ladder):
         return {"placement": L.PLACEMENT, "rows": sorted(out, key=lambda x: (x["rating"] is None, -(x["rating"] or 0), x["name"]))}
 
     def free(self, b):
-        return [w for w in self.ours() if w.removeprefix(L.OURS) in P.CLOUD_BOTS]
+        return [w for w in self.ours() if w.removeprefix(L.OURS) in P.CLOUD_BOTS + P.CLOUD_RATED]
 
     def _record(self, *a, **more):
         me = next(w for w in a[0] if not L.ours(w))

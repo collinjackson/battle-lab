@@ -187,6 +187,9 @@ except (OSError, ValueError, KeyError, IndexError):
 print(next((e["value"] for e in env if e["name"] == sys.argv[2] and e.get("value")), sys.argv[3]))
 PY
 }
+# Bots that Cloud Run plays in the matchmaker's games only (PLAYTEST_CLOUD_RATED=learned; none: none). The image has to have them first. Not given: the live value.
+ENVS+=("PLAYTEST_CLOUD_RATED=${PLAYTEST_CLOUD_RATED:-$(live_env PLAYTEST_CLOUD_RATED none)}")
+echo "relay.sh: ${ENVS[-1]}" >&2
 ENVS+=("LADDER=${LADDER:-$(live_env LADDER 0)}" "LADDER_USD=${LADDER_USD:-$(live_env LADDER_USD 5)}")
 echo "relay.sh: ${ENVS[-2]}" >&2
 # Practice games against our bots (server/practice.py): PRACTICE=1 opens them, PRACTICE=trial is for the operator only; they share LADDER_USD.

@@ -898,6 +898,33 @@ def test_flakbot_13_is_listed_with_its_league_rating_and_meets_no_ones_bot(tmp_p
         x = (await names())["FlakBot 13"]
         assert (x["rating"], x["pm"], x["games"], x["kind"], x["author"], x["page"]) == (1200, 300, 6, "sealed", "Battle Lab", "/bots/flakbot-13") and "committed" in x["badges"]
         assert L.OURS + "learned" not in w.P.free(w.P.bot(w.ids["ann-bot"]))     # Cloud Run doesn't play it
+        monkeypatch.setattr(pt, "CLOUD_RATED", ("learned",))
+        assert L.OURS + "learned" in w.P.free(w.P.bot(w.ids["ann-bot"])) and w.P.anchors()[L.OURS + "learned"] == [1200.0, 150.0]
+    rated(test, tmp_path, monkeypatch)
+
+
+def test_flakbot_13_plays_bots_from_home_on_cloud_run_alone(tmp_path, monkeypatch):
+    async def test(w):
+        monkeypatch.setattr(pt, "CLOUD_RATED", ("learned",))
+        w.P.doc["config"]["ours"] = [{"bot": "learned"}]
+        monkeypatch.setattr(w.P, "free", lambda b: [L.OURS + "learned"])
+        await w.ask()
+        await w.go()
+        (pid,) = w.p.recs
+        rec = w.p.recs[pid]
+        assert rec["ladder"]["rated"] and {pt.variant_of(x) for x in rec["lineup"] if "house" in x} == {"learned"} and [x["name"] for x in rec["lineup"] if "house" in x] == ["FlakBot 13"]
+        vm = {"rules": pt.ALL_RULES, "bots": ["search", "learned", "outside"]}
+        assert w.p.cloud.plays(rec) and await w.p.claim("offline", **vm) is None
+        asked = {**rec, "ladder": None}     # the same game, asked for by somebody
+        assert not w.p.cloud.plays(asked) and w.p._fits(asked, "offline", {"learned"}, 1)
+        monkeypatch.setattr(w.p.cloud, "room", lambda: False)       # the month's limit is reached: it waits, and the VM's other build never stands in
+        assert not w.p.cloud.plays(rec) and await w.p.claim("offline", **vm) is None
+        assert await w.p.claim("cloudrun", rules=pt.ALL_RULES, bots=pt.CLOUD_BOTS + pt.CLOUD_RATED + (pt.OUTSIDE,)) is None
+        monkeypatch.undo()
+        monkeypatch.setattr(pt, "CLOUD_OUTSIDE", True)
+        monkeypatch.setattr(pt, "CLOUD_RATED", ("learned",))
+        job = await w.p.claim("cloudrun", rules=pt.ALL_RULES, bots=pt.CLOUD_BOTS + pt.CLOUD_RATED + (pt.OUTSIDE,))
+        assert job["id"] == pid
     rated(test, tmp_path, monkeypatch)
 
 

@@ -602,7 +602,7 @@ class Ladder:
     def free(self, b):
         """The ids that could play this bot now."""
         return ([x["id"] for x in self.bots.bots.values() if x["id"] != b["id"] and not self.same_owner(b, x) and self.ready(x)]
-                + [w for w in self.ours() if w.removeprefix(OURS) in P.CLOUD_BOTS])
+                + [w for w in self.ours() if w.removeprefix(OURS) in P.CLOUD_BOTS + P.CLOUD_RATED])
 
     # the matchmaker -------------------------------------------------------
     def spec(self, who):
@@ -635,7 +635,8 @@ class Ladder:
     def refusal(self, who, rules, size, cos):
         import playtest_bots
         if ours(who):
-            return P.house_refusal(who.removeprefix(OURS), rules, size)
+            v = who.removeprefix(OURS)      # a CLOUD_RATED bot is told these games' bans, as the league tells it its own
+            return P.house_refusal(v, {**rules, "banned": P.DEFAULT_BANS} if v in P.CLOUD_RATED else rules, size)
         return playtest_bots.refusal(self.reg.get(self.bot(who)["name"]), rules, size, cos)
 
     def _record(self, who, m, cos, rules, seeds, **more):
