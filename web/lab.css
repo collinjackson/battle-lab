@@ -222,6 +222,7 @@ nav.pages a[aria-current="page"] { background: var(--panel); color: var(--ink); 
 header { position: relative; }
 nav.site-nav { background: none; padding: 0; align-items: center; align-self: center; }
 nav.site-nav .nav-toggle { display: none; }
+nav.site-nav a small { display: none; }
 nav.site-nav .nav-panel { display: flex; gap: 6px; align-items: center; }
 nav.site-nav .nav-sec { display: inline-flex; gap: 2px; background: var(--chip); border-radius: 8px; padding: 2px; }
 nav.site-nav .nav-badge { font-size: 9px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; padding: 1px 5px; border-radius: 6px; background: #f2c94c; color: #222; vertical-align: 2px; margin-left: 2px; }
@@ -257,6 +258,7 @@ nav.site-nav a:focus-visible, nav.site-nav .nav-toggle:focus-visible { outline: 
   nav.site-nav .nav-h { position: static; width: auto; height: auto; overflow: visible; clip-path: none; display: block; padding: 8px 12px 2px;
     color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
   nav.site-nav a { display: block; padding: 10px 12px; font-size: 16px; color: var(--ink); border-radius: 8px; }
+  nav.site-nav a small { display: block; margin-top: 1px; font-size: 13px; font-weight: 400; color: var(--muted); }
   nav.site-nav a:hover { background: var(--chip); }
   nav.site-nav a[aria-current="page"] { background: var(--chip); box-shadow: inset 3px 0 0 var(--accent); }
 }
@@ -463,7 +465,7 @@ th.num.sortable { padding-left: 10px; }
 .bbar button:hover:not([disabled]) { background: var(--chip); border-color: var(--line); }
 .bbar button[disabled] { opacity: .35; cursor: default; }
 .bbar button[hidden], .bbar [hidden] { display: none !important; }
-.bbar .bb-grow { flex: 1; }
+.bbar .bb-grow { flex: 1; min-width: 0; padding-left: 6px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bbar .bb-zoom { display: inline-flex; gap: 2px; flex: none; }
 .bbar .bb-rew { color: var(--muted); font-weight: 600; }
 .bbar .bb-rew:hover { color: var(--ink); }
@@ -472,7 +474,7 @@ th.num.sortable { padding-left: 10px; }
 .bb-tl .bb-at { flex: none; min-width: 3.6em; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .bbar .bb-live { color: var(--ink); border-color: var(--line); }
 .bbar .bb-live .dot { width: 7px; height: 7px; border-radius: 50%; border: 2px solid #e5484d; box-sizing: border-box; }   /* hollow: not live now; a click goes back */
-.bb-tl:not([hidden]) + .bb-grow { flex: 0 0 4px; }
+.bb-tl:not([hidden]) + .bb-grow { flex: 0 0 4px; padding: 0; text-indent: 100%; }
 /* The rewound game, laid over the live board (which keeps playing underneath). */
 #stage .bb-hist { position: absolute; left: 0; right: 0; top: 0; bottom: 37px; z-index: 7; border-radius: 11px 11px 0 0; }
 @media (max-width: 520px) {

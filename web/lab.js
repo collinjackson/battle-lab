@@ -339,6 +339,8 @@ function render() {
     : b ? [b.day ? `Day ${b.day}` : null, b.over ? 'game over' : null].filter(Boolean).join(' · ')
     : state?.last_result ? `Last: ${state.last_result.title} → ${state.last_result.winning_outcome?.name ?? 'cancelled'}` : state ? 'Between games.' : '';
   rulesButton();
+  const kind = document.querySelector('#bbar .bb-grow');
+  if (kind) kind.textContent = kindOf(BOARD.doc, EXHIB, s?.fog);
   // The map's credit: the game's AWBW map id when the feed gives one, else its name (the relay knows the Arena's maps).
   const bd = BOARD.doc && !BOARD.doc.none ? BOARD.doc : null;
   showCredit(RELAY, $('map-credit'), { id: bd?.exhibition?.maps_id ?? bd?.maps_id ?? m?.metadata?.maps_id, name: bd?.exhibition?.map ?? m?.metadata?.map_name,
@@ -400,6 +402,9 @@ export function rulesOf(doc) {
   if (s.weather_setting && s.weather_setting !== 'clear') out.push(`Weather: ${s.weather_setting}`);
   return out;
 }
+// What the page is showing, in AWBW's words, under the board at the left: "Featured fog game". The Arena's are bots' games.
+export const kindOf = (doc, exhib, fog = false) => (!doc || doc.none ? '' : exhib ? 'Featured bot game'
+  : `Featured ${fog || doc.fog || doc.fogged || doc.start?.fog ? 'fog' : (doc.start?.funds_per_property ?? 1000) > 1000 ? 'high funds' : 'standard'} game`);
 function rulesButton() {
   const m = $('mmeta'), d = BOARD.doc;
   const lines = d && !d.none && !d.fog ? rulesOf(d) : [];

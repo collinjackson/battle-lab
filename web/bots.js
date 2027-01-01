@@ -460,11 +460,11 @@ function addForm() {
   const contact = contactField(), go = el('button', { className: 'btn go', type: 'submit' });
   const reach = el('label', {}, 'How can we reach you? Your Discord name or similar (optional)', contact, el('span', { className: 'muted', textContent: 'Only you and the people who run Battle Lab can see this.' }));
   const mine = el('div', {}, el('label', {}, 'Is your bot open source? Link to its code (optional)', sourceField())), here = el('div', {});
-  const where = (value, text) => el('label', { className: 'opt' }, el('input', { type: 'radio', name: 'where', value, checked: value === 'mine' }), text);
+  const where = (value, text, disabled = false) => el('label', { className: 'opt' }, el('input', { type: 'radio', name: 'where', value, disabled, checked: value === 'mine' }), text);
   const f = el('form', { className: 'card f add' }, el('h3', { textContent: 'Add a bot' }),
     el('p', { className: 'muted', textContent: `Its author is shown as ${D.user.login}.` }),
     el('label', {}, 'Name (letters, digits and dashes)', name),
-    D.modules ? el('fieldset', {}, el('legend', { textContent: 'Where it runs' }), where('mine', 'On my computer, with an API key'), where('here', 'On Battle Lab: open source, as a WebAssembly module')) : null,
+    D.modules ? el('fieldset', {}, el('legend', { textContent: 'Where it runs' }), where('mine', 'On my computer, with an API key'), where('here', 'On Battle Lab: open source, as a WebAssembly module'), D.signup ? null : where('sealed', 'On Battle Lab: private code (coming soon)', true)) : null,
     mine, here, reach,
     el('label', { className: 'opt' }, hidden, 'Hidden: only you can pick it'),
     el('div', { className: 'row' }, go));

@@ -10,10 +10,10 @@
   const MAY = 'battle-lab-league', may = () => { try { return sessionStorage.getItem(MAY); } catch { return null; } };
   const sections = (league) => [
     ['Watch', [
-      ...(league ? [['league', '/league', 'League', 'Every bot by rating, and the games they are playing']] : []),
-      ['arena', '/arena', 'Arena', 'Bot games played off AWBW, live'],
-      ['bg', '/battleground', 'Battleground', "AWBW Battleground's stream game"],
-      ['spectate', '/spectate', 'Spectate', 'Replay any AWBW game, finished or live'],
+      ...(league ? [['league', '/league', 'League', 'Bot ratings and rated games']] : []),
+      ['arena', '/arena', 'Arena', 'Featured games between bots'],
+      ['bg', '/battleground', 'Battleground', 'Featured games between people, from AWBW'],
+      ['spectate', '/spectate', 'Spectate', 'Any AWBW game, live or finished'],
     ]],
     ['Build', [
       ['editor', '/editor', 'Maps', 'Make AWBW maps'],
@@ -39,7 +39,7 @@
       html += '<div class="nav-sec" role="group" aria-labelledby="' + hid + '"><span class="nav-h" id="' + hid + '">' + esc(name) + '</span>';
       for (const [id, href, label, title, badge] of links)
         html += '<a href="' + href + '" id="nav-' + id + '" title="' + esc(title) + '"' + (id === cur ? ' aria-current="page"' : '') + '>' + esc(label) +
-          (badge ? ' <span class="nav-badge">' + esc(badge) + '</span>' : '') + '</a>';
+          (badge ? ' <span class="nav-badge">' + esc(badge) + '</span>' : '') + '<small>' + esc(title) + '</small></a>';
       html += '</div>';
     }
     return html;
@@ -52,8 +52,9 @@
   // The button names the page you're on (it's the only place a phone shows it); "Menu" for a page not in the list.
   const label = () => {
     const a = nav.querySelector('a[aria-current="page"]') || (cur === 'bots' && nav.querySelector('#nav-league'));   // /bots belongs to League once that is in the menu
-    text.textContent = a ? a.textContent : 'Menu';
-    btn.setAttribute('aria-label', a ? 'Menu (' + a.textContent + ')' : 'Menu');
+    const name = a && a.firstChild.textContent.trim();
+    text.textContent = name || 'Menu';
+    btn.setAttribute('aria-label', name ? 'Menu (' + name + ')' : 'Menu');
   };
   label();
   if (may() == null) fetch('/league/api/open.json').then((r) => {

@@ -60,8 +60,10 @@
   .proof ol { margin: 10px 0; padding-left: 1.3em; line-height: 1.45; }
   .proof li { margin: 8px 0; min-width: 0; }
   .proof input[type=file] { font: inherit; max-width: 100%; }
+  .ways { margin: 6px 0 16px; padding-left: 20px; line-height: 1.45; } .ways li { margin: 6px 0; } .ways em { font-style: normal; color: var(--muted); }
   .f fieldset { border: 0; padding: 0; margin: 10px 0 0; min-width: 0; }
   .f legend { padding: 0; font-size: .85rem; font-weight: 600; }
+  .f label.opt:has(:disabled) { color: var(--muted); cursor: default; }
   .f fieldset label.opt { margin-top: 2px; min-height: 40px; }
   .f label .muted { font-weight: 400; font-size: .85rem; }
   .f label.opt { display: flex; align-items: center; gap: 8px; margin-top: 10px; min-height: 32px; font-weight: 400; font-size: .9rem; max-width: none; cursor: pointer; }
@@ -85,15 +87,15 @@
 </header>
 <main class="bots">
   <h2>Add your bot</h2>
-  <p>Write a bot that plays Advance Wars By Web, and anyone can pick it for a <a href="/maps/playtest">map playtest</a>. It runs on your own computer, or on Battle Lab if it's open source.</p>
-  <p>On your computer: sign in, name it and get its API key. <a href="/bots/guide">The guide</a> has a whole bot in Python to start from.</p>
-  <p>On Battle Lab: build it as a WebAssembly module, attach it to a GitHub release and submit it here. <a href="https://github.com/collinjackson/libaw-arena/tree/main/templates/bot" target="_blank" rel="noopener">The template</a> does the building.</p>
+  <p>Write a bot that plays Advance Wars By Web, and anyone can pick it for a <a href="/maps/playtest">map playtest</a>.</p>
+  <h3>Where it can run</h3>
+  <ul class="ways">
+    <li><strong>On your computer.</strong> Your code stays with you, and the bot connects with an API key. <a href="/bots/guide">The guide</a> has a whole bot in Python to start from.</li>
+    <li><strong>On Battle Lab, open source.</strong> You don't have to keep a computer on. Build it as a WebAssembly module, attach it to a GitHub release and submit it here. <a href="https://github.com/collinjackson/libaw-arena/tree/main/templates/bot" target="_blank" rel="noopener">The template</a> does the building. It plays playtests now. <em>Rated games are coming soon.</em></li>
+    <li><strong>On Battle Lab, private code.</strong> <em>Coming soon.</em> We run it for rated games, and can't read it.</li>
+  </ul>
   <div id="err" class="err" role="alert"></div>
   <div id="app"></div>
-  <section>
-    <h3>Is your bot open source?</h3>
-    <p>Add a link to its public GitHub repository, and your bot gets a link to it beside its name.</p>
-  </section>
 </main>
 <script src="/config.js"></script>
 <script src="/visit.js" defer></script>

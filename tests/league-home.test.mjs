@@ -168,7 +168,7 @@ test('boards in AWBW’s art, drawn once a turn, and no Arena game', { skip: ski
   }
 }));
 
-const MENU = (p) => p.locator('.nav-panel a').allTextContents();
+const MENU = (p) => p.locator('.nav-panel a').evaluateAll((l) => l.map((a) => a.firstChild.textContent));
 test('the menu has League only for who may see it, and Bots for the others', { skip }, () => site(async (browser, at) => {
   const shut = await open(browser, at, '/league', PHONE, [null]);
   await shut.p.getByText('The league isn’t open.').waitFor();
