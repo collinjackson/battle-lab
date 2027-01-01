@@ -36,14 +36,14 @@ const fits = async (p) => assert.ok(await p.evaluate(() => document.documentElem
 
 test('entering a bot', { skip }, () => site(async (browser, at) => {
   for (const [size, view] of [['phone', PHONE], ['wide', WIDE]]) {
-    const w = await open(browser, at, view, mine(R), (w) => { if (w.posts.length === 1) return 'The private block isn’t <b>whole</b>.'; w.now = mine({ ...R, next: sub(1, 'received') }); });
+    const w = await open(browser, at, view, mine(R), (w) => { if (w.posts.length === 1) return 'The second block isn’t <b>whole</b>.'; w.now = mine({ ...R, next: sub(1, 'received') }); });
     await w.box.getByRole('button', { name: 'Enter ranked play' }).click();
     const form = w.p.locator('form.edit');
     assert.deepEqual(await form.locator('pre').allInnerTexts(), ['git clone https://github.com/collinjackson/libaw-arena\nlibaw-arena/sealed/author check my-folder --start "node bot.js"',
       `libaw-arena/sealed/author seal weekend-bot my-folder --start "node bot.js" --project PROJECT --operator ${OPERATOR}`]);
-    assert.match(await form.locator('li').first().innerText(), /your own with billing on\. Sealing costs about 6 cents a month for each version\. The project’s ID is .* public/);
+    assert.match(await form.locator('li').first().innerText(), /your own with billing on\. Sealing costs about 6 cents a month for each version\. The public record of every ranked game shows the project’s ID and where your sealed bot is/);
     await fits(w.p); await shot(w.p, `ranked-form-${size}`);
-    const box = form.getByLabel('Public and private block');
+    const box = form.getByLabel('The two blocks');
     await box.fill('{"name": "weekend-bot"}');
     await form.getByRole('button', { name: 'Enter' }).click();
     await form.getByText('isn’t <b>whole</b>').waitFor();

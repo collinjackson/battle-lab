@@ -273,7 +273,7 @@ function rankedBox(b) {
   if (b.module || !r || !(D.signup || r.in || r.next || r.blocked)) return null;
   const act = (text, body, sure, cls = '') => { const x = el('button', { className: `btn ${cls}`, type: 'button', textContent: text }); x.setAttribute('aria-label', `${text}: ${b.name}`); x.onclick = () => change({ name: b.name, ...body }, sure); return x; };
   const n = r.next, any = r.in || n;
-  const places = (s) => (s?.launch ? el('details', {}, el('summary', { textContent: `Where version ${s.version} is (private)` }), ...Object.values(s.launch).map((v) => el('p', { className: 'muted', textContent: v }))) : null);
+  const places = (s) => (s?.launch ? el('details', {}, el('summary', { textContent: `Where version ${s.version} is` }), el('p', { textContent: 'The records of its games show this too. It doesn’t let anyone read the bot.' }), ...Object.values(s.launch).map((v) => el('p', { className: 'muted', textContent: v }))) : null);
   return el('div', { className: 'ladder ranked' }, el('p', {}, el('strong', { textContent: 'Ranked play' })),
     r.blocked ? el('p', {}, 'Battle Lab took it out of ranked play. ', el('a', { href: HELP, target: '_blank', rel: 'noopener', textContent: 'Ask on Discord' })) : null,
     r.in && !r.blocked ? el('p', { textContent: `Version ${r.in.version}: ${b.hidden ? 'not playing while the bot is hidden' : r.off ? 'paused' : 'entered'}.` }) : null,
@@ -295,14 +295,14 @@ function rankedForm(b) {
   x.setAttribute('autocapitalize', 'none');
   const f = el('form', { className: 'f edit' },
     el('ol', {},
-      el('li', {}, 'You need a Google Cloud project of your own with billing on. Sealing costs about 6 cents a month for each version. The project’s ID is in the signed record of every ranked game, which is public, so use one whose name you don’t mind sharing.'),
+      el('li', {}, 'You need a Google Cloud project of your own with billing on. Sealing costs about 6 cents a month for each version. The public record of every ranked game shows the project’s ID and where your sealed bot is in it, which lets nobody read the bot. Use one whose name you don’t mind sharing.'),
       el('li', {}, 'Open ', out('https://shell.cloud.google.com', 'Google Cloud Shell'), ' and upload your bot’s folder, my-folder here. Then check it, with the command that starts your bot:',
         code(`git clone https://github.com/collinjackson/libaw-arena
 libaw-arena/sealed/author check my-folder --start "node bot.js"`)),
       el('li', {}, 'Seal it. PROJECT is your Google Cloud project’s ID:',
         code(`libaw-arena/sealed/author seal ${id} my-folder --start "node bot.js" --project PROJECT --operator ${D.signup.operator}`)),
       el('li', {}, 'Paste the two blocks it prints at the end.')),
-    el('label', {}, 'Public and private block', x),
+    el('label', {}, 'The two blocks', x),
     el('p', { className: 'muted' }, `We play one private test game, and a bot that passes is entered. ${D.signup.per_day} tests a day. `, out(SEAL, 'How sealing works'), ' · ', out(HELP, 'Help on Discord'), '. If we seal it for you, we can see its code.'),
     el('div', { className: 'row' }, el('button', { className: 'btn go', type: 'submit', textContent: 'Enter' }), no));
   f.onsubmit = async (e) => {

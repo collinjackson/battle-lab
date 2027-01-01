@@ -2,9 +2,9 @@
 Off unless RANKED_SIGNUP=1; RANKED_SIGNUP=trial: only for the testers and the operators. Off, nothing new is entered; bots that are in stay in.
 
 The owner seals the bot with libaw-arena's sealed/author and pastes the two blocks it prints. The public one (commitment, ciphertext, loader)
-goes on the bot's league page once it is in. The private one (where the bundle is, the key's and the pool's names) is shown to the bot's owner
+goes on the bot's league page once it is in. The second one (where the bundle is, the key's and the pool's names) is shown to the bot's owner
 and on the operator's page (server/submitted_bots.py), and given to the arena's runner; it is never logged, and is dropped when it is no
-longer needed. (A ranked game's signed record names the project too: the page says so before anyone enters.) Pasted text is taken only if every
+longer needed. (It isn't a secret: a ranked game's signed record shows all of it, and the page says so before anyone enters. It lets nobody read the bot.) Pasted text is taken only if every
 field matches its pattern exactly. No approval by hand: the runner plays one private test game, and a bot that passes is in.
 
 What goes on: "received" (waits for the runner) -> "checking" (the runner has it) -> "testing" (its machine starts) -> "entered", or "failed" with
@@ -17,14 +17,14 @@ Store playtest/ranked-entries.json, written only through _write():
      {"id", "kind": "sealed", "account" (a Twitch id; none: the operator's), "bot" (its id in api_bots.py), "off" (its owner's pause), "blocked", "held" (ready, but
       not drawn for games; no route with a token lets it into the league, only server/submitted_bots.py's page), "ask" (who has to agree first), "about" ({"note", "source"}, of a bot the operator entered; or null), "top" (the highest version that was in),
       "log": [{"at", "by", "what"}], "in": SUBMISSION | null, "next": SUBMISSION | null}}}
-  SUBMISSION {"id", "version", "verified" (the public block's), "launch" (the private block's, or null once dropped), "at", "state", "attempt", "since", "code", "reason"}
+  SUBMISSION {"id", "version", "verified" (the public block's), "launch" (the second block's, or null once dropped), "at", "state", "attempt", "since", "code", "reason"}
 
 The runner (bearer LEAGUE_TOKEN):
   POST /league/work/entry    {} -> {"entry": null | {"id", "attempt": 1 | 2, "owner": "u-...", "bot", "version", "verified", "launch"}, "keep": [the commitments in use]}
   POST /league/work/entered  {"id", "attempt", "status": "testing" | "entered" | "failed" | "retry" (our fault), "code": one of CODES, "reason", "commitment", "launches", "seconds"}
                              200, also when it is said again; 409 if the entry has moved on
 Operator (bearer EXHIBITION_TOKEN):
-  GET  /playtest/admin/ranked   the entries without the private blocks, and the settings
+  GET  /playtest/admin/ranked   the entries without the second blocks, and the settings
   POST /playtest/admin/ranked   some of CONFIG, or {"do": "enter" | "pause" | "resume" | "withdraw", "name"[, "blocks", "about", "held", "ask"]} for a bot the operator added
 """
 import asyncio, datetime, hashlib, hmac, json, os, re, time
@@ -95,24 +95,24 @@ def sealed_blocks(text, name, now, loaders=LOADERS, ours=None, allow=()):
     all_ = _objects(text)
     (a, *more), (b, *others) = ([x for x in all_ if k in x] or [None] for k in ("verified", "launch"))
     if a is None or b is None:
-        raise Refusal(400, f"The {'public' if a is None else 'private'} block is missing or not whole. Copy both, each from its first {{ to its last }}.")
+        raise Refusal(400, f"The {'first' if a is None else 'second'} block is missing or not whole. Copy both, each from its first {{ to its last }}.")
     if any(x != a for x in more) or any(x != b for x in others):
         raise Refusal(400, "There are blocks from more than one run. Paste only the last two.")
     bad = lambda what: Refusal(400, f"The {what} block isn’t what the seal command prints. Copy it again.")
     v, x = a.get("verified"), b.get("launch")
     if set(a) != {"name", "version", "verified"} or not isinstance(v, dict) or set(v) != {"sealed", "commitment", "ciphertext", "loader", "since"} or v["sealed"] is not True:
-        raise bad("public")
+        raise bad("first")
     if set(b) != {"name", "version", "launch"} or not isinstance(x, dict) or set(x) != {"bundle", "kms_key", "wip"} or not all(isinstance(s, str) for s in x.values()):
-        raise bad("private")
+        raise bad("second")
     n = a["version"]
     if type(n) is not int or not 1 <= n <= 999999 or not all(isinstance(v[k], str) and HASH.fullmatch(v[k]) for k in ("commitment", "ciphertext", "loader")):
-        raise bad("public")
+        raise bad("first")
     try:
         since = datetime.date.fromisoformat(v["since"]) if isinstance(v["since"], str) and re.fullmatch(r"\d{4}-\d\d-\d\d", v["since"], re.A) else None
     except ValueError:
         since = None
     if not since or since > datetime.datetime.fromtimestamp(now, datetime.timezone.utc).date() + datetime.timedelta(days=1):
-        raise bad("public")
+        raise bad("first")
     if a["name"] != name:
         raise Refusal(400, f"The blocks are for another name. Seal this bot as {name}.")
     if type(b["version"]) is not int or (b["name"], b["version"]) != (name, n):
@@ -123,7 +123,7 @@ def sealed_blocks(text, name, now, loaders=LOADERS, ours=None, allow=()):
     m = re.fullmatch(rf"gs://({PROJECT})-{at}/bundle", x["bundle"], re.A)
     if not m or x["kms_key"] != f"projects/{m[1]}/locations/us-central1/keyRings/sealed/cryptoKeys/{name}-v{n}" \
             or not re.fullmatch(rf"//iam\.googleapis\.com/projects/[0-9]{{1,20}}/locations/global/workloadIdentityPools/{at}/providers/{at}", x["wip"]):
-        raise bad("private")
+        raise bad("second")
     if ours and m[1] == ours and v["commitment"] not in allow:
         raise Refusal(400, CODES["place"])
     return n, dict(v), dict(x)
@@ -468,7 +468,7 @@ class Signup:
 
     # the operator --------------------------------------------------------------
     def admin(self):
-        """Every entry with its private block, for the operator's page, newest first."""
+        """Every entry with its second block, for the operator's page, newest first."""
         out = []
         for x in sorted(self.doc["bots"].values(), key=lambda x: -max([s["at"] for s in (x["in"], x["next"]) if s] or [0])):
             b = self.bots.bots.get(x["bot"])

@@ -151,7 +151,7 @@ server/signup.py: an owner enters a sealed bot in the league at /bots, and the a
   games on the ranked path. "Let into the league" on the page of submitted bots moves it in, in one click, for a signed-in operator; no token can, nor another site's page. "Hold out of the league" takes it out again. `"ask"` is who has to agree first,
   shown there. A bot that otherwise plays playtests only can be entered in no other way.
 - Tests are paid from the league's budget and count toward its machines a day.
-- The page of submitted bots shows every entry with its private block, and has "Block from ranked play".
+- The page of submitted bots shows every entry with its second block (where the sealed bot is; the signed records of its games show that too), and has "Block from ranked play".
 
 ## The page of submitted bots
 
