@@ -30,7 +30,7 @@ mkdir -p $OUT/maps && cp $HERE/web/map-playtest.html $OUT/maps/playtest.html && 
 cp $HERE/web/bots.html $HERE/web/bots.js $OUT/   # /bots (noindex): your bots and their keys for the bot API (server/my_bots.py)
 cp $HERE/web/ladder.html $HERE/web/ladder.js $OUT/   # /ladder[/NAME | /season/MONTH] (noindex): the unverified ladder (server/ladder.py)
 cp $HERE/web/league.html $HERE/web/league.js $HERE/web/league-home.js $HERE/web/board-picture.js $OUT/   # /league[/ID | /season/MONTH] (noindex): the league (server/league.py)
-cp $HERE/web/bot.html $HERE/web/bot.js $HERE/web/bot-picture.js $HERE/web/badges.js $HERE/web/versions.js $OUT/   # /bots/NAME (noindex): a bot's profile (server/profiles.py)
+cp $HERE/web/bot.html $HERE/web/bot.js $HERE/web/bot-picture.js $HERE/web/badges.js $HERE/web/versions.js $HERE/web/github-mark-black.svg $HERE/web/github-mark-white.svg $OUT/   # /bots/NAME (noindex): a bot's profile (server/profiles.py)
 python3 -I $HERE/tools/bot_guide.py $OUT   # /bots/guide (noindex): the bot authors' guide, made from docs/bot-api.md
 cp $HERE/web/playtest.html $OUT/campaign/playtest.html   # /campaign/playtest (unlisted, noindex): every mission, for playtesting
 cp $HERE/web/tournament.html $HERE/web/tournament.js $OUT/   # /t/SLUG (unlisted, noindex): a tournament's page (server/tournament.py)

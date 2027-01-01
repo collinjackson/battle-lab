@@ -1,5 +1,5 @@
 // A bot's profile (/bots/NAME; server/profiles.py). Names, version labels, notes and descriptions are other people's words: they only ever become text.
-import { badges, isVerified } from './badges.js';
+import { badges, isVerified, repoLink } from './badges.js';
 import { pictureBox } from './bot-picture.js';
 import { chart, count, day, el, link, monthText, progress, short, versionText } from './ladder.js';
 import { backText, needsText, versionHistory } from './versions.js';
@@ -73,12 +73,13 @@ function results(d) {
 function header(d) {
   const r = d.rating, rated = r?.rating != null, up = d.outlook ? progress({ ...r, outlook: d.outlook }) : null;
   const state = d.off ? 'On a break' : d.state === 'up' ? 'Online' : d.state ? (d.state === 'off' ? 'Not playing' : 'Offline') : '';
+  const repo = d.badges?.includes('open') ? repoLink(d.source, d.name, 30) : '';        // once GitHub has said that it is public; until then, and on other hosts, a plain link
   const figure = (value, more, label) => el('div', {}, el('b', {}, String(value), more ? el('small', { textContent: ` ${more}` }) : ''), el('span', { textContent: label }));
   return [el('p', {}, r ? link('/league', '← All ratings') : link('/bots', '← Bots')),
     d.hidden ? el('p', { className: 'muted', textContent: 'This bot is hidden: other people can’t see this page.' }) : '',
     el('div', { className: 'head' }, pictureBox(d.picture, d.name, 96), el('div', { className: 'id' },
-      el('div', { className: 'top' }, el('h2', { textContent: d.name }), badges(d.badges, { size: 30, proven: d.verified?.proven }), state ? el('span', { className: `tag ${state === 'Online' ? 'up' : ''}`, textContent: state }) : ''),
-      el('p', { className: 'muted' }, ...[d.author ? `By ${d.author}` : '', d.version ? versionText(d.version) : '', d.source ? link(d.source, 'Source ↗', { target: '_blank', rel: 'nofollow ugc noopener' }) : ''].filter(Boolean).flatMap((x, i) => (i ? [' · ', x] : [x]))))),
+      el('div', { className: 'top' }, el('h2', { textContent: d.name }), badges(d.badges, { size: 30, proven: d.verified?.proven }), repo, state ? el('span', { className: `tag ${state === 'Online' ? 'up' : ''}`, textContent: state }) : ''),
+      el('p', { className: 'muted' }, ...[d.author ? `By ${d.author}` : '', d.version ? versionText(d.version) : '', d.source && !repo ? link(d.source, 'Source ↗', { target: '_blank', rel: 'nofollow ugc noopener' }) : ''].filter(Boolean).flatMap((x, i) => (i ? [' · ', x] : [x]))))),
     d.about ? el('p', { className: 'about', textContent: d.about }) : '',
     rated ? el('div', { className: 'figures' }, r.league ? figure(r.league, '', 'league') : '', figure(r.rating, r.pm ? `±${r.pm}` : '', ['rating', r.provisional ? 'provisional' : '', r.inactive ? 'inactive' : ''].filter(Boolean).join(', '))) : '',
     d.fixed ? el('p', { className: 'muted', textContent: 'This rating never changes: every other rating is measured from it.' }) : '',

@@ -508,6 +508,9 @@ def test_an_entry_with_its_own_name(tmp_path, monkeypatch):
             assert (await act(w, ME, "league-on", key))[0] == 200
             x = w.g.entrants()[name]
             assert (x["title"], x["author"], x["house"]) == ("Tin_Kettle", "Someone Private", True)
+            gh = "https://github.com/example/stand-by"
+            w.bots.named("stand-by").update(source=gh, repo={"link": gh, "ok": True, "at": 0})
+            assert w.g.entrants()[name]["repo"] is True and not hints(json.dumps([{k: v for k, v in r.items() if k not in ("id", "name", "author", "entry", "page")} for r in w.g.public()["rows"]]).lower())       # the record's link isn't told
             assert (await act(w, ME, "league-off", key))[0] == 200 and not w.g.entrants() and not hints(await public())
     ranked(test, tmp_path, league="1", per_owner=50, per_day=50)
 

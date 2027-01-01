@@ -73,7 +73,7 @@ test('the page', { skip }, () => site(async (browser, at) => {
     const key = p.locator('.foot details'), wide = p.viewportSize().width >= 900;
     assert.equal(await key.evaluate((e) => e.open), wide);      // folded on a phone
     if (!wide) await key.locator('summary').click();
-    assert.match(await p.locator('.foot').innerText(), /^What the badges mean\s+Lab-run\s[^]*Proofs\s[^]*Committed\s[^]*Open source\s[^]*A bot without Lab-run or Proofs runs on its author’s computer/);
+    assert.match(await p.locator('.foot').innerText(), /^What the badges mean\s+Lab-run\s[^]*Proofs\s[^]*Committed\s[^]*Web\s[^]*A bot with a public GitHub repository has a link to it beside its name\.\s+A bot without Lab-run or Proofs runs on its author’s computer/);
     await fits(p); await shot(p, `league-home-${size}`);
     assert.deepEqual(bad, []);
   }
@@ -189,21 +189,23 @@ test('the site serves /bots/new and the page’s files', () => {
 });
 
 test('what the badges say, by mouse, key and touch', { skip }, () => site(async (browser, at) => {
-  const all = row('long', 'A-bot-with-a-name-as-long-as-31', 'own', C, 1480, 130, { badges: ['hosted', 'proofs', 'committed', 'open', 'web'], proven: { proven: 6, asked: 6 } }), feed = { ...FEED, rows: [...ROWS, all] };
+  const all = row('long', 'A-bot-with-a-name-as-long-as-31', 'own', C, 1480, 130, { badges: ['hosted', 'proofs', 'committed', 'open', 'web'], repo: 'https://github.com/example/long', proven: { proven: 6, asked: 6 } }), feed = { ...FEED, rows: [...ROWS, all] };
   for (const [size, view] of [['phone', { ...PHONE, hasTouch: true }], ['narrow', { viewport: { width: 320, height: 700 }, hasTouch: true }], ['wide', WIDE]]) {
     const { p, bad } = await open(browser, at, '/league', view, [feed]), r = p.locator('[data-key="long"]'), b = r.getByRole('button'), tip = p.locator('.badge-tip');
     await b.waitFor();
-    assert.match(await b.getAttribute('aria-label'), /^Lab-run: .* Proofs: .* 6 of 6 random turns proven\. Committed: .* Open source: /);
-    const box = (x) => x.boundingBox(), row = await box(r), score = await box(r.locator('.score')), name = await box(r.getByRole('link')), area = await box(b);
+    assert.match(await b.getAttribute('aria-label'), /^Lab-run: .* Proofs: .* 6 of 6 random turns proven\. Committed: .* Web: /); assert.ok(!/Open source/.test(await p.locator('body').innerText()));
+    const mark = r.getByRole('link', { name: 'A-bot-with-a-name-as-long-as-31 on GitHub' }); assert.equal(await mark.getAttribute('href'), 'https://github.com/example/long'); assert.equal(await p.locator('.repo').count(), 1);       // the others have none
+    const box = (x) => x.boundingBox(), row = await box(r), score = await box(r.locator('.score')), name = await box(r.getByRole('link').first()), repo = await box(mark), area = await box(b);
     assert.ok(score.x + score.width <= row.x + row.width + 1 && area.x + area.width <= score.x + 4 && name.width > 60 && area.height >= 24, JSON.stringify({ row, score, name, area }));
+    assert.ok(repo.width >= 32 && repo.height >= 36 && repo.x + repo.width <= score.x + 14, JSON.stringify({ repo, score }));
     await r.scrollIntoViewIfNeeded();
     if (size === 'wide') {
       await b.hover(); assert.match(await tip.innerText(), /Proofs/);
       await p.mouse.move(0, 0); assert.equal(await tip.count(), 0);
-      await r.getByRole('link').focus(); await p.keyboard.press('Tab'); assert.equal(await tip.count(), 1);
+      await r.getByRole('link').first().focus(); await p.keyboard.press('Tab'); assert.equal(await tip.count(), 1);
       await p.keyboard.press('Escape'); assert.equal(await tip.count(), 0);
     } else {
-      await b.tap(); assert.match(await tip.innerText(), /Open source/);
+      await b.tap(); assert.match(await tip.innerText(), /Web/);
       const t = await box(tip); assert.ok(t.x >= 0 && t.x + t.width <= view.viewport.width && t.y >= 0, JSON.stringify(t));
       await shot(p, `league-badges-${size}`);
       await b.tap(); assert.equal(await tip.count(), 0);

@@ -129,14 +129,14 @@ class Live:
         if self.rates(uid, operator):
             rows = pr.ratings(uid, operator)["rows"]
         else:
-            rows = [{**{k: x[k] for k in ("kind", "badges", "name", "league", "version", "off", "inactive")}, "author": PR.wrote(i) or x["author"], "entry": i, "page": f"/bots/{i}" if x.get("page", True) else None, **pr._shown(x["rating"], x["pm"], x["games"], x["placement"])} for i, x in public.items()]
+            rows = [{**{k: x[k] for k in ("kind", "badges", "repo", "name", "league", "version", "off", "inactive") if k in x}, "author": PR.wrote(i) or x["author"], "entry": i, "page": f"/bots/{i}" if x.get("page", True) else None, **pr._shown(x["rating"], x["pm"], x["games"], x["placement"])} for i, x in public.items()]
         out, in_league, at_home, let_in = [], {}, {}, {}
         own = {pr.name(b["id"]): b["id"] for b in pr.bots.bots.values() if not b.get("deleted") and (pr.asked(b) or pr.idle(b))}
         ours = {pr.name(w): w for w in pr.ours()}
         for x in rows:
             i = x.get("entry") if x.get("entry") in public else None
             r = {**{k: x.get(k) for k in ("name", "author", "page", "kind", "badges", "league", "rating", "pm", "games", "placement", "provisional")}, "off": bool(x.get("off")), "inactive": bool(x.get("inactive")),
-                 **({"proven": x["proven"]} if x.get("proven") else {}), "key": f"league:{i}" if i else f"{'own' if x['kind'] == 'own' else 'ours'}:{x['name']}",
+                 **{k: x[k] for k in ("proven", "repo") if x.get(k)}, "key": f"league:{i}" if i else f"{'own' if x['kind'] == 'own' else 'ours'}:{x['name']}",
                  "picture": self.picture(x["page"].rsplit("/", 1)[-1]) if x["page"] else None}
             who = own.get(x["name"]) if x["kind"] == "own" else ours.get(x["name"])
             if i == "greedy" or who == L.ANCHOR:

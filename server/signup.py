@@ -203,7 +203,7 @@ class Signup:
             b = self._in({**x, "held": False}) if held and x["held"] else None if held else self._in(x)
             if b:
                 out.append({"id": x["id"], "title": title_of(x, b), "author": (x.get("as") or {}).get("author") or b["owner"] or "Battle Lab", "kind": x["kind"], "version": x["in"]["version"], "commitment": x["in"]["verified"]["commitment"],
-                            **{k: v for k, v in (x["about"] or {}).items() if v}, **({"repo": True} if self.bots.on_github(b) else {}), **({"off": True} if x["off"] else {}), **({"page": False} if b.get("hidden") else {}),
+                            **{k: v for k, v in (x["about"] or {}).items() if v}, **({"repo": True if x.get("as") or b.get("hidden") else b["source"]} if self.bots.on_github(b) else {}), **({"off": True} if x["off"] else {}), **({"page": False} if b.get("hidden") else {}),
                             **({"house": True} if not x["account"] and b["owner"] == "Battle Lab" else {})})        # it may meet our others
         return out
 

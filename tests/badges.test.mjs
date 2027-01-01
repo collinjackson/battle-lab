@@ -1,13 +1,14 @@
 // The badges' texts and art (web/badges.js), and that they are the ones the relay names (server/badges.py).
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { BADGES, art, badgeTexts, isVerified } from '../web/badges.js';
 
-test('the same badges, in the same order, as the relay', () => {
+test('the same badges, in the same order, as the relay, but for the link to a repository', () => {
   const py = readFileSync(new URL('../server/badges.py', import.meta.url), 'utf8').match(/^ORDER = \((.*)\)$/m)[1];
-  assert.deepEqual(Object.keys(BADGES), JSON.parse(`[${py}]`));
-  assert.deepEqual(badgeTexts(['open', 'hosted', 'unknown']).map(([k]) => k), ['hosted', 'open']);
+  assert.deepEqual(Object.keys(BADGES), JSON.parse(`[${py}]`).filter((k) => k !== 'open'));
+  assert.deepEqual(badgeTexts(['web', 'open', 'hosted', 'unknown']).map(([k]) => k), ['hosted', 'web']);
   assert.deepEqual([undefined, [], ['committed', 'open'], ['hosted'], ['proofs', 'open']].map(isVerified), [false, false, false, true, true]);
   assert.match(badgeTexts(['proofs'], { proven: 6, asked: 7 })[0][2], / 6 of 7 random turns proven\.$/);
 });
@@ -16,4 +17,10 @@ test('the art', () => {
     assert.ok(b.glyph.length === 11 && b.glyph.every((x) => /^[.#o]{11}$/.test(x)), k);
     assert.equal(Object.values(art(k)).join('').match(/M/g).length, 15 * 15 - 4, k);
   }
+});
+test('GitHub’s mark is its own file, unchanged', () => {
+  const sum = (c) => createHash('sha256').update(readFileSync(new URL(`../web/github-mark-${c}.svg`, import.meta.url))).digest('hex');
+  assert.deepEqual(['black', 'white'].map(sum), ['693d7abe6f899646cc2e96856723b45e95f71885a54910b2749f6decdf7e1ee1', 'ccd84c89b1056345608fc3489357f8acc7397e49a3cdc2d418b6c8016911d47b']);
+  const sh = readFileSync(new URL('../deploy/web.sh', import.meta.url), 'utf8');
+  for (const c of ['black', 'white']) assert.ok(sh.includes(`$HERE/web/github-mark-${c}.svg`));
 });

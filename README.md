@@ -108,4 +108,4 @@ Set `LIBAW` to a current libaw checkout before deploying, or a stale board ships
 Apache-2.0 ([LICENSE-APACHE](LICENSE-APACHE)) or MIT ([LICENSE-MIT](LICENSE-MIT)), at your option.
 That covers this repo's code only. The page loads AWBW's art from AWBW, and its music and sound
 effects from the author of the Improved AWBW Music Player; those files aren't in this repo and
-belong to their owners. See [docs/sources.md](docs/sources.md).
+belong to their owners. GitHub's mark (`web/github-mark-*.svg`) is GitHub's trademark. See [docs/sources.md](docs/sources.md).

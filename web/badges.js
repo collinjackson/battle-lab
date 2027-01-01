@@ -10,8 +10,6 @@ export const BADGES = {
     '...........', '...........', '..#########', '.##########', '.#..##..##.', '....##..##.', '....##..##.', '...##...##.', '...##...##.', '..##....###', '...........'] },
   committed: { name: 'Committed', text: 'Its code’s ID was published before its games.', colors: ['#3f7fd0', '#1d3f73', '#86b5ee'], glyph: [
     '...........', '###########', '#....#....#', '#.#####...#', '#.#.#.#.###', '#.#####...#', '#.#...#.###', '#.#####...#', '###########', '...........', '...........'] },
-  open: { name: 'Open source', text: 'Its code is on GitHub.', colors: ['#d9822b', '#7a430c', '#f3b06a'], glyph: [
-    '...........', '...........', '...#...#...', '..#.....#..', '.#.......#.', '#.........#', '.#.......#.', '..#.....#..', '...#...#...', '...........', '...........'] },
   web: { name: 'Web', text: 'Runs in a browser (WebAssembly).', colors: ['#8a5cd6', '#45257d', '#bd9bf0'], glyph: [
     '...#####...', '.##.#.#.##.', '.#########.', '#..#...#..#', '#..#...#..#', '###########', '#..#...#..#', '#..#...#..#', '.#########.', '.##.#.#.##.', '...#####...'] },
 };
@@ -42,7 +40,15 @@ export const badgeTexts = (list, proven) => known(list).map((k) => [k, BADGES[k]
 
 const lines = (texts) => texts.map(([k, name, text]) => el('div', {}, badgeIcon(k, 30), el('p', {}, el('b', { textContent: name }), ` ${text}`)));
 /** What each badge means, for under a list. */
-export const badgeKey = () => el('div', { className: 'badge-key' }, ...lines(badgeTexts(ORDER)));
+export const badgeKey = () => el('div', { className: 'badge-key' }, ...lines(badgeTexts(ORDER)), el('p', { textContent: 'A bot with a public GitHub repository has a link to it beside its name.' }));
+
+/** The link to a bot's repository on GitHub, for after its badges: GitHub's own mark, as its files come (docs/sources.md), black on a light page and white on a dark one.
+ * GitHub's rules allow no other color or drawing of it, and no badge or tile around it. '' for any other address. */
+export function repoLink(url, name, size = SIDE) {
+  if (!/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/.test(url ?? '')) return '';
+  return el('a', { className: 'repo', href: url, target: '_blank', rel: 'nofollow ugc noopener', title: `${name} on GitHub`, ariaLabel: `${name} on GitHub` },
+    ...['black', 'white'].map((c) => el('img', { className: `on-${c === 'black' ? 'light' : 'dark'}`, src: `/github-mark-${c}.svg`, alt: '', style: `height:${size}px` })));
+}
 
 // One explanation for the whole page: the lists around it are drawn again while it shows.
 let tip, from, held;

@@ -55,6 +55,27 @@ test('pictures', () => {
   for (const [w, h] of sizes) for (const box of [48, 96]) assert.ok(w * scale(w, h, box) <= box && h * scale(w, h, box) <= box);
 });
 
+test('the link to a repository', { skip }, () => site(async (browser, at) => {
+  const look = async (more, view, theme) => {
+    const { p, bad } = await open(browser, at, '/bots/weekend-bot', view, () => ({ ...BOT, ...more }));
+    await p.getByRole('heading', { name: 'weekend-bot' }).waitFor(); if (theme) await p.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
+    await p.waitForFunction(() => [...document.querySelectorAll('.repo img')].every((i) => i.complete));
+    const mark = p.getByRole('link', { name: 'weekend-bot on GitHub' }), plain = await p.getByRole('link', { name: 'Source ↗' }).count();
+    const seen = await mark.evaluateAll((l) => l.flatMap((a) => [...a.querySelectorAll('img')].filter((i) => i.getClientRects().length).map((i) => [new URL(i.src).pathname, i.naturalWidth > 0 && Math.abs(i.clientWidth / i.clientHeight - 98 / 96) < .06])));
+    const box = (await mark.count()) ? await mark.boundingBox() : null; assert.ok(!box || box.width >= 36 && box.height >= 36, JSON.stringify(box));
+    assert.equal(await p.locator('button .repo, button img').count(), 0); assert.deepEqual(bad, []); await fits(p); await p.context().close();
+    return { seen: seen.map(([f, ok]) => (ok ? f : `bad ${f}`)), plain };
+  };
+  const BLACK = { seen: ['/github-mark-black.svg'], plain: 0 }, WHITE = { seen: ['/github-mark-white.svg'], plain: 0 }, NONE = { seen: [], plain: 1 }, source = 'https://github.com/example/weekend-bot';
+  const pub = { source, badges: ['open'] };
+  for (const size of [PHONE, WIDE]) {
+    assert.deepEqual([await look(pub, { ...size, ...LIGHT }), await look(pub, { ...size, ...DARK })], [BLACK, WHITE]);
+    assert.deepEqual([await look(pub, { ...size, ...LIGHT }, 'dark'), await look(pub, { ...size, ...DARK }, 'light')], [WHITE, BLACK]);       // as chosen in Settings
+  }
+  assert.deepEqual(await look({ source, badges: [] }, { ...PHONE, ...LIGHT }), NONE);        // GitHub hasn't said that it is public
+  for (const other of ['https://gitlab.com/example/weekend-bot', 'https://github.com.example.org/a/b', 'https://example.org/github.com/b']) assert.deepEqual(await look({ source: other, badges: ['open'] }, { ...PHONE, ...LIGHT }), NONE, other);
+}));
+
 async function open(browser, at, path, view, answer, art = true) {
   const c = await browser.newContext(view), p = await c.newPage(), bad = [], asked = [];
   p.on('pageerror', (e) => bad.push(e.message));
@@ -99,7 +120,7 @@ test('league and practice games, and bots with little to show', { skip }, () => 
   await p.getByRole('combobox', { name: 'Games' }).selectOption('1');
   await p.getByText('92 games: 42 won').waitFor(); await fits(p);
   const five = await open(browser, at, '/bots/weekend-bot', { ...PHONE, viewport: { width: 320, height: 640 } }, () => ({ ...both, name: 'the-longest-bot-name-20', badges: ['hosted', 'proofs', 'committed', 'open', 'web'] }));
-  await five.p.getByRole('button', { name: /Open source: Its code is on GitHub\. Web: Runs in a browser \(WebAssembly\)\.$/ }).waitFor(); await fits(five.p); await shot(five.p, 'profile-five-badges');
+  await five.p.getByRole('button', { name: /Web: Runs in a browser \(WebAssembly\)\.$/ }).waitFor(); await fits(five.p); await shot(five.p, 'profile-five-badges');
   const empty = { ...BOT, about: null, picture: null, source: null, state: 'down', pick: null, version: null, rating: null, parts: [], playtests: [] };
   const e = await open(browser, at, '/bots/weekend-bot', PHONE, () => empty);
   await e.p.getByText('Offline').waitFor();

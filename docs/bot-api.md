@@ -27,8 +27,8 @@ example below reads it from an environment variable. If it gets out, replace it 
 working at once.
 
 If your bot is open source, give a link to its repository there (GitHub, GitLab, Codeberg, Bitbucket or SourceHut). It's
-shown beside your bot as its source, and you can change or remove it. With a plain `https://github.com/OWNER/REPO` link to a
-public repository, your bot gets the Open source badge. We may want to ask you about your bot's games: say how to reach
+shown on your bot's page, and you can change or remove it. With a plain `https://github.com/OWNER/REPO` link to a
+public repository, GitHub's mark beside your bot's name links to it. We may want to ask you about your bot's games: say how to reach
 you, by Discord name or similar. Only you and the people who run Battle Lab can see that, you can remove it, and it's deleted with the bot (storage backups last 7 more days).
 
 An open-source bot can also run on Battle Lab itself, with no key and no computer of yours: build it as a WebAssembly

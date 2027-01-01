@@ -15,6 +15,9 @@ def test_a_bot_we_run():
     assert badges.entrant({**theirs, "source": "https://example.com/theirs"}) == badges.entrant(theirs) == ["hosted", "committed", "web"]
     assert all(h.get("link") is None or repos.github(h["link"]) for h in P.HOUSE_BOTS.values())
     assert badges.of(web=True, open=True, committed=True, proofs=True, hosted=True) == list(badges.ORDER)
+    gh = "https://github.com/me/mine"
+    assert badges.entrant_repo({"repo": gh}) == badges.entrant_repo({"repo": True, "source": gh}) == badges.repo(gh) == {"repo": gh}
+    assert badges.entrant_repo({"repo": True}) == badges.entrant_repo({"source": "https://example.com/mine"}) == badges.repo(None) == badges.repo(gh + "/issues") == {}
     with pytest.raises(ValueError):
         badges.of(best=True)
 
@@ -24,8 +27,10 @@ def test_an_outside_bot(tmp_path, monkeypatch):
         ann, proven = w.ids["ann-bot"], set()
         w.api.proven = lambda who: {"proven": 6, "asked": 6} if who in proven else None
         has = lambda name="ann-bot": next(r["badges"] for r in w.P.ratings()["rows"] if r["name"] == name)
+        repo = lambda name="ann-bot": next(r.get("repo") for r in w.P.ratings()["rows"] if r["name"] == name)
         await w.ask()
         await w.games("wwwwww")
+        assert repo() is None and repo(P.HOUSE_BOTS["greedy"]["label"]) == P.HOUSE_BOTS["greedy"]["link"] and repo("FlakBot 53") is None
         assert has() == [] and has(P.HOUSE_BOTS["greedy"]["label"]) == ["hosted", "open", "web"]
         proven.add(ann)
         assert has() == ["proofs", "web"]
@@ -40,9 +45,9 @@ def test_an_outside_bot(tmp_path, monkeypatch):
         assert has() == ["committed"]
         b, link = w.P.bot(ann), "https://github.com/ann/bot"
         b.update(source=link)
-        assert has() == ["committed"]       # its author's word, until GitHub has said so
+        assert has() == ["committed"] and repo() is None       # its author's word, until GitHub has said so
         b.update(repo={"link": link, "ok": True, "at": 0})
-        assert has() == ["committed", "open"] and w.P.badges(b, rated=False) == ["open"]
+        assert has() == ["committed", "open"] and repo() == link and w.P.badges(b, rated=False) == ["open"]
         b.update(source="https://github.com/ann/other")
-        assert has() == ["committed"]
+        assert has() == ["committed"] and repo() is None
     rated(test, tmp_path, monkeypatch)

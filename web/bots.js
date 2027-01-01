@@ -421,8 +421,8 @@ function card(b) {
     b.source ? el('p', { className: 'src' }, el('a', { href: b.source, target: '_blank', rel: 'nofollow ugc noopener', title: b.source, textContent: 'Source ↗' })) : null,
     KEY?.name === b.name ? keyBox() : null,
     b.contact ? el('p', { className: 'muted', textContent: `We can reach you at: ${b.contact} (private)` }) : null,
-    b.repo === 'none' ? el('p', { className: 'muted', textContent: 'GitHub shows no public repository at your source link, so your bot has no Open source badge. Once there is one, save the link again.' })
-      : b.repo === 'waiting' ? el('p', { className: 'muted', textContent: 'GitHub didn’t answer when we checked your source link. We’ll try again, and then your bot gets its Open source badge.' }) : null,
+    b.repo === 'none' ? el('p', { className: 'muted', textContent: 'GitHub shows no public repository at your source link, so your bot has no link to it beside its name. Once there is one, save the link again.' })
+      : b.repo === 'waiting' ? el('p', { className: 'muted', textContent: 'GitHub didn’t answer when we checked your source link. We’ll try again, and then your bot gets a link to it beside its name.' }) : null,
     SAVED === b.name && b.source ? el('p', { role: 'status', textContent: b.contact ? 'Saved. We may want to ask you about your bot’s games.' : 'Saved. Tell us how to reach you: we may want to ask you about your bot’s games.' }) : null,
     b.module || !b.key ? null : gamesField(b),
     ladderBox(b),

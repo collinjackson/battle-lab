@@ -791,4 +791,12 @@ body:has(> .site-foot) { height: auto; min-height: 100%; }   /* so a page taller
 .badge-tip > div, .badge-key > div { display: flex; gap: 10px; align-items: center; }
 .badge-tip p, .badge-key > div p { margin: 0; font-size: .8rem; line-height: 1.35; }
 .badge-tip b, .badge-key b { display: block; color: var(--ink); }
+.repo { display: inline-block; vertical-align: middle; line-height: 0; margin: -8px -12px -14px -6px; padding: 8px 12px 14px 10px; }        /* a fingertip's size, and no more room than the mark */
+.repo img { width: auto; }
+.top > .repo { margin-left: -13px; }
+.repo:focus-visible { outline: 2px solid var(--accent); outline-offset: -6px; border-radius: 10px; }
+.repo .on-dark, :root[data-theme="dark"] .repo .on-light { display: none; }
+:root[data-theme="dark"] .repo .on-dark { display: inline; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .repo .on-light { display: none; } :root:not([data-theme="light"]) .repo .on-dark { display: inline; } }
+.badge-key > p { margin: 0; align-self: center; font-size: .8rem; line-height: 1.35; }
 .badge-key { margin: 16px 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr)); gap: 8px 16px; color: var(--muted); }

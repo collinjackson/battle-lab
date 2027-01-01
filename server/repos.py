@@ -1,4 +1,4 @@
-"""Whether the link an author gives is to a public repository on GitHub, for the Open source badge (server/badges.py).
+"""Whether the link an author gives is to a public repository on GitHub, for the link to it beside the bot's name (server/badges.py).
 
 public(link) asks github.com once, what git asks before a clone. Only the status and the content type of the answer are looked at; nothing of it is read or kept.
 The address is built from the link's checked parts, and one redirect is followed, to another repository on github.com (a renamed one)."""

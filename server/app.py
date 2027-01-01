@@ -2336,6 +2336,8 @@ def make_app(store=None, background=True):
     app.router.add_get("/bot.js", page_file("bot.js"))
     app.router.add_get("/versions.js", page_file("versions.js"))
     app.router.add_get("/bot-picture.js", page_file("bot-picture.js"))
+    for c in ("black", "white"):
+        app.router.add_get(f"/github-mark-{c}.svg", page_file(f"github-mark-{c}.svg"))
     for path in ("/ladder", "/ladder/{name}", "/ladder/season/{season}"):
         app.router.add_get(path, page_file("ladder.html"))
     app.router.add_get("/ladder.js", page_file("ladder.js"))
