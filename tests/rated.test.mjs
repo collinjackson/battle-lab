@@ -202,7 +202,7 @@ test('the stream', { skip: no }, () => site(async (browser, at) => {
     const S = { feed: feed([game('r1', 'out', 'b')]), games: { r1: live(2) } }, { p, bad, run, until, text } = await arena(browser, at, S, view, q);
     await until('#sx-pt', /^Rated · Live/);
     assert.match(await text('#sx-seats'), /OUT[^]*1600[^]*B[^]*1100/);
-    assert.match(await text('#sx-stand'), /League[^]*OUT\s+1600 ±80/);
+    assert.match(await text('#sx-stand'), /League[^]*OUT\s+1600 ±80[^]*Add your bot: battlelab\.tv\/bots$/);
     assert.equal(await text('#sx-day'), 'Day 1');       // not the day limit of the game underneath
     for (const id of ['#sx-odds', '#sx-desk']) assert.equal(await p.locator(id).isVisible(), false);
     await shot(p, `arena-${name}`);

@@ -687,10 +687,11 @@ function streamFit() {
 }
 
 // League ratings, where the desk's standings are for the Arena's own games: the top, and the two playing (lit).
+// Under them, how to join: a stream's viewers can only type an address.
 function ratingsTable() {
   const rows = rated.standings?.(8) ?? [];
   $('sx-stand').hidden = !rows.length;
-  $('sx-stand').innerHTML = `<table><thead><tr><th>#</th><th>League</th><th class="num">Rating</th></tr></thead><tbody>${rows.map((r) => `<tr${r.on ? ' class="on"' : ''}><td>${r.place ?? ''}</td><td class="who">${esc(r.name)}</td><td class="num">${esc(r.rating ?? '–')}${r.pm ? ` <small>±${esc(r.pm)}</small>` : ''}</td></tr>`).join('')}</tbody></table>`;
+  $('sx-stand').innerHTML = `<table><thead><tr><th>#</th><th>League</th><th class="num">Rating</th></tr></thead><tbody>${rows.map((r) => `<tr${r.on ? ' class="on"' : ''}><td>${r.place ?? ''}</td><td class="who">${esc(r.name)}</td><td class="num">${esc(r.rating ?? '–')}${r.pm ? ` <small>±${esc(r.pm)}</small>` : ''}</td></tr>`).join('')}</tbody></table><p class="sx-join">Add your bot: <b>battlelab.tv/bots</b></p>`;
 }
 
 function streamDraw() {

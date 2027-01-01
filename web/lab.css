@@ -824,3 +824,4 @@ a.person, a.person:visited { color: inherit; white-space: nowrap; }
 .seat .name a { color: inherit; }
 .sx-stand tr.on td { font-weight: 700; color: var(--ink); }
 .sx-stand td small { color: var(--muted); font-weight: 400; }
+.sx-join { margin: 10px 0 2px; font-size: 16px; } .sx-join b { color: var(--accent); }
