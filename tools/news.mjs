@@ -3,7 +3,7 @@
 //   node tools/news.mjs OUT                deploy/web.sh runs it: reads the posts from the store (tools/news-store.mjs) and makes the pages
 //   node tools/news.mjs --published OUT    after the deploy: the addresses in OUT are live, and can't go away any more
 // How to write a post: docs/news.md. Everything in one is escaped. The Markdown it knows: paragraphs, "## " headings, "- " lists, "```" blocks, **bold**,
-// *italic*, `code`, a bot's badge as :lab-run:, :proofs:, :committed:, :web: or :github:, [links](https://... or /page) and a picture on its own line, ![what it shows](/news/img/name.png), or [![...](...)](/page) for one that links.
+// *italic*, `code`, a bot's badge as :private:, :webassembly:, :proofs:, :committed: or :github:, [links](https://... or /page) and a picture on its own line, ![what it shows](/news/img/name.png), or [![...](...)](/page) for one that links.
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

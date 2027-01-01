@@ -84,7 +84,7 @@ test('the page', { skip }, () => site(async (browser, at) => {
     assert.equal(await key.evaluate((e) => e.open), false);
     await fits(p); await shot(p, `league-home-${size}`);
     await key.locator('summary').click();
-    assert.match(await key.innerText(), /^About the ratings and badges\s+Ratings compare bots on Battle Lab\. Greedy is fixed at 800\. They aren’t AWBW ratings\.\s+A bot without Lab-run or Proofs runs on its author’s computer[^]*Lab-run\s[^]*Proofs\s[^]*Committed\s[^]*Web\s[^]*GitHub\s+Its code is in a public repository/);
+    assert.match(await key.innerText(), /^About the ratings and badges\s+Ratings compare bots on Battle Lab\. Greedy is fixed at 800\. They aren’t AWBW ratings\.\s+A bot without a green badge runs on its author’s computer[^]*Private\s[^]*WebAssembly\s[^]*Proofs\s[^]*Committed\s[^]*GitHub\s+Its code is in a public repository/);
     assert.equal(await p.locator('.home *').evaluateAll((l) => l.filter((e) => /auto|scroll/.test(getComputedStyle(e).overflowY)).length), 0);      // the page scrolls, nothing in it does
     await fits(p);
     assert.deepEqual(bad, []);
@@ -240,7 +240,7 @@ test('what the badges say, by mouse, key and touch', { skip }, () => site(async 
   for (const [size, view] of [['phone', { ...PHONE, hasTouch: true }], ['narrow', { viewport: { width: 320, height: 700 }, hasTouch: true }], ['wide', WIDE]]) {
     const { p, bad } = await open(browser, at, '/league', view, [feed]), r = p.locator('[data-key="long"]'), b = r.getByRole('button'), tip = p.locator('.badge-tip');
     await b.waitFor();
-    assert.match(await b.getAttribute('aria-label'), /^Lab-run: .* Proofs: .* 6 of 6 random turns proven\. Committed: .* Web: /); assert.ok(!/Open source/.test(await p.locator('body').innerText()));
+    assert.match(await b.getAttribute('aria-label'), /^WebAssembly: .* Proofs: .* 6 of 6 random turns proven\. Committed: /); assert.ok(!/Open source/.test(await p.locator('body').innerText()));
     const mark = r.getByRole('link', { name: 'A-bot-with-a-name-as-long-as-31 on GitHub' }); assert.equal(await mark.getAttribute('href'), 'https://github.com/example/long'); assert.equal(await p.locator('a.repo').count(), 1);       // the others have none
     const box = (x) => x.boundingBox(), row = await box(r), score = await box(r.locator('.score')), name = await box(r.getByRole('link').first()), repo = await box(mark), area = await box(b);
     assert.ok(score.x + score.width <= row.x + row.width + 1 && area.x + area.width <= score.x + 4 && name.width > 60 && area.height >= 24, JSON.stringify({ row, score, name, area }));
@@ -252,7 +252,7 @@ test('what the badges say, by mouse, key and touch', { skip }, () => site(async 
       await r.getByRole('link').first().focus(); await p.keyboard.press('Tab'); assert.equal(await tip.count(), 1);
       await p.keyboard.press('Escape'); assert.equal(await tip.count(), 0);
     } else {
-      await b.tap(); assert.match(await tip.innerText(), /Web/);
+      await b.tap(); assert.match(await tip.innerText(), /WebAssembly/);
       const t = await box(tip); assert.ok(t.x >= 0 && t.x + t.width <= view.viewport.width && t.y >= 0, JSON.stringify(t));
       await shot(p, `league-badges-${size}`);
       await b.tap(); assert.equal(await tip.count(), 0);

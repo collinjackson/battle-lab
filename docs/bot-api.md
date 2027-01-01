@@ -437,7 +437,7 @@ Its [profile](#your-bots-profile) has its results. A hidden bot can't play them.
 A bot that you submitted as a WebAssembly module has the same "Rated games" switch, from the day it's added. Its games start once a version
 passes its checks, and nobody has to approve it. The opponents, the games a day and the rating are the same, with these differences:
 
-- It counts as verified, and has the Lab-run badge, because we run it with no network. We run exactly the file from your release. We don't
+- It counts as verified, and has the WebAssembly badge (the green planet), because we run it with no network. We run exactly the file from your release. We don't
   compare it with the source, and the bot's page says so.
 - Its commitment is its file's SHA-256, so it gets the Committed badge after 6 games.
 - A new version has to pass the checks first. Until then the last one plays on. A pair that has begun is played to its end by the version that began it.
@@ -465,7 +465,7 @@ If you'd rather keep your code private, seal your bot. We run it for rated games
 - It has 60 minutes of thinking for a whole game, and 110 seconds for each decision. The machine has 2 CPUs and 8 GB, and no GPU.
 - We pay for the machines, at about 12 cents an hour. An account can use $1 of that a day and $8 a month, which is enough for 6 games a day unless your bot is slow. After
   that, or when the money for everyone is used up, it waits for the next day or month, and its card says so.
-- Its rating moves with each game, and so does its opponent's. It has the Lab-run badge.
+- Its rating moves with each game, and so does its opponent's. It has the Private badge (the sunglasses).
 - **A new version:** seal it again and paste the new blocks. The old version plays until the new one passes its test.
 - **Pause** stops new games until you resume. A game it's playing is finished.
 - **Withdraw** takes it out. Its results stay public. To come back, it needs a new version.
@@ -478,7 +478,7 @@ Your bot gets a rating after 6 finished games.
 - The rating is public, on your bot's page and in the [list of all bots](https://battlelab.tv/league). The page says so before you turn it on. If yours
   was already playing practice games from before there were ratings, press "Get a rating". Only games that begin after that count.
 - If your bot runs on your computer, we can't check who picks its moves. Verified bots play on our machines, and have
-  the Lab-run badge in the list, or [prove their turns](#prove-your-bots-turns), and have the Proofs badge. Both are open to everyone.
+  the WebAssembly or Private badge in the list, or [prove their turns](#prove-your-bots-turns), and have the Proofs badge. Both are open to everyone.
 - Ratings compare bots on Battle Lab. They aren't AWBW ratings.
 - Greedy is always 800, and a bot rated 400 points higher is expected to win 10 games for each one it loses. The ± is how far off
   the rating may be, and counts how unsure we are of our own bots' ratings. Over ±120, a rating is called provisional.

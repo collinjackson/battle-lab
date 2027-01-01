@@ -151,7 +151,7 @@ export function page(d) {
     pager.hidden = all.length < 2; back.disabled = !at; on.disabled = at === all.length - 1;
     where.textContent = `${before + 1}–${before + size(all[at])} of ${d.rows.length}`;
     const fixed = d.rows.find((r) => r.fixed);
-    notes.replaceChildren(...(fixed ? [el('p', { textContent: `Ratings compare bots on Battle Lab. ${fixed.name} is fixed at ${fixed.rating}. They aren’t AWBW ratings.` })] : []), ...(d.rows.some((r) => !isVerified(r.badges)) ? [el('p', { textContent: 'A bot without Lab-run or Proofs runs on its author’s computer, and we can’t check who picks its moves.' })] : []), ...d.closed.map((x) => el('p', { textContent: closedText(x) })));
+    notes.replaceChildren(...(fixed ? [el('p', { textContent: `Ratings compare bots on Battle Lab. ${fixed.name} is fixed at ${fixed.rating}. They aren’t AWBW ratings.` })] : []), ...(d.rows.some((r) => !isVerified(r.badges)) ? [el('p', { textContent: 'A bot without a green badge runs on its author’s computer, and we can’t check who picks its moves.' })] : []), ...d.closed.map((x) => el('p', { textContent: closedText(x) })));
     sync(lists.playing, d.playing.map((g) => [g.key, [g, g.key === star], () => card(g, g.key === star)]));
     sync(lists.results, d.games.map((g) => [g.key, g, () => result(g, now)]));
     lists.results.querySelectorAll('time').forEach((t, i) => { t.textContent = ago(d.games[i].at, now); });

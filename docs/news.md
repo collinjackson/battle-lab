@@ -33,7 +33,7 @@ Text. A paragraph ends at a blank line.
 - **kind** is `Update` or `Experiment`. **time** (UTC) is optional: it orders posts of the same day.
 - **Text:** paragraphs, `## ` headings, `- ` lists, `**bold**`, `*italic*`, `` `code` ``, code blocks between lines of three backquotes
   (no blank line inside), and links to `https://` addresses or this site's pages (`/stats`). HTML is shown as text.
-- **Badges:** `:lab-run:`, `:proofs:`, `:committed:`, `:web:` and `:github:` show a bot's badges, as in the League.
+- **Badges:** `:private:`, `:webassembly:`, `:proofs:`, `:committed:` and `:github:` show a bot's badges, as in the League.
 - **Pictures** go in `var/news/img/`, as PNGs of 1200x630. A post's first picture is its preview on Discord. Use a chart or a
   screenshot of the page it's about, without AWBW's art. `[![What it shows](/news/img/some-picture.png)](/league)` links it.
 - **The address is for good.** The title, text and date can change after a post is out; the name after the date can't. `published.json`

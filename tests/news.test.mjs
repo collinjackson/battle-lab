@@ -22,8 +22,8 @@ test('basic Markdown', () => {
   assert.equal(markdown('2 * 3 * 4 [not a link]'), '<p>2 * 3 * 4 [not a link]</p>');
   assert.equal(markdown('```\na <b>\n  **c**\n```'), '<pre><code>a &lt;b&gt;\n  **c**</code></pre>');
   assert.throws(() => markdown('```\na\n\nb\n```'), /```/);
-  const badges = markdown(':lab-run: :github: at 12:30: :nope: `:web:`');
-  assert.match(badges, /^<p><svg class="badge"[^]*<title>Lab-run<\/title><path [^]*<\/svg> <span class="repo badge"><img [^]*<\/span> at 12:30: :nope: <code>:web:<\/code><\/p>$/);
+  const badges = markdown(':private: :github: at 12:30: :nope: `:webassembly:`');
+  assert.match(badges, /^<p><svg class="badge"[^]*<title>Private<\/title><path [^]*<\/svg> <span class="repo badge"><img [^]*<\/span> at 12:30: :nope: <code>:webassembly:<\/code><\/p>$/);
   assert.match(markdown('[![A](/news/img/a.png)](/league)'), /^<p class="pic"><a href="\/league"><img src="\/news\/img\/a\.png" alt="A"[^>]*><\/a><\/p>$/);
   assert.throws(() => markdown('[![A](/news/img/a.png)](javascript:x)'), /a link must start/);
   assert.match(markdown('![A "chart"](/news/img/a.png)'), /<img src="\/news\/img\/a\.png" alt="A &quot;chart&quot;"/);

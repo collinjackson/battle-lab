@@ -5,16 +5,19 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { author, people, BADGES, art, badgeTexts, isVerified } from '../web/badges.js';
 
-test('the same badges, in the same order, as the relay, but for the link to a repository', () => {
+test('the badges of what the relay says: a bot that we run is a WebAssembly module or private, and a repository is no badge', () => {
   const py = readFileSync(new URL('../server/badges.py', import.meta.url), 'utf8').match(/^ORDER = \((.*)\)$/m)[1];
-  assert.deepEqual(Object.keys(BADGES), JSON.parse(`[${py}]`).filter((k) => k !== 'open'));
-  assert.deepEqual(badgeTexts(['web', 'open', 'hosted', 'unknown']).map(([k]) => k), ['hosted', 'web']);
+  const keys = (...list) => badgeTexts(list).map(([k]) => k);
+  assert.deepEqual(JSON.parse(`[${py}]`), ['hosted', 'proofs', 'committed', 'open', 'web']);
+  assert.deepEqual(keys('web', 'open', 'hosted', 'unknown'), ['wasm']);
+  assert.deepEqual(keys('hosted', 'committed'), ['private', 'committed']);
+  assert.deepEqual(keys('proofs', 'web'), ['proofs']);        // it runs on its author's computer
   assert.deepEqual([undefined, [], ['committed', 'open'], ['hosted'], ['proofs', 'open']].map(isVerified), [false, false, false, true, true]);
   assert.match(badgeTexts(['proofs'], { proven: 6, asked: 7 })[0][2], / 6 of 7 random turns proven\.$/);
 });
 test('the art', () => {
   for (const [k, b] of Object.entries(BADGES)) {
-    assert.ok(b.glyph.length === 11 && b.glyph.every((x) => /^[.#o]{11}$/.test(x)), k);
+    assert.ok(b.glyph.length === 11 && b.glyph.every((x) => /^[.#k]{11}$/.test(x)), k);
     assert.equal(Object.values(art(k)).join('').match(/M/g).length, 15 * 15 - 4, k);
   }
 });
