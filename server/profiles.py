@@ -208,7 +208,7 @@ class Profiles:
             return None
         kind, x = got
         ranks = self.practice.lists(uid, operator)
-        d = {"ours": kind == "house", "hidden": False, "mine": False, "own": False, "about": None, "picture": None, "source": None, "state": None, "playing": None, "verified": None, "pick": None, "rating": None, "commitment": None}
+        d = {"ours": kind == "house", "hidden": False, "mine": False, "own": False, "about": None, "picture": None, "source": None, "state": None, "playing": None, "verified": None, "pick": None, "rating": None, "commitment": None, "badges": []}
         practice = None
         if kind == "bot":
             e = self.reg.get(x["name"]) or {}
@@ -220,7 +220,7 @@ class Profiles:
                      source=x.get("source") or e.get("link"), state=state, version=(e.get("version") if x.get("module") else None), pick=x["name"] if state == "up" and not x.get("hidden") else None)
             if pr:
                 d.update(rating=pr.get("rating"), playing=pr["on"], version=pr["versions"][0]["label"] if pr["versions"] else None, commitment=pr["versions"][0].get("commitment") if pr["versions"] else None,
-                         note=pr["versions"][0]["note"] if pr["versions"] else None, verified={"kind": "own", "proven": pr["proven"]} if pr.get("proven") else None)
+                         note=pr["versions"][0]["note"] if pr["versions"] else None, verified={"kind": "own", "proven": pr["proven"]} if pr.get("proven") else None, badges=self.practice.badges(x))
             key = x["id"]
         else:
             h = self.house.get(x) or {}
@@ -230,13 +230,13 @@ class Profiles:
                 d.update({k: h[k] for k in ("name", "author", "about", "source", "version")}, pick=h["pick"] if h["pick"] == P.FLAKBOT or self.pt.plays(h["variant"]) else None)
             row = next((r for r in self.practice.ratings(uid, operator)["rows"] if r["kind"] != "own" and r["name"] == h["name"]), None) if h and ranks else None
             if row:
-                d.update(rating={k: row.get(k) for k in ("rating", "pm", "games", "placement", "provisional", "league", "inactive")}, verified={"kind": row["kind"]})
+                d.update(rating={k: row.get(k) for k in ("rating", "pm", "games", "placement", "provisional", "league", "inactive")}, verified={"kind": row["kind"]}, badges=row["badges"])
             key = h["name"].lower() if h else x
         if lg:
             # A rating in the league comes before one from practice games. Until it has one, the other stays.
             if lg["rating"] is not None or not d["rating"]:
                 d.update(rating={**self.practice._shown(lg["rating"], lg["pm"], lg["games"], lg["placement"]), "league": lg["league"], **{k: lg[k] for k in ("inactive", "needs", "back") if k in lg}}, version=lg["version"])
-            d.update(verified={"kind": lg["kind"]}, source=d["source"] or lg["source"], name=d.get("name") or lg["name"], author=d.get("author") or lg["author"], off=lg["off"],
+            d.update(verified={"kind": lg["kind"]}, badges=lg["badges"], source=d["source"] or lg["source"], name=d.get("name") or lg["name"], author=d.get("author") or lg["author"], off=lg["off"],
                      **{k: lg[k] for k in ("past", "sealed", "outlook", "alone")})
         parts = [p for p in (league, practice) if p and (p["record"] or p["recent"] or p["history"])]
         return {**d, "fixed": bool(d["rating"]) and kind == "house" and h["who"] == L.ANCHOR, "parts": parts, "playtests": self._pass()[1].get(key, []) if not d["hidden"] else []}

@@ -229,7 +229,7 @@ def test_a_rating_from_practice_games(tmp_path, monkeypatch):
         assert w.P.anchors() == before and set(w.P.doc["bots"]) == {ann}        # ours aren't moved
         status, all_ = await w.get("/playtest/api/ratings.json")
         assert status == 200 and [(x["name"], x["kind"]) for x in all_["rows"] if x["kind"] != "own"] == [("FlakBot 53", "sealed"), ("Counterpoint", "open"), ("Greedy", "open")]
-        assert next(x for x in all_["rows"] if x["kind"] == "own") == {"kind": "own", "name": "ann-bot", "author": w.P.bot(ann)["owner"], "page": "/bots/ann-bot", "version": None, **{k: v for k, v in d.items() if k != "needs"}} and d["needs"] is None and d["league"] is None
+        assert next(x for x in all_["rows"] if x["kind"] == "own") == {"kind": "own", "badges": [], "name": "ann-bot", "author": w.P.bot(ann)["owner"], "page": "/bots/ann-bot", "version": None, **{k: v for k, v in d.items() if k != "needs"}} and d["needs"] is None and d["league"] is None
         assert [x["rating"] for x in all_["rows"]] == sorted((x["rating"] for x in all_["rows"]), reverse=True) and ann not in json.dumps(all_) and '"77"' not in json.dumps(all_)
         assert w.L.doc["bots"] == {}
     rated(test, tmp_path, monkeypatch)

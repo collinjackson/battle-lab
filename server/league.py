@@ -50,6 +50,7 @@ import asyncio, calendar, hmac, json, math, os, random, re, statistics, time
 
 from aiohttp import web
 
+import badges
 import ladder as L
 import league_needs as N
 import league_rules as R
@@ -642,7 +643,7 @@ class League:
         rating, pm = L.shown({**r, "rd": min(L.START_RD, math.hypot(r["rd"], N.spread((self.clock() - r["history"][-1][0]) / 86400)))} if away else r)
         # A bot that is placed again stays in its old league until that's done.
         league = None if away else r["league"] or r.get("was") or (self.doc["leagues"][L.league_at(rating, self.doc["leagues"])]["name"] if rated else None)
-        return {"id": e["id"], "name": e["title"], "author": e["author"], "kind": e["kind"], "version": f"v{e['version']}", "league": league, "rating": rating if rated else None, "pm": pm if rated else None,
+        return {"id": e["id"], "name": e["title"], "author": e["author"], "kind": e["kind"], "badges": badges.entrant(e), "version": f"v{e['version']}", "league": league, "rating": rating if rated else None, "pm": pm if rated else None,
                 "games": r["played"], "placement": [of - min(left, of), of] if not r["placed"] and who != GREEDY else None, "off": self.off(who, e), "inactive": away}
 
     def _game(self, g):

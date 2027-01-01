@@ -88,14 +88,14 @@ test('a profile', { skip }, () => site(async (browser, at) => {
 }));
 
 test('league and practice games, and bots with little to show', { skip }, () => site(async (browser, at) => {
-  const both = { ...BOT, own: false, picture: CO, verified: { kind: 'sealed' }, rating: { ...R, league: 'B League', needs: { league: 'A League', steps: ['8 more rated games', 'get verified'] } }, parts: [LEAGUE, PRACTICE], mine: true, sealed: { commitment: 'sha256:1', ciphertext: 'sha256:2', loader: 'sha256:3', since: '2026-12-28' }, past: [{ season: '2026-12', place: 2, of: 9, league: 'B League' }] };
+  const both = { ...BOT, own: false, picture: CO, verified: { kind: 'sealed' }, badges: ['hosted', 'committed'], rating: { ...R, league: 'B League', needs: { league: 'A League', steps: ['8 more rated games', 'get verified'] } }, parts: [LEAGUE, PRACTICE], mine: true, sealed: { commitment: 'sha256:1', ciphertext: 'sha256:2', loader: 'sha256:3', since: '2026-12-28' }, past: [{ season: '2026-12', place: 2, of: 9, league: 'B League' }] };
   const { p, bad } = await open(browser, at, '/bots/weekend-bot', PHONE, () => both);
   await p.getByText('80 games: 50 won, 30 lost').waitFor();
   const text = await p.locator('#bot').innerText();
   assert.match(text, /B League\s+league\s+1771 ±74\s+rating/); assert.match(text, /A League: 8 more rated games, then get verified\./); assert.match(text, /JakeMan stopped answering, day 14/); assert.match(text, /Counted since/); assert.match(text, /place 2 of 9/); assert.doesNotMatch(text, /can’t check/);
-  assert.equal(await p.getByRole('img', { name: /^Verified/ }).count(), 1); assert.equal(await p.getByRole('link', { name: 'Edit profile' }).getAttribute('href'), '/bots');
+  assert.equal(await p.getByRole('button', { name: /^Hosted: .*Committed: / }).count(), 1); assert.equal(await p.getByRole('link', { name: 'Edit profile' }).getAttribute('href'), '/bots');
   await p.waitForTimeout(150); await fits(p); await full(p, 'profile-league');
-  await p.getByLabel('Games').selectOption('1');
+  await p.getByRole('combobox', { name: 'Games' }).selectOption('1');
   await p.getByText('92 games: 42 won').waitFor(); await fits(p);
   const empty = { ...BOT, about: null, picture: null, source: null, state: 'down', pick: null, version: null, rating: null, parts: [], playtests: [] };
   const e = await open(browser, at, '/bots/weekend-bot', PHONE, () => empty);

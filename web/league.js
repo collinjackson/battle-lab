@@ -1,5 +1,6 @@
 // The league (server/league.py): /league is the list, /league/season/2027-01 a season's final standings. /league/ID leads to the bot's profile (bot.js).
 // Bots' names, authors and notes are other people's words: they only ever become text.
+import { badgeKey, badges, isVerified } from './badges.js';
 import { day, el, heading, lastDay, link, monthText, rating, short } from './ladder.js';
 
 const API = '/league/api', RULES = 'https://github.com/collinjackson/battle-lab/blob/main/docs/league.md';
@@ -28,18 +29,14 @@ const gameItem = (g) => el('li', {}, link(replayOf(g), g.map), `: ${[resultText(
 const games = (list) => el('ul', { className: 'games' }, ...list.map(gameItem));
 const table = (...bodies) => el('table', {}, el('thead', {}, el('tr', {}, el('th', { className: 'rank', textContent: '#' }), el('th', { textContent: 'Bot' }), el('th', { className: 'num', textContent: 'Rating' }), el('th', { className: 'num', textContent: 'Games' }))), ...bodies);
 
-/** What the check beside a verified bot says, or null. */
-export const verified = (r) => (r.proven ? `Verified: this bot picks its own moves. ${r.proven.proven} of ${r.proven.asked} random turns proven.` : { open: 'Verified: this bot picks its own moves. Its code is open source.', sealed: 'Verified: this bot picks its own moves. Its code stays private.' }[r.kind] ?? null);
-const check = (r) => (verified(r) ? el('span', { className: 'check', role: 'img', ariaLabel: verified(r), title: verified(r), textContent: '✓' }) : '');
-
 // all: everyone with a rating (server/practice.py, ratings()), to split by kind if that's ever needed; or null. d: the league, or null while it isn't open.
 function list(all, d) {
   const row = (r, i) => el('tr', {}, el('td', { className: 'rank', textContent: r.rating == null ? '' : i + 1 }),
-    el('td', { className: 'who' }, el('strong', {}, r.page ? link(r.page.split('/').map(encodeURIComponent).join('/'), r.name) : r.name), check(r), el('small', { textContent: [r.author, r.league, r.version, r.rating == null ? '' : placing(r), r.provisional ? 'provisional' : '', r.inactive ? 'inactive' : r.off ? 'on a break' : ''].filter(Boolean).join(' · ') })),
+    el('td', { className: 'who' }, el('strong', {}, r.page ? link(r.page.split('/').map(encodeURIComponent).join('/'), r.name) : r.name, ' ', badges(r.badges, r)), el('small', { textContent: [r.author, r.league, r.version, r.rating == null ? '' : placing(r), r.provisional ? 'provisional' : '', r.inactive ? 'inactive' : r.off ? 'on a break' : ''].filter(Boolean).join(' · ') })),
     ...(r.rating == null ? [el('td', { className: 'num', colSpan: 2, textContent: `${r.placement[0]} of ${r.placement[1]} games` })] : [rating(r), el('td', { className: 'num', textContent: r.games ?? '' })]));
   const rows = all?.rows ?? d.rows.map((r) => ({ ...r, page: page(r) }));
   return [el('h2', { textContent: d ? 'League' : 'Ratings' }),
-    el('p', {}, el('span', { className: 'check', ariaHidden: 'true', textContent: '✓' }), ` Verified: it picks its own moves. ${rows.some((r) => r.proven) ? 'It runs on Battle Lab’s machines with no internet, or proves random turns.' : 'It runs on Battle Lab’s machines with no internet.'}`, rows.some((r) => !verified(r)) ? ' The others run on their authors’ computers, and we can’t check who picks their moves.' : ''),
+    badgeKey(), rows.some((r) => !isVerified(r.badges)) ? el('p', { className: 'muted', textContent: 'A bot without Hosted or Proofs runs on its author’s computer, and we can’t check who picks its moves.' }) : '',
     d ? el('p', {}, link(RULES, 'Rules', { target: '_blank', rel: 'noopener' })) : '',
     d?.season ? el('h3', { textContent: `${monthText(d.season)} season, until ${lastDay(d.season)}` }) : '',
     rows.length ? table(el('tbody', {}, ...rows.map(row))) : el('p', { textContent: 'No bots yet.' }),

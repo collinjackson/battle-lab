@@ -279,7 +279,7 @@ def test_the_league(tmp_path):
             await game(n + 1, 1 if n < 4 else 2, time={"limit_ms": 3_600_000, "lost": n == 5, "used_ms": {"1": 50_000, "2": 1000}})
         d = p.page("my-bot")
         a = d["parts"][0]["record"]["all"]
-        assert d["verified"] == {"kind": "sealed"} and d["rating"]["rating"] > 1500 and d["parts"][0]["kind"] == "league" and (a["won"], a["lost"], a["turn_s"], a["lost_by"]) == (4, 2, 5, {"time": 1})
+        assert d["verified"] == {"kind": "sealed"} and d["badges"] == ["hosted", "committed"] and d["rating"]["rating"] > 1500 and d["parts"][0]["kind"] == "league" and (a["won"], a["lost"], a["turn_s"], a["lost_by"]) == (4, 2, 5, {"time": 1})
         assert d["sealed"]["commitment"] and a["by"]["opponent"][0] == {"name": "Greedy", "page": "/bots/greedy", "won": 4, "drawn": 0, "lost": 2, "unfinished": 0} and d["parts"][0]["recent"][0]["time"] == 60
         assert p.page("greedy")["parts"][0]["record"]["all"]["by"]["opponent"][0]["page"] == "/bots/my-bot"
         # Its id in the league stays when it's renamed: both lead to it.
@@ -288,7 +288,7 @@ def test_the_league(tmp_path):
         # Held out of the league: not a word of it, and its old games don't name it.
         await w.s.hold("my-bot", True, "boss")
         d = p.page("other-name")
-        assert d["parts"] == [] and d["verified"] is None and d["rating"] is None and p.page("my-bot") is None and "sealed" not in d
+        assert d["parts"] == [] and d["badges"] == [] and d["verified"] is None and d["rating"] is None and p.page("my-bot") is None and "sealed" not in d
         text = json.dumps([p.page("greedy"), w.g.page("greedy")])
         assert "my-bot" not in text and "Other-Name" not in text and "An unlisted bot" in text
     ranked(test, tmp_path, league="1")

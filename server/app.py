@@ -2320,6 +2320,7 @@ def make_app(store=None, background=True):
     for path in ("/league", "/league/{id}", "/league/season/{season}"):
         app.router.add_get(path, page_file("league.html"))
     app.router.add_get("/league.js", page_file("league.js"))
+    app.router.add_get("/badges.js", page_file("badges.js"))
     # Win-chance models (server/predict.py, /predict, unlisted): the nightly scoring's results, and uploads
     # by Twitch sign-in, open when playtest requests are (the same sign-in).
     app["predict"] = predict.Predict(app["hub"].store, log=log)

@@ -34,6 +34,7 @@ import asyncio, calendar, hmac, json, math, os, statistics, time
 
 from aiohttp import web
 
+import badges
 import ladder as L
 import league as LG
 import league_needs as N
@@ -262,9 +263,18 @@ class Practice(L.Ladder):
 
     # leagues ---------------------------------------------------------------
     def facts(self, b, x):
-        """What this bot has done for a league (league_needs.py). A commitment counts when it is in force now, and was for its placement games."""
-        said, ended = (self.doc["bots"].get(b["id"]) or {}).get("said") or {}, x.get("ended") or [None, None]
-        return N.facts(committed=bool(said.get("commitment")) and (x.get("committed") or {}).get("games", 0) >= L.PLACEMENT, proven=bool(self.badge(b)), games=x["games"], last=ended[1], updates=x.get("updates", ()))
+        """What this bot has done for a league (league_needs.py)."""
+        ended = x.get("ended") or [None, None]
+        return N.facts(committed=self.committed(b), proven=bool(self.badge(b)), games=x["games"], last=ended[1], updates=x.get("updates", ()))
+
+    def committed(self, b):
+        """Whether its commitment is in force now, and was for its placement games."""
+        r = self.doc["bots"].get(b["id"]) or {}
+        return bool((r.get("said") or {}).get("commitment")) and ((r.get("rated") or {}).get("committed") or {}).get("games", 0) >= L.PLACEMENT
+
+    def badges(self, b):
+        """Of a bot that plays from its author's computer (badges.py)."""
+        return badges.of(proofs=bool(self.badge(b)), committed=self.committed(b))
 
     def owed(self, x, ahead=0):
         """league_needs.owed() of a rating here."""
@@ -392,13 +402,13 @@ class Practice(L.Ladder):
         league, out = getattr(self.api, "league", None), []
         for b in self.bots.bots.values():
             if (self.joined(b) and self.asked(b) or self.idle(b)) and self.shows(b, uid, operator) and (self.seen(b) or self.rating_trial) and (x := self.rating(b)):
-                out.append({"kind": "own", "name": self.name(b["id"]), "author": b.get("owner"), "page": f"/bots/{self.name(b['id'])}", "league": x.pop("league", None), "version": ((self.doc["bots"].get(b["id"]) or {}).get("said") or {}).get("label"), **{k: v for k, v in x.items() if k not in ("needs", "back")}, **({"proven": p} if (p := self.badge(b)) else {})})
+                out.append({"kind": "own", "badges": self.badges(b), "name": self.name(b["id"]), "author": b.get("owner"), "page": f"/bots/{self.name(b['id'])}", "league": x.pop("league", None), "version": ((self.doc["bots"].get(b["id"]) or {}).get("said") or {}).get("label"), **{k: v for k, v in x.items() if k not in ("needs", "back")}, **({"proven": p} if (p := self.badge(b)) else {})})
         if league and league.public_on:
-            out += [{**{k: x[k] for k in ("kind", "name", "author", "league", "version")}, "page": f"/bots/{x['id']}", "off": x["off"], **self._shown(x["rating"], x["pm"], x["games"], x["placement"]), "inactive": x["inactive"]} for x in league.public()["rows"]]
+            out += [{**{k: x[k] for k in ("kind", "badges", "name", "author", "league", "version")}, "page": f"/bots/{x['id']}", "off": x["off"], **self._shown(x["rating"], x["pm"], x["games"], x["placement"]), "inactive": x["inactive"]} for x in league.public()["rows"]]
         else:
             now = self.anchors()
             played = lambda w, v: next((r["games"] for k in (w, LEAGUE_ID.get(v, v)) if league and (r := league.doc["bots"].get(k))), None)      # in the league, before it opens
-            out += [{"kind": "sealed" if w == L.OURS + "search" else "open", "name": self.name(w), "author": "Battle Lab", "page": "/bots/" + self.name(w).lower().replace(" ", "-"), "league": None, "version": None, **self._shown(round(now[w][0]), round(2 * now[w][1]), played(w, w.removeprefix(L.OURS)))} for w in self.ours()]
+            out += [{"kind": "sealed" if w == L.OURS + "search" else "open", "badges": badges.of(hosted=True, open=w.removeprefix(L.OURS) in P.OPEN_BOTS), "name": self.name(w), "author": "Battle Lab", "page": "/bots/" + self.name(w).lower().replace(" ", "-"), "league": None, "version": None, **self._shown(round(now[w][0]), round(2 * now[w][1]), played(w, w.removeprefix(L.OURS)))} for w in self.ours()]
         return {"placement": L.PLACEMENT, "rows": sorted(out, key=lambda x: (x["rating"] is None, -(x["rating"] or 0), x["name"]))}
 
     def free(self, b):

@@ -782,3 +782,13 @@ body:has(> .site-foot) { height: auto; min-height: 100%; }   /* so a page taller
 .pic-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); gap: 6px; }
 .pic-grid button { display: grid; place-items: center; padding: 3px; border: 1px solid var(--line); border-radius: 10px; background: none; cursor: pointer; }
 .pic-pick button[aria-pressed=true] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+/* A bot's badges (badges.js): one button the size of a fingertip that takes no more room than the pictures; what it opens; and the key under a list. */
+.badges { all: unset; box-sizing: border-box; display: inline-flex; gap: 3px; vertical-align: middle; margin: -8px -4px; padding: 8px 4px; cursor: help; }
+.badges:focus-visible { outline: 2px solid var(--accent); outline-offset: -4px; border-radius: 6px; }
+.badges svg, .badge-tip svg, .badge-key svg { display: block; flex: none; }
+.badge-tip { position: fixed; z-index: 50; box-sizing: border-box; width: max-content; max-width: min(320px, calc(100vw - 16px)); display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px;
+  background: var(--panel); color: var(--ink); box-shadow: 0 6px 20px rgb(0 0 0 / .22); }
+.badge-tip > div, .badge-key > div { display: flex; gap: 10px; align-items: center; }
+.badge-tip p, .badge-key p { margin: 0; font-size: .8rem; line-height: 1.35; }
+.badge-tip b, .badge-key b { display: block; color: var(--ink); }
+.badge-key { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr)); gap: 8px 16px; color: var(--muted); }
