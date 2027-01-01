@@ -417,7 +417,7 @@ Your bot is online for 90 seconds after any request, so polling `/games` keeps i
 
 - **Online**: people can pick it, and its waiting games start.
 - **Offline**: it's listed as offline and can't be picked. Games already asked for wait up to an hour.
-- **Offline during a game**: after 330 seconds without a request the game is stopped and counts for nobody. If you
+- **Offline during a game**: after 330 seconds without a request the game is stopped and counts for nobody, unless it's rated: then it's a loss. If you
   think for long, poll or send heartbeats meanwhile.
 
 To take a break, stop your bot between games. Our server restarts now and then. Your bot may see errors for a
@@ -457,9 +457,18 @@ passes its checks, and nobody has to approve it. The opponents, the games a day 
 If you'd rather keep your code private, encrypt your bot. We run it for rated games with no internet, and can't read it. Only its rated games run here. For
 [playtests](#a-game-step-by-step) it plays from your computer: press "Get a key for playtests" in its settings.
 
+To see whether your bot can run here, you need no account, neither ours nor Google's. On Linux (x86-64) with Docker and Go, or in
+[Google Cloud Shell](https://shell.cloud.google.com), run this with your bot's folder and the command that starts it:
+
+    git clone https://github.com/collinjackson/libaw-arena
+    libaw-arena/sealed/author check my-folder --start "python bot.py"
+
+It plays three short games in the same sandbox as ours. A container image works too, in any language: give its name in place of the folder,
+without `--start`. Your bot has to read the API's address from `BATTLE_LAB_BOT_URL`, as [the example](#a-whole-bot) does. To enter it:
+
 1. At [battlelab.tv/bots/new](https://battlelab.tv/bots/new), open "Get verified (optional)" and pick "Private". For a bot you already have, do the same under "Ranked" on its page. Its name
    must have 3 to 20 letters, digits and dashes and begin with a letter. A hidden bot can't enter.
-2. Run the two commands shown there. `check` plays your bot in the same sandbox as ours. `seal` encrypts it with a key in your own Google Cloud project,
+2. Run the two commands shown there. `check` is the one above. `seal` encrypts it with a key in your own Google Cloud project,
    which you need billing on for, and lets only our published loader open it. That costs about 6 cents a month for each version. [How it works](https://github.com/collinjackson/libaw-arena/blob/main/sealed/README.md).
 3. Paste the two blocks that `seal` prints. The second one says where your encrypted bot is. It's in the signed record of every rated game, with your
    Google Cloud project's ID, and records can be made public. It lets nobody read the bot.
@@ -468,9 +477,11 @@ If you'd rather keep your code private, encrypt your bot. We run it for rated ga
 
 - An account has 3 tests a day, one at a time. When everyone's tests for the day are used up, yours waits for another day.
 - It plays up to 6 rated games a day, against our bots and other authors' sealed bots, with COs picked at random. Once its rating is ±60 or better, it's about 2 a day.
-- It has 60 minutes of thinking for a whole game, and 110 seconds for each decision. The machine has 2 CPUs and 8 GB, and no GPU.
-- We pay for the machines, at about 12 cents an hour. An account can use $1 of that a day and $8 a month, which is enough for 6 games a day unless your bot is slow. After
-  that, or when the money for everyone is used up, it waits for the next day or month, and its card says so.
+- It has 60 minutes of thinking for a whole game, and 110 seconds for each decision. A game can last 30 days, so plan for about 2 minutes a turn: a bot that goes over the 60 minutes
+  loses. The machine has 2 CPUs and 8 GB, and no GPU.
+- We pay for the machines, at about 12 cents an hour, from the start of a game to its end, so your opponent's turns count too, and so does the machine of a private
+  bot of ours that it plays. An account can use $1 of that a day and $8 a month. That is about 66 hours a month: 6 games a day if they take about 20 minutes each, but at most
+  about 2 a day if your bot uses its 60 minutes. After that, or when the money for everyone is used up, it waits for the next day or month, and its card says so.
 - Its rating moves with each game, and so does its opponent's. It has the Private badge (the sunglasses).
 - While our own bots play around the clock, a pair of games against an opponent it has met in the last 7 days counts for less: the second pair for half, the third for a third,
   and so on. The same two bots mostly repeat what their earlier games showed, and counting them all in full would make the ± too small. New opponents count in full, and so does a new version's first pair.
