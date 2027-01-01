@@ -1,6 +1,6 @@
 """The bot API (server/bot_api.py, docs/bot-api.md): a bot of registry mode "session" plays by picking from the
 legal actions it is offered. Games go through libaw's real referee; the bot here is a few lines."""
-import asyncio, gzip, io, json, os, re, sys, time, urllib.error, urllib.request
+import asyncio, copy, gzip, io, json, os, re, sys, time, urllib.error, urllib.request
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -646,6 +646,70 @@ def test_every_action_moving_and_standing_still(tmp_path, monkeypatch):
         action, why = await asked
         assert why is None and action["then"]["type"] == "unload" and action["then"]["to"] == list(tile(x["actions"][1]["to"])) and action["path"] == [list(tile(c)) for c in x["actions"][0]["path"]]
         sent.cancel()
+    world(test, tmp_path, monkeypatch)
+
+
+def test_what_an_enemy_transport_carries(tmp_path, monkeypatch):
+    """Without fog its cargo is listed, marked, and never a target. In fog the state comes without it, and nothing hints at it."""
+    async def test(w):
+        await w.p.cancel(w.pid)
+        rec, err = await w.p.create({"id": "operator", "login": "t"}, "127.0.0.1", {"map": "7", "bots": ["caller", "greedy"], "games": 2, "cos": ["Andy", "Sami"]})
+        assert err is None, err
+        await w.bot.ok("GET", "/games")
+        job = await w.p.handed(await w.p.claim("offline", rules=("units",), bots=["greedy", pt.OUTSIDE]))
+        state = yard(w.runner.terrain, w.runner.units, w.runner.co_table)
+        u = state["gameState"]["units"]
+        # Mine: an APC with the Mech inside. Theirs: the APC beside my Tank at (3, 2), with an Infantry whose own x and y are old.
+        u[4]["units_cargo1_units_id"] = u[5]["units_id"]
+        u[13]["units_cargo1_units_id"] = u[12]["units_id"]
+        for x in (u[12], u[13]):
+            x["units_players_id"] = u[11]["units_players_id"]
+        for x in (u[5], u[12]):
+            x["units_carried"] = "Y"
+        asked = asyncio.ensure_future(w.p.outside_act(job["id"], 0, {"state": state, "player_id": 1, "powers": True, "banned": []}))
+        p, o = await w.bot.turn()
+        seat, v = next(iter(w.api.seats.values())), o["version"]
+        units = {x["id"]: x for x in o["battlefield"]["units"]}
+        key = lambda i: bot_api.unit_key(u[i])
+        assert len(units) == len(u)
+        mine, mech, theirs, inf = (units[key(i)] for i in (4, 5, 13, 12))
+        assert mine["cargo"] == [mech["id"]] and mech["carriedBy"] == mine["id"] and mech["cargo"] == []
+        assert theirs["cargo"] == [inf["id"]] and inf["carriedBy"] == theirs["id"] and (inf["x"], inf["y"]) == (theirs["x"], theirs["y"]) == (3, 3)
+        assert {i for i, x in units.items() if "carriedBy" in x} == {mech["id"], inf["id"]}
+        assert not {"submerged", "cloaked", "combatAttackBonus"} & (set(inf) | set(theirs)) and "cargo" not in inf and "cargo" not in units[key(11)]
+        # A target is what stands on the tile: the APC, never who is inside.
+        got = [x for i, c in units.items() if c["ownerId"] == "p1" and "carriedBy" not in c for x in await w.bot.options(p, v, "UNIT", unitId=i)]
+        targets = {a["targetId"] for x in got for a in x["actions"] if a["type"] == "ATTACK"}
+        assert theirs["id"] in targets and not targets & {mech["id"], inf["id"]}
+        status, doc = (await w.bot.call("POST", p + "/options", {"expectedVersion": v, "query": "UNIT", "args": {"unitId": inf["id"]}}))[:2]
+        assert status == 409 and doc["error"]["code"] == "BOT_UNIT_NOT_OWNED"
+        # A bot written before this, such as the guide's, decides the same with and without the new units and fields.
+        monkeypatch.setenv("BATTLE_LAB_BOT_KEY", "k")
+        guide, offers = {"__name__": "guide"}, {i: await w.bot.options(p, v, "UNIT", unitId=i) for i, c in units.items() if c["ownerId"] == "p1"}
+        exec(GUIDE.split("## A whole bot")[1].split("```python\n")[1].split("```")[0], guide)
+        guide["options"] = lambda game, version, query, **args: offers[args["unitId"]] if query == "UNIT" else []
+        before = copy.deepcopy(o)
+        before["battlefield"]["units"] = [{k: x for k, x in c.items() if k != "carriedBy" and (k != "cargo" or c["ownerId"] == "p1")} for c in before["battlefield"]["units"] if c["id"] != inf["id"]]
+        picks = []
+        for seen in (o, before):
+            passed, chosen = set(), []
+            while x := guide["choose"]("/games/g", seen, passed):
+                chosen.append(x["optionId"])
+            picks.append(chosen)
+        assert picks[0] == picks[1] and picks[0]
+        # What a move leads to says the same.
+        oid = next(x["optionId"] for x in got if x["actions"][-1]["type"] == "WAIT" and len(x["actions"]) == 2)
+        after = (await w.bot.ok("POST", p + "/preview", {"expectedVersion": v, "optionId": oid}))["preview"]["projectedBattlefield"]
+        assert next(x for x in after["units"] if x["id"] == inf["id"])["carriedBy"] == theirs["id"]
+        # The view in fog has neither the unit nor its id. An id without its unit, or a passenger without its transport, isn't passed on either.
+        def hidden(cargo, gone):
+            fog = copy.deepcopy(state)
+            fog["gameState"]["units"][13]["units_cargo1_units_id"] = cargo
+            del fog["gameState"]["units"][gone]
+            b = bot_api.board(fog, 1, 1, seat.ctx, w.api.tables)["units"]
+            assert not any(x["ownerId"] == "p2" and ("cargo" in x or "carriedBy" in x) for x in b) and inf["id"] not in [x["id"] for x in b]
+        hidden(0, 12), hidden(u[12]["units_id"], 12), hidden(u[12]["units_id"], 13)
+        asked.cancel()
     world(test, tmp_path, monkeypatch)
 
 

@@ -171,8 +171,11 @@ Unit types: `INFANTRY`, `MECH`, `RECON`, `TANK`, `MD_TANK`, `NEOTANK`, `MEGATANK
 - `hp` is 10 to 100 in tens, as AWBW shows it: 70 means 7. It is `null` for units of an enemy Sonja, who hides it.
 - `ammo` is -1 for a unit whose weapon needs none, or that has no weapon.
 - `hasActed`: it has moved this turn. `stunned`: it can't move this turn (Von Bolt's power).
-- `cargo` (ids of units inside), `submerged` (Sub) and `cloaked` (Stealth) come with your own units only. An
-  enemy's cargo isn't listed.
+- `cargo`: ids of the units inside. Your own units always have it. An enemy transport has it only when something is
+  inside, and never in fog.
+- `carriedBy`: the id of the transport this unit is inside. Units that aren't inside one don't have it. A carried unit, yours or
+  an enemy's, has its transport's `x` and `y` but doesn't stand on the tile: it can't be attacked and blocks nothing.
+- `submerged` (Sub) and `cloaked` (Stealth) come with your own units only.
 - `ghost`, `cannotAttackThisTurn`, `infantryLockedNextTurn`, `combatAttackBonus` and `combatDefenseBonus` don't change.
 
 **A property**: `{"id": "base_5_5", "x": 5, "y": 5, "type": "BASE", "ownerId": null, "captureProgress": 15, "productionDisabled": false}`.
@@ -492,6 +495,9 @@ Treat any other 5xx, or no answer, like the 503.
 Fog, team games, resigning and draws, ranked games, and games your bot starts itself.
 
 ## Changes
+
+**January 1, 2027.** `units` now lists what enemy transports carry, with the transport's `cargo` and a new field, `carriedBy`, on every carried
+unit. If your bot takes each enemy in `units` as standing on its tile, skip those with `carriedBy`. Options haven't changed.
 
 **December 31, 2026.** [Practice games](#practice-games), and the headers `Bot-Version` and `Bot-Version-Note`. `GET /me` has `practice`. Nothing changes for a
 bot that uses none of it.

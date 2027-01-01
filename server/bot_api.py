@@ -192,20 +192,22 @@ def board(state, viewer, current, ctx, tables):
                         "teamId": None, "eliminated": p.get("players_eliminated") == "Y", "co": co_doc(name, tables.cos)})
     raw = flat(gs["units"])
     names = {int(u["units_id"]): unit_key(u) for u in raw}
-    riding = {int(u.get(f"units_cargo{i}_units_id") or 0) for u in raw for i in (1, 2)}
+    aboard = lambda u: [int(c) for c in (u.get("units_cargo1_units_id") or 0, u.get("units_cargo2_units_id") or 0) if int(c) in names]
+    carrier = {c: u for u in raw for c in aboard(u)}
     units = []
     for u in raw:
         own, kind = int(u["units_players_id"]), u["units_name"]
-        mine = own == viewer
-        if int(u["units_id"]) in riding and not mine:
-            continue
+        mine, cargo, by = own == viewer, [names[c] for c in aboard(u)], carrier.get(int(u["units_id"]))
+        if u.get("units_carried") == "Y" and not by and not mine:
+            continue    # inside something the viewer can't see
         moved, dived = int(u.get("units_moved") or 0), u.get("units_sub_dive") in ("Y", "D")
-        units.append({"id": unit_key(u), "type": UNIT[kind], "ownerId": f"p{own}", "x": int(u["units_x"]), "y": int(u["units_y"]),
+        units.append({"id": unit_key(u), "type": UNIT[kind], "ownerId": f"p{own}", "x": int((by or u)["units_x"]), "y": int((by or u)["units_y"]),
                       "hp": None if own in sonja else 10 * math.ceil(float(u["units_hit_points"])), "fuel": int(u["units_fuel"]),
                       "ammo": -1 if kind in tables.no_ammo else int(u["units_ammo"]), "hasActed": moved != 0, "ghost": False, "stunned": moved < 0,
                       "cannotAttackThisTurn": False, "infantryLockedNextTurn": False,
-                      **({"cargo": [names[int(c)] for c in (u.get("units_cargo1_units_id") or 0, u.get("units_cargo2_units_id") or 0) if int(c) in names],
-                          "submerged": dived and kind == "Sub", "cloaked": dived and kind == "Stealth", "combatAttackBonus": 0, "combatDefenseBonus": 0} if mine else {})})
+                      # Fog leaves an enemy's cargo out of the state; an empty enemy transport looks the same, so that neither API has to know about fog.
+                      **({"cargo": cargo} if mine or cargo else {}), **({"carriedBy": unit_key(by)} if by else {}),
+                      **({"submerged": dived and kind == "Sub", "cloaked": dived and kind == "Stealth", "combatAttackBonus": 0, "combatDefenseBonus": 0} if mine else {})})
     seen = sorted({t for row in tiles for t in row})
     stars = {}
     for tid in ids.values():
