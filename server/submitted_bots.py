@@ -75,12 +75,15 @@ def routes(app, pt, reg, bots, api, session, modules, ids=None):
                 "versions": [version(s, playing) for s in subs],
                 "playtests": [{"id": x["id"], "map": x["map"].get("name"), "created": x["created"]} for x in public[:PLAYTESTS]]}
 
+    def proofs():
+        return getattr(api, "proof_games", None)
+
     async def page():
         """{"now", "since" (when this relay started: it has heard of no bot before), "bots": newest first}"""
         await bots.all()
         await modules.load()
         ranked = {x["bot"]: x for x in api.signup.admin()} if api.signup else {}
-        return answer({"now": int(bots.clock()), "since": int(api.started), "bots": [{**one(b), "ranked": ranked.get(b["id"])} for b in sorted(bots.bots.values(), key=lambda b: -b["created"])]})
+        return answer({"now": int(bots.clock()), "since": int(api.started), "bots": [{**one(b), "ranked": ranked.get(b["id"]), "proofs": proofs().admin(b["id"]) if proofs() else []} for b in sorted(bots.bots.values(), key=lambda b: -b["created"])]})
 
     def file(name, kind):
         async def h(r):
@@ -104,8 +107,16 @@ def routes(app, pt, reg, bots, api, session, modules, ids=None):
         except ValueError:
             b = None
         do, key = (b.get("do"), b.get("id")) if isinstance(b, dict) else (None, None)
-        if do not in BOT_DO + VERSION_DO or not isinstance(key, str) or do == "rename" and not isinstance(b.get("to"), str):
+        if do not in (*BOT_DO, *VERSION_DO, "ask-proof") or not isinstance(key, str) or do in ("rename", "ask-proof") and not isinstance(b.get("to"), str):
             return answer({"error": "Bad request."}, 400)
+        if do == "ask-proof":       # id: a game played with proofs; to: one of its turns
+            if not proofs():
+                return answer({"error": "It's gone. Reload the page."}, 409)
+            try:
+                await proofs().ask(key, b["to"].strip(), u["login"])
+            except ValueError as e:
+                return answer({"error": str(e)}, 400)
+            return await page()
         # By id: a name may be another bot's by now.
         await bots.all()
         await modules.load()

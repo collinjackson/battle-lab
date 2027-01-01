@@ -49,8 +49,14 @@ class ProofSignup:
         return out
 
     def open_to(self, uid):
-        s = self.signup
-        return self.on and bool(uid) and (not self.trial or str(uid) in s.operators or str(uid) in s.config["testers"])
+        return self.on and bool(uid) and (not self.trial or self.tests(uid))
+
+    def tests(self, uid):
+        return str(uid) in self.signup.operators or str(uid) in self.signup.config["testers"]
+
+    def entered(self, bot):
+        """The commitment a bot is entered with, or None."""
+        return ((self.doc["bots"].get(bot["id"]) or {}).get("in") or {}).get("commitment")
 
     @staticmethod
     def _count(x, what, most, now):

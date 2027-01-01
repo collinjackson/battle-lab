@@ -107,6 +107,30 @@ def test_what_it_says_and_does(tmp_path):
     world(test, tmp_path)
 
 
+def test_asking_for_a_proof(tmp_path):
+    class Games:
+        asked = []
+
+        def admin(self, bot):
+            return [{"game": "proof-1", "bot": bot}]
+
+        async def ask(self, game, turn, by):
+            if turn == "9":
+                raise ValueError("Its bot's turns are 0, 2.")
+            self.asked.append((game, turn, by))
+
+    async def test(w):
+        await w.do("71", "add")
+        assert (await act(w, ME, "ask-proof", "proof-1", "2"))[0] == 409 and (await seen(w))["my-bot"]["proofs"] == []     # no such games here
+        w.runner.api.proof_games = Games()
+        b = (await seen(w))["my-bot"]
+        assert b["proofs"] == [{"game": "proof-1", "bot": b["id"]}]
+        assert (await act(w, "71", "ask-proof", "proof-1", "2"))[0] == 404      # its author can't
+        assert (await act(w, ME, "ask-proof", "proof-1"))[0] == 400 and (await act(w, ME, "ask-proof", "proof-1", "9")) == (400, {"error": "Its bot's turns are 0, 2."})
+        assert (await act(w, ME, "ask-proof", "proof-1", " 2 "))[0] == 200 and Games.asked == [("proof-1", "2", "boss")]
+    world(test, tmp_path)
+
+
 def test_renaming(tmp_path):
     async def test(w):
         key = (await w.do("71", "add", "RoboDevJ-098", login="ann"))[1]["key"]

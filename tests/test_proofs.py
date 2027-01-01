@@ -19,7 +19,8 @@ class Checker:
 
     async def __aenter__(self):
         async def check(r):
-            self.asked.append((json.loads(r.headers["X-Expect"]), await r.read()))
+            n, raw = int(r.headers["X-Expect-Bytes"]), await r.read()
+            self.asked.append((json.loads(raw[:n]), raw[n:]))
             return web.Response(status=self.status, text=self.answer if isinstance(self.answer, str) else json.dumps(self.answer))
         app = web.Application()
         app.router.add_post("/check", check)

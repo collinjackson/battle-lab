@@ -48,6 +48,7 @@ METRICS=($(cd $LIBAW && grep -rhoE 'metrics/[A-Za-z0-9._-]+' ${CRATES/#/crates/}
 REPLAY_HASH=$( { (cd $LIBAW && find Cargo.toml Cargo.lock ${CRATES/#/crates/} data $METRICS -name target -prune -o -type f -print |
   LC_ALL=C sort | xargs shasum -a 256); shasum -a 256 < ${0:A:h}/replay.Dockerfile; } | shasum -a 256 | cut -c1-16)
 REPLAY=$REPO/$SVC-replay:$REPLAY_HASH
+REFEREE=$REPO/$SVC-proof-referee:$(shasum -a 256 < ${0:A:h}/proof-referee.Dockerfile | cut -c1-16)
 
 if [[ -z ${BUILD_ONLY:-} ]]; then
   quiet_or_exit
@@ -64,6 +65,7 @@ if [[ -z ${BUILD_ONLY:-} ]]; then
   { gcloud secrets describe $SAI_SECRET --project $SAI_P --format 'value(name)' > $CTX/sai.txt 2>/dev/null || : } &
   { gcloud run services describe $SVC --project $P --region $R --format json > $CTX/live.json 2>/dev/null || : } &
   { gcloud artifacts docker images describe $REPLAY --project $P >/dev/null 2>&1 && touch $CTX/have-replay || : } &
+  { gcloud artifacts docker images describe $REFEREE --project $P >/dev/null 2>&1 && touch $CTX/have-referee || : } &
 fi
 
 $HERE/tools/vendor_libaw.sh
@@ -89,7 +91,8 @@ libaw_context() {   # the libaw half of the context, for building awbw-replay
 if [[ -n ${BUILD_ONLY:-} ]]; then
   libaw_context
   docker build -t $SVC-replay -f $CTX/replay.Dockerfile $CTX
-  docker build -t $SVC --build-arg REPLAY=$SVC-replay $CTX; rm -rf $CTX; exit
+  docker build -t $SVC-proof-referee - < ${0:A:h}/proof-referee.Dockerfile
+  docker build -t $SVC --build-arg REPLAY=$SVC-replay --build-arg REFEREE=$SVC-proof-referee $CTX; rm -rf $CTX; exit
 fi
 waitall   # the setup jobs
 wait      # and the lookups
@@ -202,6 +205,9 @@ echo "relay.sh: ${ENVS[-1]}" >&2
 # Signup for bots that prove their turns (server/proof_signup.py): PROOF_SIGNUP=1 or trial. Without PROOF_CHECK_URL (above) it stays off.
 ENVS+=("PROOF_SIGNUP=${PROOF_SIGNUP:-$(live_env PROOF_SIGNUP 0)}")
 echo "relay.sh: ${ENVS[-1]}" >&2
+# Their games (server/proof_games.py): PROOF_GAMES=1 or trial, the same.
+ENVS+=("PROOF_GAMES=${PROOF_GAMES:-$(live_env PROOF_GAMES 0)}")
+echo "relay.sh: ${ENVS[-1]}" >&2
 ENVS+=("PLAYTEST_BACKEND=${PLAYTEST_BACKEND:-cloudrun}" "PLAYTEST_LANES=${PLAYTEST_LANES:-8}" "PLAYTEST_GAME_MINUTES=${PLAYTEST_GAME_MINUTES:-20}")
 # Every setting the live relay has must be set again. No answer about the live relay is a refusal too, unless there is none yet.
 GONE=($(python3 -I - $CTX/live.json "${(@)ENVS%%=*}" "${(@)SECRETS%%=*}" <<'PY'
@@ -225,8 +231,12 @@ if [[ ! -e $CTX/have-replay ]]; then
   echo "relay.sh: building awbw-replay $REPLAY_HASH (libaw changed)" >&2
   libaw_context; MACHINE=(--machine-type e2-highcpu-8)
 fi
+if [[ ! -e $CTX/have-referee ]]; then
+  echo "relay.sh: building the proof games' referee" >&2
+  cp ${0:A:h}/proof-referee.Dockerfile $CTX/; MACHINE=(--machine-type e2-highcpu-8)
+fi
 gcloud builds submit $CTX --project $P --region $R --config $CTX/cloudbuild.yaml "${MACHINE[@]}" \
-  --substitutions _IMAGE=$IMAGE,_REPLAY=$REPLAY,_CACHE=$REPO/$SVC-cache --quiet
+  --substitutions _IMAGE=$IMAGE,_REPLAY=$REPLAY,_REFEREE=$REFEREE,_CACHE=$REPO/$SVC-cache --quiet
 fi
 waitall   # the IAM bindings, before the revision needs them
 # 1 GiB: a 16-seat game's 400 boards, while its replay is made, took a test relay to 320 MB on their

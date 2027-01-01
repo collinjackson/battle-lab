@@ -83,7 +83,19 @@ class Proofs:
             return "too_big"
         if kept["program"] != PROGRAM:      # asked for before the program changed
             return "wrong_program"
-        d = await self._ask({"commitment": commitment, "position": kept["position"], "dice": kept["dice"], "seat": kept["seat"], "day": kept["day"], "qualify": True}, raw)
+        return await self._verdict({"commitment": commitment, "position": kept["position"], "dice": kept["dice"], "seat": kept["seat"], "day": kept["day"], "qualify": True}, raw)
+
+    async def check_turn(self, turn, raw):
+        """The same for a turn of a game that was played (server/proof_games.py): turn is its request, with the actions and the position after."""
+        if len(raw) > MAX_BYTES:
+            return "too_big"
+        if turn["program"] != PROGRAM:
+            return "wrong_program"
+        position = hashlib.sha256(base64.b64decode(turn["position"])).hexdigest()
+        return await self._verdict({**{k: turn[k] for k in ("commitment", "dice", "seat", "day", "actions", "position_after")}, "position": position, "qualify": False}, raw)
+
+    async def _verdict(self, expect, raw):
+        d = await self._ask(expect, raw)
         if d is None or d.get("program") != PROGRAM:
             self.log("proofs: the checker " + ("isn't answering" if d is None else "is for another program"))
             return "checker_down"
@@ -95,8 +107,9 @@ class Proofs:
         """The checker's answer (an object), or None when it gives none."""
         try:
             async with ClientSession(timeout=ClientTimeout(total=LIMIT_S), cookie_jar=DummyCookieJar()) as http:
-                h = {**await self.service._headers(http), "X-Expect": json.dumps(expect), "Content-Type": "application/octet-stream"}
-                async with http.post(self.service.url + "/check", data=raw, headers=h, allow_redirects=False) as r:
+                first = json.dumps(expect).encode()     # a played turn's actions are too long for a header
+                h = {**await self.service._headers(http), "X-Expect-Bytes": str(len(first)), "Content-Type": "application/octet-stream"}
+                async with http.post(self.service.url + "/check", data=first + raw, headers=h, allow_redirects=False) as r:
                     if r.status != 200:
                         return None
                     body = await r.content.read((1 << 17) + 1)

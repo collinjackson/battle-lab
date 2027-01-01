@@ -129,6 +129,7 @@ import ladder  # noqa: E402
 import league  # noqa: E402
 import practice  # noqa: E402
 import profiles  # noqa: E402
+import proof_games  # noqa: E402
 import proof_signup  # noqa: E402
 import proofs  # noqa: E402
 import signup  # noqa: E402
@@ -2208,6 +2209,7 @@ def make_app(store=None, background=True):
     app["playtest_runner"] = playtest_bots.HostedRunner(app["playtest"], ptb, BIN, int(os.environ.get("PORT", "8080")), None,
                                                         playtest_bots.Tokens(), terrain, unit_table, co_table, log=log)
     app["playtest_runner"].listen_to(app["leader"].heard)
+    proof_games.routes(app)     # before the bot API's
     playtest_bots.routes(app, ptb, app["playtest"].credits, worker_token=EXHIBITION_TOKEN, runner=app["playtest_runner"], session=session)
     app["playtest"].runner = app["playtest_runner"]   # outside seats in workers' games (POST /playtest/work/act)
     # The Arena's games from playtests (server/arena_schedule.py): small bot vs bot sets on featurable maps and
@@ -2261,6 +2263,16 @@ def make_app(store=None, background=True):
     # Bots that prove their turns (server/proof_signup.py): off without PROOF_SIGNUP=1. They play no rated games.
     app["proof_signup"] = app["playtest_runner"].api.proof_signup = proof_signup.ProofSignup(app["playtest"].store, app["playtest_runner"].api_bots, proofs.Proofs(log=log), app["signup"], log=log)
     app["proof_signup"].load()
+    # Their games (server/proof_games.py): off without PROOF_GAMES=1.
+    app["proof_games"] = proof_games.ProofGames(app["playtest"].store, app["playtest_runner"].api_bots, app["proof_signup"].proofs, app["proof_signup"].entered, tester=lambda bot: app["proof_signup"].tests(bot.get("account")),
+                                                ready=app["playtest"].opened.is_set, may=lambda bot: app["practice"].rated(bot) or app["practice"].verified(bot), log=log, rated=app["practice"].add_proven)
+    app["proof_games"].load()
+    app["playtest_runner"].api.proven, app["playtest_runner"].api.proof_games = app["proof_games"].badge, app["proof_games"]
+
+    async def start_proof_games(app):
+        if app["proof_games"].on:
+            app["leader"].job("proof-games", once_open(app["proof_games"].loop))
+    app.on_startup.append(start_proof_games)
 
     # Bots' public pages (server/profiles.py): /bots/NAME.
     app["profiles"] = profiles.Profiles(app["playtest"], ptb, app["practice"], app["league"], app["signup"])
@@ -2277,7 +2289,7 @@ def make_app(store=None, background=True):
     app["hub"].playtest_of = app["playtest"].stream_tag
     # The records change only while this relay leads, from when it has read them again (Playtests.reopen).
     pt = app["playtest"]
-    pt.refresh = [ptb.load, app["arena_schedule"].load, app["idle_playtests"].load, app["ladder"].load, app["practice"].load, app["league"].load, app["signup"].load, app["proof_signup"].load]
+    pt.refresh = [ptb.load, app["arena_schedule"].load, app["idle_playtests"].load, app["ladder"].load, app["practice"].load, app["league"].load, app["signup"].load, app["proof_signup"].load, app["proof_games"].load]
     if app["leader"].enabled:
         pt.hold()
 

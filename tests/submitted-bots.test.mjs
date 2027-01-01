@@ -91,6 +91,26 @@ test('every action asks first, in the page', { skip }, () => site(async (browser
   assert.equal(await w.p.getByRole('button', { name: /approve/i }).count(), 0);
 }));
 
+test('asking for a proof of a stored turn', { skip }, () => site(async (browser, at) => {
+  const game = (more) => ({ game: 'proof-0a1b2c3d4e5f', at: NOW - 5 * H, opponent: 'greedy', result: 'win', turns: [1, 3, 5, 7], drawn: [3, 7], proven: [3, 7], asked: {}, missed: false, state: 'done', commitment: 'c'.repeat(64), ...more });
+  const w = await open(browser, at, PHONE, [bot('b1', 'Sami-Rush', { proofs: [game(), game({ game: 'proof-ffff00001111', state: 'due', proven: [] }), game({ game: 'proof-222233334444', missed: true, asked: { 1: { state: 'missed', due: NOW - H } } })] })], (w) => {
+    w.now = { ...w.now, bots: [bot('b1', 'Sami-Rush', { proofs: [game({ asked: { 5: { state: 'due', due: NOW + 72 * H } } })] })] };
+    return { json: w.now };
+  });
+  const card = w.card('Sami-Rush');
+  assert.match(await card.innerText(), /proof-0a1b2c3d4e5f win against greedy[^]*2 of 4 turns proven · drawn: 3, 7[^]*Missed[^]*turn 1 asked for and not proven/);
+  assert.equal(await card.getByRole('button', { name: /Ask for a proof/ }).count(), 2, 'not while its drawn turns are due');
+  await card.getByRole('button', { name: 'Ask for a proof: Sami-Rush, proof-0a1b2c3d4e5f' }).tap();
+  assert.match(await card.locator('.ask').innerText(), /Its turns: 1, 5\./);
+  await card.getByLabel('Turn', { exact: true }).fill('5');
+  await shot(w.p, 'submitted-ask-proof');
+  await card.locator('.ask .go').tap();
+  await card.getByText(/turn 5 asked for, due/).waitFor();
+  assert.deepEqual(w.posts, [{ do: 'ask-proof', id: 'proof-0a1b2c3d4e5f', to: '5' }]);
+  assert.ok(await w.p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  assert.deepEqual(w.bad, []);
+}));
+
 test('hostile text in every field is only text', { skip }, () => site(async (browser, at) => {
   const x = '"><img src=x onerror="document.title=\'owned\'"><script>document.title="owned"</script>', js = 'javascript:document.title="owned"';
   const w = await open(browser, at, PHONE, [

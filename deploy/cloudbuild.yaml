@@ -16,7 +16,10 @@ steps:
             --cache-from type=registry,ref=${_CACHE}-replay \
             --cache-to type=registry,ref=${_CACHE}-replay,mode=max,image-manifest=true,oci-mediatypes=true
         fi
-        docker buildx build . --push -t ${_IMAGE} --build-arg REPLAY=${_REPLAY} \
+        if [ -f proof-referee.Dockerfile ]; then
+          docker buildx build . -f proof-referee.Dockerfile --push -t ${_REFEREE}
+        fi
+        docker buildx build . --push -t ${_IMAGE} --build-arg REPLAY=${_REPLAY} --build-arg REFEREE=${_REFEREE} \
           --cache-from type=registry,ref=${_CACHE} \
           --cache-to type=registry,ref=${_CACHE},mode=max,image-manifest=true,oci-mediatypes=true
 timeout: 1800s

@@ -270,6 +270,16 @@ function commitForm(b) {
 
 const out = (href, text) => el('a', { href, target: '_blank', rel: 'noopener', textContent: text }), code = (text) => el('pre', { textContent: text, tabIndex: 0 });
 
+// Turns of its games that its author has to prove (server/proof_games.py): drawn after a game, or asked for by Battle Lab.
+function owedBox(b) {
+  if (!b.owed?.length) return null;
+  const by = (t) => new Date(t * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  return el('div', { className: 'way' }, el('p', {}, el('strong', { textContent: 'Turns to prove' })),
+    el('ul', {}, ...b.owed.map((t) => el('li', {}, `Turn ${t.turn} of `, el('code', { textContent: t.game }), `, by ${by(t.due)}${t.asked ? ' (Battle Lab asked for it)' : ''}`))),
+    el('p', {}, 'Prove them on your GPU machine:', code('target/release/zk-bot prove BOT.wasm')),
+    el('p', { className: 'muted', textContent: 'If one is late, your bot loses its Proofs badge, and a game that isn’t rated yet counts as a loss.' }));
+}
+
 // Bots that prove their turns (server/proof_signup.py): a commitment, a turn to download and its proof to upload.
 function proofBox(b) {
   const x = b.proof, n = x?.next;
@@ -279,14 +289,16 @@ function proofBox(b) {
   file.onchange = () => file.files[0] && send(b, file.files[0]);
   return el('div', { className: 'way proof' }, el('p', {}, el('strong', { textContent: 'Prove its turns' })),
     x.in ? el('p', {}, 'Entered. Commitment ', el('code', { textContent: x.in.commitment })) : null,
-    x.in || n ? el('p', { className: 'muted', textContent: 'Rated games for bots with proofs aren’t open yet.' }) : null,
+    (x.in || n) && !D.proof_games ? el('p', { className: 'muted', textContent: 'Rated games for bots with proofs aren’t open yet.' }) : null,
+    x.in && D.proof_games ? el('div', {}, el('p', {}, 'Play a rated game from your computer, with its key in BATTLELAB_KEY:'), code('target/release/zk-bot play BOT.wasm'),
+      el('p', {}, 'After a win or a draw, 2 of its turns are drawn for you to prove within 24 hours. 3 proven games earn the Proofs badge. ', out('https://github.com/collinjackson/libaw-zkbench/blob/main/realturn/kit/README.md', 'How it works'))) : null,
     n ? el('p', { role: 'status' }, `${n.why ? `${n.why} ` : ''}${n.over ? 'The time for its turn is over.' : `Proof due by ${new Date(n.expires * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}, for commitment `}`, n.over ? '' : el('code', { textContent: n.commitment })) : null,
     ...(n && !n.over && on ? [el('ol', {},
       el('li', {}, el('a', { href: `/playtest/api/my-bots/turn?name=${encodeURIComponent(b.name)}`, download: 'turn.json', textContent: 'Download the turn' })),
       el('li', {}, 'Play it without a proof first. This also estimates the time a proof takes:', code('target/release/zk-bot try BOT.wasm turn.json')),
       el('li', {}, 'Prove it:', code('target/release/zk-bot prove BOT.wasm turn.json turn.proof')),
       el('li', {}, el('label', {}, 'Upload turn.proof ', file)))] : []),
-    !x.in && !n ? el('p', { className: 'muted', textContent: b.hidden ? 'List it first.' : 'Your bot stays on your computer, and you prove turns that it played. Rated games for bots with proofs aren’t open yet.' }) : null,
+    !x.in && !n ? el('p', { className: 'muted', textContent: b.hidden ? 'List it first.' : `Your bot stays on your computer, and you prove turns that it played.${D.proof_games ? '' : ' Rated games for bots with proofs aren’t open yet.'}` }) : null,
     el('div', { className: 'row' },
       n && on ? act('Get a new turn', { do: 'prove' }) : null,
       on && EDIT !== b.name ? edit(b, x.in || n ? 'New commitment' : 'Enter with proofs', 'proof') : null,
@@ -343,7 +355,7 @@ function waiting(w) {
 }
 // The two ways to be verified: it runs here, or it proves its turns.
 function verifyBox(b) {
-  const ways = [rankedBox(b), proofBox(b)].filter(Boolean);
+  const ways = [owedBox(b), rankedBox(b), proofBox(b)].filter(Boolean);
   return ways.length ? el('div', { className: 'ladder verify' }, el('p', {}, el('strong', { textContent: b.ranked?.in && !b.ranked.blocked ? 'Verified' : 'Get verified' })), ...ways) : null;
 }
 function rankedBox(b) {

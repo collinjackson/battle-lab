@@ -46,6 +46,23 @@ test('registering, proving, entered', { skip }, () => site(async (browser, at) =
   assert.deepEqual(bad, []);
 }));
 
+test('rated games are open, and turns to prove', { skip }, () => site(async (browser, at) => {
+  const p = await (await browser.newContext(PHONE)).newPage(), d = mine({ in: { commitment: C, at: T }, next: null }), bad = [];
+  p.on('pageerror', (e) => bad.push(e.message));
+  Object.assign(d, { proof_games: true });
+  d.bots[0].owed = [{ game: 'proof-0a1b2c3d4e5f', turn: 18, asked: false, due: soon }, { game: 'proof-ffff00001111', turn: 3, asked: true, due: soon + 3600 }];
+  await p.route((u) => u.pathname === '/bots', (r) => r.fulfill({ body: readFileSync(join(WEB, 'bots.html'), 'utf8'), contentType: 'text/html' }));
+  await p.route('**/playtest/api/**', (r) => r.fulfill({ json: d }));
+  await p.goto(`${at}/bots`);
+  await p.getByText('Turns to prove').waitFor();
+  const text = await p.locator('.verify').innerText();
+  assert.match(text, /Turn 18 of proof-0a1b2c3d4e5f, by [^\n(]*\n[^]*Turn 3 of proof-ffff00001111, by .*\(Battle Lab asked for it\)[^]*zk-bot prove BOT\.wasm[^]*zk-bot play BOT\.wasm/);
+  assert.doesNotMatch(text, /aren’t open yet/);
+  assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the page is wider than the screen');
+  await shot(p, 'proof-owed');
+  assert.deepEqual(bad, []);
+}));
+
 test('nothing about it while it is closed', { skip }, () => site(async (browser, at) => {
   const p = await (await browser.newContext(PHONE)).newPage();
   await p.route((u) => u.pathname === '/bots', (r) => r.fulfill({ body: readFileSync(join(WEB, 'bots.html'), 'utf8'), contentType: 'text/html' }));

@@ -41,7 +41,7 @@ async function ask(body) {
   } catch { return { error: 'Battle Lab can’t be reached. Try again.' }; }
 }
 
-const TYPED = { rename: 'New name' };      // the actions that want something typed
+const TYPED = { rename: 'New name', 'ask-proof': 'Turn' };      // the actions that want something typed
 async function act() {
   if (busy) return;
   busy = true;
@@ -122,6 +122,16 @@ function ranked(r) {
     r.in && r.held && !r.blocked && el('p', { className: 'small', textContent: `${r.ask || 'Its author'} must agree before you let it into the league. Its games, results and rating are public there.` }));
 }
 
+/** Its games played with proofs (server/proof_games.py), and a way to ask for a proof of any of its turns. */
+function proof(b, g) {
+  const asked = Object.entries(g.asked).map(([k, a]) => `turn ${k} ${{ due: `asked for, due ${time(a.due)}`, proven: 'asked for and proven', missed: 'asked for and not proven' }[a.state]}`);
+  const name = `${b.name}, ${g.game}`;
+  return el('div', { className: 'version' },
+    el('p', {}, el('a', { href: `/playtest/api/proof-games/${encodeURIComponent(g.game)}.json`, textContent: g.game }), ` ${g.result} against ${g.opponent}, ${time(g.at)} `, g.missed && tag('Missed', 'bad')),
+    el('p', { className: 'small', textContent: [`${g.proven.length} of ${g.turns.length} turns proven`, g.drawn.length && `drawn: ${g.drawn.join(', ')}`, ...asked].filter(Boolean).join(' · ') }),
+    g.state === 'done' && g.result !== 'void' && g.proven.length < g.turns.length ? row(g.game, action(b, g.game, 'ask-proof', 'Ask for a proof', `Ask for a proof of which turn? Its turns: ${g.turns.filter((k) => !g.proven.includes(k)).join(', ')}. Without it in 72 hours, ${b.name} loses its Proofs badge.`, name)) : null);
+}
+
 function card(b) {
   const source = b.source ?? b.versions[0]?.repo;
   const state = b.deleted ? 'Deleted' : !b.enabled ? (b.held ? 'Turned off by Battle Lab' : 'Off') : b.state === 'up' ? 'Online' : b.module ? 'Not playing' : b.key ? 'Offline' : 'No key';
@@ -139,6 +149,7 @@ function card(b) {
     b.playtests.length ? el('p', { className: 'small' }, 'Public playtests: ', ...b.playtests.flatMap((p, i) => [i ? ', ' : '', el('a', { href: `/maps/playtest?id=${encodeURIComponent(p.id)}`, textContent: p.map || p.id })])) : null,
     ...b.versions.map((v) => version(b, v)),
     b.ranked && ranked(b.ranked),
+    ...(b.proofs ?? []).map((g) => proof(b, g)),
     row(b.id,
       b.deleted || b.blocked ? null : b.enabled ? action(b, b.id, 'off', 'Turn off', `Turn ${b.name} off? A game it’s playing ends, and its author can’t turn it back on.`, b.name) : action(b, b.id, 'on', 'Turn on', `Turn ${b.name} on?`, b.name),
       b.deleted ? null : b.hidden ? action(b, b.id, 'show', 'List it', `List ${b.name}? Anyone can pick it for a playtest.`, b.name) : action(b, b.id, 'hide', 'Hide it', `Hide ${b.name}? Only its author can pick it. They can list it again.`, b.name),
