@@ -55,7 +55,7 @@ PERIOD, GENESIS = 3, 1692803367     # drand quicknet's
 CHAIN = "52db9ba70e0cc0f6eaf7803dd07447a1f5477735fd3f661792ba94600c84e971"
 DRAND = ("https://api.drand.sh", "https://drand.cloudflare.com")
 TURN_S = 300                # for a whole turn of the bot's
-GAMES, UPLOADS = 20, 60     # a day, for one bot
+GAMES, UPLOADS = 20, 60     # a day, for one bot. Rated games have a lower limit, with those that we schedule (refuses())
 AT_ONCE = 8                 # games being played, of all bots
 BODY = 4096                 # an action is under 1 KB, its path included
 RATE, BURST = 20, 60        # requests a second for one bot, and how many it may save up
@@ -110,12 +110,12 @@ class Table:
 
 
 class ProofGames:
-    def __init__(self, store, bots, proofs, commitment, tester=lambda bot: False, ready=lambda: True, may=lambda bot: True, rates=lambda bot: True, clock=time.time, log=print, on=OPEN, referee=None, opponent=None, rated=None, drand=None):
+    def __init__(self, store, bots, proofs, commitment, tester=lambda bot: False, ready=lambda: True, may=lambda bot: True, rates=lambda bot: True, refuses=lambda bot: None, clock=time.time, log=print, on=OPEN, referee=None, opponent=None, rated=None, drand=None):
         """tester(bot): whether it may play in the trial. ready(): whether this relay may change anything (it leads). may(bot): whether it's its owner's bot in rated games. rates(bot): whether a game that it begins now counts for its rating. commitment(bot): what the bot is entered with now, or None. rated(bot id, game, opponent, "win" | "draw" | "loss"): awaited once such a game is settled.
         drand(round): its randomness (hex), or None while it isn't out."""
         self.bin = referee or os.environ.get("PROOF_REFEREE_BIN", "")
         self.opponent = opponent or str(Path(__file__).parent / "proof-opponent.wasm")
-        self.store, self.bots, self.proofs, self.commitment, self.tester, self.ready, self.may, self.rates = store, bots, proofs, commitment, tester, ready, may, rates
+        self.store, self.bots, self.proofs, self.commitment, self.tester, self.ready, self.may, self.rates, self.refuses = store, bots, proofs, commitment, tester, ready, may, rates, refuses
         self.clock, self.log, self.rated, self.drand = clock, log, rated, drand or self._drand
         self.on = on in ("1", "trial") and proofs.on and bool(self.bin)
         self.trial = on == "trial"
@@ -148,6 +148,15 @@ class ProofGames:
             b.update(day=d, games=0, uploads=0)
         return b
 
+    def today(self, bot_id):
+        """How many games it began today."""
+        b = self.doc["bots"].get(bot_id)
+        return b["games"] if b and b["day"] == P.today(int(self.clock())) else 0
+
+    def playing(self, bot_id):
+        b = self.doc["bots"].get(bot_id)
+        return bool(b and b["list"] and self.doc["games"][b["list"][-1]]["state"] == "playing")
+
     def _game(self, bot, game):
         g = self.doc["games"].get(game) if isinstance(game, str) else None
         if not g or g["bot"] != bot["id"]:      # another bot's game answers as one that doesn't exist
@@ -171,6 +180,11 @@ class ProofGames:
             raise No(409, "not_rated", "Turn on rated games for this bot at battlelab.tv/bots first.")
         if file not in (None, c):
             raise No(409, "other_file", "This module and salt aren’t the bot you entered. Play with the files you entered, or enter this one at battlelab.tv/bots.")
+        why = self.refuses(bot)
+        if why == "day":
+            raise No(429, "enough_today", "Your bot has played its rated games for today. Try again after 00:00 UTC.")
+        if why == "playing":
+            raise No(409, "in_game", "Your bot is playing another rated game. Begin this one when that is over.")
         if b["games"] >= GAMES:
             raise No(429, "enough_today", f"{GAMES} games a day. Try again after 00:00 UTC.")
         if sum(g["state"] == "playing" for g in self.doc["games"].values()) >= AT_ONCE:

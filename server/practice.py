@@ -88,6 +88,22 @@ class Practice(L.Ladder):
     def joined(self, b):
         return super().joined(b and {**b, "ladder": b.get("practice"), "hidden": b.get("hidden") and not (self.rating_trial and self.asked(b))})
 
+    def today(self, who):
+        """Its games today, those with proofs (server/proof_games.py) included: one limit for both."""
+        g = getattr(self.api, "proof_games", None)
+        return super().today(who) + (g.today(who) if g else 0)
+
+    def proving(self, who):
+        """Whether it is playing a game with proofs now."""
+        g = getattr(self.api, "proof_games", None)
+        return bool(g and g.playing(who))
+
+    def refuses(self, b):
+        """Why a bot may not begin a game with proofs now: None, "day" (its rated games today) or "playing" (a rated game that we scheduled)."""
+        if not self.rated(b):
+            return None
+        return "day" if self.today(b["id"]) >= self.config["per_day"] else "playing" if self.finishing(b["name"]) else None
+
     def told(self, bot):
         x = self.rating(bot) if self.rates(bot.get("account")) else None
         return {**super().told(bot), "on": bool((bot.get("practice") or {}).get("on")), **({"rating": x} if x else {}), **({"commitment": c["value"]} if (c := ((self.doc["bots"].get(bot["id"]) or {}).get("said") or {}).get("commitment")) else {})}
@@ -475,7 +491,7 @@ class Practice(L.Ladder):
     def _could(self, b):
         """Whether a rated game of this bot could be next, but for the playtests people ask of it."""
         slots = self._rated_slots(b)
-        if not (self.on and self.rating_on and self.config["on"] and self.joined(b) and self.rated(b) and self.api.online(b["name"]) and self.pt.cloud.ladder_room()) or any(s["state"] == "claimed" for s in slots):
+        if not (self.on and self.rating_on and self.config["on"] and self.joined(b) and self.rated(b) and self.api.online(b["name"]) and self.pt.cloud.ladder_room()) or any(s["state"] == "claimed" for s in slots) or self.proving(b["id"]):
             return False
         return any(s["state"] == "pending" for s in slots) or self.today(b["id"]) + 2 <= self.config["per_day"] and (self._placing(b) or paced(self.pt.cloud.ladder_usd(), P.LADDER_USD, self.clock()))
 
@@ -506,7 +522,7 @@ class Practice(L.Ladder):
     def ready(self, b, games=2):
         """As on the ladder, or its turn has come (due()), and the day's money lasts. A bot on its way to a rating doesn't wait for that, only for the month's."""
         there = super().ready(b, games) or self.due(b) and not any(b["id"] in (x["a"], x["b"]) for x in self.doc["sets"].values())
-        return there and (self._placing(b) or paced(self.pt.cloud.ladder_usd(), P.LADDER_USD, self.clock()))
+        return there and not (self.rated(b) and self.proving(b["id"])) and (self._placing(b) or paced(self.pt.cloud.ladder_usd(), P.LADDER_USD, self.clock()))
 
     def _placing(self, b):
         """Whether the bot is to have a rating and doesn't yet."""
@@ -516,7 +532,7 @@ class Practice(L.Ladder):
         """Why this bot has no game now, for its owner: {"why": "offline" | "day" (its own games today) | "budget" | "line" (others' games), "from": when the next can start, or null};
         None when it plays, is turned off, or is about to play."""
         now, t = self.clock(), time.gmtime(self.clock())
-        if not self.joined(b) or not self.config["on"] or any(b["id"] in (x["a"], x["b"]) for x in self.doc["sets"].values()):
+        if not self.joined(b) or not self.config["on"] or self.rated(b) and self.proving(b["id"]) or any(b["id"] in (x["a"], x["b"]) for x in self.doc["sets"].values()):
             return None
         if self.api.state(b["name"]) != "up":
             return {"why": "offline", "from": None}
@@ -626,7 +642,7 @@ class Practice(L.Ladder):
         if not self.public_on or b.get("module"):
             return None
         r = self.doc["bots"].get(b["id"]) or {}
-        return {**({"rated": self.asked(b), "rating": self.rating(b), **self._author(b), "verified": self.verified(b), "commitment": (r.get("said") or {}).get("commitment"), "hidden_ok": self.rating_trial} if self.rates(b.get("account")) else {}),
+        return {**({"rated": self.asked(b), "rating": self.rating(b), **self._author(b), "verified": self.verified(b), "commitment": (r.get("said") or {}).get("commitment"), "hidden_ok": self.rating_trial, "proofs": bool(self.badge(b))} if self.rates(b.get("account")) else {}),
                 "on": bool((b.get("practice") or {}).get("on")), "today": self.today(b["id"]), "waits": self.waits(b), "games": r.get("games", 0), "version": (r.get("said") or {}).get("label")}
 
 

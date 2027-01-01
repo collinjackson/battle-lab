@@ -2270,7 +2270,7 @@ def make_app(store=None, background=True):
     app["proof_signup"].load()
     # Their games (server/proof_games.py): off without PROOF_GAMES=1.
     app["proof_games"] = proof_games.ProofGames(app["playtest"].store, app["playtest_runner"].api_bots, app["proof_signup"].proofs, app["proof_signup"].entered, tester=lambda bot: app["proof_signup"].tests(bot.get("account")),
-                                                ready=app["playtest"].opened.is_set, may=lambda bot: app["practice"].rated(bot) or app["practice"].verified(bot), rates=app["practice"].rated, log=log, rated=app["practice"].add_proven)
+                                                ready=app["playtest"].opened.is_set, may=lambda bot: app["practice"].rated(bot) or app["practice"].verified(bot), rates=app["practice"].rated, refuses=app["practice"].refuses, log=log, rated=app["practice"].add_proven)
     app["proof_games"].load()
     app["playtest_runner"].api.proven, app["playtest_runner"].api.proof_games = app["proof_games"].badge, app["proof_games"]
 

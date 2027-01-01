@@ -2038,6 +2038,8 @@ class Playtests:
                     continue
                 if worker == "hosted" and not self._outside_free(bot):
                     continue   # its games anywhere count, not only the relay's own (HostedRunner.tick counts those)
+                if (rec.get("ladder") or {}).get("rated") and self.practice and any(self.practice.proving(w) for w in rec["ladder"]["who"]):
+                    continue   # one rated game at a time
                 if not background(rec) and self.practice and self.practice.first(outside_of(rec)):
                     continue   # its bot's rated game has waited long enough
                 if any(self._kept_for_older(o, rec, now) for o in outside_of(rec)):

@@ -473,3 +473,20 @@ def test_whole_games_with_the_real_referee(tmp_path):
             t = (await w.call("GET", f"turn?game={d['game']}&turn={d['turns'][0]['turn']}"))[1]
             assert t["actions"] == [{"type": "end_turn"}] and base64.b64decode(t["position"]) and t["seat"] == int(d["seat"])
     world(test, tmp_path, referee=os.environ["PROOF_REFEREE"])
+
+
+def test_a_game_is_refused_when_its_bot_may_play_no_rated_one_now(tmp_path):
+    async def test(w):
+        for why, want in (("day", (429, "enough_today")), ("playing", (409, "in_game"))):
+            w.g.refuses = lambda bot, why=why: why
+            s, d = await w.call("POST", "game")
+            assert (s, d["error"]["code"]) == want and not w.g.doc["games"]
+        w.g.refuses = lambda bot: None
+        assert w.g.today("bot-a") == 0 and not w.g.playing("bot-a")
+        assert (await w.call("POST", "game"))[0] == 200
+        assert w.g.today("bot-a") == 1 and w.g.playing("bot-a") and not w.g.playing("bot-b") and w.g.today("bot-b") == 0
+        w.g.refuses = lambda bot: "playing"
+        assert (await w.call("POST", "game"))[0] == 200 and w.g.today("bot-a") == 1     # the one it is playing goes on
+        w.now += 86400
+        assert w.g.today("bot-a") == 0
+    world(test, tmp_path)

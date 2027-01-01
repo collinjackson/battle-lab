@@ -901,7 +901,7 @@ class Ladder:
     def seen(self, b):
         """Whether the bot has a public page."""
         r = self.doc["bots"].get(b["id"])
-        return not (b.get("hidden") and not self.trial or b.get("deleted") or b.get("module") or b.get("held") or b.get("account") in (self.bots.doc.get("blocked") or {})) and (self.joined(b) or bool(r and r["games"]))
+        return not (b.get("hidden") and not self.trial or b.get("deleted") or b.get("module") or b.get("held") or b.get("account") in (self.bots.doc.get("blocked") or {})) and (self.joined(b) or bool(r and (r["games"] or r.get("proven"))))
 
     def _line(self, who):
         r, house, b = self.doc["bots"].get(who) or self.fresh(who), ours(who), self.bot(who)

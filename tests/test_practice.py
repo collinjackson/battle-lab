@@ -875,3 +875,49 @@ def test_flakbot_13_is_listed_with_its_league_rating_and_meets_no_ones_bot(tmp_p
         assert (x["rating"], x["pm"], x["games"], x["kind"], x["author"], x["page"]) == (1900, 300, 6, "sealed", "Battle Lab", "/bots/flakbot-13") and "committed" in x["badges"]
         assert L.OURS + "learned" not in w.P.free(w.P.bot(w.ids["ann-bot"]))     # Cloud Run doesn't play it
     rated(test, tmp_path, monkeypatch)
+
+
+def test_games_with_proofs_and_ours_share_a_days_limit_and_never_overlap(tmp_path, monkeypatch):
+    async def test(w):
+        ann, g = w.ids["ann-bot"], SimpleNamespace(n=0, on=False)
+        w.api.proof_games = SimpleNamespace(today=lambda who: g.n if who == ann else 0, playing=lambda who: g.on and who == ann)
+        bot = lambda: w.P.bot(ann)
+        assert w.P.refuses(bot()) is None       # not rated: proof games' own limit alone
+        await w.ask()
+        g.on = True
+        await w.go()
+        assert not w.p.recs and w.P.waits(bot()) is None        # none of ours beside one of those
+        g.on = False
+        await w.go()
+        (pid,) = w.p.recs
+        g.on = True
+        assert not await w.claim()
+        g.on = False
+        job = await w.claim()
+        assert job["id"] == pid and w.P.refuses(bot()) == "playing"
+        await w.play(job)
+        assert w.P.refuses(bot()) is None
+        per_day = w.P.config["per_day"]
+        g.n = per_day - w.P.today(ann)
+        assert w.P.today(ann) == per_day and w.P.refuses(bot()) == "day" and w.P.mine(bot())["today"] == per_day
+        await w.play(await w.claim())
+        await w.go()
+        assert not w.P.doc["sets"] and w.P.waits(bot())["why"] == "day"
+    rated(test, tmp_path, monkeypatch)
+
+
+def test_a_bot_rated_by_games_with_proofs_alone_stays_listed_when_they_are_off(tmp_path, monkeypatch):
+    async def test(w):
+        await w.ask()
+        ann = w.ids["ann-bot"]
+        for i in range(6):
+            assert await w.P.add_proven(ann, f"g{i}", "greedy", "loss" if i % 2 else "win")
+        own = lambda: [r["name"] for r in w.P.ratings()["rows"] if r["kind"] == "own"]
+        assert own() == ["ann-bot"] and w.P.mine(w.P.bot(ann))["proofs"] is False
+        w.api.proven = lambda who: {"proven": 6, "asked": 6}
+        assert w.P.mine(w.P.bot(ann))["proofs"] is True
+        await w.change("practice", "ann-bot", "test", on=False)
+        assert own() == ["ann-bot"]
+        await w.change("hide", "ann-bot", "test")
+        assert own() == []
+    rated(test, tmp_path, monkeypatch)
