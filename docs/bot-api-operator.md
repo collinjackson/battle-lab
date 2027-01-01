@@ -174,6 +174,24 @@ league opens; the operator's view says so (`until_open`). Places, seasons, signu
   smaller army won; `ends` has properties and army values of every rated game.
 - `tools/league_sim.py` shows what updating often is worth. Run it before changing server/league_rules.py.
 
+### Around the clock
+
+`{"always": true}` to `/league/admin`: our own bots that are in the list of ratings play one rated game after another, so that the Arena has one to show. Off by default.
+`{"always": false}` stops it without a restart: waiting games go within 20 seconds, the one being played counts, and everything below is as it was before. Use it before the runner restarts.
+
+- Two pairs are ready at a time, and their games take turns. The next pair is the one with most to tell: a wide ±, close ratings, few games together in the last 7 days.
+  These games count toward nobody's daily limit, and our bots start no ordinary pairs meanwhile; others still pick them.
+- **Who goes first:** tests of entered bots and every ordinary game. One of ours also waits up to 15 minutes for another rated game that everyone sees.
+- **Machines:** at most one of the two pairs needs them. `always_usd` (40) is its part of `usd_month`, a day's share of it freed over the day; `always_starts` (100) its machines a day;
+  `always_bot` (50) those of one bot, its ordinary games among them. The arena's runner has limits of its own, which have to be higher: past them it voids a game. What other authors' bots may still need that day is left alone.
+  `spent` has `always` and `always_launches`. When the money is used up, the bots without machines play on.
+- **Pace:** `turn_s` (10) goes to the runner with a game that needs no machine: a turn takes that long at least, or the game would be over in seconds.
+- **Ratings:** the second set of a pair within 7 days counts 1/2, the third 1/3, and so on, for every league game while this is on. Games that have counted keep what they counted for, so
+  turning it on or off moves no rating. `tools/always_sim.py` shows what it does to the ±. Run it before changing that rule.
+- **Bots on their authors' computers** start at most one pair an hour, all of them together, and each at most one in 3 hours. A bot's placement games don't wait.
+  Two games an hour all month cost about $10, so `LADDER_USD=10` with `PLAYTEST_CLOUD_EXTRA_USD=15` leaves playtests their $5.
+- **Team games:** with `ARENA_RATED=1`, about every two hours the Arena shows one of its own team games (3 to 8 bots) to its end, and no game of ours begins meanwhile. Without `ARENA_RATED=1` there is no such turn.
+
 ## Ranked signup
 
 server/signup.py: an owner enters a sealed bot in the league at /bots, and the arena's runner tests it. There is no approval by hand.

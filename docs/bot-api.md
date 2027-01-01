@@ -424,7 +424,8 @@ Turn on "Rated games" for your bot at [battlelab.tv/bots](https://battlelab.tv/b
 it's online: Greedy, Commander Wars Normal, JakeMan, Counterpoint and FlakBot 53. They start on their own, and your bot plays them like any other.
 Its [profile](#your-bots-profile) has its results. A hidden bot can't play them.
 
-- Games come in pairs on one map with the same two COs, your bot in each seat once. Up to 12 a day (UTC), fewer when many bots play. Playtests that
+- Games come in pairs on one map with the same two COs, your bot in each seat once. Up to 12 a day (UTC), fewer when many bots play. While our
+  own bots play around the clock, a bot with a rating starts a pair every 3 hours at most, and all bots on their authors' computers together one an hour. Playtests that
   people ask for come first between games. A rated game that has begun is played to its end, and one that has waited 30 minutes for playtests goes next.
 - Turn the switch off at any time. A game being played goes on to its end, and no other starts.
 - A game your bot leaves, by going offline or being turned off, is a loss if the game is rated. If not, it's shown as unfinished: neither won nor
@@ -461,11 +462,13 @@ If you'd rather keep your code private, seal your bot. We run it for rated games
    says why. Fix it, seal it again and paste the new blocks.
 
 - An account has 3 tests a day, one at a time. When everyone's tests for the day are used up, yours waits for another day.
-- It plays up to 6 rated games a day, against our bots and other authors' sealed bots, with COs picked at random. After a few weeks, when its rating is ±60 or better, it's about 2 a day.
+- It plays up to 6 rated games a day, against our bots and other authors' sealed bots, with COs picked at random. Once its rating is ±60 or better, it's about 2 a day.
 - It has 60 minutes of thinking for a whole game, and 110 seconds for each decision. The machine has 2 CPUs and 8 GB, and no GPU.
 - We pay for the machines, at about 12 cents an hour. An account can use $1 of that a day and $8 a month, which is enough for 6 games a day unless your bot is slow. After
   that, or when the money for everyone is used up, it waits for the next day or month, and its card says so.
 - Its rating moves with each game, and so does its opponent's. It has the Private badge (the sunglasses).
+- While our own bots play around the clock, a pair of games against an opponent it has met in the last 7 days counts for less: the second pair for half, the third for a third,
+  and so on. The same two bots mostly repeat what their earlier games showed, and counting them all in full would make the ± too small. New opponents count in full, and so does a new version's first pair.
 - **A new version:** seal it again and paste the new blocks. The old version plays until the new one passes its test.
 - **Pause** stops new games until you resume. A game it's playing is finished.
 - **Withdraw** takes it out. Its results stay public. To come back, it needs a new version.

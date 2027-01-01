@@ -16,6 +16,7 @@ AGAIN_SPREAD = 200.0    # points a new version may be from the old one, one stan
 LONELY_S = 20 * 3600
 PLACING_MORE = 6        # games past its daily limit that a bot may be given to place another
 PLACING_WAIT_S = 3 * 3600
+WEEK_S = 7 * 86400
 CAREFUL = 0.5           # standard errors a re-placed bot's rating has to be past a line to change its league
 
 
@@ -38,6 +39,23 @@ def choose(who, rows, free, now, rng=random):
     return min(there, key=lambda x: (band(x), met.get(x, 0), rng.random()))
 
 
+def weight(pairs, two, at, now):
+    """What a game counts for in the ratings while ours play around the clock ("always" in the league's settings): 1 for a pair's first set of two in WEEK_S, 1/2 for its second,
+    1/3 for its third. The same two bots repeat much of the same game, so a hundred sets tell little more about either than a few; counted in full, they would make a ± too
+    small (tools/always_sim.py). pairs: {"A B": [when each of its sets was made]}, brought up to date here; at: when this game's was."""
+    key = " ".join(sorted(two))
+    sets = pairs[key] = [x for x in pairs.get(key, []) if now - x < WEEK_S or x == at]
+    if at not in sets:
+        sets.append(at)
+    return 1 / (sets.index(at) + 1)
+
+
+def telling(a, b, n):
+    """How much a game of these two would say about their ratings: more for a wide ± and close ratings, less the more sets (n) they had this week."""
+    p = 1 / (1 + 10 ** ((b["r"] - a["r"]) / 400))
+    return (a["rd"] ** 2 + b["rd"] ** 2) * p * (1 - p) / (1 + n)
+
+
 def replace(r, now):
     """A bot's game is the first of a new version: whether it is placed again. Call before stretch()."""
     if r["games"] < L.PLACEMENT or now - r.get("again", -AGAIN_EVERY_S) < AGAIN_EVERY_S:
@@ -46,10 +64,10 @@ def replace(r, now):
     return True
 
 
-def stretch(who, r, results, version, now):
+def stretch(who, r, results, version, now, count=1):
     """ladder.stretch(), for a game at `now` that is the first of a version (or not)."""
     wide = version and replace(r, now)
-    node = L.stretch(who, r, results, version=version)
+    node = L.stretch(who, r, results, version=version, count=count)
     if wide and len(r["stretches"]) > 1:
         r["stretches"][-1]["spread"] = AGAIN_SPREAD
     return node

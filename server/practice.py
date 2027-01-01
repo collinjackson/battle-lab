@@ -60,6 +60,7 @@ LEAGUE_ID = {"search": "search-ai", "learned": "learned-ai"}     # the league's 
 KEYS = ("on", "ours", "per_day", "sets", "max_days", "pool", "cos")     # ladder.CONFIG's that mean something here
 AHEAD = 3               # days of the month's money that may be spent before their time (paced())
 TURN_S = 1800           # a bot's next rated game waits this long for the playtests people ask for, then goes first
+HOME_PAIRS_H = 1        # pairs of games (so twice as many games) that bots on their authors' computers begin in an hour, all of them together
 KEPT_TIMES = 200        # when a bot's last rated games ended
 CONFIG = {**{k: L.CONFIG[k] for k in KEYS}, "ours": [{"bot": b} for b in ("greedy", "commanderwars-normal", "jakeman", "commanderwars-counterpoint", "search")]}
 
@@ -599,7 +600,7 @@ class Practice(L.Ladder):
         slots = self._rated_slots(b)
         if not (self.on and self.rating_on and self.config["on"] and self.joined(b) and self.rated(b) and self.state(b) == "up" and not self._room(b) and self.pt.cloud.ladder_room()) or any(s["state"] == "claimed" for s in slots) or self.proving(b["id"]):
             return False
-        return any(s["state"] == "pending" for s in slots) or self.today(b["id"]) + 2 <= self.config["per_day"] and not self._crowded(b) and self._day_lasts(b)
+        return any(s["state"] == "pending" for s in slots) or self.today(b["id"]) + 2 <= self.config["per_day"] and not self._crowded(b) and self._day_lasts(b) and not self._spread(b)
 
     def _wait(self):
         """Since when the next rated game of each bot has been waiting."""
@@ -628,7 +629,17 @@ class Practice(L.Ladder):
     def ready(self, b, games=2):
         """As on the ladder, or its turn has come (due()), and the day's money lasts. A bot on its way to a rating doesn't wait for that, only for the month's."""
         there = super().ready(b, games) or self.due(b) and not any(b["id"] in (x["a"], x["b"]) for x in self.doc["sets"].values())
-        return there and not (self.rated(b) and self.proving(b["id"])) and not self._room(b) and not self._crowded(b) and self._day_lasts(b)
+        return there and not self._spread(b) and not (self.rated(b) and self.proving(b["id"])) and not self._room(b) and not self._crowded(b) and self._day_lasts(b)
+
+    def _spread(self, b):
+        """Whether this bot's next pair is for later, while the league's games go around the clock ("always"): bots on their authors' computers begin HOME_PAIRS_H an hour in all, and
+        each has its own spread over the day. A bot on its way to a rating doesn't wait, and nobody waits for its games."""
+        league = getattr(self.api, "league", None)
+        if b.get("module") or self._placing(b) or not (league and league.config.get("always")):
+            return False
+        now, last = self.clock(), lambda w: max((at for _, at in (self.doc["bots"].get(w) or {}).get("met", [])), default=0)
+        recent = sum(now - last(x["id"]) < 3600 for x in self.bots.bots.values() if not x.get("module") and not self._placing(x))
+        return recent >= HOME_PAIRS_H or now - last(b["id"]) < 0.75 * 86400 / max(1, self.config["per_day"] // 2)
 
     def _day_lasts(self, b):
         """Whether the day's money lasts for this bot. One on its way to a rating doesn't wait for it, only for the month's."""

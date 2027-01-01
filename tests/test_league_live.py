@@ -218,7 +218,7 @@ def test_the_featured_game_is_one_that_everyone_sees(tmp_path):
 
 
 def test_which_game_is_featured(tmp_path):
-    live = league_live.Live(SimpleNamespace(), SimpleNamespace(), Nobody(), appmod.LIBAW_WEB, arena_rated=True)
+    live = league_live.Live(SimpleNamespace(), SimpleNamespace(config={"always": False}), Nobody(), appmod.LIBAW_WEB, arena_rated=True)
     row = lambda key, kind, rating, provisional=False: {"key": key, "kind": kind, "rating": rating, "provisional": provisional}
     rows = [row("a", "open", 1000), row("b", "sealed", 1100), row("c", "open", 800), row("new", "sealed", None), row("out", "own", 1600)]
     rating = {r["key"]: r["rating"] for r in rows}

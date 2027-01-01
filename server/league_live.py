@@ -5,6 +5,9 @@
   GET /league/api/open.json   {"open": true} for who may see the League page (web/nav.js puts it in the menu then)
 All are 404 for everyone else: may().
 
+While our bots play around the clock ("always" in the league's settings), the Arena still shows one of its own team games about every two hours, from near its beginning to its end
+(team()): "featured" is null for that long, and no game of ours begins. What is on the board is never cut off: the rated game before it ends first.
+
 With ARENA_RATED=1 the feed also has "featured": the key of the one game in "playing" that the Arena shows (web/rated.js), or null. It's chosen only from what
 everyone may see, and stays until that game ends. Without it each page picks for itself, by the same rule (web/rated-core.js).
 
@@ -29,12 +32,16 @@ import league_needs as N
 import playtest as P
 import practice as PR
 import previews
-from league import who_of
+from league import HOLD_S, who_of
 from playtest_bots import NEVER_ARENA
 
 FRESH_S, GAMES, NEXT = 5, 12, 8
 FINALS, AGAIN_S = 60, 60        # how many last positions are kept in memory, and how long a missing one isn't looked for again
 ARENA_RATED = os.environ.get("ARENA_RATED", "0") == "1"
+# A team game's turn comes this long after the last one's came, and the wait for the next to begin makes that about two hours; how far into it the Arena may still go over to
+# it; and how long it may take at most
+TEAM_S, TEAM_JOIN_S, TEAM_MAX_S = 6300, 900, 3 * 3600
+TEAM_SEATS = range(3, 9)        # more bots than this take too long
 ARENA_OLD_S = 600       # the Arena's board is no game being played once it is this old
 ARENA = {("house", None), ("open", None), ("hosted", "search-ai")}      # (bot, registry) of a seat on the Arena's boards: who may be named here. Anyone else, and there is no card
 
@@ -116,6 +123,8 @@ class Live:
         self.arena = arena      # () -> (the newest board on the Arena's stream, when it came)
         self.arena_drawn = (None, None)
         self.arena_rated, self.star = arena_rated, None      # the featured game's key
+        # The Arena's team games: the newest, and when it was first seen (None: not from its beginning); the one that is shown, and since when; when the last one's turn came
+        self.team_seen, self.team_on, self.team_at = (None, None), None, clock()
         self.libaw_web, self.letters = Path(libaw_web), None
         self.turns = {}         # {(playtest, n) or "ID-ATTEMPT": (the PNG, the scene) of its newest turn}
         self.maps = {}          # {(map, version): the same of its start}
@@ -124,7 +133,7 @@ class Live:
         self.finals = {}        # {a game's file: (its last position as JSON or None, when)}, the newest asked for last
         self.reading = asyncio.Lock()       # one file at a time: half a MB each
         league.listed = self.listed
-        league.on_turn = lambda key, turn: self.saw(key, turn)
+        league.on_turn, league.hold = lambda key, turn: self.saw(key, turn), self.holds
         pt.on_turn = lambda rec, n, turn: self.saw((rec["id"], n), turn) if (rec.get("ladder") or {}).get("rated") else None
 
     # who ------------------------------------------------------------------
@@ -301,10 +310,40 @@ class Live:
                 "closed": [{"name": x, "bots": lg.config["opens_with"], "need": (N.TABLE.get(x) or {}).get("check", "every_game")} for x in lg.config["leagues"] if x not in names] if lg.public_on else [],
                 "rows": rows, "playing": playing, "arena": self.arena_game(), "games": games, "next": waiting[:NEXT]}
 
+    def team(self):
+        """Whether it is a team game's turn on the Arena: "on" while it is shown, "next" while the rated game before it is still on the board, or None."""
+        b, at = self.arena()
+        b, now = b or {}, self.clock()
+        ex = b.get("exhibition") or {}
+        there = not (b.get("none") or b.get("over") or "playtest" in ex or now - at > ARENA_OLD_S) and len(ex.get("seats") or {}) in TEAM_SEATS and b.get("game") or None
+        if there and there != self.team_seen[0]:
+            self.team_seen = there, now if (b.get("day") or 99) <= 1 else None
+        if self.team_on and not (there == self.team_on[0] and now - self.team_on[1] < TEAM_MAX_S):
+            self.team_on = None
+        if not self.arena_rated or not self.league.config["always"]:
+            self.team_on = None
+            return None
+        if self.team_on:
+            return "on"
+        began = self.team_seen[1] if there else None
+        return "next" if began is not None and now - began < TEAM_JOIN_S and now - self.team_at >= TEAM_S else None
+
+    def holds(self):
+        """Whether our next game waits: for a team game, or for a rated game of a bot from home that has just begun."""
+        recs = (self.pt.recs.get(pid) for pid in self.practice.doc["sets"])
+        return bool(self.team()) or self.practice.public_on and not self.practice.rating_trial and any(
+            s["state"] == "claimed" and self.clock() - (s.get("at") or 0) < HOLD_S for rec in recs if rec and rec["ladder"].get("rated") for s in rec["slots"])
+
     def feature(self, d):
         """The featured game's key, or None. d: what everyone may see."""
         rows, open_ = {r["key"]: r for r in d["rows"]}, [g for g in d["playing"] if g["href"]]
+        team = self.team()
+        if team == "on":
+            return None
         if self.star not in {g["key"] for g in open_}:
+            if team:        # the rated game is over, or there was none
+                self.team_on, self.star, self.team_at = (self.team_seen[0], self.clock()), None, self.clock()
+                return None
             self.star = min(((-n, g["key"]) for g in open_ if (n := worth(g, rows)) >= 0), default=(0, None))[1]
         return self.star
 

@@ -254,9 +254,9 @@ def row(who, start=FIXED):
             "history": [], "changes": [], "versions": [], "recent": [], "said": None, "day": None, "today": 0, "met": [], "check": None}
 
 
-def stretch(who, r, results, version=False):
+def stretch(who, r, results, version=False, count=1):
     """The node that the bot's next game counts for. A stretch ends after STRETCH games or with a new version, and how far the bot may have
-    moved in between is the link's spread. Past KEPT_STRETCHES the oldest two become one."""
+    moved in between is the link's spread. Past KEPT_STRETCHES the oldest two become one. count: what the game counts for (league_rules.weight)."""
     if who == ANCHOR:
         return who
     old = r["stretches"]
@@ -268,7 +268,7 @@ def stretch(who, r, results, version=False):
                 won = results.pop(pair)
                 to = tuple(old[0]["node"] if n == gone else n for n in pair)
                 results[to] = [a + b for a, b in zip(results.get(to, (0, 0, 0)), won)]
-    old[-1]["games"] += 1
+    old[-1]["games"] = round(old[-1]["games"] + count, 4)
     return old[-1]["node"]
 
 

@@ -33,6 +33,8 @@ Rehearsals: a bot that is ready but held out of the league (server/signup.py) pl
 an open bot of the league: the league's maps, COs, limits, machines and checks, and no rating. Money is the league's, rehearsal_day starts a day at most. The runner
 gets one only when no league game waits. They are in "rehearsals" {"serial", "day", "starts", "queue", "games"} and under playtest/league/rehearsals/, which no public route reads.
 
+Around the clock (config "always"): games of ours one after another, marked "always" in the queue. docs/bot-api-operator.md has the rules; _always() picks the pairs, _next() says when.
+
 Routes, 404 while it's off: GET /league/api/league.json, /league/api/bot/ID.json, /league/api/season/2027-01.json, /league/api/game/ID-ATTEMPT/NAME.
 With LEAGUE=games those stay 404, and GET /league/api/watch/CODE/replay.json has a game that everyone may see, while it is played and once it has counted. CODE
 (League.code) tells nothing of other games; the replay has the moves and our names for the bots, and nothing else of the record. Any other CODE is the same 404.
@@ -83,7 +85,11 @@ CONFIG = {
     "leagues": L.CONFIG["leagues"], "opens_with": N.OPENS_WITH,       # bots that qualify for a league (server/league_needs.py) before it opens
     "inactive_days": N.DAYS, "active_games": N.GAMES,      # a bot keeps its league with this many rated games in so many days (league_needs.owed)
     "per_day": 6, "settled_day": 2, "launches_day": 24, "pairs": 4, "max_days": 30,
-    "rehearsal_day": 2, "usd_month": 80.0, "usd_account": 8.0, "usd_account_day": 1.0, "seat_usd_h": 0.12,      # an on-demand n2d-standard-2 confidential machine and its disk, 0.11, and the small referee machine
+    "rehearsal_day": 2,
+    # Ours play one rated game after another (docs/bot-api-operator.md, "Around the clock"); what their machines may cost of usd_month and how many may start in a day
+    # (always_bot: of one bot, its other games among them); and how long a turn of a game without a machine takes at least, so that it can be watched.
+    "always": False, "always_usd": 40.0, "always_starts": 100, "always_bot": 50, "turn_s": 10,
+    "usd_month": 80.0, "usd_account": 8.0, "usd_account_day": 1.0, "seat_usd_h": 0.12,      # an on-demand n2d-standard-2 confidential machine and its disk, 0.11, and the small referee machine
     # The first game number (rehearsals' are all past it) in which units may attack Pipe Seams; 0: none yet. `arena rerun` holds games to the
     # rules published for their numbers (libaw-arena's seasons/league.json), so those change first. A map with seams isn't used before then.
     "seams_from": 0,
@@ -96,6 +102,8 @@ SEAMS = (113, 114)
 REHEARSAL = 50_000_000  # rehearsals are numbered from here, far past the league's games
 TEST_STARTS = 2         # a test of a bot that is entered (server/signup.py) may take two. Our games leave these, and their money, for every test the day may still have
 LOST_MAX = 2            # machines lost under one bot in a season, after which it is paused: a bot could be doing that itself
+HOLD_S = 900            # ours wait this long at most for another rated game that everyone sees
+ALWAYS_SETS = 2         # pairs of ours that are ready: their games take turns, so that nobody meets the same bot twice running
 SILENT_S = 1800         # the runner says every few minutes that it's there
 
 
@@ -133,12 +141,14 @@ def clean_entrants(v):
 def clean_config(body, base, cos_all):
     if not isinstance(body, dict) or set(body) - set(CONFIG):
         raise ValueError("a JSON object of: " + ", ".join(CONFIG))
-    c = {**base, **{k: v for k, v in L.clean_config({k: body[k] for k in ("on", "leagues", "pool", "cos", "per_day", "max_days") if k in body}, L.CONFIG, cos_all).items() if k in body}}
+    if not isinstance(body.get("always", False), bool):
+        raise ValueError("always: true or false")
+    c = {**base, **({"always": body["always"]} if "always" in body else {}), **{k: v for k, v in L.clean_config({k: body[k] for k in ("on", "leagues", "pool", "cos", "per_day", "max_days") if k in body}, L.CONFIG, cos_all).items() if k in body}}
     if "entrants" in body:
         c["entrants"] = clean_entrants(body["entrants"])
-    for k, lo, hi in (("pairs", 0, 20), ("opens_with", 1, 100), ("inactive_days", 1, 365), ("active_games", 0, 100), ("settled_day", 0, 100), ("launches_day", 0, 500), ("rehearsal_day", 0, 20), ("seams_from", 0, REHEARSAL), ("dice_from", 0, REHEARSAL), ("usd_month", 0, 1000), ("usd_account", 0, 1000), ("usd_account_day", 0, 1000), ("seat_usd_h", 0.01, 10)):
+    for k, lo, hi in (("pairs", 0, 20), ("opens_with", 1, 100), ("inactive_days", 1, 365), ("active_games", 0, 100), ("settled_day", 0, 100), ("launches_day", 0, 500), ("always_usd", 0, 1000), ("always_starts", 0, 500), ("always_bot", 0, 200), ("turn_s", 0, 30), ("rehearsal_day", 0, 20), ("seams_from", 0, REHEARSAL), ("dice_from", 0, REHEARSAL), ("usd_month", 0, 1000), ("usd_account", 0, 1000), ("usd_account_day", 0, 1000), ("seat_usd_h", 0.01, 10)):
         if k in body:
-            if isinstance(body[k], bool) or not isinstance(body[k], (int, float) if k.startswith(("usd", "seat")) else int) or not lo <= body[k] <= hi:
+            if isinstance(body[k], bool) or not isinstance(body[k], (int, float) if k.startswith(("usd", "seat")) or k == "always_usd" else int) or not lo <= body[k] <= hi:
                 raise ValueError(f"{k}: a number from {lo} to {hi}")
             c[k] = body[k]
     return c
@@ -163,6 +173,7 @@ class League:
         self.seamed = set()     # the ids of those with Pipe Seams
         self.days = {}          # {"ID-ATTEMPT": the day a game being played is on}
         self.on_turn = lambda key, turn: None       # server/league_live.py
+        self.hold = lambda: False       # whether the Arena shows something that ours wait for, as server/league_live.py knows it
         self.runner = {"at": clock(), "problem": None, "notes": []}     # what it last said
         self.doc = {"season": None, "leagues": [{"name": CONFIG["leagues"][0], "line": None}], "seasons": [], "config": dict(CONFIG), "bots": {}, "results": [], "serial": 0, "queue": {}, "games": [],
                     "greedy": L.FIXED, "recent": [], "spent": None, "seat_s": [], "ends": [], "lost": {}, "paused": {},
@@ -201,12 +212,12 @@ class League:
 
     def ready(self, who, e, more=0):
         # Greedy holds everyone's scale, so it isn't held to a number of games: it costs nothing.
-        return not self.off(who, e) and not self.over(self.account(who)) and (who == GREEDY or self.today(who) + 2 <= self.config["per_day"] + more and not any(who in g["who"] for g in self.doc["queue"].values()))
+        return not self.off(who, e) and not self.over(self.account(who)) and (who == GREEDY or self.today(who) + 2 <= self.config["per_day"] + more and not any(who in g["who"] for g in self.doc["queue"].values() if not g.get("always")))
 
     def starts(self, who, e):
         """Whether this bot gets a pair of its own now, rather than wait to be picked."""
         r = self.row(who)
-        return who != GREEDY and self.ready(who, e) and (not r["placed"] or L.shown(r)[1] > SETTLED_PM or self.today(who) + 2 <= self.config["settled_day"])
+        return who != GREEDY and who not in self.regulars() and self.ready(who, e) and (not r["placed"] or L.shown(r)[1] > SETTLED_PM or self.today(who) + 2 <= self.config["settled_day"])
 
     # money ----------------------------------------------------------------
     def spent(self):
@@ -215,7 +226,7 @@ class League:
         if not s or s["month"] != m:
             s = self.doc["spent"] = {"month": m, "usd": 0.0, "day": d, "before": 0.0, "launches": 0}
         elif s["day"] != d:
-            s.update(day=d, before=s["usd"], launches=0)
+            s.update(day=d, before=s["usd"], launches=0, always_before=s.get("always", 0.0), always_launches=0, bots={})
             s.pop("today", None)
         return s
 
@@ -231,6 +242,19 @@ class League:
             for k in ("accounts", "today"):
                 of = s.setdefault(k, {})
                 of[account] = round(of.get(account, 0) + self.usd(seconds), 6)
+
+    def charge(self, g, seconds):
+        """Counts a sealed seat's time toward the month, and toward the part of it that ours have if it is one of their games around the clock."""
+        s = self.spent()
+        for k in ("usd", *(["always"] if g.get("always") else [])):
+            s[k] = round(s.get(k, 0) + self.usd(seconds), 6)
+
+    def _started(self, g, n):
+        """Counts the machines that each bot of a game starts today."""
+        bots = self.spent().setdefault("bots", {})
+        for w, x in zip(g["who"], g["seats"]):
+            if x["kind"] == "sealed":
+                bots[w] = max(0, bots.get(w, 0) + n)
 
     def over(self, account):
         """"month" or "day" once an author's bots and tests have used their part of it, or None. What has begun is finished, so it can end up past it."""
@@ -312,6 +336,31 @@ class League:
         """The starts that games leave for today's tests."""
         return TEST_STARTS * self.signup.tests_left() if self.signup else 0
 
+    def _for_authors(self):
+        """The sealed seats that the bots of other authors may still need today, were each to play all its games of the day against a sealed one."""
+        return sum(2 * max(0, self.config["per_day"] - self.today(w)) for w, e in self.entrants().items() if e["kind"] == "sealed" and self.account(w) and not self.off(w, e) and not self.over(self.account(w)))
+
+    def always_room(self, sealed):
+        """Whether two games of ours with these sealed bots may be made: within their own part of the month, a day's share of which (half as much again as an even one at most) is there bit
+        by bit as the day goes on; and with the day's money and starts for tests and for other authors' games left alone."""
+        if not sealed:
+            return True
+        seats = len(sealed)
+        c, s, t = self.config, self.spent(), time.gmtime(self.clock())
+        days = calendar.monthrange(t.tm_year, t.tm_mon)[1]
+        left = days - t.tm_mday + 1
+        gone = min(1, (t.tm_hour * 3600 + t.tm_min * 60 + t.tm_sec + 7200) / 86400)
+        usual, used, before = self.usd(statistics.mean(self.doc["seat_s"] or [SEAT_GUESS_S])), s.get("always", 0), s.get("always_before", 0)
+        queue = [g for g in self.doc["queue"].values() if g.get("always")]
+        new = 2 * seats + sum(x["kind"] == "sealed" for g in queue for x in g["seats"])
+        start = 2 * seats + sum(x["kind"] == "sealed" for g in queue if g["state"] == "waiting" for x in g["seats"])
+        if any(s.get("bots", {}).get(w, 0) + 2 + sum(w in g["who"] for g in self.doc["queue"].values() if g["state"] == "waiting") > c["always_bot"] for w in sealed):
+            return False
+        keep, spare = self._for_authors(), self.for_tests()
+        return used - before + new * usual <= min((c["always_usd"] - before) / left, 1.5 * c["always_usd"] / days) * gone and used + new * self.usd(SEAT_MAX_S) <= c["always_usd"] \
+            and s.get("always_launches", 0) + start <= c["always_starts"] and s["launches"] + start + keep + spare <= c["launches_day"] \
+            and s["usd"] - s["before"] + (new + keep + spare) * usual + (seats + TEST_STARTS) * self.usd(SEAT_MAX_S) <= self.share() and self.affords(seats, spare)
+
     def seams(self, n):
         """Whether units may attack Pipe Seams in game number n."""
         return 0 < self.config["seams_from"] <= n
@@ -370,6 +419,10 @@ class League:
         other = R.choose(who, rows, them, self.clock(), self.rng)
         if not other:
             return None
+        return self._two(who, other, maps, all_)
+
+    def _two(self, who, other, maps, all_, **more):
+        """The games of a pair: one map and two COs, the bots swapping seats."""
         late = self.doc["recent"][-(len(maps) - 1):] if len(maps) > 1 else []
         # First a map that this bot had least lately, then one that the league hasn't just had.
         had = [g["map"] for g in self.row(who)["recent"][:2 * len(maps)]]
@@ -378,7 +431,33 @@ class League:
         self.rng.shuffle(two)
         rnd = (now + DRAND_WAIT_S - DRAND_START) // DRAND_S + 2
         return [{"id": self.doc["serial"] + 1 + n, "who": pair, "seats": [{"kind": all_[w]["kind"], "co": c} for w, c in zip(pair, cos)], "map": m, "round": rnd, "at": now, "season": self.doc["season"],
-                 "max_days": self.config["max_days"], "state": "waiting", "attempt": 1, "since": now, "reason": None, **self.drawn(self.doc["serial"] + 1 + n)} for n, pair in enumerate((two, two[::-1]))]
+                 "max_days": self.config["max_days"], "state": "waiting", "attempt": 1, "since": now, "reason": None, **more, **self.drawn(self.doc["serial"] + 1 + n)} for n, pair in enumerate((two, two[::-1]))]
+
+    def regulars(self):
+        """Ours that play around the clock, by their ids: of the operator's own entrants, those that everyone sees in the list of ratings. None while that's off."""
+        listed = self.listed() if self.config["always"] else ()
+        return {who_of(e) for e in self.config["entrants"] if e.get("house") and who_of(e) in listed and not self.off(who_of(e), e)}
+
+    def _always(self, maps, all_):
+        """The next pair of ours, or None: the one with most to tell (league_rules.telling), but not one of the last few while there is another."""
+        queue, now = [g for g in self.doc["queue"].values() if g.get("always")], self.clock()
+        there, sealed = sorted(w for w in self.regulars() if w in all_), any(x["kind"] == "sealed" for g in queue for x in g["seats"])
+        # One at most of the pairs that are ready needs machines: the other's games go on while the machines are somebody else's.
+        room = lambda two: not two or not sealed and self.always_room(two)
+        pairs = [(a, b) for i, a in enumerate(there) for b in there[i + 1:] if room([w for w in (a, b) if all_[w]["kind"] == "sealed"]) and not any(set(g["who"]) == {a, b} for g in queue)]
+        late = self.doc.get("always_last", [])
+        pairs = [x for x in pairs if list(x) not in late] or [x for x in pairs if list(x) not in late[-1:]]
+        if not pairs:
+            return None
+        rows, sets = {w: self.row(w) for w in there}, self.doc.get("pairs", {})
+        a, b = max(pairs, key=lambda x: (R.telling(rows[x[0]], rows[x[1]], sum(now - at < R.WEEK_S for at in sets.get(" ".join(x), []))), self.rng.random()))
+        self.doc["always_last"] = [*late, [a, b]][-3:]
+        return self._two(a, b, maps, all_, always=True)
+
+    def _next(self):
+        """Whether a game of ours may begin now: one at a time, and not beside another rated game that everyone sees until that has gone on for HOLD_S."""
+        now = self.clock()
+        return not self.hold() and not any(g["state"] == "claimed" and (g.get("always") or now - g["since"] < HOLD_S and self.seen(g["who"])) for g in self.doc["queue"].values())
 
     async def tick(self):
         if not self.on or not self.pt.opened.is_set() or self.signup and not await self.signup.ready():
@@ -389,8 +468,7 @@ class League:
                 self.doc.setdefault("codes", secrets.token_hex(16))
             for g in list(self.doc["queue"].values()):
                 if g["state"] == "claimed" and now - g["since"] > CLAIM_S:
-                    s = self.spent()        # what its machines cost isn't known: as much as they can
-                    s["usd"] = round(s["usd"] + self.usd(SEAT_MAX_S) * sum(x["kind"] == "sealed" for x in g["seats"]), 6)
+                    self.charge(g, SEAT_MAX_S * sum(x["kind"] == "sealed" for x in g["seats"]))      # what its machines cost isn't known: as much as they can
                     self._void(g, "The runner was never heard of again.")
             held, re_ = self.held(), self.doc["rehearsals"]
             for g in list(re_["queue"].values()):
@@ -400,10 +478,10 @@ class League:
                     self._rehearsed(g, {"status": "void", "reason": "The runner was never heard of again."}, False)
                 elif g["state"] == "waiting" and (g["season"] != L.month(now) or not all(w in held or w in self.entrants() for w in g["who"])):
                     del re_["queue"][str(g["id"])]
-            all_ = self.entrants()
+            all_, ours = self.entrants(), self.regulars()
             for g in list(self.doc["queue"].values()):
                 # One paired before `dice_from` was set, or by a relay that didn't know it, has no secret and can't get one: its round may be out.
-                if g["state"] == "waiting" and (g["season"] != L.month(now) or self.drawn(g["id"]) and "secret" not in g or self.games_on and not self.seen(g["who"]) or any(w not in all_ or self.off(w, all_[w]) for w in g["who"])):
+                if g["state"] == "waiting" and (g["season"] != L.month(now) or g.get("always") and not (ours.issuperset(g["who"]) and self.room(sum(x["kind"] == "sealed" for x in g["seats"]))) or self.drawn(g["id"]) and "secret" not in g or self.games_on and not self.seen(g["who"]) or any(w not in all_ or self.off(w, all_[w]) for w in g["who"])):
                     self._drop(g)
             turned = await self._turn()
             if turned and self.config["on"]:
@@ -420,9 +498,13 @@ class League:
 
     async def _start(self, all_):
         maps = None
+        if self.regulars():
+            maps = await asyncio.get_running_loop().run_in_executor(None, self._maps)
+            while maps and len({frozenset(g["who"]) for g in self.doc["queue"].values() if g.get("always")}) < ALWAYS_SETS and (two := self._always(maps, all_)):
+                self._queue(two)
         for who in sorted(all_, key=lambda w: (w == GREEDY, self.today(w), self.rng.random())):
             # Games that wait for another day's money or starts don't hold up the open bots' games, which cost nothing.
-            if sum(g["state"] == "claimed" or self.room(sum(x["kind"] == "sealed" for x in g["seats"])) for g in self.doc["queue"].values()) >= 2 * self.config["pairs"]:
+            if sum(g["state"] == "claimed" or self.room(sum(x["kind"] == "sealed" for x in g["seats"])) for g in self.doc["queue"].values() if not g.get("always")) >= 2 * self.config["pairs"]:
                 return
             if not self.starts(who, all_[who]):
                 continue
@@ -433,18 +515,21 @@ class League:
             two = self._pair(who, maps, all_)
             if not two:
                 continue
-            for g in two:
-                self.doc["queue"][str(g["id"])] = g
-            self.doc["serial"] += 2
+            self._queue(two)
             for x, y in (two[0]["who"], two[1]["who"]):
                 self._count(x, 2)
                 self.row(x)["met"] = [*self.row(x)["met"], [y, two[0]["at"]]][-30:]
-            self.doc["recent"] = [*self.doc["recent"], two[0]["map"]["id"]][-20:]
-            self.log(f"league: games {two[0]['id']} and {two[1]['id']} on {two[0]['map']['name']}: {' vs '.join(two[0]['who'])}")
+
+    def _queue(self, two):
+        for g in two:
+            self.doc["queue"][str(g["id"])] = g
+        self.doc["serial"] += 2
+        self.doc["recent"] = [*self.doc["recent"], two[0]["map"]["id"]][-20:]
+        self.log(f"league: games {two[0]['id']} and {two[1]['id']} on {two[0]['map']['name']}: {' vs '.join(two[0]['who'])}")
 
     def _drop(self, g):
         del self.doc["queue"][str(g["id"])]
-        for w in g["who"]:
+        for w in g["who"] if not g.get("always") else ():       # those aren't counted toward a day
             self._count(w, -1)
 
     def _count_lost(self, who, g):
@@ -509,6 +594,9 @@ class League:
                         n = sum(x["kind"] == "sealed" for x in g["seats"])
                         s = self.spent()
                         s["launches"] = max(0, s["launches"] - n)
+                        if g.get("always"):
+                            s["always_launches"] = max(0, s.get("always_launches", 0) - n)
+                        self._started(g, -1)
                         if g["id"] > REHEARSAL:
                             self.doc["rehearsals"]["starts"] = max(0, self.doc["rehearsals"]["starts"] - n)
                         g.update(state="waiting", since=int(self.clock()))
@@ -529,9 +617,12 @@ class League:
         s = self.spent()
         if sealed and self.signup and self.signup.next_up():
             sealed = 0      # a newly entered bot's test comes first, and takes both seats
-        for g in sorted(queue.values(), key=lambda g: g["id"]):
+        # Ours around the clock come last, and of them the pair that has just played.
+        for g in sorted(queue.values(), key=lambda g: (bool(g.get("always")), bool(g.get("always")) and sorted(g["who"]) == self.doc.get("always_played"), g["id"])):
             n = sum(all_[w]["kind"] == "sealed" for w in g["who"] if w in all_)
             if g["state"] != "waiting" or not n and not open_ or not self.room(n) or any(w not in all_ for w in g["who"]) or g["season"] != L.month(self.clock()):
+                continue
+            if g.get("always") and (n > sealed or not self._next()):
                 continue
             if n > sealed:
                 sealed = 0      # it is next: the seats that are free wait for the ones it lacks
@@ -543,12 +634,16 @@ class League:
                 e = all_[w]
                 x.update({k: e.get(k) for k in ("kind", "version", "note", "commitment", "sha256")})
             s["launches"] += n
+            self._started(g, 1)
+            if g.get("always"):
+                s["always_launches"] = s.get("always_launches", 0) + n
+                self.doc["always_played"] = sorted(g["who"])
             if queue is self.doc["rehearsals"]["queue"]:
                 self.doc["rehearsals"]["starts"] += n
             g.update(state="claimed", since=int(self.clock()))
             await self._write(self.doc)
             return {"id": g["id"], "attempt": g["attempt"], "map": json.loads(raw), "maps_id": g["map"]["id"], "name": g["map"]["name"], "round": g["round"], "max_days": g["max_days"], "trial": self.trial, "seams": self.seams(g["id"]),
-                    "seed_of": f"league/{g['id']}", **{k: g[k] for k in ("secret",) if k in g}, "seats": {str(i + 1): {"bot": all_[w]["id"], "title": all_[w]["title"], **x} for i, (w, x) in enumerate(zip(g["who"], g["seats"]))}}
+                    "seed_of": f"league/{g['id']}", **({"turn_s": self.config["turn_s"]} if g.get("always") and not n and self.config["turn_s"] else {}), **{k: g[k] for k in ("secret",) if k in g}, "seats": {str(i + 1): {"bot": all_[w]["id"], "title": all_[w]["title"], **x} for i, (w, x) in enumerate(zip(g["who"], g["seats"]))}}
         return None
 
     def claimed(self, gid, attempt):
@@ -654,8 +749,7 @@ class League:
             for i, x in enumerate(g["seats"]):
                 if x["kind"] == "sealed":
                     took = (d["seats"].get(str(i + 1)) or {}).get("seconds", SEAT_GUESS_S)
-                    s = self.spent()
-                    s["usd"] = round(s["usd"] + self.usd(took), 6)
+                    self.charge(g, took)
                     self.doc["seat_s"] = [*self.doc["seat_s"], took][-40:]
                     self.bill(self.account(g["who"][i]) or self.account(g["who"][1 - i]), took)       # one of ours runs as long as the game with it takes
             if g["id"] > REHEARSAL:
@@ -698,17 +792,25 @@ class League:
     async def _rate(self, g, d):
         now, who, winner = int(self.clock()), g["who"], d["winner"]
         two, results = [self.row(w) for w in who], {(a, b): x for a, b, x in self.doc["results"]}
-        nodes, before = [], [self._now(r) for r in two]
-        for w, r, x in zip(who, two, g["seats"]):
-            fresh, away = L.Ladder._version(None, r, {"label": f"v{x['version']}", "note": x["note"], "at": now}, now), now - r["history"][-1][0] if r["history"] else 0
+        nodes, before, versions = [], [self._now(r) for r in two], [{"label": f"v{x['version']}", "note": x["note"], "at": now} for x in g["seats"]]
+        count = 1
+        if self.config["always"]:
+            pairs = self.doc.setdefault("pairs", {})
+            for w, r, v in zip(who, two, versions):     # what the version before played says nothing of this one's games
+                if not r["changes"] or not L.same(r["changes"][-1], v):
+                    for k in [k for k in pairs if w in k.split(" ")]:
+                        del pairs[k]
+            count = R.weight(pairs, who, g["at"], now)
+        for w, r, v in zip(who, two, versions):
+            fresh, away = L.Ladder._version(None, r, v, now), now - r["history"][-1][0] if r["history"] else 0
             if fresh:
                 r["updates"] = [*r.get("updates", []), now]
-            nodes.append(R.stretch(w, r, results, fresh, now))
+            nodes.append(R.stretch(w, r, results, fresh, now, count))
             if away > self.config["inactive_days"] * 86400 and len(r["stretches"]) > 1:
                 r["stretches"][-1]["spread"] = max(r["stretches"][-1]["spread"], N.spread(away / 86400))
         i = 1 if winner is None else 0 if winner == 1 else 2
         pair, i = (tuple(nodes), i) if nodes[0] < nodes[1] else (tuple(nodes[::-1]), 2 - i)
-        results[pair] = [x + (k == i) for k, x in enumerate(results.get(pair, (0, 0, 0)))]
+        results[pair] = [round(x + count * (k == i), 4) for k, x in enumerate(results.get(pair, (0, 0, 0)))]
         rows = {w: dict(r) for w, r in self.doc["bots"].items()}
         await asyncio.get_running_loop().run_in_executor(None, L.refit, rows, results)
         self.doc["results"] = [[a, b, x] for (a, b), x in results.items()]
