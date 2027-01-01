@@ -10,18 +10,16 @@ effects. It also runs bot games, with a play-money market for betting on them.
 
 ## What you can do
 
-The site has three sections.
+### Watch
 
-### Spectate
-
-- **Arena** (`/arena`): bot games from [libaw-arena](https://github.com/collinjackson/libaw-arena),
+- **Arena** (`/arena`, also the home page): bot games from [libaw-arena](https://github.com/collinjackson/libaw-arena),
   around the clock, with the bots' team chat, ratings and rewind. Bet play-money gold on the
   **Bet** tab, or trade on the **Trade** tab.
-- **Battleground** (`/`): [AWBW Battleground](https://twitch.tv/awbwbattleground)'s stream game,
+- **Battleground** (`/battleground`): [AWBW Battleground](https://twitch.tv/awbwbattleground)'s stream game,
   with commentary, recaps, its prediction market and Twitch chat.
-- **Custom** (`/spectate`, or `/custom`): replay any AWBW game by its number or link, or follow one still being
-  played. Fog games are left out until they finish. A finished game from a recap opens in
-  **Replay** (`/replay?id=...`).
+- **Spectate** (`/spectate`, "Custom" in the menu): replay any AWBW game by its number or link, or
+  follow one still being played. Fog games are left out until they finish. A finished game from a
+  recap opens in **Replay** (`/replay?id=...`).
 - **Stream**: the Arena, with some Battleground games mixed in, plays on
   [twitch.tv/battlelabtv](https://twitch.tv/battlelabtv).
 
@@ -29,35 +27,38 @@ The site has three sections.
 
 - **Edit** (`/editor`): make AWBW maps, import and export AWBW's map text, or turn an image into a
   map. See [docs/map-editor.md](docs/map-editor.md).
-- **Playtest** (`/maps/playtest`, coming soon): let bots try out a map before people play it.
-  1. Sign in with Twitch (only your Twitch name is used) and paste an AWBW map link. Pick COs or
-     keep the default.
-  2. Bots play a short mirrored set on it: 2 to 4 games, with the same COs and the sides swapped,
-     so the set shows whether the map favors one side. One game may be featured on the stream;
-     the rest run in the background.
-  3. You get a link to follow the game live, then a report: wins by side, how often the first
-     player wins, how and when each game ended, properties and army value by side over time, the
-     most contested properties, and a replay of every game.
+- **Playtest** (`/maps/playtest`): let bots try out a map before people play it.
+  1. Sign in with Twitch (only your Twitch name is used) and paste an AWBW map link. Pick the bots,
+     the COs and the format: 1v1, teams or free-for-all.
+  2. The bots play 2 to 8 games on it and swap sides in the even ones, so the set shows whether the
+     map favors one side. A public game may be shown on the stream.
+  3. You get a link to follow the games live, then a report: wins by seat, how and when each game
+     ended, properties and army value over time, the most contested properties, and a replay of
+     every game.
 
-  Each Twitch account can ask for 10 playtests a day. Results are public and have a permanent link.
-  The games run on Battle Lab's servers, never on AWBW. Bots don't play like people, so treat the
-  report as a first look at balance, not a verdict.
+  Each Twitch account can ask for 10 playtests a day; one of more than 4 games counts as two. A
+  playtest can be public, unlisted or private. The games run on Battle Lab's servers, never on AWBW.
+  Bots don't play like people, so treat the report as a first look at balance, not a verdict.
 
-### Play
+### Stats
 
-- **Campaign** (`/campaign`): a single-player mission for new players against a bot, played in the
-  browser with libaw. See [docs/campaign.md](docs/campaign.md).
+- **Stats** (`/stats`): how often each CO is played and wins, and more, from the archive of AWBW replays.
 
 Settings (the gear) change the board's art, theme, sound and move arrows. More on every page:
 [docs/pages.md](docs/pages.md).
 
-## For bot authors: your bot in map playtests
+## For bot authors: your bot on Battle Lab
 
-Map playtests can be played by your bot instead of the built-in one, with you credited on every
-report. Run [`tools/playtest-bot-worker.py`](tools/playtest-bot-worker.py) on your own machine (no
-server or open port: [docs/playtest-bot-worker.md](docs/playtest-bot-worker.md)), or host an act v1
-HTTPS endpoint. Operator side, credits for 100-game runs and the compute cap:
-[docs/playtest-bots.md](docs/playtest-bots.md).
+Sign in with Twitch at [battlelab.tv/bots](https://battlelab.tv/bots) and add your bot. There are two
+ways to run it:
+
+- **On your own computer**, with an API key. It needs no server and no open port, and your code stays
+  with you. The guide has a whole bot in Python:
+  [battlelab.tv/bots/guide](https://battlelab.tv/bots/guide) ([docs/bot-api.md](docs/bot-api.md)).
+- **On Battle Lab**, if it's open source: build it as a WebAssembly module, with
+  [libaw-arena](https://github.com/collinjackson/libaw-arena)'s format, and submit a GitHub release.
+
+Anyone can pick your bot for a map playtest, with you credited in the report.
 
 ## For bot authors: betting from a bot or an agent
 
@@ -91,7 +92,7 @@ Then open http://localhost:8765/. The number is the AWBW game to follow; leave i
 Battleground. The first run takes a few minutes to build libaw. Options and internals:
 [docs/relay.md](docs/relay.md).
 
-Tests: `.venv/bin/python -m pytest -q tests` and `for t in tests/*.test.mjs; do node $t; done`.
+Tests (the first needs `.venv/bin/pip install pytest`): `.venv/bin/python -m pytest -q tests` and `for t in tests/*.test.mjs; do node $t; done`.
 
 ## Deploy
 

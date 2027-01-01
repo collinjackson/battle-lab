@@ -141,12 +141,12 @@ Not linked for now (2026-12-30): the menu and the Spectate page's button leave i
 
 ## Map playtest
 
-- **Playtest** (`/maps/playtest`, unlisted): paste an AWBW map link and bots play a short mirrored
-  set on it: 2 or 4 games, the same bot and the same COs on both sides (Andy vs Andy unless you
-  pick), standard rules, the bots' seats swapped every other game. Asking needs Sign in with Twitch
-  (2 playtests a day per account; at most 5 waiting). The map is checked by libaw first: two armies,
-  each with an HQ or units, at most 40 tiles a side and 1,000 in all, only terrain and units the
-  engine knows. The relay fetches each map from AWBW once and keeps it.
+- **Playtest** (`/maps/playtest`): paste an AWBW map link and bots play a set of games on it: 2, 4, 6
+  or 8, as 1v1, teams or free-for-all. You pick the bots and the COs (Andy for every seat unless you
+  do), the funds and the banned units; the bots swap seats in the even games. Asking needs Sign in
+  with Twitch (10 playtests a day per account, one of more than 4 games counting as two). libaw checks
+  the map first: each army with an HQ or units, at most 40 tiles a side and 1,000 in all for a 1v1,
+  only terrain and units the engine knows. The relay fetches each map from AWBW once and keeps it.
 - The first game is shown live in the Arena when the stream has room (between two Arena games,
   unrated); the rest are played offline at full speed.
 - Each playtest has a permanent page (`/maps/playtest?id=…`), public with no sign-in: queued or
