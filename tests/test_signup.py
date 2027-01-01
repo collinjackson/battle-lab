@@ -156,7 +156,7 @@ def test_what_an_owner_may_not_enter(tmp_path):
 
 
 def test_every_approved_loader_will_do():
-    assert len(S.LOADERS) == len(set(S.LOADERS)) == 2
+    assert len(S.LOADERS) == len(set(S.LOADERS)) == 3
     for x in S.LOADERS:
         assert S.sealed_blocks(paste(*blocks(loader=x)), "my-bot", 1798761600)[1]["loader"] == x
 
@@ -462,6 +462,52 @@ def test_a_held_bot_and_its_switch(tmp_path, monkeypatch):
         w.bots.bots[w.bots.named("my-bot")["id"]].update(name="jugger-x", label=None)
         assert "my-bot" not in w.g.entrants()
         assert (await w.do("71", "enter", "jugger-x", blocks=paste(*blocks(n=2, c="b"))))[0] in (404, 409)
+    ranked(test, tmp_path, league="1", per_owner=50, per_day=50)
+
+
+def test_an_entry_with_its_own_name(tmp_path, monkeypatch):
+    """A league entry can have its own name, title and author, apart from its record's."""
+    monkeypatch.setenv("OPERATOR_TWITCH_IDS", ME)
+
+    async def test(w):
+        from aiohttp import web
+        from aiohttp.test_utils import TestClient, TestServer
+        app = web.Application()
+        S.routes(app, w.s, worker_token=ADMIN, token=KEY)
+        G.routes(app, w.g, worker_token=ADMIN, token=KEY)
+        await w.admin(do="add", name="stand-by", owner="Battle Lab", hidden=True)
+        was, name = {"id": "tin-kettle", "title": "Tin_Kettle", "author": "Someone Private"}, "tin-kettle"
+        async with TestClient(TestServer(app)) as c:
+            async def enter(n=1, x="a", as_=was, **more):
+                async with c.post("/playtest/admin/ranked", json={"do": "enter", "name": "stand-by", "as": as_, "blocks": paste(*blocks(name, n, x)), **more}, headers={"Authorization": f"Bearer {ADMIN}"}) as r:
+                    return r.status
+
+            async def public():
+                out = []
+                for path in ("/league/api/league.json", f"/league/api/bot/{name}.json", "/league/api/bot/stand-by.json"):
+                    async with c.get(path) as r:
+                        out.append(await r.text())
+                return ("".join(out) + json.dumps([w.reg.public(), await w.mine("71"), await w.mine(None)])).lower()
+            hints = lambda text: [x for x in ("kettle", "stand-by", "someone private") if x in text]
+            assert await enter() == 400 and await enter(held=False) == 400 and not w.s.doc["bots"]
+            for bad in ({**was, "id": "Tin"}, {**was, "title": ""}, {**was, "author": 1}, {**was, "x": "y"}, {"id": name}, []):
+                assert await enter(held=True, as_=bad) == 400
+            assert await enter(held=True, ask="Someone Private") == 200 and w.s.doc["bots"][name]["held"] and not hints(await public())
+            e = await w.s.entry()
+            assert e["bot"] == name and not hints(await public()) and await w.told(e, "entered") == 200
+            assert not w.g.entrants() and set(w.g.held()) == {name} and not hints(await public())
+            row = (await seen(w))["stand-by"]["ranked"]
+            assert (row["title"], row["owner"], row["held"]) == ("Tin_Kettle", "Someone Private", True)
+            # The next version, held too; never in by this route.
+            assert await enter(2, "b", as_=None) == 200 and await w.told(await w.s.entry(), "entered") == 200 and not w.g.entrants()
+            assert await enter(3, "c", as_={**was, "id": "other"}, held=True) == 409
+            # Only the signed-in operator's switch shows it, with its author.
+            key = w.bots.named("stand-by")["id"]
+            assert (await act(w, "71", "league-on", key))[0] == 404 and not w.g.entrants()
+            assert (await act(w, ME, "league-on", key))[0] == 200
+            x = w.g.entrants()[name]
+            assert (x["title"], x["author"], x["house"]) == ("Tin_Kettle", "Someone Private", True)
+            assert (await act(w, ME, "league-off", key))[0] == 200 and not w.g.entrants() and not hints(await public())
     ranked(test, tmp_path, league="1", per_owner=50, per_day=50)
 
 
