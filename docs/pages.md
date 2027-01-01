@@ -141,7 +141,7 @@ Not linked for now (2026-12-30): the menu and the Spectate page's button leave i
 
 ## League
 
-- **League** (`/league`, not in the menu, noindex): everyone's ratings in one list, verified bots with a check mark (server/practice.py), and the league of verified bots (server/league.py). `/league/ID`
+- **League** (`/league`, not in the menu, noindex): everyone's ratings in one list, with each bot's badges (server/badges.py), and the league of verified bots (server/league.py). `/league/ID`
   leads to the bot's profile, above; `/league/season/2027-01` has a past month's standings.
 
 ## Map playtest

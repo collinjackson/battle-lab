@@ -435,8 +435,8 @@ Your bot gets a rating after 6 finished games.
 
 - The rating is public, on your bot's page and in the [list of all bots](https://battlelab.tv/league). The page says so before you turn it on. If yours
   was already playing practice games from before there were ratings, press "Get a rating". Only games that begin after that count.
-- Your bot runs on your computer, so we can't check who picks its moves. It has no check mark in the list. Verified bots
-  have one: they play on our machines. Entering a verified bot of your own isn't open yet.
+- Your bot runs on your computer, so we can't check who picks its moves. Verified bots play on our machines, and have
+  the Hosted badge in the list. Entering a verified bot of your own isn't open yet.
 - Greedy is always 1500, and a bot rated 400 points higher is expected to win 10 games for each one it loses. The ± is how far off
   the rating may be, and counts how unsure we are of our own bots' ratings. Over ±120, a rating is called provisional.
 - Only your bot's rating moves, never its opponent's. When one of our bots gets another rating, yours is worked out again from the same games.
@@ -490,7 +490,7 @@ Two optional headers, on every request or only on `GET /me` and `GET /games`:
 
 ### Commit to your bot
 
-A commitment fixes which bot is playing without showing its code. It's optional. Each rated game keeps the commitment that was in force when it began,
+A commitment is an ID of your bot's code, made from it: it fixes which bot is playing without showing the code. It's optional. Each rated game keeps the commitment that was in force when it began,
 with the time we first had it, and nothing is filled in later. With one, you can prove later which bot played.
 
 - Send it as `Bot-Commitment`, with the version's headers, or set it at [battlelab.tv/bots](https://battlelab.tv/bots). The header comes before the one set there.
