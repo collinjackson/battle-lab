@@ -4,6 +4,9 @@
   GET /league/api/open.json   {"open": true} for who may see the League page (web/nav.js puts it in the menu then)
 Both are 404 for everyone else: may().
 
+With ARENA_RATED=1 the feed also has "featured": the key of the one game in "playing" that the Arena shows (web/rated.js), or null. It's chosen only from what
+everyone may see, and stays until that game ends. Without it each page picks for itself, by the same rule (web/rated-core.js).
+
 It shows what the league's list (server/league.py, public()) and the ratings' (server/practice.py, ratings()) show this viewer, and a game only if both of its bots are in
 that list. So a hidden or held bot, a rehearsal, a league on trial or a playtest that somebody asked for is never in it: playtests aren't even looked at, only practice
 sets that count for a rating.
@@ -14,7 +17,7 @@ The Arena's own game, while it plays one, is a card among them: two bots, each o
 
 Boards are in the feed twice: as PNGs of a pixel a tile (server/previews.py), and as a scene that web/board-picture.js draws in AWBW's art. A league game's comes from its runner (League.progress()), a practice game's from its worker
 (Playtests.on_turn). Until the first one it is the map as the game starts on it."""
-import asyncio, base64, hmac, json, time
+import asyncio, base64, hmac, json, os, time
 from pathlib import Path
 from urllib.parse import quote
 
@@ -29,6 +32,7 @@ from league import who_of
 from playtest_bots import NEVER_ARENA
 
 FRESH_S, GAMES, NEXT = 5, 12, 8
+ARENA_RATED = os.environ.get("ARENA_RATED", "0") == "1"
 ARENA_OLD_S = 600       # the Arena's board is no game being played once it is this old
 ARENA = {("house", None), ("open", None), ("hosted", "search-ai")}      # (bot, registry) of a seat on the Arena's boards: who may be named here. Anyone else, and there is no card
 
@@ -52,11 +56,21 @@ def scene(turn):
             "u": [[u["y"] * w + u["x"], code(u["owner"]), u["kind"]] for u in (s.get("units") or {}).values() if u.get("carried_by") is None and code(u["owner"])]}
 
 
+def worth(g, rows):
+    """How much a game is worth showing on the Arena, or -1: score() of web/rated-core.js."""
+    two, (a, b) = [rows.get(s["key"]) for s in g["seats"]], [s["rating"] for s in g["seats"]]
+    if not all(two):
+        return -1
+    return (200 if any(r["kind"] == "own" for r in two) else 0) + (100 if any(r["rating"] is None for r in two) else 50 if any(r["provisional"] for r in two) else 0) \
+        + (max(0, 100 - abs(a - b) / 4) if a is not None and b is not None else 0)
+
+
 class Live:
-    def __init__(self, pt, league, practice, libaw_web, picture=lambda name: None, clock=time.time, arena=lambda: (None, 0)):
+    def __init__(self, pt, league, practice, libaw_web, picture=lambda name: None, clock=time.time, arena=lambda: (None, 0), arena_rated=ARENA_RATED):
         self.pt, self.league, self.practice, self.picture, self.clock = pt, league, practice, picture, clock
         self.arena = arena      # () -> (the newest board on the Arena's stream, when it came)
         self.arena_drawn = (None, None)
+        self.arena_rated, self.star = arena_rated, None      # the featured game's key
         self.libaw_web, self.letters = Path(libaw_web), None
         self.turns = {}         # {(playtest, n) or "ID-ATTEMPT": (the PNG, the scene) of its newest turn}
         self.maps = {}          # {(map, version): the same of its start}
@@ -235,6 +249,13 @@ class Live:
                 "closed": [{"name": x, "bots": lg.config["opens_with"], "need": (N.TABLE.get(x) or {}).get("check", "every_game")} for x in lg.config["leagues"] if x not in names] if lg.public_on else [],
                 "rows": rows, "playing": playing, "arena": self.arena_game(), "games": sorted(games, key=lambda g: -g["at"])[:GAMES], "next": waiting[:NEXT]}
 
+    def feature(self, d):
+        """The featured game's key, or None. d: what everyone may see."""
+        rows, open_ = {r["key"]: r for r in d["rows"]}, [g for g in d["playing"] if g["href"]]
+        if self.star not in {g["key"] for g in open_}:
+            self.star = min(((-n, g["key"]) for g in open_ if (n := worth(g, rows)) >= 0), default=(0, None))[1]
+        return self.star
+
     def under_way(self):
         """[(key, map)] of the games being played, whoever may see them: one viewer's feed doesn't drop another's boards."""
         return [*((f"{g['id']}-{g['attempt']}", g["map"]) for g in self.league.doc["queue"].values() if g["state"] == "claimed"),
@@ -251,6 +272,8 @@ class Live:
                     if key not in self.turns and (m.get("id"), m.get("v")) not in self.maps:
                         await asyncio.get_running_loop().run_in_executor(None, self.start, m)
                 d = self.doc(uid, operator)
+                if self.arena_rated:
+                    d["featured"] = self.feature(d if who == "all" else self.doc()) if self.may(None) else None
                 had = (self.clock(), {mine: json.dumps({**d, "mine": mine}, separators=(",", ":")).encode() for mine in (False, True)})
                 self.made = {**{k: v for k, v in self.made.items() if 0 <= self.clock() - v[0] < FRESH_S}, who: had}
         return had[1][bool(uid and self.practice.bots.of(uid))]

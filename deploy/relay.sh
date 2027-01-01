@@ -200,6 +200,9 @@ ENVS+=("PROVISIONAL=${PROVISIONAL:-$(live_env PROVISIONAL 0)}")
 # Rated games for open-source modules that run here (server/modules.py, docs/hosted-bots-operator.md): RATED_MODULES=1 opens them, with PROVISIONAL.
 ENVS+=("RATED_MODULES=${RATED_MODULES:-$(live_env RATED_MODULES 0)}")
 echo "relay.sh: ${ENVS[-1]}" >&2
+# The League's feed names the one rated game that the Arena shows (server/league_live.py): ARENA_RATED=1; 0: each page picks for itself.
+ENVS+=("ARENA_RATED=${ARENA_RATED:-$(live_env ARENA_RATED 0)}")
+echo "relay.sh: ${ENVS[-1]}" >&2
 # The League's scale: Greedy's rating there, or 0 for the usual one. Every rating in the store moves with it when the relay starts (server/ladder.py, rescale()).
 ENVS+=("GREEDY_RATING=${GREEDY_RATING:-$(live_env GREEDY_RATING 0)}")
 echo "relay.sh: ${ENVS[-1]}" >&2

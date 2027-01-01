@@ -187,6 +187,50 @@ def test_held_bots_and_rehearsals_are_never_in_it(tmp_path):
     league(test, tmp_path)
 
 
+def hide_in(w, n, bot="secret-bot"):
+    w.g.doc["queue"][str(n)] = {"id": n, "attempt": 1, "who": [bot, "ann"], "state": "claimed", "map": {"id": 7, "v": None, "name": "Field"}, "seats": [{"co": "Andy", "kind": "sealed"}, {"co": "Andy", "kind": "open"}], "since": 0, "season": "2027-01", "round": None}
+    w.g.days[f"{n}-1"] = 9
+
+
+def test_the_featured_game_is_one_that_everyone_sees(tmp_path):
+    async def test(w, get):
+        async def look(**who):
+            w.late[0] += league_live.FRESH_S
+            return (await get(**who))[1]
+        await w.g.tick()
+        assert "featured" not in await look()       # off unless ARENA_RATED=1
+        w.live.arena_rated = True
+        job = await w.claim()
+        assert (await look())["featured"] is None       # nothing to watch before its first turn
+        assert (await w.call("POST", f"/work/progress?id={job['id']}&attempt=1", data=json.dumps({"turns": [turn()]}).encode(), key=KEY))[0] == 200
+        before = await look()
+        assert before["featured"] == before["playing"][0]["key"]
+        # A hidden bot's game, which nobody may know of, changes nothing in the answer, and never takes the place of the game that ends.
+        hide_in(w, 900)
+        bare = lambda d: {k: v for k, v in d.items() if k != "at"}
+        assert bare(await look()) == bare(before)
+        assert (await look(key=ADMIN))["featured"] == before["featured"]
+        del w.g.doc["queue"][str(job["id"])]
+        after = await look()
+        assert after["featured"] is None and after["playing"] == [] and "secret" not in json.dumps(after)
+        assert (await look(key=ADMIN))["featured"] is None
+    league(test, tmp_path)
+
+
+def test_which_game_is_featured(tmp_path):
+    live = league_live.Live(SimpleNamespace(), SimpleNamespace(), Nobody(), appmod.LIBAW_WEB, arena_rated=True)
+    row = lambda key, kind, rating, provisional=False: {"key": key, "kind": kind, "rating": rating, "provisional": provisional}
+    rows = [row("a", "open", 1000), row("b", "sealed", 1100), row("c", "open", 800), row("new", "sealed", None), row("out", "own", 1600)]
+    rating = {r["key"]: r["rating"] for r in rows}
+    game = lambda key, x, y, href="/replay": {"key": key, "href": href, "seats": [{"key": k, "rating": rating[k]} for k in (x, y)]}
+    pick = lambda *games: live.feature({"rows": rows, "playing": list(games)})
+    far, near, first, outside = game("1", "b", "c"), game("2", "a", "b"), game("3", "new", "c"), game("4", "out", "c")
+    assert pick(far) == "1" and pick(outside, far) == "1"       # never away from a game that goes on
+    assert pick(near, outside, first) == "4" and pick() is None
+    assert pick(far, near) == "2" and pick() is None and pick(far, near, first) == "3" and pick() is None
+    assert pick(game("z", "a", "b"), game("y", "b", "a")) == "y" and pick({**outside, "href": None}) is None
+
+
 def home(test, tmp_path, monkeypatch, **more):
     async def go(w):
         off = SimpleNamespace(public_on=False, games_on=False, doc={"queue": {}, "games": [], "leagues": [], "seasons": [], "season": None}, config=G.CONFIG, days={})
