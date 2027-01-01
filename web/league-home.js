@@ -86,10 +86,21 @@ export function beat(g) {
     : g.fuel ? 'the other bot ran out of fuel' : g.time ? `the other bot ran out of time (${g.time} minutes)` : g.limit ? `day limit, ${w ? 'on properties' : 'same number of properties'}${count}` : g.day ? `day ${g.day}` : '';
   return [w ? `${name(w)} beat ${name(3 - w)}` : `${name(1)} and ${name(2)} drew`, how && how[0].toUpperCase() + how.slice(1)];
 }
+const finals = new Map();        // {address: the promise of a game's last position, {board, scene}, or null}
+function final(url) {
+  if (!finals.has(url)) finals.set(url, fetch(url).then((r) => (r.ok ? r.json() : null)).catch(() => null));
+  return finals.get(url);
+}
+/** A result's picture: the game's last position, a second way to its replay. g.final is its address; the picture's place goes if there is none. */
+function lastPosition(g) {
+  const a = el('a', { className: 'last', href: g.href, tabIndex: -1, ariaHidden: 'true' });
+  final(g.final).then((x) => { if (x?.board) a.append(boardPicture(`last ${g.key}`, AWBW_ART ? x.scene : null, x.board, 128)); else a.remove(); });
+  return a;
+}
 function result(g, now) {
   const [title, how] = beat(g), won = g.winner ? g.seats[g.winner - 1] : null;
   const gain = (s) => (s.after != null && s.before != null && s.after > s.before ? el('span', {}, s === won ? `${s.after} ` : `${s.name} ${s.after} `, el('b', { className: 'up', textContent: `▲${s.after - s.before}` })) : '');      // gains only; a bot's page has its losses
-  return el('li', { className: 'result' }, el('div', { className: 'what' }, link(g.href, title), el('small', {}, `${[how, g.map, ...lateText(g)].filter(Boolean).join(' · ')} · `, el('time', { textContent: ago(g.at, now) }))), el('div', { className: 'change' }, ...g.seats.map(gain)));
+  return el('li', { className: 'result' }, g.final ? lastPosition(g) : '', el('div', { className: 'what' }, link(g.href, title), el('small', {}, `${[how, g.map, ...lateText(g)].filter(Boolean).join(' · ')} · `, el('time', { textContent: ago(g.at, now) }))), el('div', { className: 'change' }, ...g.seats.map(gain)));
 }
 
 /** Puts items [[key, data, make]] in the list: one that is as it was keeps its element (and its focus), one that moved slides, a new one fades in. */

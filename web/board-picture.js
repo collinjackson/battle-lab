@@ -36,10 +36,21 @@ async function draw(s) {
   return c;
 }
 
+/** A canvas at most px wide and high, half the size at a time: a browser that shrinks a board to a thumbnail in one step leaves out most of its pixels. */
+function smaller(c, px) {
+  while (Math.max(c.width, c.height) > px) {
+    const by = Math.max(0.5, px / Math.max(c.width, c.height)), s = Object.assign(document.createElement('canvas'), { width: Math.round(c.width * by), height: Math.round(c.height * by) }), g = s.getContext('2d');
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(c, 0, 0, s.width, s.height);
+    c = s;
+  }
+  return c;
+}
+
 const wants = () => { try { return JSON.parse(localStorage.getItem('battle-lab-look') ?? '{}').art !== 'libaw'; } catch { return true; } };      // Settings' Tileset
 
-/** The picture of a game: squares is the plain one's address. A card that is made again for the same turn takes the canvas there is. */
-export function boardPicture(key, scene, squares) {
+/** The picture of a game: squares is the plain one's address. A card that is made again for the same turn takes the canvas there is. px: the most pixels it needs, for a thumbnail. */
+export function boardPicture(key, scene, squares, px = Infinity) {
   const box = document.createElement('div'), put = (c) => { box.replaceChildren(c); box.classList.add('art'); };
   box.className = 'board';
   const had = drawn.get(key);
@@ -49,7 +60,8 @@ export function boardPicture(key, scene, squares) {
   const near = new IntersectionObserver((seen) => {
     if (!seen.some((e) => e.isIntersecting)) return;
     near.disconnect();
-    draw(scene).then((canvas) => {
+    draw(scene).then((c) => {
+      const canvas = smaller(c, px);
       if (drawn.size > 40) drawn.clear();
       drawn.set(key, { turn: scene.turn, canvas });
       put(canvas);

@@ -50,6 +50,7 @@ async function open(browser, at, path, view, answers, more = {}) {
   await p.route((u) => /^\/(league|playtest)\/api\//.test(u.pathname), (r) => {
     const api = new URL(r.request().url()).pathname;
     if (api in more) return r.fulfill({ json: typeof more[api] === 'function' ? more[api](r.request()) : more[api] });
+    if (api.startsWith('/league/api/final/')) return r.fulfill({ status: 404, json: {} });
     const d = answers[0];
     if (api.endsWith('/live.json')) { asked.push(api); if (answers.length > 1) answers.shift(); }
     return d ? r.fulfill({ json: api.endsWith('/open.json') ? { open: true } : d }) : r.fulfill({ status: 404, json: {} });
@@ -127,6 +128,20 @@ test('it follows the games, but not in a hidden tab', { skip }, () => site(async
   await p.waitForTimeout(100);
   assert.equal(asked.length, 3);
   assert.deepEqual(bad, []);
+}));
+
+test('a result has a picture of its last position, if there is one', { skip }, () => site(async (browser, at) => {
+  const pictured = game('g1', seat('sami-rush'), seat('greedy'), { final: '/league/api/final/g1.json' }), gone = game('g0', seat('flakbot-53'), seat('greedy'), { final: '/league/api/final/g0.json' }), old = game('g2', seat('greedy'), seat('flakbot-53'));
+  let times = 0;
+  const { p, bad } = await open(browser, at, '/league', PHONE, [{ ...FEED, games: [pictured, gone, old] }], { '/league/api/final/g1.json': () => { times++; return { board: PX, scene: null }; } });
+  await p.locator('[data-key=g1] .last img').waitFor();
+  assert.equal(await p.locator('[data-key=g1] .last').getAttribute('href'), '/replay?game=x');
+  assert.deepEqual(await p.locator('[data-key=g1] .last').evaluate((e) => [e.offsetWidth, e.offsetHeight]), [64, 64]);
+  assert.equal(await p.locator('[data-key=g1]').getByRole('link').count(), 1);      // one link to a screen reader and the Tab key
+  for (const k of ['g0', 'g2']) assert.equal(await p.locator(`[data-key=${k}] .last`).count(), 0);
+  await p.clock.runFor(25000);
+  assert.equal(times, 1);
+  await fits(p); assert.deepEqual(bad, []);
 }));
 
 const LIBAW = join(WEB, '../vendor/libaw/web'), noLibaw = !existsSync(join(LIBAW, 'js/art.js')) && 'needs tools/vendor_libaw.sh';
