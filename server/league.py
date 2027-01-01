@@ -852,6 +852,8 @@ def routes(app, league, worker_token=None, token=TOKEN):
                 return web.Response(body=data, content_type="application/json", headers={"Cache-Control": "no-store", "Content-Encoding": "gzip"})
             if league.pt.store.read_bytes(f"{league.dir}/g/{gid}-{attempt}/void"):
                 return answer({"error": "This game can't be watched any more."}, 410)
+        if r.match_info["name"] != "replay.json" and str(gid) in league.doc["queue"]:
+            return None     # the record of a void attempt has the secret that the next one is played with
         data = league.pt.store.read_bytes(f"{league.dir}/g/{r.match_info['id']}-{r.match_info['attempt']}/{r.match_info['name']}") if FILES.fullmatch(r.match_info["name"]) else None
         if data is None and league.pt.store.read_bytes(f"{league.dir}/g/{gid}-{attempt}/live.json"):
             return answer({"error": "This game can't be watched any more."}, 410)      # who was watching it is told so

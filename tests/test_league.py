@@ -651,6 +651,24 @@ def test_a_games_secret_is_committed_to_and_shown_to_nobody(tmp_path):
     world(test, tmp_path)
 
 
+def test_a_void_attempts_record_waits_for_the_games_end(tmp_path):
+    async def test(w):
+        await w.g.tick()
+        job = await w.claim()
+        address = f"/api/game/{job['id']}-1/record.json"
+        put = lambda n: w.call("POST", f"/work/file?id={job['id']}&attempt={n}&name=record.json", key=KEY, data=b'{"draw": 1}')
+        assert (await put(1))[0] == 200 and (await w.call("GET", address))[0] == 404
+        await w.play(job, status="void", winner=None)
+        assert (await w.call("GET", address))[0] == 404
+        while (again := await w.claim())["id"] != job["id"]:
+            await w.play(again)
+        assert again["attempt"] == 2 and (await put(2))[0] == 200 and (await w.call("GET", address))[0] == 404
+        await w.play(again)
+        for n in (1, 2):
+            assert await w.call("GET", f"/api/game/{job['id']}-{n}/record.json") == (200, {"draw": 1})
+    world(test, tmp_path)
+
+
 def test_a_waiting_game_without_a_secret_goes(tmp_path):
     async def test(w):
         await w.g.tick()
