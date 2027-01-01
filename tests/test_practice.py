@@ -365,3 +365,45 @@ def test_off_there_are_no_ratings(tmp_path, monkeypatch):
         d = (await w.get("/playtest/api/practice/ann-bot.json"))[1]
         assert w.row() is None and "rating" not in d and (await w.get("/playtest/api/ratings.json"))[0] == 404 and "rated" not in w.P.mine(w.P.bot(w.ids["ann-bot"]))
     rated(test, tmp_path, monkeypatch, provisional="0")
+
+
+def test_commitments(tmp_path, monkeypatch):
+    async def test(w):
+        zk, seal = "ab" * 32, "sha256:" + "cd" * 32
+        assert L.commitment_in(f" {zk} ") == {"value": zk, "kind": "proof"} and L.commitment_in(seal)["kind"] == "sealed" and not any(map(L.commitment_in, ("", None, zk[1:], zk.upper(), "md5:" + zk, zk + "\n<b>")))
+        ann, bot = w.ids["ann-bot"], lambda: w.P.bot(w.ids["ann-bot"])
+        row = lambda: w.P.doc["bots"][ann]
+        await w.ask()
+        say = lambda connecting=True, **h: w.P.said(bot(), {k.replace("_", "-"): v for k, v in h.items()}, connecting)
+        await w.go()        # its own calls here give no version
+        say(Bot_Version="v1")
+        await w.games("w")
+        say(Bot_Version="v1", Bot_Commitment=zk)
+        at = row()["said"]["commitment"]["at"]
+        await w.games("w")          # the pair's other game began after it was given: it has it
+        w.late[0] += 60
+        say(False, Bot_Version="v1")                # a request without the header changes nothing
+        say(Bot_Version="v1", Bot_Commitment=zk)
+        assert row()["said"]["commitment"] == {"value": zk, "kind": "proof", "at": at}
+        d = (await w.get("/playtest/api/practice/ann-bot.json"))[1]
+        assert [(v["label"], v["games"], v.get("commitment", {}).get("value")) for v in d["versions"]] == [("v1", 1, zk), ("v1", 1, None)]      # another version, and the first stays as it was
+        assert w.P.told(bot())["commitment"] == zk
+        say(Bot_Commitment="nonsense", Bot_Version="v1")
+        assert row()["said"]["commitment"]["value"] == zk and "Bot-Commitment" in w.P.told(bot())["problem"]
+        # Set at /bots: with the version the bot gives, or none.
+        await w.P.commit(bot(), seal)
+        assert row()["said"]["commitment"] == {"value": seal, "kind": "sealed", "at": at + 60} and row()["said"]["label"] == "v1" and w.P.mine(bot())["commitment"]["value"] == seal
+        say(Bot_Version="v1")
+        assert row()["said"]["commitment"]["value"] == seal
+        await w.P.commit(bot(), zk)
+        assert row()["said"]["commitment"]["at"] == at      # when we first had it
+        with pytest.raises(ValueError):
+            await w.P.commit(bot(), "x")
+        await w.P.commit(bot(), "")
+        await w.go()
+        say(Bot_Version="v1")
+        assert "commitment" not in row()["said"]
+        n = len(row()["changes"])
+        await w.games("ww")
+        assert len(row()["changes"]) == n + 1 and "commitment" not in row()["changes"][-1] and len(row()["versions"]) == 2
+    rated(test, tmp_path, monkeypatch)

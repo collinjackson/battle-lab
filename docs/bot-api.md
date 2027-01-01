@@ -455,6 +455,16 @@ Two optional headers, on every request or only on `GET /me` and `GET /games`:
 - A game has the version your bot gave when it began. Your bot's page lists each version with its date, note and results. Without the header, it
   says "Version not given".
 
+### Commit to your bot
+
+A commitment fixes which bot is playing without showing its code. It's optional. Each rated game keeps the commitment that was in force when it began,
+with the time we first had it, and nothing is filled in later. With one, you can prove later which bot played.
+
+- Send it as `Bot-Commitment`, with the version's headers, or set it at [battlelab.tv/bots](https://battlelab.tv/bots). The header comes before the one set there.
+- It's what the proof tool (`zk-bot new`: 64 hex digits) or the sealing tool (`sha256:` and 64) prints.
+- A commitment can't be changed. Another one makes another version, even under the same label.
+- It's public on your bot's page, with its date.
+
 ## Limits
 
 | | |

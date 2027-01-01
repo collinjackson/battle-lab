@@ -112,6 +112,7 @@ function editForm(b) {
   if (WHICH === 'name') return nameForm(b);
   if (WHICH === 'ranked') return rankedForm(b);
   if (WHICH === 'proof') return proofForm(b);
+  if (WHICH === 'commit') return commitForm(b);
   if (b.module && WHICH === 'version') return versionForm(b);
   const x = b.module ? null : sourceField(b.source ?? ''), c = contactField(b.contact ?? ''), no = el('button', { className: 'btn', type: 'button', textContent: 'Cancel' });
   no.onclick = () => { EDIT = null; draw(); };
@@ -199,11 +200,33 @@ function practiceBox(b) {
   const get = el('button', { className: 'btn', type: 'button', textContent: 'Get a rating' });
   get.setAttribute('aria-label', `Get a rating: ${b.name}`);
   get.onclick = () => turn(true);
-  return el('div', { className: 'ladder' }, el('label', { className: 'opt' }, x, 'Practice games'),
+  const c = l.commitment;
+  return el('div', { className: 'ladder practice' }, el('label', { className: 'opt' }, x, 'Practice games'),
     rating && !shut ? el('p', {}, el('strong', { textContent: rating })) : null,
     el('p', { className: 'muted', textContent: shut ? 'A hidden bot can’t play practice games: its results are public.' : l.on ? today : off }),
     l.on && rates && !l.rated && !other && !shut ? el('div', {}, el('p', { className: 'muted', textContent: `Its games can count for a rating. ${means}` }), get) : null,
-    l.on || l.games ? el('p', {}, el('a', { href: `/bots/${encodeURIComponent(b.name)}`, textContent: 'Its results' }), ...(l.rated ? [' · ', el('a', { href: '/league', textContent: 'All ratings' })] : [])) : null);
+    l.on || l.games ? el('p', {}, el('a', { href: `/bots/${encodeURIComponent(b.name)}`, textContent: 'Its results' }), ...(l.rated ? [' · ', el('a', { href: '/league', textContent: 'All ratings' })] : [])) : null,
+    l.on && rates && c ? el('p', {}, `Committed on ${when(c.at)}: `, el('code', { textContent: c.value })) : null,
+    l.on && rates && !shut && EDIT !== b.name ? edit(b, c ? 'New commitment' : 'Commit to this version', 'commit') : null);
+}
+
+// A commitment (server/practice.py): which bot plays, without showing it.
+function commitForm(b) {
+  const had = b.practice.commitment, c = line('commitment', 'Commitment', '', { maxLength: 80, placeholder: '64 hex digits, or sha256: and 64', required: !had });
+  const no = el('button', { className: 'btn', type: 'button', textContent: 'Cancel' });
+  no.onclick = () => { EDIT = null; ERR.textContent = ''; draw(); };
+  const f = el('form', { className: 'f edit' },
+    el('p', {}, 'A commitment fixes which bot is playing without showing its code. Each game keeps the one it began with, and nobody can change that later. With one, you can prove later which bot played.'),
+    el('p', {}, 'Paste what ', el('code', { textContent: 'zk-bot new' }), ` or the sealing tool prints. It’s public, and counts as a new version.${had ? ' Leave it empty to play without one.' : ''}`),
+    c, el('div', { className: 'row' }, el('button', { className: 'btn go', type: 'submit', textContent: 'Commit' }), no));
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const commitment = f.elements.commitment.value;
+    if (await change({ do: 'commit', name: b.name, commitment })) return;
+    const g = document.querySelector('form.edit');
+    if (g) { g.elements.commitment.value = commitment; g.querySelector('.row').before(ERR); g.elements.commitment.focus(); }
+  };
+  return f;
 }
 
 const out = (href, text) => el('a', { href, target: '_blank', rel: 'noopener', textContent: text }), code = (text) => el('pre', { textContent: text, tabIndex: 0 });

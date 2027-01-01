@@ -18,6 +18,8 @@ const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.crea
 const link = (href, text, more = {}) => el('a', { href, textContent: text, ...more });
 const about = (v) => `since ${day(v.at, { year: 'numeric' })} · ${v.games ? count(v.games, 'game') : 'no games yet'}`;
 
+const committed = (v) => (v.commitment ? el('p', { className: 'muted' }, `Committed on ${day(v.commitment.at, { year: 'numeric' })}: `, el('code', { textContent: v.commitment.value })) : '');
+
 function table(list) {
   const left = list.some((x) => x.unfinished), heads = ['Won', 'Lost', 'Drawn', ...(left ? ['Unfinished'] : [])];
   return el('table', {}, el('thead', {}, el('tr', {}, el('th', { textContent: 'Against' }), ...heads.map((t) => el('th', { className: 'num', textContent: t })))),
@@ -32,9 +34,9 @@ function page(d) {
     d.rating ? el('p', {}, el('strong', { textContent: ratingText(d.rating) })) : '',
     el('p', { textContent: d.rating ? 'It runs on its author’s computer, so we can’t check who picks its moves.' : 'Practice games against Battle Lab’s bots. It runs on its author’s computer, so its games aren’t rated.' }),
     d.rating ? el('p', {}, link('/league', 'All ratings')) : '',
-    ...(now ? [el('h3', { textContent: now.label ? versionText(now.label) : 'Version not given' }), el('p', { className: 'muted', textContent: about(now) }), now.note ? el('p', { textContent: now.note }) : '', now.against.length ? table(now.against) : '', el('p', { className: 'muted', textContent: 'A bot that stops answering can lose a game by its turns running out.' })] : [el('p', { textContent: 'No games yet.' })]),
+    ...(now ? [el('h3', { textContent: now.label ? versionText(now.label) : 'Version not given' }), el('p', { className: 'muted', textContent: about(now) }), now.note ? el('p', { textContent: now.note }) : '', committed(now), now.against.length ? table(now.against) : '', el('p', { className: 'muted', textContent: 'A bot that stops answering can lose a game by its turns running out.' })] : [el('p', { textContent: 'No games yet.' })]),
     ...(old.length ? [el('h3', { textContent: 'Earlier versions' }), el('ul', { className: 'versions' }, ...old.map((v) => el('li', {},
-      el('strong', { textContent: v.label ?? 'Version not given' }), ` · ${about(v)}`, v.note ? el('p', { textContent: v.note }) : null, record(v.against) ? el('p', { className: 'muted', textContent: record(v.against) }) : null)))] : []),
+      el('strong', { textContent: v.label ?? 'Version not given' }), ` · ${about(v)}`, v.note ? el('p', { textContent: v.note }) : null, committed(v), record(v.against) ? el('p', { className: 'muted', textContent: record(v.against) }) : null)))] : []),
     ...(d.recent.length ? [el('h3', { textContent: 'Games' }), el('ul', { className: 'games' }, ...d.recent.map((g) => el('li', {}, g.left ? g.map : link(replayOf(g), g.map), `: ${gameText(g)}`, el('br'),
       el('small', { textContent: `${g.seats.map((s) => `${s.name} (${s.co}${s.ours ? '' : `, ${versionText(s.version)}`})`).join(' vs ')} · ${day(g.at)}` }))))] : [])];
 }

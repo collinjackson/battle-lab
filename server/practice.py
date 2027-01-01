@@ -19,9 +19,12 @@ accepted that its rating is public ("rated" on its record's "practice": when) ge
   - opponents are picked as in the league (league_rules.choose), and one that the bot wasn't there for is offered again;
   - its games are played one at a time, and one that it left is lost;
   - one bot of an owner at a time (api_bots.change). Once the bot has a rating in the league, it has none here.
+Commitments: a bot may say which bot it is without showing it (ladder.COMMITMENTS), by the Bot-Commitment header or at /bots. A game has the one in force when it
+began, with its version ("versions" on the game), and nothing is filled in later. Another commitment makes another version.
 ratings() is the list of everyone: these bots ("kind": "own", on their authors' computers: not verified, never with a league) and the league's ("sealed", "open").
 
-Store: playtest/practice.json {"config", "bots": {BOT ID: ladder.row(), its versions with "against": {OURS + variant: [won, drawn, lost, unfinished]}, "rated": {"r", "rd", "games", "stretches", "results", "anchors", "since"}}, "sets", "recent"}.
+Store: playtest/practice.json {"config", "bots": {BOT ID: ladder.row(), its versions with "against": {OURS + variant: [won, drawn, lost, unfinished]}, "rated": {"r", "rd", "games", "stretches", "results", "anchors", "since"},
+"commitments": {VALUE: when we first had it}, "committed": the one set at /bots or null}, "sets", "recent"}.
 Routes: GET /playtest/api/practice/NAME.json, /playtest/api/ratings.json (404 while they're off). Operator (bearer EXHIBITION_TOKEN): GET and POST /playtest/admin/practice, a partial config."""
 import asyncio, calendar, hmac, os, statistics, time
 
@@ -65,7 +68,44 @@ class Practice(L.Ladder):
 
     def told(self, bot):
         x = self.rating(bot) if self.rates(bot.get("account")) else None
-        return {**super().told(bot), "on": bool((bot.get("practice") or {}).get("on")), **({"rating": x} if x else {})}
+        return {**super().told(bot), "on": bool((bot.get("practice") or {}).get("on")), **({"rating": x} if x else {}), **({"commitment": c["value"]} if (c := ((self.doc["bots"].get(bot["id"]) or {}).get("said") or {}).get("commitment")) else {})}
+
+    # commitments -----------------------------------------------------------
+    def _committed(self, bot, headers, v, wrong):
+        """A bot's version with its commitment: the header's, or else the one set at /bots."""
+        text, r = headers.get(L.COMMITMENT), self.doc["bots"].get(bot["id"]) or {}
+        if not self.rating_on or text is None and not r.get("committed") and not (r.get("said") or {}).get("commitment"):
+            return v, wrong
+        if text is None:
+            c = r.get("committed")
+            old = r.get("said")
+            if v and old and old["label"] == v["label"] and old.get("commitment") and not c:
+                c = old["commitment"]       # it gives the header only now and then
+        else:
+            c = L.commitment_in(text)
+            if not c:
+                return None, f"{L.COMMITMENT}: as zk-bot or the sealing tool prints it: 64 hex digits, or sha256: and 64"
+        return {**(v or {"label": None, "note": None}), **({"commitment": self._received(bot["id"], c)} if c else {})}, wrong
+
+    def _received(self, who, c):
+        """A commitment with the time we first had it from this bot."""
+        at = self.row(who).setdefault("commitments", {}).setdefault(c["value"], int(self.clock()))
+        return {"value": c["value"], "kind": c["kind"], "at": at}
+
+    async def commit(self, b, text):
+        """Its owner sets a commitment at /bots, or takes it back (""). Games from now on have it."""
+        c = L.commitment_in(text)
+        if str(text or "").strip() and not c:
+            raise ValueError("Paste the commitment as the tool prints it: 64 hex digits, or sha256: and 64.")
+        async with self.lock:
+            r, now = self.row(b["id"]), int(self.clock())
+            r["committed"] = c = c and self._received(b["id"], c)
+            said = {**(r["said"] or {"label": None, "note": None}), "at": now}
+            said.pop("commitment", None)
+            new = {**said, "commitment": c} if c else said if said["label"] else None
+            if not L.same(new, r["said"]):
+                r["said"] = new
+            await self._save()
 
     # ratings ---------------------------------------------------------------
     def rates(self, uid):
@@ -239,14 +279,14 @@ class Practice(L.Ladder):
             return None
         r = self.doc["bots"].get(b["id"]) or self.fresh(b["id"])
         said, versions = r["said"], list(r["versions"])
-        if said and not any(v["label"] == said["label"] for v in versions):
+        if said and not any(L.same(v, said) for v in versions):
             versions.append({**said, "games": 0})
         order = {w: i for i, w in enumerate(self.ours()[::-1])}
         results = lambda v: [{"name": self.name(w), **dict(zip(("won", "drawn", "lost", "unfinished"), x))} for w, x in sorted((v.get("against") or {}).items(), key=lambda x: order.get(x[0], 99))]
         # The one it plays as now, or last played as, comes first.
-        now = said["label"] if said else r["changes"][-1]["label"] if r["changes"] else None
+        now = said or (r["changes"][-1] if r["changes"] else None)
         return {"name": self.name(b["id"]), "author": b.get("owner"), "source": b.get("source"), "on": self.joined(b), "state": self.api.state(b["name"]), "games": r["games"], **({"rating": x} if show and (x := self.rating(b)) else {}),
-                "versions": [{**{k: v[k] for k in ("label", "note", "at", "games")}, "against": results(v)} for v in sorted(versions, key=lambda v: (v["label"] != now, -v["at"]))],
+                "versions": [{**{k: v[k] for k in ("label", "note", "at", "games")}, **({"commitment": v["commitment"]} if show and v.get("commitment") else {}), "against": results(v)} for v in sorted(versions, key=lambda v: (not L.same(v, now), -v["at"]))],
                 "recent": [{**{k: g[k] for k in ("id", "n", "map", "at", "day", "winner", "left")}, "seats": [{"name": self.name(x["who"]), "co": x["co"], "version": x["version"], "ours": L.ours(x["who"])} for x in g["seats"]]} for g in r["recent"]]}
 
     def mine(self, b):
@@ -254,7 +294,7 @@ class Practice(L.Ladder):
         if not self.public_on or b.get("module"):
             return None
         r = self.doc["bots"].get(b["id"]) or {}
-        return {**({"rated": self.asked(b), "rating": self.rating(b), "verified": self.verified(b), "hidden_ok": self.rating_trial} if self.rates(b.get("account")) else {}),
+        return {**({"rated": self.asked(b), "rating": self.rating(b), "verified": self.verified(b), "commitment": (r.get("said") or {}).get("commitment"), "hidden_ok": self.rating_trial} if self.rates(b.get("account")) else {}),
                 "on": bool((b.get("practice") or {}).get("on")), "today": self.today(b["id"]), "games": r.get("games", 0), "version": (r.get("said") or {}).get("label")}
 
 

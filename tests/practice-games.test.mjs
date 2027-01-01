@@ -106,3 +106,25 @@ test('the rating', { skip }, () => site(async (browser, at) => {
   assert.deepEqual(posts[2], { do: 'practice', name: 'weekend-bot', on: true, rated: true });
   assert.deepEqual([...bad, ...old.bad], []);
 }));
+
+test('a commitment', { skip }, () => site(async (browser, at) => {
+  const zk = 'ab'.repeat(32), c = { value: zk, kind: 'proof', at: T };
+  const l = { rated: true, rating: { rating: null, pm: null, games: 3, placement: [3, 6], provisional: false }, verified: null, hidden_ok: false, on: true, today: 3, games: 3, version: 'v1', commitment: null };
+  const mine = (practice) => ({ user: { login: 'saturday' }, open: true, max: 3, max_games: 4, modules: false, licenses: [], ladder: null, practice: { per_day: 12 },
+    bots: [{ name: 'weekend-bot', hidden: false, enabled: true, held: false, state: 'up', key: { hint: 'x7Qa', issued: T }, source: null, contact: null, games: 2, renamed: null, test: null, ladder: null, practice }] });
+  const posts = [];
+  let now = mine(l);
+  const { p, bad } = await open(browser, at, '/bots', PHONE, (q) => { if (q.method() === 'POST') { const b = q.postDataJSON(); posts.push(b); now = b.commitment === 'x' ? { error: 'Paste the commitment.' } : mine({ ...l, commitment: c }); } return now; });
+  await p.getByRole('button', { name: 'Commit to this version: weekend-bot' }).click();
+  await p.getByLabel('Commitment').fill(zk);
+  await fits(p); await shot(p, 'commit-form');
+  await p.getByRole('button', { name: 'Commit', exact: true }).click();
+  await p.getByText(zk).waitFor();
+  await p.getByRole('button', { name: 'New commitment: weekend-bot' }).waitFor();
+  await fits(p); await shot(p, 'commit-set');
+  assert.deepEqual(posts, [{ do: 'commit', name: 'weekend-bot', commitment: zk }]);
+  const page = await open(browser, at, '/bots/weekend-bot', PHONE, () => ({ ...BOT, rating: l.rating, versions: [{ ...BOT.versions[0], commitment: c }, BOT.versions[1]] }));
+  await page.p.getByText(/^Committed on .*: (ab){32}$/).waitFor();
+  await fits(page.p); await shot(page.p, 'commit-bot');
+  assert.deepEqual([...bad, ...page.bad], []);
+}));

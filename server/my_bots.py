@@ -4,7 +4,7 @@ their keys, without asking anyone. The records and every limit are in server/api
   GET  /playtest/api/my-bots     {"user": {"login"} | null, "open", "max", "bots": [{"name", "hidden", "enabled", "held",
                                  "state" ("up", "down" or "off"), "key": {"hint", "issued"} | null, "source" (a link or null), "contact" (or null), "created", "renamed" ({"from", "at"}: Battle Lab gave it this name; or null)}]}
   POST /playtest/api/my-bots     {"do": "add", "name", "hidden", "source", "contact" (both optional)} | {"do": "details", "name"[, "source"][, "contact"]} ("": none) |
-                                 {"do": "rename", "name", "to"} | {"do": "games", "name", "games": 1 to 4} | {"do": "ladder" | "practice", "name", "on"} (server/ladder.py, server/practice.py; with practice, "rated": true asks for a provisional rating too) | {"do": "test", "name"} (its connection test, server/bot_tests.py; "test" of its "bots" entry follows it) | {"do": "rotate" | "hide" | "show" | "on" | "off" | "delete", "name"}
+                                 {"do": "rename", "name", "to"} | {"do": "games", "name", "games": 1 to 4} | {"do": "ladder" | "practice", "name", "on"} (server/ladder.py, server/practice.py; with practice, "rated": true asks for a provisional rating too) | {"do": "commit", "name", "commitment": "" for none} | {"do": "test", "name"} (its connection test, server/bot_tests.py; "test" of its "bots" entry follows it) | {"do": "rotate" | "hide" | "show" | "on" | "off" | "delete", "name"}
                                  {"do": "enter", "name", "blocks"} (ranked play, with the two blocks the seal command prints: server/signup.py) | {"do": "pause" | "resume" | "withdraw", "name"} (from ranked play) |
                                  {"do": "prove", "name"[, "commitment"]} (registers it, and makes a turn to prove: server/proof_signup.py) | {"do": "unprove", "name"} |
                                  a bot that runs here (server/modules.py): {"do": "add", ..., "module": {"repo", "tag", "file", "license"}} |
@@ -28,7 +28,7 @@ from bot_tests import CantTest
 from modules import LICENSES, Problem, fields
 from playtest_bots import bot_id, read_capped
 
-OWNER = ("add", "rotate", "hide", "show", "on", "off", "delete", "details", "version", "rename", "test", "games", "ladder", "practice", "enter", "pause", "resume", "withdraw", "prove", "unprove")
+OWNER = ("add", "rotate", "hide", "show", "on", "off", "delete", "details", "version", "rename", "test", "games", "ladder", "practice", "commit", "enter", "pause", "resume", "withdraw", "prove", "unprove")
 RANKED = ("enter", "pause", "resume", "withdraw")
 BODY = 20480            # what the seal command prints, pasted
 PER_MINUTE = 30         # changes asked for, by one account; the daily limits count those made
@@ -130,6 +130,8 @@ def routes(app, bots, api, session, modules=None, clock=time.monotonic, tests=No
             return answer({"error": "The ladder isn't open."}, 409)
         if b["do"] == "practice" and not (api.practice and api.practice.public_on):
             return answer({"error": "Practice games aren't open."}, 409)
+        if b["do"] == "commit" and not (api.practice and api.practice.rates(u["id"])):
+            return answer({"error": "Commitments aren't open."}, 409)
         if b["do"] == "practice" and rated and not api.practice.rates(u["id"]):
             return answer({"error": "Provisional ratings aren't open."}, 409)
         if b["do"] == "enter" and not (api.signup and api.signup.open_to(u["id"])) or b["do"] in RANKED and not api.signup:
@@ -144,6 +146,9 @@ def routes(app, bots, api, session, modules=None, clock=time.monotonic, tests=No
                 if not bot or not tests:
                     raise Refusal(404, f"no bot called {b['name']}")
                 await tests.start(bot)
+                return await page(u)
+            if b["do"] == "commit":
+                await api.practice.commit(own(u, b["name"]), b.get("commitment"))
                 return await page(u)
             if b["do"] in RANKED:
                 bot = own(u, b["name"])

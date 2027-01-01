@@ -56,7 +56,9 @@ SETTLED_RD, WIDER = 60, 100     # a rating less sure than this widens the first 
 ALONE_S = 84 * 3600     # with nobody near for this long, one pair against the nearest: up to 4 games a week
 SPARE = 10              # games of a bot's day left for the playtests people ask for
 AWAY_S = 300            # a pair's waiting game is dropped once a bot of it has been away this long
-VERSION, NOTE = "Bot-Version", "Bot-Version-Note"
+VERSION, NOTE, COMMITMENT = "Bot-Version", "Bot-Version-Note", "Bot-Commitment"
+# A commitment says which bot it is without showing it: libaw-zkbench's zk-bot prints 64 hex digits, libaw-arena's sealing tool "sha256:" and 64.
+COMMITMENTS = {"proof": re.compile(r"[0-9a-f]{64}"), "sealed": re.compile(r"sha256:[0-9a-f]{64}")}
 LABEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+/-]{0,39}")
 KEPT_GAMES, KEPT_RECENT, KEPT_HISTORY, KEPT_VERSIONS = 40, 20, 3000, 200
 OURS = "ours:"          # our bots' ids: this and the variant's (playtest.HOUSE_BOTS)
@@ -370,6 +372,17 @@ def version_in(headers):
     return {"label": label.strip(), "note": short}, f"{NOTE}: up to 200 plain ASCII characters on one line" if note and note.strip() and not short else None
 
 
+def commitment_in(text):
+    """{"value", "kind"} of a commitment as its tool prints it, or None."""
+    v = str(text or "").strip()
+    return next(({"value": v, "kind": k} for k, form in COMMITMENTS.items() if form.fullmatch(v)), None)
+
+
+def same(a, b):
+    """Whether two versions (or what a bot says it is) are one: the same label, and the same commitment or none."""
+    return bool(a) == bool(b) and (not a or (a["label"], (a.get("commitment") or {}).get("value")) == (b["label"], (b.get("commitment") or {}).get("value")))
+
+
 def digest(v):
     return hashlib.sha256(json.dumps(v, sort_keys=True, separators=(",", ":")).encode()).hexdigest()[:20]
 
@@ -434,18 +447,23 @@ class Ladder:
         if not self.on:
             return
         v, wrong = version_in(headers)
+        v, wrong = self._committed(bot, headers, v, wrong)
         self.wrong[bot["id"]] = wrong
         if v is None and (wrong or not connecting):
             return      # a header that can't be read changes nothing
         old = (self.doc["bots"].get(bot["id"]) or {}).get("said")
-        if v is None and old is None or v and old and old["label"] == v["label"] and v["note"] in (None, old["note"]):
+        if v is None and old is None or v and old and same(old, v) and v["note"] in (None, old["note"]):
             return
         r = self.row(bot["id"])
-        known = next((x for x in r["versions"] if v and x["label"] == v["label"]), None)
-        r["said"] = v and {**v, "at": known["at"] if known else old["at"] if old and old["label"] == v["label"] else int(self.clock())}
+        known = next((x for x in r["versions"] if v and same(x, v)), None)
+        r["said"] = v and {**v, "at": known["at"] if known else old["at"] if old and same(old, v) else int(self.clock())}
         if known and v["note"]:
             known["note"] = v["note"]
         self.dirty = True
+
+    def _committed(self, bot, headers, v, wrong):
+        """What a bot says it is, with its commitment. The ladder has none (server/practice.py does)."""
+        return v, wrong
 
     def told(self, bot):
         """For the bot's own GET /me."""
@@ -778,20 +796,19 @@ class Ladder:
 
     @staticmethod
     def _current(r):
-        label = r["changes"][-1]["label"]
-        return next(v for v in r["versions"] if v["label"] == label)
+        return next(v for v in r["versions"] if same(v, r["changes"][-1]))
 
     def _version(self, r, said, now):
         """Notes the version a bot played this game as. Whether it is another than its last game's."""
-        label = said["label"] if said else None
-        if r["changes"] and r["changes"][-1]["label"] == label:
+        what = {"label": said["label"] if said else None, **({"commitment": said["commitment"]} if said and said.get("commitment") else {})}
+        if r["changes"] and same(r["changes"][-1], what):
             return False
         first = not r["changes"]
-        r["changes"] = [*r["changes"], {"label": label, "at": now}][-KEPT_VERSIONS:]
-        old = next((v for v in r["versions"] if v["label"] == label), None)
+        r["changes"] = [*r["changes"], {**what, "at": now}][-KEPT_VERSIONS:]
+        old = next((v for v in r["versions"] if same(v, what)), None)
         if old:
             r["versions"].remove(old)       # the ones played least lately are let go first
-        r["versions"] = [*r["versions"], old or {"label": label, "note": said and said["note"], "at": said["at"] if said else now, "games": 0, "season": {}, "quiet": []}][-KEPT_VERSIONS:]
+        r["versions"] = [*r["versions"], old or {**what, "note": said and said["note"], "at": said["at"] if said else now, "games": 0, "season": {}, "quiet": []}][-KEPT_VERSIONS:]
         return not first
 
     # the same version, playing differently --------------------------------
