@@ -41,6 +41,7 @@ cp $HERE/web/replay.html $OUT/spectate.html    # /spectate: the replay page with
 cp $HERE/web/exhibition.html $OUT/arena.html   # the Arena page's address; /exhibition redirects to it
 cp $HERE/web/index.html $OUT/battleground.html   # Battleground moved off the home page
 cp $HERE/web/exhibition.html $OUT/index.html   # the home page is the Arena for now (Collin, 2026-12-15)
+node $HERE/tools/news.mjs $OUT   # /news, /news/some-title and /news/feed.xml from the posts in the bucket; it stops the deploy if one can't be read (docs/news.md)
 print -r -- "window.BATTLE_LAB_RELAY = '$RELAY';" > $OUT/config.js
 # Hosted arena bots' public endpoints: /bots/NAME/act and /bots/NAME/health are passed through to
 # the bot's own server, so its registry entry names this site, not the server. The origins aren't
@@ -72,6 +73,7 @@ cat > $OUT/vercel.json <<JSON
   { "source": "/(index.html|arena|arena.html|battleground|battleground.html|exhibition|exhibition.html|lab.js|lab.css|theme-classic.css|exhibition.js|arena-market.js|recaps.js|map-credit.js|recap-text.js|registry.js|replay|replay.html|spectate|spectate.html|replay.js|turn-notes.js|campaign|campaign.html|campaign.js|practice-frame.js|board.js|campaign/leaderboard|campaign/leaderboard.html|campaign/playtest|campaign/playtest.html|plan|plan.html|plan.js|plan-core.js|plan-button.js|controls.js|boardbar.js|arena-game.js|season.js|sound.js|tab-memory.js|visit.js|nav.js|site-foot.js|page-sound.js|stats/traffic|stats/traffic.html|commentary.js|battleground.js|bg-stream.js|stream-rotation.js|stream-layout.js|seat-card.js|config.js)?", "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }] }
   ,{ "source": "/(bots|bots.html|bots.js|bot|bot.html|bot.js|versions.js|league|league.html|league.js|league-home.js|board-picture.js|bot-picture.js|badges.js|ladder|ladder.html|ladder.js|maps/playtest|maps/playtest.html|map-playtest.js|playtest-format.js|editor|editor.html|editor.js|map-core.js|map-image.js|map-check.js|map-png.js|stats|stats.html|stats.js|stats.json|co-portrait.js|co-choice.js|predict|predict.html|predict.js|tournament|tournament.html|tournament.js|featured-stream|featured-stream.html|featured-stream.js|featured-core.js|featured-council.js|laws|laws.html|laws.js|laws-core.js)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }] }
  ,{ "source": "/(bots|bots.html|bots/new)", "headers": [{ "key": "Content-Security-Policy", "value": "frame-ancestors 'none'" }, { "key": "X-Frame-Options", "value": "DENY" }, { "key": "Referrer-Policy", "value": "same-origin" }] }
+ ,{ "source": "/(news|news/.*)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }] }
  ,{ "source": "/laws/:path*", "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }, { "key": "X-Robots-Tag", "value": "noindex, nofollow" }] }
  ,{ "source": "/ladder/:path*", "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }, { "key": "X-Robots-Tag", "value": "noindex, nofollow" }] }
  ,{ "source": "/league/((?!api/).*)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }, { "key": "X-Robots-Tag", "value": "noindex, nofollow" }] }
@@ -87,4 +89,7 @@ out = pathlib.Path(sys.argv[1])
 gone = sorted({f"{f.name} imports {m}" for f in out.glob("*.js") for m in re.findall(r"""^\s*(?:import|export)\b[^;'"]*['"]\./([\w./-]+\.js)['"]""", f.read_text(errors="replace"), re.M) if not (out / m).exists()})
 if gone: sys.exit("web.sh: not copied: " + "; ".join(gone))
 PY
-cd $OUT && vercel deploy --prod --yes
+cd $OUT
+vercel deploy --prod --yes
+# The posts' addresses are live now, so no later deploy may drop one. The next deploy does this too, if it fails here.
+node $HERE/tools/news.mjs --published $OUT || { echo "web.sh: the site IS deployed, but its news addresses weren't noted: node tools/news.mjs --published $OUT" >&2; exit 1; }

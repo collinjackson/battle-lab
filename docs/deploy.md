@@ -37,6 +37,7 @@ connected.
   recaps in a row have failed. A game that isn't moving, or no game, is no problem.
 - `deploy/web.sh` publishes the static pages to Vercel, with `config.js` naming the relay.
   `RELAY=https://...` overrides the relay's URL.
+- `deploy/web.sh` also reads the news page's posts from `gs://$BUCKET/battle-lab/news/`, and stops if it can't read them all ([news.md](news.md)).
 - Both scripts vendor libaw's viewer from `LIBAW`. Set it to a current libaw checkout: a stale one
   ships a stale board and engine.
 - `web/awbw-water.json` is made at deploy by `tools/awbw_water.py` and is never committed.
