@@ -173,7 +173,7 @@ def day_of(now):
 class ApiBots:
     def __init__(self, store, registry, clock=time.time, log=print):
         self.store, self.reg, self.clock, self.log = store, registry, clock, log
-        self.doc, self.bots, self.read_at = {"bots": {}}, {}, None
+        self.doc, self.bots, self.read_at, self.loaded = {"bots": {}}, {}, None, False      # loaded: read at least once, so a bot that isn't in it doesn't exist
         self.lock = asyncio.Lock()
         self.runner = None      # playtest_bots.HostedRunner: the playtests and connections a rename has to look at
 
@@ -184,7 +184,7 @@ class ApiBots:
         return {**doc, "bots": doc["bots"] if raw else {}}, gen
 
     def _keep(self, doc):
-        self.doc, self.bots, self.read_at = doc, doc["bots"], self.clock()
+        self.doc, self.bots, self.read_at, self.loaded = doc, doc["bots"], self.clock(), True
 
     async def _refresh(self):
         if self._fresh():       # nobody waits here for someone else's change

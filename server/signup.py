@@ -182,6 +182,11 @@ class Signup:
         """The record of a bot that is in and may be seen, or None."""
         return self.record(x) if x and x["in"] and not x["blocked"] and not x["held"] else None
 
+    async def ready(self):
+        """Whether the bots' records have been read since the start. Before that, every bot that is in looks gone."""
+        await self.bots.all()
+        return self.bots.loaded
+
     def entrants(self, held=False):
         """The bots that are in, as the league's config has its own (League.entrants). held: those that are ready but not in the league instead, for its
         rehearsals and nothing else."""

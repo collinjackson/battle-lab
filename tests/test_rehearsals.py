@@ -19,6 +19,9 @@ class Signup:
     def tests_left(self):
         return self.left
 
+    async def ready(self):
+        return True
+
     def under_way(self):
         return 0
 

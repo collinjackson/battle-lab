@@ -290,7 +290,7 @@ class League:
                  "max_days": self.config["max_days"], "state": "waiting", "attempt": 1, "since": now, "reason": None} for n, pair in enumerate((two, two[::-1]))]
 
     async def tick(self):
-        if not self.on or not self.pt.opened.is_set():
+        if not self.on or not self.pt.opened.is_set() or self.signup and not await self.signup.ready():
             return
         async with self.lock:
             now, before = self.clock(), json.dumps(self.doc)
@@ -399,7 +399,7 @@ class League:
     # the runner -----------------------------------------------------------
     async def claim(self, sealed, open_=True, have=None):
         async with self.lock:
-            if not self.on or not self.pt.opened.is_set():
+            if not self.on or not self.pt.opened.is_set() or self.signup and not await self.signup.ready():
                 return None
             if have is not None:
                 for g in [*self.doc["queue"].values(), *self.doc["rehearsals"]["queue"].values()]:

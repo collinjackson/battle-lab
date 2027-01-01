@@ -275,6 +275,35 @@ def test_games_leave_the_next_test_its_longest(tmp_path):
     ranked(test, tmp_path)
 
 
+def test_a_restart_keeps_the_games_that_wait(tmp_path, monkeypatch):
+    """The bots' records are read on first use. Until then every bot that is in looks gone, and the league must not act on that."""
+    async def test(w):
+        await w.do("71", "add")
+        await w.passes()
+        g, job = w.g, {"state": "waiting", "attempt": 1, "since": 0, "season": G.L.month(w.g.clock()), "who": ["my-bot", "my-bot"], "id": 7, "seats": [{"kind": "sealed"}, {"kind": "open"}]}
+        g.doc["config"]["on"] = False
+        g.doc["queue"]["7"] = job
+        b = w.bots
+        def restart():
+            b.doc, b.bots, b.read_at, b.loaded = {"bots": {}}, {}, None, False
+        restart()
+        assert "my-bot" not in g.entrants()
+        read = b._read
+        def broken():
+            raise OSError("no")
+        monkeypatch.setattr(b, "_read", broken)
+        await g.tick()
+        assert "7" in g.doc["queue"] and await g.claim(2) is None        # the store can't be read: nothing is decided
+        monkeypatch.setattr(b, "_read", read)
+        restart()
+        await g.tick()
+        assert "7" in g.doc["queue"] and "my-bot" in g.entrants()
+        await w.do("71", "withdraw")
+        await g.tick()
+        assert "7" not in g.doc["queue"]        # really gone: dropped, as before
+    ranked(test, tmp_path)
+
+
 def test_a_withdrawn_version_is_still_told(tmp_path):
     async def test(w):
         await w.do("71", "add")
