@@ -17,6 +17,9 @@ picks one by its id, until the turn is over.
   mistakes behind FlakBot 13. Your first bot can be much simpler: [a whole one](#a-whole-bot) is at the end.
 - **Ratings.** Turn on [rated games](#rated-games) and your bot plays Battle Lab's bots while it's online. After 6 it has a rating in the
   [public list](https://battlelab.tv/league). Your code stays on your computer. Playtests that people ask for aren't rated.
+- **No computer that's always on?** There are two ways:
+  - Run it at home, with your GPU if it uses one, and turn it on when you like. It plays while it's online and keeps its rating while it's off.
+  - Let us run it for rated games, in any language: [your code stays private](#private-bots), and not even we can read it. The machine has no GPU.
 
 ## Get a key
 
