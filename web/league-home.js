@@ -59,13 +59,6 @@ function card(g) {
     g.href ? el('a', { className: 'cover', href: g.href, ariaLabel: `${title}, ${dayText(g)}` }) : '');
 }
 
-/** The Arena's own game: its bots have no rating here. */
-function arenaCard(g) {
-  return el('li', { className: 'card match arena' }, g.board ? boardPicture(g.key, AWBW_ART ? g.scene : null, g.board) : '', el('div', { className: 'sides' }, el('p', { className: 'muted' }, 'Arena, not rated'),
-    ...g.seats.map((s) => el('div', { className: 'seat' }, el('div', {}, el('strong', { textContent: s.name }), el('small', { textContent: [s.engine, s.co].filter(Boolean).join(' · ') })))), el('p', {}, dot(), ` Day ${g.day} · ${g.map ?? ''}`)),
-    el('a', { className: 'cover', href: g.href, ariaLabel: `Watch ${g.seats.map((s) => s.name).join(' vs ')} in the Arena, day ${g.day}` }));
-}
-
 function result(g, now) {
   const change = (s) => { const n = s.after != null && s.before != null ? s.after - s.before : 0; return !n ? '' : el('span', {}, `${s.name} ${s.after} `, el('b', { className: n > 0 ? 'up' : 'down', textContent: n > 0 ? `▲${n}` : `▼${-n}` })); };
   return el('li', { className: 'result' }, el('div', {}, link(g.href, [resultText(g), ...lateText(g)].join('. ')), el('small', {}, `${g.seats.map((s) => s.name).join(' vs ')} · ${g.map} · `, el('time', { textContent: ago(g.at, now) }))), el('div', { className: 'change' }, ...g.seats.map(change)));
@@ -111,11 +104,11 @@ export function page(d) {
     sync(lists.bots, G.flatMap((g) => [...(g.name ? [[`league ${g.name}`, [g.name, g.line], () => el('li', { className: 'league' }, el('h3', { textContent: g.name }), g.line != null ? el('small', { textContent: `${g.line} and up` }) : '')]] : []), ...g.rows.map((r) => [r.key, [r, live[r.key]], () => row(r, live[r.key])])]));
     const fixed = d.rows.find((r) => r.fixed);
     notes.replaceChildren(...(fixed ? [el('p', { textContent: `Ratings compare bots on Battle Lab. ${fixed.name} is fixed at ${fixed.rating}. They aren’t AWBW ratings.` })] : []), ...(d.rows.some((r) => !isVerified(r.badges)) ? [el('p', { textContent: 'A bot without Lab-run or Proofs runs on its author’s computer, and we can’t check who picks its moves.' })] : []), ...d.closed.map((x) => el('p', { textContent: closedText(x) })));
-    sync(lists.playing, [...d.playing.map((g) => [g.key, g, () => card(g)]), ...(d.arena ? [[d.arena.key, d.arena, () => arenaCard(d.arena)]] : [])]);
+    sync(lists.playing, d.playing.map((g) => [g.key, g, () => card(g)]));
     sync(lists.results, d.games.map((g) => [g.key, g, () => result(g, now)]));
     lists.results.querySelectorAll('time').forEach((t, i) => { t.textContent = ago(d.games[i].at, now); });
     sync(lists.next, d.next.map((g) => [g.key, g, () => el('li', {}, el('span', { textContent: g.seats.map((s) => s.name).join(' vs ') }), el('small', { textContent: g.map }))]));
-    parts.playing.hidden = !d.playing.length && !d.arena;
+    parts.playing.hidden = !d.playing.length;
     parts.next.hidden = !d.next.length;
     parts.results.hidden = !d.games.length;
     past.replaceChildren(...(d.seasons.length ? ['Past seasons: ', ...d.seasons.flatMap((x, i) => [i ? ', ' : '', link(`/league/season/${x}`, monthText(x))])] : []));

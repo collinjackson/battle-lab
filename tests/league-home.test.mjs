@@ -117,7 +117,7 @@ test('what a board is drawn with', { skip: noLibaw }, async () => {
 });
 
 const ARENA = { key: 'arena:5', map: 'Third Field', day: 4, href: '/arena', board: PX, scene: { ...SCENE, turn: 2 }, seats: [{ name: 'Fangbot', engine: 'FlakBot 53', co: 'Andy' }, { name: '<u>bot</u>', engine: 'Greedy', co: 'Max' }] };
-test('boards in AWBW’s art, drawn once a turn, and the Arena’s card', { skip: skip || noLibaw }, () => site(async (browser, at) => {
+test('boards in AWBW’s art, drawn once a turn, and no Arena game', { skip: skip || noLibaw }, () => site(async (browser, at) => {
   const first = { ...FEED, arena: ARENA, playing: [{ ...FEED.playing[0], scene: SCENE }] }, same = structuredClone(first), next = structuredClone(first);
   same.playing[0].seats[0].rating = 1991; next.playing[0].scene.turn = 8; next.playing[0].day = 10;
   for (const works of [true, false]) {
@@ -127,15 +127,14 @@ test('boards in AWBW’s art, drawn once a turn, and the Arena’s card', { skip
     await p.route((u) => u.pathname.startsWith('/libaw/web/'), (r) => { const f = new URL(r.request().url()).pathname.slice('/libaw/web/'.length); return r.fulfill({ body: readFileSync(join(LIBAW, f)), contentType: f.endsWith('.js') ? 'text/javascript' : 'application/json' }); });
     await p.route('**/awbw-water.json', (r) => r.fulfill({ json: WATER }));
     await p.goto(`${at}/league`);
-    const card = p.locator('[data-key=p1]'), arena = p.locator('[data-key="arena:5"]');
-    await arena.waitFor();
-    assert.match(await arena.innerText(), /Arena, not rated[^]*Fangbot[^]*FlakBot 53 · Andy[^]*<u>bot<\/u>[^]*Day 4 · Third Field/);
-    assert.equal(await arena.getByRole('link').getAttribute('href'), '/arena');
+    const card = p.locator('[data-key=p1]');
+    await card.waitFor();
+    assert.equal(await p.locator('[data-key="arena:5"]').count(), 0);      // not rated, so not here
     await card.scrollIntoViewIfNeeded();
     if (!works) {
       await p.waitForTimeout(300);
       assert.equal(await p.locator('.match canvas').count(), 0);
-      assert.equal(await p.locator('.match .board img').count(), 2);
+      assert.equal(await p.locator('.match .board img').count(), 1);
       continue;
     }
     await card.locator('canvas').waitFor();
