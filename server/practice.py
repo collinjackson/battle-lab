@@ -63,6 +63,7 @@ KEYS = ("on", "ours", "per_day", "sets", "max_days", "pool", "cos")     # ladder
 AHEAD = 3               # days of the month's money that may be spent before their time (paced())
 TURN_S = 1800           # a bot's next rated game waits this long for the playtests people ask for, then goes first
 HOME_PAIRS_H = 1        # pairs of games (so twice as many games) that bots on their authors' computers begin in an hour, all of them together
+COMMITMENTS = 10        # new ones from a bot in a UTC day: each is kept for good, and no other bot may use it
 KEPT_TIMES = 200        # when a bot's last rated games ended
 CONFIG = {**{k: L.CONFIG[k] for k in KEYS}, "ours": [{"bot": b} for b in ("greedy", "commanderwars-normal", "jakeman", "commanderwars-counterpoint", "search")],
           "picks": False, "prefer": []}       # whether each bot picks a CO of its own in a rated pair (_cos()); the order in which ours take one. None on offer, or []: as co_pick.drawn()
@@ -225,11 +226,18 @@ class Practice(L.Ladder):
                 return None, f"{L.COMMITMENT}: as `zk-bot new` or `author seal` prints it: 64 hex digits, or sha256: and 64"
             if self._theirs(bot, c):
                 return None, f"{L.COMMITMENT}: another bot has used that commitment"
+            if self._many(bot, c):
+                return None, f"{L.COMMITMENT}: more than {COMMITMENTS} new ones today"
         return {**(v or {"label": None, "note": None}), **({"commitment": self._received(bot["id"], c)} if c else {})}, wrong
 
     def _theirs(self, bot, c):
         """Whether the commitment is another bot's. One that this bot has given before is its own."""
         return c["value"] not in (self.doc["bots"].get(bot["id"]) or {}).get("commitments", ()) and one_bot.taken(self.bots, bot, c["value"])
+
+    def _many(self, bot, c):
+        """Whether the commitment would be one too many today. A bot gives one with each request, so there could be thousands."""
+        had = (self.doc["bots"].get(bot["id"]) or {}).get("commitments", {})
+        return c["value"] not in had and sum(at // 86400 == self.clock() // 86400 for at in had.values()) >= COMMITMENTS
 
     def _received(self, who, c):
         """A commitment with the time we first had it from this bot."""
@@ -243,6 +251,8 @@ class Practice(L.Ladder):
             raise ValueError("Paste the commitment as the tool prints it: 64 hex digits, or sha256: and 64.")
         if c and self._theirs(b, c):
             raise ValueError("Another bot has used that commitment. Make your own.")
+        if c and self._many(b, c):
+            raise ValueError(f"{COMMITMENTS} new commitments a day. Try again after 00:00 UTC.")
         async with self.lock:
             r, now = self.row(b["id"]), int(self.clock())
             r["committed"] = c = c and self._received(b["id"], c)

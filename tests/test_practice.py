@@ -637,6 +637,23 @@ def test_one_bot_of_an_owner_in_rated_games(tmp_path, monkeypatch):
     rated(test, tmp_path, monkeypatch)
 
 
+def test_a_bot_gives_only_so_many_new_commitments_a_day(tmp_path, monkeypatch):
+    async def test(w):
+        bot = lambda: w.P.bot(w.ids["ann-bot"])
+        await w.ask()
+        for n in range(200):
+            w.P.said(bot(), {"Bot-Version": "v1", "Bot-Commitment": f"{n:064x}"}, True)
+        kept = w.P.doc["bots"][w.ids["ann-bot"]]["commitments"]
+        assert len(kept) == PR.COMMITMENTS and "more than" in w.P.told(bot())["problem"]
+        w.P.said(bot(), {"Bot-Version": "v1", "Bot-Commitment": f"{0:064x}"}, True)     # one it has
+        assert "problem" not in w.P.told(bot())
+        with pytest.raises(ValueError, match="new commitments a day"):
+            await w.P.commit(bot(), f"{999:064x}")
+        w.late[0] += 86400
+        await w.P.commit(bot(), f"{999:064x}")
+    rated(test, tmp_path, monkeypatch)
+
+
 def test_a_commitment_is_one_bots(tmp_path, monkeypatch):
     async def test(w):
         zk, bot = "ab" * 32, lambda name: w.P.bot(w.ids[name])
