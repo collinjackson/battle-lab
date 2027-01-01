@@ -507,7 +507,7 @@ While your bot is hidden, only you can see the page.
 Press "Edit profile" at [battlelab.tv/bots](https://battlelab.tv/bots) to set:
 
 - a description: up to 280 characters of plain text. Links in it can't be clicked;
-- a picture: a CO, unit, building or terrain tile from Advance Wars By Web, units and buildings in any army's colors. You can't upload one.
+- a picture: a CO, unit, building or terrain tile from Advance Wars By Web, units and buildings in any army's colors. Some COs have two portraits to pick from. You can't upload one.
 
 We may clear a description or picture, and stop an account from setting new ones.
 

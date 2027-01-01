@@ -47,11 +47,14 @@ def test_a_description_is_plain_text():
 
 def test_a_picture_is_one_of_the_lists():
     cos = ["Andy", "Sami"]
-    for v in ({"kind": "co", "name": "Sami"}, TANK, {"kind": "building", "name": "Com Tower", "army": "uw"}, {"kind": "terrain", "name": "Reef"}):
+    for v in ({"kind": "co", "name": "Sami"}, TANK, {"kind": "building", "name": "Com Tower", "army": "uw"}, {"kind": "terrain", "name": "Reef"}, {"kind": "co", "name": "Sami", "set": "aw2"}, {"kind": "co", "name": "Sami", "set": "ds"}):
         assert pictures.clean(v, cos) == v
     assert pictures.clean(None, cos) is None and pictures.shown({"kind": "co", "name": "Gone"}, cos) is None and pictures.shown(TANK, cos)["label"] == "Orange Star Tank"
+    assert pictures.shown({"kind": "co", "name": "Sami", "set": "ds"}, cos) == {"kind": "co", "name": "Sami", "set": "ds", "label": "Sami"}
+    assert set(pictures.TWO) >= {"Flak", "Sami"} and pictures.choices(cos)["two"] == [c for c in pictures.TWO if c in cos]       # only COs that are offered
     for v in ("Sami", "", 5, [], {}, {"kind": "co"}, {"kind": "co", "name": "Nobody"}, {"kind": "co", "name": "../x"}, {"kind": "co", "name": "Sami", "army": "os"}, {"kind": "unit", "name": "Tank"}, {**TANK, "army": "xx"}, {**TANK, "name": "Reef"},
-              {"kind": "url", "name": "https://example.com/x.png"}, {**TANK, "src": "https://example.com/x.png"}, {"kind": "co", "name": ["Sami"]}, {"kind": ["co"], "name": "Sami"}):
+              {"kind": "url", "name": "https://example.com/x.png"}, {**TANK, "src": "https://example.com/x.png"}, {"kind": "co", "name": ["Sami"]}, {"kind": ["co"], "name": "Sami"},
+              *({"kind": "co", "name": "Sami", "set": s} for s in ("", "AW2", "ds/", "../ds", "dor", None, 1, ["ds"])), {**TANK, "set": "aw2"}, {"kind": "terrain", "name": "Reef", "set": "ds"}):
         with pytest.raises(ValueError):
             pictures.clean(v, cos)
 

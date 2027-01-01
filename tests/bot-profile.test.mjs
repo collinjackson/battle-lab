@@ -29,7 +29,7 @@ const BOT = { ours: false, hidden: false, mine: false, own: true, name: 'weekend
   version: 'v0.4.1', commitment: null, rating: R, parts: [PRACTICE], playtests: [{ id: '00112233', map: 'Ridge Draft', at: T - 2 * D, games: 2, bots: [{ name: 'weekend-bot', page: '/bots/weekend-bot' }, { name: 'FlakBot 53', page: '/bots/flakbot-53' }] }] };
 const LEAGUE = { ...PRACTICE, kind: 'league', record: { all: { ...ALL, ...n(50, 30), lost_by: { failed: 1 }, by: { opponent: [row('JakeMan', '/bots/jakeman', 30, 22), row('Greedy', '/bots/greedy', 20, 8)], seat: [row('1', null, 26, 14), row('2', null, 24, 16)], map: [row('Celeste', null, 50, 30)], co: [row('Sami', null, 50, 30)] } }, versions: [], since: T - 30 * D }, recent: [game(0, 'won', 'JakeMan', 'Celeste', { forfeit: true, failed: 'no_answer' })], log: [] };
 const COS = ['Andy', 'Jake', 'Jess', 'Max', 'Sami'], UNITS = ['Infantry', 'Mech', 'Recon', 'APC', 'Tank', 'Md.Tank', 'Neotank', 'Mega Tank', 'Artillery', 'Rocket', 'Anti-Air', 'Missile', 'Piperunner', 'B-Copter', 'T-Copter', 'Fighter', 'Bomber', 'Stealth', 'Black Bomb', 'Battleship', 'Carrier', 'Cruiser', 'Sub', 'Lander', 'Black Boat'];
-const CHOICES = { co: COS, unit: UNITS, building: ['HQ', 'City', 'Base', 'Airport', 'Port', 'Lab', 'Com Tower'], armies: { os: 'Orange Star', bm: 'Blue Moon', uw: 'Umber Wilds' },
+const CHOICES = { co: COS, two: ['Jess', 'Sami'], unit: UNITS, building: ['HQ', 'City', 'Base', 'Airport', 'Port', 'Lab', 'Com Tower'], armies: { os: 'Orange Star', bm: 'Blue Moon', uw: 'Umber Wilds' },
   terrain: ['Plain', 'Mountain', 'Wood', 'Road', 'Bridge', 'River', 'Sea', 'Reef', 'Shoal', 'Pipe', 'Pipe Seam', 'Missile Silo', 'Teleport Tile'] };
 
 test('words', () => {
@@ -49,6 +49,8 @@ test('pictures', () => {
   const at = 'https://awbw.amarriner.com/terrain/';
   assert.deepEqual([CO, TANK, { kind: 'unit', name: 'Mega Tank', army: 'uw', label: 'Umber Wilds Mega Tank' }, { kind: 'building', name: 'Com Tower', army: 'os', label: 'Orange Star Com Tower' }, { kind: 'terrain', name: 'Pipe Seam', label: 'Pipe Seam' }, { kind: 'terrain', name: 'Missile Silo', label: 'Missile Silo' }].map(sources),
     [[`${at}co-portraits/aw2/sami.png`, `${at}co-portraits/ds/sami.png`], [`${at}aw2/ostank.gif`], [`${at}aw2/uwmegatank.gif`], [`${at}aw2/orangestarcomtower.gif`], [`${at}aw2/hpipeseam.gif`], [`${at}aw2/missilesilo.gif`]]);
+  const co = (set) => sources({ ...CO, set }).map((x) => x.slice(at.length)), AW2 = 'co-portraits/aw2/sami.png', DS = 'co-portraits/ds/sami.png';
+  assert.deepEqual([co('ds'), co('aw2'), co('../x')], [[DS, AW2], [AW2, DS], [AW2, DS]]);        // the other one, if AWBW hasn't the chosen one
   // [width, height] in 48 and in 96 pixels: a portrait fills the box, a tile leaves a border, and nothing is cut.
   const sizes = [[48, 48], [16, 16], [13, 13], [16, 31], [16, 25], [16, 21]];
   assert.deepEqual(sizes.map(([w, h]) => [scale(w, h, 48), scale(w, h, 96)]), [[1, 2], [2, 5], [2, 5], [1, 3], [1, 3], [2, 4]]);
@@ -150,7 +152,10 @@ test('the form on /bots', { skip }, () => site(async (browser, at) => {
     assert.deepEqual(asked, []);        // no picture is loaded before the picker is opened
     await p.getByLabel('Description').fill('x'.repeat(281)); await p.getByText('281 of 280 characters').waitFor(); assert.ok(await p.getByRole('button', { name: 'Save' }).isDisabled());
     await p.getByRole('button', { name: 'Choose a picture' }).click();
-    await p.getByRole('button', { name: 'Sami', exact: true }).click();
+    const on = () => p.locator('.pic-grid [aria-pressed=true]').evaluateAll((l) => l.map((b) => b.title)), ds = (n) => p.getByRole('button', { name: `${n}, Dual Strike portrait`, exact: true });
+    await ds('Sami').waitFor(); assert.equal(await p.locator('.pic-grid button').count(), 7); assert.equal(await ds('Andy').count(), 0);      // five COs, two of them twice
+    await p.getByRole('button', { name: 'Sami', exact: true }).click(); assert.deepEqual(await on(), ['Sami']); assert.deepEqual(await p.locator('.pic-pick').evaluate((e) => e.value), { kind: 'co', name: 'Sami' });
+    await ds('Sami').click(); assert.deepEqual(await on(), ['Sami, Dual Strike portrait']); assert.deepEqual(await p.locator('.pic-pick').evaluate((e) => e.value), { kind: 'co', name: 'Sami', set: 'ds' });
     assert.equal(asked.length > 0 && asked.every((f) => f.endsWith('.png')), true);      // only the COs so far
     await p.waitForTimeout(150); await fits(p); await full(p, `picker-cos-${size}`);
     await p.getByRole('button', { name: 'Terrain', exact: true }).click(); await p.waitForTimeout(150); await full(p, `picker-terrain-${size}`);
