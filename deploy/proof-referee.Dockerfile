@@ -3,7 +3,7 @@
 # deploy/relay.sh builds it once, tagged with the hash of this file.
 FROM rust:1.97-bookworm AS build
 WORKDIR /src
-RUN git clone -q https://github.com/collinjackson/libaw-zkbench && git -C libaw-zkbench checkout -q 3401aaefee36359ec622e8a7df9d228d6072a9e5 && libaw-zkbench/realturn/kit/setup.sh
+RUN git clone -q https://github.com/collinjackson/libaw-zkbench && git -C libaw-zkbench checkout -q eb78aa9e828d52b131a2ec945a3f4caafc85f824 && libaw-zkbench/realturn/kit/setup.sh
 RUN cargo build --release --locked --manifest-path libaw-zkbench/realturn/referee/Cargo.toml --bin proof-referee
 
 FROM scratch

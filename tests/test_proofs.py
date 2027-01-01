@@ -53,7 +53,7 @@ def test_every_request_is_fresh_and_whole():
     for _ in range(300):
         r, k = p.request("tank-rush", C)
         assert hashlib.sha256(base64.b64decode(r["position"])).hexdigest() == k["position"]
-        assert r["dice"] == k["dice"] and len(r["dice"]) == 16 and int(r["dice"], 16) and r["expires"] == k["expires"] == (p.now + 86400) * 1000
+        assert r["dice"] == k["dice"] and len(r["dice"]) == 80 and int(r["dice"][:64], 16) and r["dice"].endswith("0" * 16) and r["expires"] == k["expires"] == (p.now + 86400) * 1000
         dice.add(r["dice"])
     assert len(dice) == 300 and len({x["position"] for x in p.turns}) == len(p.turns) > 20
     assert not X.Proofs(url="").on and p.on

@@ -67,9 +67,12 @@ def secret_hash(secret):
     return hashlib.sha256(secret).hexdigest()
 
 
-def seed(secret, randomness, game):
-    """The game's dice: secret (32 bytes, ours, committed to first), randomness (hex, of the round named with it)."""
-    return int.from_bytes(hashlib.sha256(b"libaw-arena/proof-game/" + secret + f"/{randomness}/{game}".encode()).digest()[:8])
+def seed(secret, randomness, rnd, game):
+    """The game's dice: (the seed, 64 hex digits; the record's "draw", which says where it comes from), as libaw-arena's crates/dice and docs/observations.md
+    have it. secret: 32 bytes, ours, committed to first; randomness: hex, of the round rnd named with it."""
+    name = f"proof-game/{game}"
+    return hashlib.sha256(f"libaw-arena/draw/{secret.hex()}/{randomness}/{name}".encode()).hexdigest(), {
+        "secret": secret.hex(), "secret_sha256": secret_hash(secret), "chain": CHAIN, "round": rnd, "randomness": randomness, "name": name}
 
 
 def draw_round(published_at, wait_s=None):
@@ -208,8 +211,9 @@ class ProofGames:
         other = SEATS[1 - SEATS.index(g["seat"])]
         t.moves = list(f["moves"])
         t.saved = len(t.moves)
+        dice, draw_ = seed(bytes.fromhex(f["secret"]), f["randomness"], g["round"], game)
         async with t.lock:
-            await self._hear(t, g, {"game": game, "seed": f"{seed(bytes.fromhex(f['secret']), f['randomness'], game):016x}", "moves": t.moves, "seats": {
+            await self._hear(t, g, {"game": game, "seed": dice, "draw": draw_, "moves": t.moves, "seats": {
                 g["seat"]: {"kind": "proofs", "name": g["name"], "commitment": g["commitment"], "program": g["program"]},
                 other: {"kind": "open", "name": OPPONENT[1], "sha256": hashlib.sha256(Path(self.opponent).read_bytes()).hexdigest()}}})
         return t

@@ -1,6 +1,6 @@
 """Games with proven turns (server/proof_games.py): the rules, and the routes with a made-up referee and checker. With PROOF_REFEREE (libaw-zkbench
 realturn/referee) and PROOF_BOT (a module) set, whole games against the real referee too."""
-import asyncio, base64, json, os, stat, sys
+import asyncio, base64, hashlib, json, os, stat, sys
 from pathlib import Path
 
 import pytest
@@ -19,7 +19,7 @@ import json, sys
 if sys.argv[1] == "turns":
     rec, seat, more = json.load(open(sys.argv[2])), sys.argv[3], sys.argv[4:]
     print(json.dumps([0, 2, 4]) if not more else json.dumps({"format": "libaw-turn-request-v1", "game": rec["game"], "turn": int(more[2]), "commitment": more[0], "program": more[1],
-          "position": "cG9z", "dice": "1" * 16, "seat": int(seat), "day": 1, "actions": [], "position_after": "0" * 64}))
+          "position": "cG9z", "dice": "1" * 80, "seat": int(seat), "day": 1, "actions": [], "position_after": "0" * 64}))
     sys.exit()
 h = json.loads(input())
 me = next(k for k, v in h["seats"].items() if v["kind"] == "proofs")
@@ -36,7 +36,7 @@ for n in range(3):
             break
         a = x["action"]
 end = "loss" if lost else (a or {}).get("end", "win")
-print(json.dumps({"record": {"game": h["game"], "seed": h["seed"], "seats": h["seats"], "result": {"winners": {"win": [me], "draw": [], "loss": [other]}[end], "reason": lost or "rout or HQ"}}}), flush=True)
+print(json.dumps({"record": {"game": h["game"], "seed": h["seed"], "draw": h["draw"], "seats": h["seats"], "result": {"winners": {"win": [me], "draw": [], "loss": [other]}[end], "reason": lost or "rout or HQ"}}}), flush=True)
 '''
 
 
@@ -138,9 +138,11 @@ def world(test, tmp_path, store=None, referee=None, **kw):
 
 
 def test_seed_needs_both_halves():
-    a = G.seed(b"s" * 32, "ab" * 32, 7)
-    assert 0 <= a < 1 << 64
-    assert len({a, G.seed(b"t" * 32, "ab" * 32, 7), G.seed(b"s" * 32, "ac" * 32, 7), G.seed(b"s" * 32, "ab" * 32, 8)}) == 4
+    a, d = G.seed(b"s" * 32, "ab" * 32, 9, "g")
+    assert len({a, *(G.seed(s * 32, r * 32, 9, g)[0] for s, r, g in ((b"t", "ab", "g"), (b"s", "ac", "g"), (b"s", "ab", "h")))}) == 4
+    assert d == {"secret": "73" * 32, "secret_sha256": G.secret_hash(b"s" * 32), "chain": G.CHAIN, "round": 9, "randomness": "ab" * 32, "name": "proof-game/g"}
+    # As libaw-arena's crates/dice makes it, docs/observations.md ("Where the seed comes from").
+    assert hashlib.sha256(f"libaw-arena/draw/{'00' * 32}/{'01' * 32}/proof-game/g".encode()).hexdigest() == G.seed(bytes(32), "01" * 32, 1, "g")[0]
 
 
 def test_rounds_and_draws():
@@ -173,7 +175,7 @@ def test_a_won_game_counts_once_its_drawn_turns_are_proven(tmp_path):
             s, d = await w.call("POST", "seat", {"game": game, "n": d["n"], "action": None})
         assert d["state"] == "over" and d["result"] == "win" and not w.rated
         pub = (await w.call("GET", f"/playtest/api/proof-games/{game}.json", key=None))[1]
-        assert G.secret_hash(bytes.fromhex(pub["secret"])) == pub["secret_sha256"] and pub["record"]["seed"] == f"{G.seed(bytes.fromhex(pub['secret']), pub['randomness'], game):016x}"
+        assert G.secret_hash(bytes.fromhex(pub["secret"])) == pub["secret_sha256"] and (pub["record"]["seed"], pub["record"]["draw"]) == G.seed(bytes.fromhex(pub["secret"]), pub["randomness"], w.g.doc["games"][game]["round"], game)
         assert (await w.call("POST", "game"))[1]["error"]["code"] == "proofs_due"
         drawn = await w.drawn(game)
         assert len(drawn) == 2 and set(drawn) < {0, 2, 4}

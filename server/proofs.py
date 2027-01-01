@@ -5,7 +5,7 @@ server/signup.py, which has the routes, the storage and the limits. Nothing here
   fields(doc)                  {"commitment"}, checked, or ValueError with a sentence for the author
   Proofs.request(bot, commitment)
                                (what to give the author as a file, what to keep): one qualifying turn. The position is one of
-                               proof-turns.json's; the dice are 64 fresh random bits, which the proof shows, so that
+                               proof-turns.json's; the dice are a fresh random seed, which the proof shows, so that
                                no proof made before, or for anyone else, fits it
   await Proofs.check(kept, commitment, raw)
                                None if raw proves it, or one of CODES. The caller marks the turn used on None, and must not
@@ -25,7 +25,7 @@ from aiohttp import ClientSession, ClientTimeout, DummyCookieJar
 from modules import Sandbox
 
 # The proven program (libaw-zkbench realturn/kit/program). proof-turns.json's positions are in its libaw's encoding: the two change together.
-PROGRAM = "1136a44bd23957385085822c30b9b62526dd4ec8a7c3f6736d2d0bbdf7077208"
+PROGRAM = "84528680fdb5bbadc20f138023970264b69c9e895210cbc2865b7b0d0d17606e"
 MAX_BYTES = 512 << 10       # a receipt is about 227,000 bytes
 DAYS = 1                    # how long an author has to send a turn's proof
 LIMIT_S = 20
@@ -69,7 +69,7 @@ class Proofs:
     def request(self, bot, commitment):
         t = secrets.choice(self.turns)
         position = bytes.fromhex(t["position"])
-        kept = {"id": secrets.token_hex(8), "position": hashlib.sha256(position).hexdigest(), "dice": f"{secrets.randbits(64) or 1:016x}",
+        kept = {"id": secrets.token_hex(8), "position": hashlib.sha256(position).hexdigest(), "dice": secrets.token_hex(32) + "0" * 16,
                 "seat": t["seat"], "day": t["day"], "program": PROGRAM, "expires": int(self.clock() + DAYS * 86400) * 1000, "used": False}
         return {"format": "libaw-turn-request-v1", "id": kept["id"], "bot": bot, "commitment": commitment, "program": PROGRAM,
                 "position": base64.b64encode(position).decode(), "dice": kept["dice"], "seat": t["seat"], "day": t["day"], "expires": kept["expires"]}, kept
