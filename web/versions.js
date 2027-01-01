@@ -1,5 +1,5 @@
 // The history of a bot's versions, for its page (server/ladder.py, lines()). Labels and notes are other people's words: they only ever become text.
-import { count, day, el, versionText } from './ladder.js';
+import { codeId, count, day, el, versionText } from './ladder.js';
 
 const HOW = { sealed: 'Ran on Battle Lab’s machines, its code private', open: 'Ran on Battle Lab’s machines, open source', proven: 'Random turns proven' };
 const MARK = { sealed: 'Commitment (sealed)', proof: 'Commitment (proofs)', open: 'Module' };
@@ -18,7 +18,7 @@ export function versionHistory(log) {
     v.note ? el('p', { textContent: v.note }) : '',
     moved(v) ? el('p', { textContent: moved(v) }) : '',
     el('p', { className: 'muted', textContent: v.against.map((x) => `${x.name} ${score(x)}`).join(', ') }),
-    v.commitment ? el('p', { className: 'muted' }, `${MARK[v.commitment.kind] ?? 'Commitment'} `, el('code', { textContent: v.commitment.value })) : '',
+    v.commitment ? el('p', { className: 'muted' }, `${MARK[v.commitment.kind] ?? 'Commitment'} `, codeId(v.commitment.value)) : '',
     el('p', { className: 'muted', textContent: HOW[v.how] ?? 'Reported by its author' }))))];
 }
 

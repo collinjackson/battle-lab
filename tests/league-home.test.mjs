@@ -194,7 +194,7 @@ test('what the badges say, by mouse, key and touch', { skip }, () => site(async 
     const { p, bad } = await open(browser, at, '/league', view, [feed]), r = p.locator('[data-key="long"]'), b = r.getByRole('button'), tip = p.locator('.badge-tip');
     await b.waitFor();
     assert.match(await b.getAttribute('aria-label'), /^Lab-run: .* Proofs: .* 6 of 6 random turns proven\. Committed: .* Web: /); assert.ok(!/Open source/.test(await p.locator('body').innerText()));
-    const mark = r.getByRole('link', { name: 'A-bot-with-a-name-as-long-as-31 on GitHub' }); assert.equal(await mark.getAttribute('href'), 'https://github.com/example/long'); assert.equal(await p.locator('.repo').count(), 1);       // the others have none
+    const mark = r.getByRole('link', { name: 'A-bot-with-a-name-as-long-as-31 on GitHub' }); assert.equal(await mark.getAttribute('href'), 'https://github.com/example/long'); assert.equal(await p.locator('a.repo').count(), 1);       // the others have none
     const box = (x) => x.boundingBox(), row = await box(r), score = await box(r.locator('.score')), name = await box(r.getByRole('link').first()), repo = await box(mark), area = await box(b);
     assert.ok(score.x + score.width <= row.x + row.width + 1 && area.x + area.width <= score.x + 4 && name.width > 60 && area.height >= 24, JSON.stringify({ row, score, name, area }));
     assert.ok(repo.width >= 32 && repo.height >= 36 && repo.x + repo.width <= score.x + 14, JSON.stringify({ repo, score }));

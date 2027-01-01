@@ -2,6 +2,7 @@
 // A new key is in the server's answer once. It is only ever in this page's memory: not in the address, not
 // stored, and gone when it's dismissed, another change is made or the page is left.
 import { picker, pictureBox } from './bot-picture.js';
+import { codeId } from './ladder.js';
 import { backText, needsText, updatesText, updateText, warnText } from './versions.js';
 
 const API = '/playtest/api/my-bots';
@@ -246,7 +247,7 @@ function practiceBox(b) {
     asks && !shut && turnsOff(b, '') ? el('p', { textContent: turnsOff(b, l.on ? 'Getting a rating for this one' : 'Turning this on') }) : null,
     l.on && asks && !shut ? el('div', {}, el('p', { className: 'muted', textContent: `Its games can count for a rating. ${means}` }), get) : null,
     l.on || l.games ? el('p', {}, el('a', { href: `/bots/${encodeURIComponent(b.name)}`, textContent: 'Its results' }), ...(l.rated ? [' · ', el('a', { href: '/league', textContent: 'All ratings' })] : [])) : null,
-    l.on && rates && c ? el('p', {}, `Committed on ${when(c.at)}: `, el('code', { textContent: c.value })) : null,
+    l.on && rates && c ? el('p', {}, `Committed on ${when(c.at)}: `, codeId(c.value)) : null,
     l.on && rates && !shut && EDIT !== b.name ? edit(b, c ? 'New commitment' : 'Commit to this version', 'commit') : null);
 }
 
@@ -291,11 +292,11 @@ function proofBox(b) {
   const file = el('input', { type: 'file', name: 'proof' }), on = D.proofs && !b.held && !b.hidden;
   file.onchange = () => file.files[0] && send(b, file.files[0]);
   return el('div', { className: 'way proof' }, el('p', {}, el('strong', { textContent: 'Prove its turns' })),
-    x.in ? el('p', {}, 'Entered. Commitment ', el('code', { textContent: x.in.commitment })) : null,
+    x.in ? el('p', {}, 'Entered. Commitment ', codeId(x.in.commitment)) : null,
     (x.in || n) && !D.proof_games ? el('p', { className: 'muted', textContent: 'Rated games for bots with proofs aren’t open yet.' }) : null,
     x.in && D.proof_games ? el('div', {}, el('p', {}, 'Play a rated game from your computer, with its key in BATTLELAB_KEY:'), code('./zk-bot play BOT.wasm'),
       el('p', {}, 'After a win or a draw, 2 of its turns are drawn for you to prove within 24 hours. 3 proven games earn the Proofs badge. ', out(KIT, 'How it works'))) : null,
-    n ? el('p', { role: 'status' }, `${n.why ? `${n.why} ` : ''}${n.over ? 'The time for its turn is over.' : `Proof due by ${new Date(n.expires * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}, for commitment `}`, n.over ? '' : el('code', { textContent: n.commitment })) : null,
+    n ? el('p', { role: 'status' }, `${n.why ? `${n.why} ` : ''}${n.over ? 'The time for its turn is over.' : `Proof due by ${new Date(n.expires * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}, for commitment `}`, n.over ? '' : codeId(n.commitment)) : null,
     ...(n && !n.over && on ? [el('ol', {},
       el('li', {}, el('a', { href: `/playtest/api/my-bots/turn?name=${encodeURIComponent(b.name)}`, download: 'turn.json', textContent: 'Download the turn' })),
       el('li', {}, 'Play it without a proof first. This also estimates the time a proof takes:', code('./zk-bot try BOT.wasm turn.json')),

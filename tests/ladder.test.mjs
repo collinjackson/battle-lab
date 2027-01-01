@@ -4,11 +4,17 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { against, count, groups, lastDay, monthText, plot, progress, resultText, ticks, versionText } from '../web/ladder.js';
+import { against, count, groups, lastDay, monthText, plot, progress, resultText, shortId, ticks, versionText } from '../web/ladder.js';
 import { BOT, DOWN, FEW, LIST, RULES, SEASON } from './ladder-fixture.mjs';
 import { PHONE, WEB, shot, site, skip } from './playtest-browser.mjs';
 
 const WIDE = { viewport: { width: 1280, height: 900 } };
+
+test('a long ID is shown by its first 12 digits', () => {
+  const hex = '818559209bae'.padEnd(64, '0');
+  assert.deepEqual([hex, `sha256:${hex}`].map(shortId), ['818559209bae', '818559209bae']);
+  assert.deepEqual(['', '2026-12-08', '818559209bae', 'sha256:xyz', undefined].map(shortId), ['', '', '', '', '']);
+});
 
 test('words', () => {
   const g = (more) => ({ seats: [{ name: 'a' }, { name: 'b' }], day: 12, winner: null, forfeit: null, ...more });

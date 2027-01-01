@@ -69,6 +69,21 @@ export function plot(history, changes, W, H = 220) {
 export const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.flat().filter((k) => k != null && k !== '')); return e; };
 const svg = (tag, attrs = {}, text) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text != null) e.textContent = text; return e; };
 export const link = (href, text, more = {}) => el('a', { href, textContent: text, ...more });
+
+/** The first 12 digits of a long ID ("sha256:" left out), or '' if it isn't one. */
+export const shortId = (v) => /^(?:sha256:)?([0-9a-f]{12})[0-9a-f]{28,}$/i.exec(v)?.[1] ?? '';
+/** A bot's ID: short, as GitHub shows a commit's, with a button that copies all of it. Anything else comes whole. */
+export function codeId(value, what = 'ID') {
+  const v = String(value), s = shortId(v), code = el('code', { textContent: s || v });
+  if (!s) return code;
+  const copy = el('button', { type: 'button', className: 'copy-id', textContent: 'Copy', ariaLabel: `Copy the whole ${what}`, title: v });
+  code.title = v;
+  copy.onclick = async () => {
+    try { await navigator.clipboard.writeText(v); copy.textContent = 'Copied'; setTimeout(() => { copy.textContent = 'Copy'; }, 2000); }
+    catch { code.textContent = v; getSelection().selectAllChildren(code); copy.textContent = 'Selected: copy it'; }
+  };
+  return el('span', { className: 'code-id' }, code, ' ', copy);
+}
 const page = (name) => `/ladder/${encodeURIComponent(name)}`;
 const unverified = () => el('span', { className: 'tag', textContent: 'Unverified' });
 

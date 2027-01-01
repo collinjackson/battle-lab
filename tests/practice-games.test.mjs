@@ -103,7 +103,11 @@ test('a commitment', { skip }, () => site(async (browser, at) => {
   await p.getByLabel('Commitment').fill(zk);
   await fits(p); await shot(p, 'commit-form');
   await p.getByRole('button', { name: 'Commit', exact: true }).click();
-  await p.getByText(zk).waitFor();
+  await p.getByText(zk.slice(0, 12), { exact: true }).waitFor();      // short, and copied whole
+  await p.evaluate(() => { Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (t) => { window.COPIED = t; } } }); });
+  await p.getByRole('button', { name: 'Copy the whole ID' }).click();
+  await p.getByText('Copied', { exact: true }).waitFor();
+  assert.equal(await p.evaluate(() => window.COPIED), zk);
   await p.getByRole('button', { name: 'New commitment: weekend-bot' }).waitFor();
   await fits(p); await shot(p, 'commit-set');
   // In a league: what's left of its updates, and what one does, before it's confirmed.

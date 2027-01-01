@@ -1,7 +1,7 @@
 // A bot's profile (/bots/NAME; server/profiles.py). Names, version labels, notes and descriptions are other people's words: they only ever become text.
 import { badges, isVerified, repoLink } from './badges.js';
 import { pictureBox } from './bot-picture.js';
-import { chart, count, day, el, link, monthText, progress, short, versionText } from './ladder.js';
+import { chart, codeId, count, day, el, link, monthText, progress, short, shortId, versionText } from './ladder.js';
 import { backText, needsText, versionHistory } from './versions.js';
 
 /** "3 of 6 games until it has a rating", or '' once it has one. */
@@ -89,7 +89,7 @@ function header(d) {
     d.outlook?.track ? el('p', { textContent: `On track to start next season in ${d.outlook.track}` }) : '',
     d.alone ? el('p', { className: 'muted', textContent: `The nearest bot is ${d.alone} points away, so this one plays about 2 games a day.` }) : '',
     d.verified?.proven ? el('p', { textContent: `It runs on its author’s computer and picks its own moves: ${d.verified.proven.proven} of ${d.verified.proven.asked} random turns proven.` }) : d.own && !isVerified(d.badges) ? el('p', { className: 'muted', textContent: 'It runs on its author’s computer, so we can’t check who picks its moves.' }) : '',
-    d.commitment ? el('p', { className: 'muted' }, d.commitment.at ? `Committed on ${day(d.commitment.at)}: ` : 'Its code’s ID: ', el('code', { textContent: d.commitment.value })) : '',
+    d.commitment ? el('p', { className: 'muted' }, d.commitment.at ? `Committed on ${day(d.commitment.at)}: ` : 'Its code’s ID: ', codeId(d.commitment.value)) : '',
     d.pick || d.mine ? el('div', { className: 'row' }, d.pick ? link(`/maps/playtest?bot=${encodeURIComponent(d.pick)}`, 'Playtest', { className: 'btn go' }) : '', d.mine ? link('/bots', 'Edit profile', { className: 'btn' }) : '') : ''];
 }
 
@@ -97,7 +97,7 @@ function page(d) {
   return [...header(d), d.parts.length ? results(d) : '',
     ...(d.playtests.length ? [el('h3', { textContent: 'Public playtests' }), el('ul', { className: 'games' }, ...d.playtests.map((x) => el('li', {}, link(`/maps/playtest?id=${encodeURIComponent(x.id)}`, x.map || x.id), el('br'),
       el('small', { textContent: [x.bots[0].name === x.bots[1].name ? `${x.bots[0].name} on both sides` : x.bots.map((b) => b.name).join(' vs '), count(x.games, 'game'), short(x.at)].join(' · ') }))))] : []),
-    ...(d.sealed ? [el('h3', { textContent: 'Its private code, sealed' }), el('ul', { className: 'versions sealed' }, ...[['Commitment', d.sealed.commitment], ['Ciphertext', d.sealed.ciphertext], ['Loader', d.sealed.loader], ['Sealed', d.sealed.since]].map(([k, v]) => el('li', {}, el('strong', { textContent: k }), ` ${v}`)))] : []),
+    ...(d.sealed ? [el('h3', { textContent: 'Its private code, sealed' }), el('ul', { className: 'versions sealed' }, ...[['Commitment', d.sealed.commitment], ['Ciphertext', d.sealed.ciphertext], ['Loader', d.sealed.loader], ['Sealed', d.sealed.since]].map(([k, v]) => el('li', {}, el('strong', { textContent: k }), ' ', shortId(v) ? codeId(v, k.toLowerCase()) : String(v))))] : []),
     ...(d.past?.length ? [el('h3', { textContent: 'Past seasons' }), el('ul', { className: 'games' }, ...d.past.map((x) => el('li', {}, link(`/league/season/${x.season}`, monthText(x.season)), `: ${x.league ? `${x.league}, ` : ''}place ${x.place} of ${x.of}`)))] : [])].filter((x) => x !== '');
 }
 
