@@ -482,6 +482,32 @@ def strict(x):
     world(test, tmp_path, referee=fake)
 
 
+def test_asking_while_a_game_ends_sets_up_no_second_table(tmp_path):
+    async def test(w):
+        await w.call("POST", "game")
+        w.now += 10
+        d = (await w.call("GET", "seat"))[1]
+        for n in range(2):
+            s, d = await w.call("POST", "seat", {"game": d["game"], "n": n, "action": {"type": "x"}})
+        made, referee, turns = [], w.g._referee, w.g._turns
+
+        async def one_more():
+            made.append(1)
+            return await referee()
+
+        async def slow(*a):
+            await asyncio.sleep(0.3)
+            return await turns(*a)
+        w.g._referee, w.g._turns = one_more, slow
+
+        async def ask():
+            await asyncio.sleep(0.1)
+            return await w.call("GET", "seat")
+        (_, a), (s, b) = await asyncio.gather(w.call("POST", "seat", {"game": d["game"], "n": 2, "action": {"type": "x", "end": "loss"}}), ask())
+        assert a["result"] == "loss" and (s, b["state"]) in ((200, "over"), (200, "none")) and not made and not w.g.tables, (s, b)
+    world(test, tmp_path)
+
+
 def test_a_referee_that_stops_once_goes_on_with_the_answer(tmp_path):
     fake = tmp_path / "referee"
     fake.write_text((REFEREE % sys.executable).replace("        lost = x", f"""        if n == 1 and not __import__("os").path.exists({str(tmp_path / "once")!r}):

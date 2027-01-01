@@ -284,7 +284,13 @@ class ProofGames:
             t.proc.kill()
 
     async def _ended(self, t, g, record):
-        self._clear(t)
+        """The table stays until the game is over in our books: a request meanwhile would set up another, and play on from the moves saved."""
+        try:
+            await self._settle(t, g, record)
+        finally:
+            self._clear(t)
+
+    async def _settle(self, t, g, record):
         f = await self._file(t.game)
         doc = {"secret": f["secret"], "round": g["round"], "randomness": f["randomness"], "record": record}
         await self._file(t.game, doc)
