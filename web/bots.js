@@ -1,6 +1,7 @@
 // Your bots (/bots; server/my_bots.py): the signed-in Twitch account's bots for the bot API, and their keys.
 // A new key is in the server's answer once. It is only ever in this page's memory: not in the address, not
 // stored, and gone when it's dismissed, another change is made or the page is left.
+import { backText, needsText, updatesText, updateText, warnText } from './versions.js';
 const API = '/playtest/api/my-bots';
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter((k) => k != null && k !== '')); return e; };
@@ -188,6 +189,10 @@ function ladderBox(b) {
 const inGames = (b) => (b.exempt ? null : D.bots.find((x) => x.name !== b.name && !x.exempt && (x.practice?.rated || (x.ranked?.in && !x.ranked.off && !x.ranked.blocked && !x.ranked.held))));
 const turnsOff = (b, when) => { const x = inGames(b); return x ? `You can have one bot in rated games at a time. ${when} turns off ${x.name}’s once the game it’s playing ends. ${x.name} keeps its rating.` : ''; };
 
+// What the league's rules mean for it now, and what an update would do. m: its rated games from home (b.practice), or its entry (b.ranked).
+const rules = (m) => [warnText(m), updatesText(m)];
+const before = (m) => (updateText(m) ? el('p', { textContent: updateText(m) }) : null);
+
 // Practice games (server/practice.py): the switch, and the rating they give. Not there while they're closed.
 function practiceBox(b) {
   const L = D.practice, l = b.practice;
@@ -206,7 +211,7 @@ function practiceBox(b) {
   const c = l.commitment;
   return el('div', { className: 'ladder practice' }, el('label', { className: 'opt' }, x, rates && (l.rated || !l.on) ? 'Rated games' : 'Practice games'),
     rating && !shut ? el('p', {}, el('strong', { textContent: rating })) : null,
-    r?.needs && !shut ? el('p', { textContent: `${r.needs.step} to enter ${r.needs.league}.` }) : null,
+    ...(shut ? [] : [needsText(r), backText(r), ...rules(l)].filter(Boolean).map((t) => el('p', { textContent: t }))),
     el('p', { className: 'muted', textContent: shut ? 'List it first: its games and results are public.' : l.on ? today : off }),
     asks && !shut && turnsOff(b, '') ? el('p', { textContent: turnsOff(b, l.on ? 'Getting a rating for this one' : 'Turning this on') }) : null,
     l.on && asks && !shut ? el('div', {}, el('p', { className: 'muted', textContent: `Its games can count for a rating. ${means}` }), get) : null,
@@ -223,7 +228,7 @@ function commitForm(b) {
   const f = el('form', { className: 'f edit' },
     el('p', {}, 'A commitment fixes which bot is playing without showing its code. Each game keeps the one it began with, and nobody can change that later. With one, you can prove later which bot played.'),
     el('p', {}, 'Paste what ', el('code', { textContent: 'zk-bot new' }), ` or the sealing tool prints. It’s public, and counts as a new version.${had ? ' Leave it empty to play without one.' : ''}`),
-    c, el('div', { className: 'row' }, el('button', { className: 'btn go', type: 'submit', textContent: 'Commit' }), no));
+    before(b.practice), c, el('div', { className: 'row' }, el('button', { className: 'btn go', type: 'submit', textContent: 'Commit' }), no));
   f.onsubmit = async (e) => {
     e.preventDefault();
     const commitment = f.elements.commitment.value;
@@ -321,6 +326,7 @@ function rankedBox(b) {
   return el('div', { className: 'way ranked' }, el('p', {}, el('strong', { textContent: 'Run on our machines' })),
     r.blocked ? el('p', {}, 'Battle Lab took it out of the league. ', el('a', { href: HELP, target: '_blank', rel: 'noopener', textContent: 'Ask on Discord' })) : null,
     r.in && !r.blocked ? el('p', { textContent: `Version ${r.in.version}: ${b.hidden ? 'not playing while the bot is hidden' : r.off ? 'paused' : 'entered'}.` }) : null,
+    ...(r.in && !r.blocked ? rules(r) : []).filter(Boolean).map((t) => el('p', { textContent: t })),
     r.page ? el('p', {}, el('a', { href: `/league/${encodeURIComponent(r.id)}`, textContent: 'Its league page' })) : null,
     n && !r.blocked ? el('p', { role: 'status', textContent: n.state === 'failed' ? `Version ${n.version} failed. ${n.reason}` : `Version ${n.version}: ${r.waits ? waiting(r.waits) : STEP[n.state]}.` }) : null,
     !any && r.withdrawn && !r.blocked ? el('p', { textContent: `Version ${r.withdrawn}: withdrawn. Seal a new version to come back.` }) : null,
@@ -350,7 +356,7 @@ libaw-arena/sealed/author check my-folder --start "node bot.js"`)),
     el('label', {}, 'The two blocks', x),
     el('p', { className: 'muted' }, `We play one private test game, and a bot that passes is entered. ${D.signup.per_day} tests a day. `, out(SEAL, 'How sealing works'), ' · ', out(HELP, 'Help on Discord'), '. If we seal it for you, we can see its code.'),
     !b.ranked.in && turnsOff(b, '') ? el('p', { textContent: turnsOff(b, 'Passing the test') }) : null,
-    el('div', { className: 'row' }, el('button', { className: 'btn go', type: 'submit', textContent: 'Enter' }), no));
+    before(b.ranked), el('div', { className: 'row' }, el('button', { className: 'btn go', type: 'submit', textContent: 'Enter' }), no));
   f.onsubmit = async (e) => {
     e.preventDefault();
     const blocks = x.value;

@@ -184,4 +184,5 @@ async function main(app) {
   if (old) document.title = `Battle Lab · Ladder, ${monthText(old)}`;
   app.replaceChildren(...(old ? season(d) : name ? bot(d) : list(d)));
 }
-if (typeof document !== 'undefined' && document.getElementById('app')) main(document.getElementById('app'));
+// /bots has an #app of its own, and uses words from here.
+if (typeof document !== 'undefined' && document.querySelector('main.ladder#app')) main(document.getElementById('app'));

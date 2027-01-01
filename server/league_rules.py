@@ -68,14 +68,45 @@ def place(r, leagues):
     r.update(placed=True, was=None, league=leagues[up if up < at else down if down > at else at]["name"])
 
 
+def facts(r):
+    """What a bot that runs on the arena's machines has done for a league. r: its row; "ended": the league it finished the last season in."""
+    return N.facts(run=True, games=r["games"], last=r.get("ended"), updates=r.get("updates", ()))
+
+
+def settle(r, leagues, owed, played=False, moved=False):
+    """place() among the leagues that the bot qualifies for (league_needs.py): it moves down when it no longer does for its own, and has none while it plays
+    too little, until it has played BACK games again. owed: whether it's short of games now; played: whether this is after a game of its own; moved: or of others, which can
+    move its rating too."""
+    f = facts(r)
+    can = [x for x in leagues if N.may(x["name"], f)]
+    fits = lambda off=0.0: can[L.league_at(round(r["r"] + off * r["rd"]), can)]["name"]
+    if r.get("away") is not None:
+        r["away"] += played
+        if r["away"] >= N.BACK:
+            names = [x["name"] for x in can]
+            old = r.pop("old", None)
+            r.update(away=None, begin=r["history"][-N.BACK][0], league=old if old in names and names.index(old) >= names.index(fits(CAREFUL)) else fits())
+        return
+    if r["placed"] and r["league"] and owed:
+        r.update(away=0, old=r["league"], league=None)
+        return
+    for k in ("league", "was"):
+        if r.get(k) and not any(x["name"] == r[k] for x in can):
+            r[k] = fits()
+    if played or moved:
+        place(r, can)
+
+
 def season_over(rows, there, names, others=None, opens_with=N.OPENS_WITH):
-    """ladder.season_over() with every bot in the standings, Greedy among them. A re-placement under way goes on. others: {bot: (rating, its checks)} of the
+    """ladder.season_over() with every bot in the standings, Greedy among them. A re-placement under way goes on. others: {bot: (rating, its league_needs.facts())} of the
     bots on their authors' computers, which take places in the leagues they qualify for."""
-    lay = lambda ratings: N.layout({**(others or {}), **{w: (r, N.checks(run=True)) for w, r in ratings.items()}}, names, L.sizes, opens_with)
+    lay = lambda ratings: N.layout({**(others or {}), **{w: (r, facts({**rows[w], "ended": rows[w]["league"], "updates": []})) for w, r in ratings.items()}}, names, L.sizes, opens_with)
     standings, out, leagues = L.season_over(rows, there, names, everyone=True, lay=lay)
     for w, r in out.items():
         old = rows[w]
         if not old["placed"] and old["games"] >= L.PLACEMENT:
             r["need"] = max(r["need"], old["need"] - old["played"])
         r["was"] = None
+        r["ended"] = old["league"] if old["played"] >= L.ACTIVE else None
+        r["updates"] = []
     return standings, out, leagues

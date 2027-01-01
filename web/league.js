@@ -1,7 +1,7 @@
 // The league (server/league.py): /league is the list, /league/ID one bot's page, /league/season/2027-01 a season's final standings.
 // Bots' names, authors and notes are other people's words: they only ever become text.
 import { against, chart, day, el, heading, lastDay, link, monthText, progress, rating, short } from './ladder.js';
-import { versionHistory } from './versions.js';
+import { backText, needsText, versionHistory } from './versions.js';
 
 const API = '/league/api', RULES = 'https://github.com/collinjackson/battle-lab/blob/main/docs/league.md';
 export const replayOf = (g) => `/replay?game=${encodeURIComponent(`${API}/game/${g.id}-${g.attempt}/replay.json`)}&kind=arena`;
@@ -69,6 +69,7 @@ function bot(d) {
     el('div', { className: 'figures' }, ...(d.rating == null ? [] : [figure(d.rating, d.pm ? `±${d.pm}` : '', 'rating')]), ...(d.placement ? [figure(`${d.placement[0]} of ${d.placement[1]}`, '', 'placement games')] : []),
       ...(d.league ? [figure(d.league, '', 'league')] : []), figure(d.version, '', 'version')),
     up ? el('div', { className: 'progress' }, el('div', { className: 'bar', ariaHidden: 'true' }, el('i', { style: `width:${up.percent}%` })), el('p', { textContent: `${d.outlook.next.name} at ${d.outlook.next.at}` })) : '',
+    ...[needsText(d), backText(d)].filter(Boolean).map((t) => el('p', { textContent: t })),
     d.outlook?.track ? el('p', { className: 'track', textContent: `On track to start next season in ${d.outlook.track}` }) : '',
     d.alone ? el('p', { className: 'muted', textContent: `The nearest bot is ${d.alone} points away, so this one plays about 2 games a day.` }) : '',
     ...(d.history.length > 1 ? [el('h3', { textContent: d.changes.length > 1 ? 'Rating, with each new version' : 'Rating' }), chart(d)] : []),

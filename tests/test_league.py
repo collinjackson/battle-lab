@@ -122,6 +122,56 @@ def test_a_season_ends_in_the_middle_of_a_placement():
     assert after["ours:greedy"]["r"] == 1500 and after["ours:greedy"]["rd"] == 0 and any(x["who"] == "ours:greedy" and x["place"] for x in standings)
 
 
+def test_leagues_by_what_a_bot_has_done():
+    A, B, C = "A League", "B League", "C League"
+    lines = [{"name": A, "line": 1800}, {"name": B, "line": 1500}, {"name": C, "line": None}]
+    r = {**L.row("x", 1900), "rd": 30.0, "games": 6, "played": 6}
+    R.settle(r, lines, False, played=True)
+    assert r["league"] == B       # new: B at most
+    r["games"] = r["played"] = 20
+    R.settle(r, lines, False, played=True)
+    assert r["league"] == A
+    r["updates"] = [JAN, JAN + 10 * DAY]
+    R.settle(r, lines, False)
+    assert r["league"] == A
+    r["updates"].append(JAN + 20 * DAY)
+    R.settle(r, lines, False)
+    assert r["league"] == B
+    # Short of games: no league until three more, then its old one while its rating fits.
+    for rating, league in ((1490, B), (1300, C), (1900, B)):
+        x = {**r, "history": [[JAN + i, 0, 0, i] for i in range(9)], "r": float(rating)}
+        R.settle(x, lines, True)
+        assert x["league"] is None and x["away"] == 0
+        R.settle(x, lines, True, played=True)
+        R.settle(x, lines, True, played=True)
+        assert x["league"] is None
+        R.settle(x, lines, True, played=True)
+        assert x["league"] == league and x["away"] is None and x["begin"] == JAN + 6, rating
+    # The next season: what it finished this one in, and its updates begin anew.
+    rows = {f"b{i:02}": {**placed(1200 + 30 * i, A if i > 9 else B), "updates": [JAN]} for i in range(20)}
+    after = R.season_over(rows, list(rows), L.CONFIG["leagues"])[1]
+    assert after["b19"]["ended"] == A and after["b19"]["updates"] == [] and after["b00"]["ended"] == B
+
+
+def test_days_without_matchmaking_are_ours(tmp_path):
+    async def test(w):
+        await w.g.tick()
+        await w.win("ann")
+        bot = lambda: w.g.doc["bots"]["ann"]
+        w.g.doc["config"]["on"] = False
+        for _ in range(3):
+            w.late[0] += 60
+            await w.g.tick()
+        there, looked = list(bot()["days"].values())[-1]
+        assert there == looked >= 120
+        w.g.doc["config"]["on"] = True
+        w.g.doc["config"]["entrants"] = [{**e, "off": True} if e["id"] == "ann" else e for e in w.g.config["entrants"]]
+        w.late[0] += 60
+        await w.g.tick()
+        assert list(bot()["days"].values())[-1][0] == there and list(bot()["days"].values())[-1][1] > looked
+    world(test, tmp_path)
+
+
 def test_the_operators_list():
     assert G.clean_entrants(FOUR) == FOUR
     for bad in ({**FOUR[1], "id": "Ann"}, {**FOUR[2], "commitment": "x"}, {**FOUR[1], "version": 0}, {**FOUR[1], "title": "a\nb"}, entrant("juggermaster"), {**FOUR[1], "author": "JuggerMaster_BOT"}, {**FOUR[1], "source": "javascript:x"}, {**FOUR[1], "x": 1}):

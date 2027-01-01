@@ -343,7 +343,7 @@ class Signup:
         ours = ACCOUNT.fullmatch(self.config["operator"] or "")
         if not ours:
             raise Refusal(503, "Ranked signup isn’t ready yet. Try again later.")
-        theirs = {x["id"]: x for x in self.league.config["entrants"]}
+        theirs, renewed = {x["id"]: x for x in self.league.config["entrants"]}, []
 
         def work(doc, now):
             t, who = self._today(doc, now), uid or ""
@@ -373,6 +373,8 @@ class Signup:
                 if name in theirs or old and not again:
                     raise Refusal(409, f"The league has another bot called {name}. Rename yours first.")
                 x = old or {"id": name, "kind": "sealed", "account": uid, "off": False, "blocked": False, "held": False, "about": None, "top": 0, "log": [], "in": None, "next": None}
+                if again:
+                    renewed.append(name)
                 x["bot"] = bot["id"]
             if x["blocked"]:
                 raise Refusal(403, f"Battle Lab took {nm} out of ranked play. Ask rulesdoc on Discord.")
@@ -404,7 +406,10 @@ class Signup:
             x["log"] = [*x["log"], {"at": now, "by": by, "what": f"version {n} submitted"}][-LOG:]
             doc["bots"][name] = x
         async with self.lock:
+            renewed.clear()
             no = await self._write(work)
+        if renewed and not no:
+            await self.league.anew(renewed[0])
         self.log(f"ranked signup: {bot['name']}: {'refused' if no else 'received'}")
         if no:
             raise no
@@ -478,7 +483,7 @@ class Signup:
         """This bot's entry, for its owner."""
         x = self._line(self.doc, bot)
         s = x and x["next"]
-        return {"id": x["id"] if x else bot["name"], "off": bool(x and x["off"]), "blocked": bool(x and x["blocked"]), "in": self._shown(x and x["in"]), "next": self._shown(s),
+        return {**(self.league.told(x["id"]) if x and x["in"] and self.league.public_on else {}), "id": x["id"] if x else bot["name"], "off": bool(x and x["off"]), "blocked": bool(x and x["blocked"]), "in": self._shown(x and x["in"]), "next": self._shown(s),
                 "waits": self._waits(x) if s and s["state"] == "received" else None, "held": bool(x and x["held"]), "page": bool(self._in(x) and self.league.public_on), "withdrawn": x["top"] if x and not x["in"] and not s and x["top"] else None}
 
     def limits(self, uid):

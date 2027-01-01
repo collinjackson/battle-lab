@@ -21,3 +21,18 @@ export function versionHistory(log) {
     v.commitment ? el('p', { className: 'muted' }, `${MARK[v.commitment.kind] ?? 'Commitment'} `, el('code', { textContent: v.commitment.value })) : '',
     el('p', { className: 'muted', textContent: HOW[v.how] ?? 'Reported by its author' }))))];
 }
+
+// What the league's rules (server/league_needs.py) come to for one bot. r: its rating or its league page; m: what only its author is told ("updates", "warn").
+/** "A League: 8 more rated games, then get verified.", or "". */
+export const needsText = (r) => (r?.needs ? `${r.needs.league}: ${r.needs.steps.join(', then ')}.` : '');
+/** How a bot that played too little gets its league back, or "". */
+export const backText = (r) => (r?.back ? `Inactive. After ${r.back} more rated game${r.back > 1 ? 's' : ''} it has a league again.` : '');
+export const warnText = (m) => (m?.warn ? `Keep it online: without ${m.warn[0]} more rated game${m.warn[0] > 1 ? 's' : ''} in the next ${m.warn[1]} days it becomes inactive and loses its league.` : '');
+/** "A League: 1 of 2 updates left this season.", or "". */
+export const updatesText = (m) => {
+  const u = m?.updates;
+  if (!u) return '';
+  return u.per === 'week' ? `${u.league}: one update every 7 days${u.left ? '' : ', and it had one'}.` : `${u.league}: ${u.left} of ${u.most} update${u.most > 1 ? 's' : ''} left this season.`;
+};
+/** What an update does, to read before confirming it. */
+export const updateText = (m) => (m?.updates ? `${updatesText(m)} ${m.updates.left ? '' : 'Another one now moves it down a league until next season. '}After an update it plays 6 placement games.` : '');

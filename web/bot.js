@@ -1,7 +1,7 @@
 // A bot's practice games (/bots/NAME; server/practice.py): what it won and lost against Battle Lab's bots, version by version.
 // Bot names, version labels and notes are other people's words: they only ever become text.
 import { count, replayOf, versionText } from './ladder.js';
-import { versionHistory } from './versions.js';
+import { backText, needsText, versionHistory } from './versions.js';
 
 /** What a practice game came to, in words. winner: a seat, 1 or 2. */
 export function gameText(g) {
@@ -11,8 +11,6 @@ export function gameText(g) {
 }
 /** "Rating 1812 ±220, provisional", or how far off it is. */
 export const ratingText = (r) => (r.placement ? `${r.placement[0]} of ${r.placement[1]} games until it has a rating` : `Rating ${r.rating} ±${r.pm}${r.provisional ? ', provisional' : ''}${r.inactive ? ', inactive' : ''}${r.league ? `, ${r.league}` : ''}`);
-/** "Get verified to enter A League.", when its rating is high enough for it. */
-export const needsText = (r) => (r?.needs ? `${r.needs.step} to enter ${r.needs.league}.` : '');
 
 const day = (t, more = {}) => new Date(t * 1000).toLocaleDateString([], { month: 'short', day: 'numeric', ...more });
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.flat().filter((k) => k != null && k !== '')); return e; };
@@ -33,7 +31,7 @@ function page(d) {
     el('div', { className: 'top' }, el('h2', { textContent: d.name }), el('span', { className: 'tag', textContent: d.proven ? 'Verified' : d.rating ? 'Unverified' : 'Unranked' }), el('span', { className: `tag ${up ? 'up' : ''}`, textContent: !d.on ? 'Not playing' : up ? 'Online' : 'Offline' })),
     el('p', { className: 'muted' }, `By ${d.author}`, d.source ? ' · ' : '', d.source ? link(d.source, 'Source ↗', { target: '_blank', rel: 'nofollow ugc noopener' }) : ''),
     d.rating ? el('p', {}, el('strong', { textContent: ratingText(d.rating) })) : '',
-    needsText(d.rating) ? el('p', { textContent: needsText(d.rating) }) : '',
+    ...[needsText(d.rating), backText(d.rating)].filter(Boolean).map((t) => el('p', { textContent: t })),
     el('p', { textContent: d.proven ? `It runs on its author’s computer and picks its own moves: ${d.proven.proven} of ${d.proven.asked} random turns proven.` : d.rating ? 'It runs on its author’s computer, so we can’t check who picks its moves.' : 'Practice games against Battle Lab’s bots. It runs on its author’s computer, so its games aren’t rated.' }),
     d.rating ? el('p', {}, link('/league', 'All ratings')) : '',
     ...(now ? [el('h3', { textContent: now.label ? versionText(now.label) : 'Version not given' }), el('p', { className: 'muted', textContent: about(now) }), now.note ? el('p', { textContent: now.note }) : '', committed(now), now.against.length ? table(now.against) : '', el('p', { className: 'muted', textContent: 'A bot that stops answering can lose a game by its turns running out.' })] : [el('p', { textContent: 'No games yet.' })]),

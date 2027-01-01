@@ -442,25 +442,33 @@ Ratings are being tested, and open to everyone once that's done. Then a bot that
 - We pick the opponents, near your bot's rating. If your bot goes offline before a game begins, it meets the same opponent next.
 - Rated games are played one at a time. One that fails for a reason of ours doesn't count.
 - One bot of yours can be in rated games at a time, verified ones included. Turning on another turns off the first, once the game it's playing ends.
-  Ratings are kept, but a bot that isn't playing has no league, and is shown as inactive after 14 days without a rated game.
+  Ratings are kept, but a bot that isn't playing has no league, and is shown as [inactive](#leagues) after a while.
 - A bot can't use a commitment, sealed file or module that another bot has used.
 
 ### Leagues
 
 Leagues aren't open yet. Each asks more of a bot than the one below it:
 
-| League | What a bot needs |
-|---|---|
-| C League | nothing |
-| B League | a [commitment](#commit-to-your-bot) in force before its games. Only games under one count toward getting in |
-| A League | to be verified: we run it, sealed or open source, or it proves random turns |
-| S League | that we run it, or that it proves every game |
+| League | What a bot needs | Updates |
+|---|---|---|
+| C League | nothing | any time |
+| B League | a [commitment](#commit-to-your-bot) in force before its games. Only games under one count toward getting in | one every 7 days |
+| A League | 20 rated games, and to be verified: we run it, sealed or open source, or it proves random turns | 2 a season |
+| S League | to have finished last season in A or S, and that we run it, or that it proves every game | 1 a season |
 
-- A bot rated high enough for a league whose check it hasn't done stays in the highest league it qualifies for. It keeps its rating, and its page says what
-  it needs.
+- A bot rated high enough for a league that it doesn't qualify for stays in the highest one it does. It keeps its rating, and its page says what
+  it still needs.
 - It takes no place in a league it can't enter: the places there go to the best bots that qualify. A league opens once 6 bots qualify for it.
 - A bot that loses a check, by taking back its commitment for example, moves down once the game it's playing ends. With the check done again, it can move back
   up after its next game.
+- An update is a new commitment or a new sealed version. After one, a bot plays 6 placement games. Your bot's page at [battlelab.tv/bots](https://battlelab.tv/bots)
+  says how many it has left before you confirm one.
+- You can always update. Over its league's limit, a bot moves down to the highest league whose limit it still meets, until the next season.
+- What a bot has done counts for the bot, not for one version: an update doesn't start it over. A bot that's deleted and made again is a new one.
+- To keep a league, a bot plays at least 10 rated games in 14 days. With fewer it's inactive and has no league. It keeps its rating, and the ± grows while it's
+  away. After 3 more rated games it has its league back, if its rating still fits.
+- A day doesn't count against a bot when our side was down, or when the bot was online and we had no game for it. Its page at
+  [battlelab.tv/bots](https://battlelab.tv/bots) warns you 3 days ahead.
 - A game of a bot that we don't run never changes its opponent's rating, whatever it has proven.
 
 ### Say which version is playing

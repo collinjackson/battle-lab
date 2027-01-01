@@ -119,11 +119,12 @@ web/bot.js) has the bot's results against each of ours for each of its versions.
   rating moves. Ours have their league ratings once they're placed in the open league, and until then `START` in server/practice.py: change those numbers there.
 - `GET /playtest/api/ratings.json` is the list at /league: everyone by rating, each with its `kind`: `own` (on its author's computer, not verified), `open` or
   `sealed`. To split the list, filter by it.
-- **What each league needs** is one table, `NEEDS` in server/league_needs.py. `opens_with` in the league's settings is how many bots must qualify before a league opens.
+- **What each league needs** is one table, `TABLE` in server/league_needs.py: its check, rated games, last season's league and how many updates. `opens_with` in the league's settings is how many bots must qualify before a league opens.
   Places in a season count home bots with at least 20 rated games in it.
 - **One bot of an account** is in rated games at a time, here and in the league together (server/one_bot.py). Turning one on switches off the others. `exempt` in signup's
-  settings (`POST /playtest/admin/ranked`) names bots that don't count. Bots without an account never do. `inactive_days` in the league's settings (`POST /league/admin`) is how long
-  a bot goes without a rated game before it's shown as inactive.
+  settings (`POST /playtest/admin/ranked`) names bots that don't count. Bots without an account never do.
+- **Staying active:** `active_games` in `inactive_days` days, both in the league's settings (`POST /league/admin`). Each bot's row has `days`: how long we looked that day, and how
+  long it was there. A day with under 12 hours of looking, or one when the bot was there and had no game, doesn't count. Our own bots are never inactive.
 - **Version history** on a bot's page comes from `changes` in its row: each game adds to the line of the version that played it.
 - To take the ratings off: deploy with `PROVISIONAL=0`. Their games stay in `playtest/practice.json`, and the practice games go on unrated.
 - Everything is in `playtest/practice.json`.

@@ -45,7 +45,7 @@ Operator (bearer EXHIBITION_TOKEN): GET and POST /league/admin, a partial config
                              "unsigned": true, in a forfeit whose loser signed no transcript that shows it; "lost": 1 | 2, in a void: the seat whose machine was out of reach.
                              A game is played again once; if the same seat's machine is lost again, that seat loses.
                              LOST_MAX lost machines in a season pause a sealed bot, until the operator sends {"resume": [ID]} to /league/admin. /health says "paused"."""
-import asyncio, calendar, hmac, json, os, random, re, statistics, time
+import asyncio, calendar, hmac, json, math, os, random, re, statistics, time
 
 from aiohttp import web
 
@@ -71,7 +71,7 @@ CONFIG = {
     # its module's), "house": true (ours), "off": true (it takes a break)}. Greedy always plays: it holds the scale.
     "entrants": [],
     "leagues": L.CONFIG["leagues"], "opens_with": N.OPENS_WITH,       # bots that qualify for a league (server/league_needs.py) before it opens
-    "inactive_days": 14,      # a bot with no rated game for this long is shown as inactive
+    "inactive_days": N.DAYS, "active_games": N.GAMES,      # a bot keeps its league with this many rated games in so many days (league_needs.owed)
     "per_day": 6, "settled_day": 2, "launches_day": 24, "pairs": 4, "max_days": 30,
     "rehearsal_day": 2, "usd_month": 80.0, "seat_usd_h": 0.12,      # an on-demand n2d-standard-2 confidential machine and its disk, 0.11, and the small referee machine
     # AWBW maps without Pipe Seams (rated games don't allow attacks on them): Caustic Finale, A Hope Forlorn, Amber Valley, End of Entropy, Celeste.
@@ -121,7 +121,7 @@ def clean_config(body, base, cos_all):
     c = {**base, **{k: v for k, v in L.clean_config({k: body[k] for k in ("on", "leagues", "pool", "cos", "per_day", "max_days") if k in body}, L.CONFIG, cos_all).items() if k in body}}
     if "entrants" in body:
         c["entrants"] = clean_entrants(body["entrants"])
-    for k, lo, hi in (("pairs", 0, 20), ("opens_with", 1, 100), ("inactive_days", 1, 365), ("settled_day", 0, 100), ("launches_day", 0, 500), ("rehearsal_day", 0, 20), ("usd_month", 0, 1000), ("seat_usd_h", 0.01, 10)):
+    for k, lo, hi in (("pairs", 0, 20), ("opens_with", 1, 100), ("inactive_days", 1, 365), ("active_games", 0, 100), ("settled_day", 0, 100), ("launches_day", 0, 500), ("rehearsal_day", 0, 20), ("usd_month", 0, 1000), ("seat_usd_h", 0.01, 10)):
         if k in body:
             if isinstance(body[k], bool) or not isinstance(body[k], (int, float) if k.startswith(("usd", "seat")) else int) or not lo <= body[k] <= hi:
                 raise ValueError(f"{k}: a number from {lo} to {hi}")
@@ -137,7 +137,7 @@ class League:
         self.dir = "playtest/league-trial" if self.trial else "playtest/league"
         self.lock = asyncio.Lock()
         self.signup = None      # server/signup.py: the bots their owners entered
-        self.others = dict      # {bot: (rating, its checks)} of the bots that play from home and take places (server/practice.py)
+        self.others = dict      # {bot: (rating, its facts)} of the bots that play from home and take places (server/practice.py)
         self.maps = {}          # map id -> its record, once looked at
         self.runner = {"at": clock(), "problem": None, "notes": []}     # what it last said
         self.doc = {"season": None, "leagues": [{"name": CONFIG["leagues"][0], "line": None}], "seasons": [], "config": dict(CONFIG), "bots": {}, "results": [], "serial": 0, "queue": {}, "games": [],
@@ -314,9 +314,17 @@ class League:
             for g in list(self.doc["queue"].values()):
                 if g["state"] == "waiting" and (g["season"] != L.month(now) or any(w not in all_ or self.off(w, all_[w]) for w in g["who"])):
                     self._drop(g)
-            if await self._turn() and self.config["on"]:
+            turned = await self._turn()
+            if turned and self.config["on"]:
                 await self._start(all_)
-            if json.dumps(self.doc) != before:
+            playing, save = {w for g in self.doc["queue"].values() if g["state"] == "claimed" for w in g["who"]}, json.dumps(self.doc) != before
+            for w, r in self.doc["bots"].items():
+                save |= N.seen(r, not self.config["on"] or w in all_ and not self.off(w, all_[w]), self.clock())       # with no games begun, nobody is late
+                if turned and w in all_ and w not in playing:
+                    was = (r["league"], r.get("away"))
+                    self._settled(w)
+                    save |= was != (r["league"], r.get("away"))
+            if save:
                 await self._write(self.doc)
 
     async def _start(self, all_):
@@ -508,6 +516,15 @@ class League:
             await self._write(self.doc)
         return True, None
 
+    def owed(self, w, r, ahead=0):
+        """How many rated games the bot is short of keeping its league (league_needs.owed). Ours are always there."""
+        e = self.entrants().get(w) or {}
+        return 0 if w == GREEDY or e.get("house") else N.owed(r, [h[0] for h in r["history"][-200:]], self.clock(), ahead, self.config["active_games"], self.config["inactive_days"])
+
+    def _settled(self, w, played=False, moved=False):
+        r = self.doc["bots"][w]
+        R.settle(r, self.doc["leagues"], bool(self.owed(w, r)), played, moved)
+
     @staticmethod
     def _now(r):
         """[rating, ±] as shown, or None."""
@@ -518,8 +535,12 @@ class League:
         two, results = [self.row(w) for w in who], {(a, b): x for a, b, x in self.doc["results"]}
         nodes, before = [], [self._now(r) for r in two]
         for w, r, x in zip(who, two, g["seats"]):
-            fresh = L.Ladder._version(None, r, {"label": f"v{x['version']}", "note": x["note"], "at": now}, now)
+            fresh, away = L.Ladder._version(None, r, {"label": f"v{x['version']}", "note": x["note"], "at": now}, now), now - r["history"][-1][0] if r["history"] else 0
+            if fresh:
+                r["updates"] = [*r.get("updates", []), now]
             nodes.append(R.stretch(w, r, results, fresh, now))
+            if away > self.config["inactive_days"] * 86400 and len(r["stretches"]) > 1:
+                r["stretches"][-1]["spread"] = max(r["stretches"][-1]["spread"], N.spread(away / 86400))
         i = 1 if winner is None else 0 if winner == 1 else 2
         pair, i = (tuple(nodes), i) if nodes[0] < nodes[1] else (tuple(nodes[::-1]), 2 - i)
         results[pair] = [x + (k == i) for k, x in enumerate(results.get(pair, (0, 0, 0)))]
@@ -531,7 +552,8 @@ class League:
             r["played"] += 1
         for w, x in rows.items():
             self.doc["bots"][w].update(r=x["r"], rd=x["rd"])
-            R.place(self.doc["bots"][w], self.doc["leagues"])
+            if w not in who:        # its own games move a bot once they're on its record, below
+                self._settled(w, moved=True)
         game = {"id": g["id"], "attempt": g["attempt"], "season": g["season"], "map": g["map"]["name"], "at": now, "day": d.get("day"), "winner": winner, "forfeit": 3 - winner if d["status"] == "forfeit" else None,
                 "round": g["round"], "time": d.get("time"), "fuel": d.get("fuel"), "unsigned": d.get("unsigned") is True, "late": d.get("late") or {}, "failed": d.get("failed"), "seats": [{"who": w, "co": x["co"], "version": f"v{x['version']}", "kind": x["kind"]} for w, x in zip(who, g["seats"])]}
         for i, (w, r) in enumerate(zip(who, two)):
@@ -543,6 +565,7 @@ class League:
             v["season"][g["season"]] = v["season"].get(g["season"], 0) + 1
             r["history"] = [*r["history"], L.Ladder._point(r, now)][-L.KEPT_HISTORY:]
             r["recent"] = [game, *r["recent"]][:L.KEPT_RECENT]
+            self._settled(w, played=True)
         at = [d["standing"].get(k) for k in "12"] if isinstance(d.get("standing"), dict) else [None]
         at = at if all(isinstance(x, list) and len(x) == 2 and all(type(n) is int for n in x) for x in at) else None
         self.doc["ends"] = [*self.doc["ends"], [g["id"], g["season"], d.get("day"), d.get("limit") is True, winner, *([[x[i] for x in at] for i in (0, 1)] if at else [None, None])]][-KEPT_ENDS:]
@@ -560,7 +583,7 @@ class League:
         if d["queue"]:
             return False
         all_ = self.entrants()
-        standings, rows, leagues = R.season_over(d["bots"], [w for w, e in all_.items() if not e.get("off")], self.config["leagues"], self.others(), self.config["opens_with"])
+        standings, rows, leagues = R.season_over(d["bots"], [w for w, e in all_.items() if not e.get("off") and (d["bots"].get(w) or {}).get("away") is None], self.config["leagues"], self.others(), self.config["opens_with"])
         of = sum(1 for x in standings if x["place"])
         for x in standings:
             old = d["bots"][x["who"]]
@@ -606,11 +629,12 @@ class League:
         r = self.doc["bots"].get(who) or L.row(who)
         left, rated = max(0, r["need"] - r["played"]), who == GREEDY or r["games"] >= L.PLACEMENT
         of = L.PLACEMENT if r["need"] - r["played"] > L.AGAIN or r.get("was") or r["games"] < L.PLACEMENT else L.AGAIN
-        rating, pm = L.shown(r)
+        away = r.get("away") is not None
+        rating, pm = L.shown({**r, "rd": min(L.START_RD, math.hypot(r["rd"], N.spread((self.clock() - r["history"][-1][0]) / 86400)))} if away else r)
         # A bot that is placed again stays in its old league until that's done.
-        league = r["league"] or r.get("was") or (self.doc["leagues"][L.league_at(rating, self.doc["leagues"])]["name"] if rated else None)
+        league = None if away else r["league"] or r.get("was") or (self.doc["leagues"][L.league_at(rating, self.doc["leagues"])]["name"] if rated else None)
         return {"id": e["id"], "name": e["title"], "author": e["author"], "kind": e["kind"], "version": f"v{e['version']}", "league": league, "rating": rating if rated else None, "pm": pm if rated else None,
-                "games": r["played"], "placement": [of - min(left, of), of] if not r["placed"] and who != GREEDY else None, "off": self.off(who, e), "inactive": not e.get("house") and who != GREEDY and bool(r["history"]) and self.clock() - r["history"][-1][0] > self.config["inactive_days"] * 86400}
+                "games": r["played"], "placement": [of - min(left, of), of] if not r["placed"] and who != GREEDY else None, "off": self.off(who, e), "inactive": away}
 
     def _game(self, g):
         there, end = self.entrants(), next((e for e in reversed(self.doc["ends"]) if e[0] == g["id"]), None)
@@ -631,14 +655,31 @@ class League:
         gaps = [abs(L.shown(x)[0] - L.shown(r)[0]) for w, e in self.entrants().items() if w != who and not self.off(w, e) and not L.new(w, x := self.doc["bots"].get(w) or L.row(w))]
         return min(gaps) if gaps and min(gaps) > L.NEAR[-1] else None
 
+    def told(self, name):
+        """What only its author is told of a bot in the league, as practice._author()."""
+        r = self.doc["bots"].get(name) or {}
+        if not r.get("league"):
+            return {}
+        n = self.owed(name, r, N.WARN)
+        return {"updates": N.allowance(r["league"], r.get("updates", ()), self.clock()), "warn": [n, N.WARN] if n else None}
+
+    async def anew(self, who):
+        """A bot that was deleted and made again: a new bot, though its old games stay in the others' ratings."""
+        async with self.lock:
+            r = self.doc["bots"].get(who)
+            if r and r["games"]:
+                new = {**L.row(who), "past": r["past"], "stretches": [*r["stretches"], {"node": f"{who}#{int(r['stretches'][-1]['node'].rsplit('#', 1)[1]) + 1}", "games": 0, "spread": L.START_RD}] if r["stretches"] else []}
+                self.doc["bots"][who] = {**new, "start": r["start"]}
+                await self._write(self.doc)
+
     def page(self, name):
         who, e = next(((w, e) for w, e in self.entrants().items() if e["id"] == name), (None, None))
         if not e:
             return None
         r = self.doc["bots"].get(who) or L.row(who)
         there = self.entrants()
-        return {**self._line(who, e), "season": self.doc["season"], "source": e.get("source"), "commitment": e.get("commitment"), "sealed": self.signup.public(e["id"]) if self.signup else None, "past": r["past"][::-1],
-                "outlook": L.outlook(r, self.doc["leagues"]) if r["placed"] else None, "alone": self.alone(who, r),
+        return {**self._line(who, e), "season": self.doc["season"], "needs": N.next_step(self.doc["leagues"], r["league"], L.shown(r)[0], R.facts(r)) if r["placed"] and r["league"] else None, **({"back": N.BACK - r["away"]} if r.get("away") is not None else {}), "source": e.get("source"), "commitment": e.get("commitment"), "sealed": self.signup.public(e["id"]) if self.signup else None, "past": r["past"][::-1],
+                "outlook": L.outlook(r, [x for x in self.doc["leagues"] if N.may(x["name"], R.facts(r))]) if r["placed"] and r["league"] else None, "alone": self.alone(who, r),
                 "opponents": [{"id": w.removeprefix(L.OURS), "name": self.title(w), "gone": w not in there, "won": x[0], "drawn": x[1], "lost": x[2]} for w, x in sorted(r["against"].items(), key=lambda x: -sum(x[1]))],
                 "history": [*r["history"], L.Ladder._point(r, int(self.clock()))] if r["history"] and r["games"] >= L.PLACEMENT and who != GREEDY else [], "changes": [{k: x[k] for k in ("label", "at")} for x in r["changes"]], "log": L.lines(r, self.title),
                 "versions": [{k: v[k] for k in ("label", "note", "at", "games")} for v in sorted(r["versions"], key=lambda v: -v["at"])], "recent": [self._game(g) for g in r["recent"]]}

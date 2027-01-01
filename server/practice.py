@@ -18,18 +18,19 @@ accepted that its rating is public ("rated" on its record's "practice": when) ge
     When one of ours has another rating, every rating here is worked out again from its games.
   - opponents are picked as in the league (league_rules.choose), and one that the bot wasn't there for is offered again;
   - its games are played one at a time, and one that it left is lost;
-  - one bot of an owner at a time (server/one_bot.py); one that is turned off keeps its rating, without a league, and is "inactive" after the league's
-    inactive_days without a rated game. Once the bot has a rating in the league, it has none here.
+  - one bot of an owner at a time (server/one_bot.py); one that is turned off keeps its rating, without a league, and is
+    "inactive" once it has played too little (league_needs.owed). Once the bot has a rating in the league, it has none here.
 Commitments: a bot may say which bot it is without showing it (ladder.COMMITMENTS), by the Bot-Commitment header or at /bots. A game has the one in force when it
 began, with its version ("versions" on the game), and nothing is filled in later. Another commitment makes another version.
-Leagues: while the league is open, a bot here is in the highest one that its rating reaches and whose check it has done (league_needs.py). For a league that
+Leagues: while the league is open, a bot here is in the highest one that its rating reaches and that it qualifies for (league_needs.py). For a league that
 asks for a commitment, only games played under one count. A lost check moves it down once the game it plays is over (_place()).
 ratings() is the list of everyone: these bots ("kind": "own", on their authors' computers) and the league's ("sealed", "open").
 
-Store: playtest/practice.json {"config", "bots": {BOT ID: ladder.row(), its versions with "against": {OURS + variant: [won, drawn, lost, unfinished]}, "rated": {"r", "rd", "games", "stretches", "results", "anchors", "since", "last" (its last game), "league", "season", "played",
+Store: playtest/practice.json {"config", "bots": {BOT ID: ladder.row(), its versions with "against": {OURS + variant: [won, drawn, lost, unfinished]}, "rated": {"r", "rd", "games", "stretches", "results", "anchors", "since", "last" (its last game), "times" (its last games), "league", "season", "played", "ended": [season, the league it finished it in], "updates" (this season's),
+"again" (its games once an update is placed), "replaced", "away" (games since it was inactive, or null), "was" (its league before), "begin", "days", "looked" (league_needs.seen),
 "proven": [the ids of its games with proofs], "committed": {the same rating's fields, from the games under a commitment}}, "commitments": {VALUE: when we first had it}, "committed": the one set at /bots or null}, "sets", "recent"}.
 Routes: GET /playtest/api/practice/NAME.json, /playtest/api/ratings.json (404 while they're off). Operator (bearer EXHIBITION_TOKEN): GET and POST /playtest/admin/practice, a partial config."""
-import asyncio, calendar, hmac, os, statistics, time
+import asyncio, calendar, hmac, math, os, statistics, time
 
 from aiohttp import web
 
@@ -46,6 +47,7 @@ PROVISIONAL = os.environ.get("PROVISIONAL", "0")    # "1": open; "trial": signup
 START = {"greedy": (1500, 0), "commanderwars-normal": (1730, 92), "commanderwars-counterpoint": (1846, 108), "jakeman": (1937, 107), "search": (2005, 137)}
 LEAGUE_ID = {"search": "search-ai"}     # the league's ids of ours, where they aren't the variant's
 KEYS = ("on", "ours", "per_day", "sets", "max_days", "pool", "cos")     # ladder.CONFIG's that mean something here
+KEPT_TIMES = 200        # when a bot's last rated games ended
 CONFIG = {**{k: L.CONFIG[k] for k in KEYS}, "ours": [{"bot": b} for b in ("greedy", "commanderwars-normal", "jakeman", "commanderwars-counterpoint", "search")]}
 
 
@@ -145,11 +147,6 @@ class Practice(L.Ladder):
         p = (b or {}).get("practice") or {}
         return bool(self.rating_on and not p.get("on") and p.get("idle") and (self.doc["bots"].get(b["id"]) or {}).get("rated")) and self.joined({**b, "practice": {**p, "on": True}})
 
-    def inactive(self, last):
-        """Whether a bot whose last rated game was then is shown as inactive."""
-        league = getattr(self.api, "league", None)
-        return bool(last) and self.clock() - last > (getattr(league, "config", None) or LG.CONFIG)["inactive_days"] * 86400
-
     def rated(self, b):
         """Whether the bot's next games count for its rating here."""
         return self.asked(b) and not self.verified(b)
@@ -187,13 +184,21 @@ class Practice(L.Ladder):
                 if who not in playing and self.bot(who):
                     self._place(self.bot(who), x)
 
-    def _count_rated(self, me, other, i, version, committed=False):
-        """A game against `other`. i: 0 won, 1 drawn, 2 lost; version: whether it's the first of a new one; committed: whether it had a commitment."""
+    def _count_rated(self, me, other, i, version, committed=False, update=False):
+        """A game against `other`. i: 0 won, 1 drawn, 2 lost; version: whether it's the first of a new one; committed: whether it had a commitment; update: whether the
+        version has another commitment than the last, which counts as an update and is placed again (at most once in league_rules.AGAIN_EVERY_S)."""
         now = self.anchors()
         fresh = lambda: {"r": 0.0, "rd": L.START_RD, "games": 0, "stretches": [], "results": [], "anchors": now}
         x = self.row(me).setdefault("rated", {**fresh(), "since": int(self.clock())})
+        again = False
+        if update:
+            at = int(self.clock())
+            x["updates"] = [*x.get("updates", []), at]
+            if x["games"] >= L.PLACEMENT and at - x.get("replaced", -R.AGAIN_EVERY_S) >= R.AGAIN_EVERY_S:
+                again = True
+                x.update(again=x["games"] + L.PLACEMENT, replaced=at)
         for y in (x, x.setdefault("committed", fresh())) if committed else (x,):
-            self._add(y, me, other, i, version, now)
+            self._add(y, me, other, i, version, now, again)
         if self.bot(me):
             self._place(self.bot(me), x, played=True)
 
@@ -235,64 +240,89 @@ class Practice(L.Ladder):
         f = getattr(self.api, "proven", None)
         return f(b["id"]) if f else None
 
-    def _add(self, x, me, other, i, version, now):
+    def _add(self, x, me, other, i, version, now, again=False):
         results = {(a, b): n for a, b, n in x["results"]}
-        pair = (L.stretch(me, x, results, version=version), other)
+        away = self.clock() - x["last"] if x.get("last") else 0
+        pair = (L.stretch(me, x, results, version=version or away > self._league_config()["inactive_days"] * 86400), other)
+        if x["stretches"][-1]["games"] <= 1 and len(x["stretches"]) > 1:
+            x["stretches"][-1]["spread"] = max(x["stretches"][-1]["spread"], N.spread(away / 86400), R.AGAIN_SPREAD if again else 0)
         results[pair] = [n + (k == i) for k, n in enumerate(results.get(pair, (0, 0, 0)))]
         x["results"] = [[a, b, n] for (a, b), n in results.items()]
         x["games"] += 1
         x["last"] = int(self.clock())
+        x["times"] = [*x.get("times", []), x["last"]][-KEPT_TIMES:]
         self._refit(x, now)
 
     # leagues ---------------------------------------------------------------
-    def checks(self, b, x):
-        """The checks this bot has done (league_needs.py). A commitment: in force now, and for its placement games."""
-        said = (self.doc["bots"].get(b["id"]) or {}).get("said") or {}
-        return N.checks(committed=bool(said.get("commitment")) and (x.get("committed") or {}).get("games", 0) >= L.PLACEMENT, proven=bool(self.badge(b)))
+    def facts(self, b, x):
+        """What this bot has done for a league (league_needs.py). A commitment counts when it is in force now, and was for its placement games."""
+        said, ended = (self.doc["bots"].get(b["id"]) or {}).get("said") or {}, x.get("ended") or [None, None]
+        return N.facts(committed=bool(said.get("commitment")) and (x.get("committed") or {}).get("games", 0) >= L.PLACEMENT, proven=bool(self.badge(b)), games=x["games"], last=ended[1], updates=x.get("updates", ()))
+
+    def owed(self, x, ahead=0):
+        """league_needs.owed() of a rating here."""
+        cfg = self._league_config()
+        return N.owed(x, x.get("times", ()), self.clock(), ahead, cfg["active_games"], cfg["inactive_days"])
+
+    def _league_config(self):
+        return getattr(getattr(self.api, "league", None), "config", None) or LG.CONFIG
 
     @staticmethod
-    def _for(x, name, done):
+    def _for(x, name, f):
         """The rating that counts for a league."""
-        return x["committed"] if N.NEEDS.get(name) == "commitment" and "verified" not in done else x
+        return x["committed"] if (N.TABLE.get(name) or {}).get("check") == "commitment" and "verified" not in f["checks"] else x
 
     def _place(self, b, x, played=False):
-        """Its league. Up as in the league, when its rating is over the line by its ±, after a game; down when it has lost the check; anew in a new season."""
-        league, before = getattr(self.api, "league", None), (x.get("league"), x.get("season"), x.get("played"))
+        """Its league. Up as in the league, when its rating is over the line by its ±, after a game; down when it no longer qualifies; anew in a new season, and once the
+        placement games of an update are over. None while it's inactive, and until it has played BACK games again."""
+        league, keys = getattr(self.api, "league", None), ("league", "season", "played", "away", "was", "ended", "begin")
+        before = [x.get(k) for k in keys]
         if not (league and league.public_on and league.doc["season"]) or x["games"] < L.PLACEMENT:
             x["league"] = None
         else:
-            done, season = self.checks(b, x), league.doc["season"]
-            can = [y for y in league.doc["leagues"] if N.may(y["name"], done)]
-            over = lambda y, off=0.0: y["line"] is None or (z := self._for(x, y["name"], done))["r"] - off * z["rd"] >= y["line"]
-            at = next((i for i, y in enumerate(can) if y["name"] == x.get("league")), None)
+            season = league.doc["season"]
             if x.get("season") != season:
-                x.update(season=season, played=0)
-                at = None
+                x.update(ended=[x.get("season"), x.get("league") if x.get("played", 0) >= L.ACTIVE else None], season=season, played=0, updates=[], league=None)
             x["played"] = x.get("played", 0) + played
-            if at is None:      # new to the season or the leagues, or it lost its league's check
-                x["league"] = next(y for y in can if over(y, 0 if before[0] else L.CAREFUL))["name"]
-            elif played:
-                x["league"] = next((y["name"] for y in can[:at] if L.clearly(self._for(x, y["name"], done), y["line"]) > 0), x["league"])
-        self.dirty |= before != (x.get("league"), x.get("season"), x.get("played"))
+            f = self.facts(b, x)
+            can = [y for y in league.doc["leagues"] if N.may(y["name"], f)]
+            over = lambda y, off=0.0: y["line"] is None or (z := self._for(x, y["name"], f))["r"] - off * z["rd"] >= y["line"]
+            if x.get("away") is None and x.get("league") and self.owed(x):
+                x.update(away=0, was=x["league"], league=None)
+            elif x.get("away") is not None:
+                x["away"] += played
+                if x["away"] >= N.BACK:       # its old league, if its rating still fits, or the one that it does
+                    old = next((y for y in can if y["name"] == x.get("was") and over(y, -L.CAREFUL)), None)
+                    x.update(league=(old or next(y for y in can if over(y)))["name"], away=None, was=None, begin=x["times"][-N.BACK])
+            else:
+                at = next((i for i, y in enumerate(can) if y["name"] == x.get("league")), None)
+                if played and x.get("again") and x["games"] >= x["again"]:
+                    x["again"], at = None, None
+                if at is None:      # new to the season or the leagues, or it no longer qualifies for its own
+                    x["league"] = next(y for y in can if over(y, 0 if before[0] or x["ended"][0] else L.CAREFUL))["name"]
+                elif played and not x.get("again"):
+                    x["league"] = next((y["name"] for y in can[:at] if L.clearly(self._for(x, y["name"], f), y["line"]) > 0), x["league"])
+        self.dirty |= before != [x.get(k) for k in keys]
 
     def _needs(self, b, x):
-        """{"league", "check", "step"}: the next league that the bot's rating reaches and whose check it lacks, or None."""
+        """{"league", "steps"}: the next league that the bot's rating reaches, and what it still has to do for it; or None."""
         league = getattr(self.api, "league", None)
-        if not x.get("league") or not league:
-            return None
-        names, done = [y["name"] for y in league.doc["leagues"]], self.checks(b, x)
-        at = names.index(x["league"]) if x["league"] in names else len(names)
-        y = next((y for y in league.doc["leagues"][:at][::-1] if not N.may(y["name"], done) and x["r"] >= (y["line"] or 0)), None)
-        check = y and N.NEEDS.get(y["name"], "every_game")
-        return y and {"league": y["name"], "check": check, "step": N.STEP[check]}
+        return N.next_step(league.doc["leagues"], x["league"], x["r"], self.facts(b, x)) if x.get("league") and league else None
+
+    def _look(self):
+        """Notes which rated bots are there to play (league_needs.seen)."""
+        for b in list(self.bots.bots.values()):
+            x = (self.doc["bots"].get(b["id"]) or {}).get("rated")
+            if x and not b.get("deleted") and N.seen(x, self.asked(b) and self.joined(b) and self.api.state(b["name"]) == "up", self.clock()):
+                self.dirty = True
 
     def placed(self):
         """For the end of a season (league_rules.season_over): {bot: (rating, its checks)} of those here that take a place."""
         out = {}
         for b in self.bots.bots.values():
             x = (self.doc["bots"].get(b["id"]) or {}).get("rated")
-            if x and x.get("league") and not self.inactive(x.get("last") or x["since"]) and x.get("played", 0) >= L.ACTIVE and not self.rating_trial and self.rated(b) and self.joined(b):
-                out["own:" + b["id"]] = (x["r"], self.checks(b, x))
+            if x and x.get("league") and x.get("played", 0) >= L.ACTIVE and not self.rating_trial and self.rated(b) and self.joined(b):
+                out["own:" + b["id"]] = (x["r"], {**self.facts(b, x), "last": x["league"], "updates": []})       # as the next season begins
         return out
 
     def _rows(self, b, them):
@@ -323,9 +353,14 @@ class Practice(L.Ladder):
         games = x["games"] if x else 0
         if games < L.PLACEMENT:
             return self._shown(None, None, games, [games, L.PLACEMENT])
-        off = self.inactive(x.get("last") or x["since"])
+        off = x.get("away") is not None or bool(self.owed(x))
         here = not off and self.asked(b)        # a bot that isn't playing has no league
-        return {**self._shown(*L.shown(x), games), "league": x.get("league") if here else None, "needs": self._needs(b, x) if here else None, "inactive": off}
+        return {**self._shown(*L.shown(self._aged(x) if off else x), games), "league": x.get("league") if here else None, "needs": self._needs(b, x) if here else None, "inactive": off,
+                **({"back": N.BACK - (x.get("away") or 0)} if off and (x.get("was") or x.get("league")) else {})}
+
+    def _aged(self, x):
+        """The rating of a bot that is away: its ± grows."""
+        return {**x, "rd": min(L.START_RD, math.hypot(x["rd"], N.spread((self.clock() - (x.get("last") or x["since"])) / 86400)))}
 
     def shows(self, b, uid=None, operator=False):
         """Whether this viewer may see the bot's rating, and in a trial its page because of it."""
@@ -336,7 +371,7 @@ class Practice(L.Ladder):
         league, out = getattr(self.api, "league", None), []
         for b in self.bots.bots.values():
             if (self.joined(b) and self.asked(b) or self.idle(b)) and self.shows(b, uid, operator) and (self.seen(b) or self.rating_trial) and (x := self.rating(b)):
-                out.append({"kind": "own", "name": self.name(b["id"]), "author": b.get("owner"), "page": f"/bots/{self.name(b['id'])}", "league": x.pop("league", None), "version": ((self.doc["bots"].get(b["id"]) or {}).get("said") or {}).get("label"), **{k: v for k, v in x.items() if k != "needs"}, **({"proven": p} if (p := self.badge(b)) else {})})
+                out.append({"kind": "own", "name": self.name(b["id"]), "author": b.get("owner"), "page": f"/bots/{self.name(b['id'])}", "league": x.pop("league", None), "version": ((self.doc["bots"].get(b["id"]) or {}).get("said") or {}).get("label"), **{k: v for k, v in x.items() if k not in ("needs", "back")}, **({"proven": p} if (p := self.badge(b)) else {})})
         if league and league.public_on:
             out += [{**{k: x[k] for k in ("kind", "name", "author", "league", "version")}, "page": f"/league/{x['id']}", "off": x["off"], **self._shown(x["rating"], x["pm"], x["games"], x["placement"]), "inactive": x["inactive"]} for x in league.public()["rows"]]
         else:
@@ -356,6 +391,7 @@ class Practice(L.Ladder):
 
     async def _turn(self):
         if self.pt.opened.is_set():
+            self._look()
             await self._moved()
         return self.pt.opened.is_set()      # no seasons
 
@@ -395,7 +431,9 @@ class Practice(L.Ladder):
         before, kind = self._now(r), 3 if left and not rated else end
         x[kind] += 1
         if rated:
-            self._count_rated(me, who[1 - i], end, new, bool((said.get(me) or {}).get("commitment")))
+            others = [c["commitment"]["value"] for c in r["changes"][:-1] if c.get("commitment")]
+            c = (r["changes"][-1].get("commitment") or {}).get("value")
+            self._count_rated(me, who[1 - i], end, new, bool(c), update=bool(new and c and others and others[-1] != c))
         v["games"] += 1
         r["games"] += 1
         L.line(r, who[1 - i], kind, before, self._now(r), self._how(me), now, had=had)
@@ -422,12 +460,20 @@ class Practice(L.Ladder):
                 "log": [x if show else {**x, "start": None, "end": None, "commitment": None} for x in L.lines(r, self.name)],
                 "recent": [{**{k: g[k] for k in ("id", "n", "map", "at", "day", "winner", "left")}, "seats": [{"name": self.name(x["who"]), "co": x["co"], "version": x["version"], "ours": L.ours(x["who"])} for x in g["seats"]]} for g in r["recent"]]}
 
+    def _author(self, b):
+        """What only its author is told: {"updates": what its league's limit leaves, "warn": [games it is short of, days]}."""
+        x = (self.doc["bots"].get(b["id"]) or {}).get("rated") or {}
+        if not x.get("league"):
+            return {}
+        n = self.owed(x, N.WARN)
+        return {"updates": N.allowance(x["league"], x.get("updates", ()), self.clock()), "warn": [n, N.WARN] if n else None}
+
     def mine(self, b):
         """For its owner's /bots."""
         if not self.public_on or b.get("module"):
             return None
         r = self.doc["bots"].get(b["id"]) or {}
-        return {**({"rated": self.asked(b), "rating": self.rating(b), "verified": self.verified(b), "commitment": (r.get("said") or {}).get("commitment"), "hidden_ok": self.rating_trial} if self.rates(b.get("account")) else {}),
+        return {**({"rated": self.asked(b), "rating": self.rating(b), **self._author(b), "verified": self.verified(b), "commitment": (r.get("said") or {}).get("commitment"), "hidden_ok": self.rating_trial} if self.rates(b.get("account")) else {}),
                 "on": bool((b.get("practice") or {}).get("on")), "today": self.today(b["id"]), "games": r.get("games", 0), "version": (r.get("said") or {}).get("label")}
 
 

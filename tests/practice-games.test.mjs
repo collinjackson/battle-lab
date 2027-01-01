@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { gameText, needsText, ratingText } from '../web/bot.js';
-import { moved, score } from '../web/versions.js';
+import { gameText, ratingText } from '../web/bot.js';
+import { backText, moved, needsText, score, updatesText, updateText, warnText } from '../web/versions.js';
 import { PHONE, WEB, shot, site, skip } from './playtest-browser.mjs';
 
 const T = 1798545600, D = 86400, WIDE = { viewport: { width: 1280, height: 900 } };
@@ -76,8 +76,8 @@ test('the switch', { skip }, () => site(async (browser, at) => {
 test('the rating', { skip }, () => site(async (browser, at) => {
   const R = (rating, pm, games, placement = null) => ({ rating, pm, games, placement, provisional: pm > 120 });
   assert.deepEqual([R(1812, 236, 8), R(1790, 88, 90), R(null, null, 3, [3, 6])].map(ratingText), ['Rating 1812 ±236, provisional', 'Rating 1790 ±88', '3 of 6 games until it has a rating']);
-  const A = { ...R(1812, 90, 30), league: 'B League', needs: { league: 'A League', check: 'verified', step: 'Get verified' } };
-  assert.deepEqual([ratingText(A), needsText(A), needsText(R(1790, 88, 90))], ['Rating 1812 ±90, B League', 'Get verified to enter A League.', '']);
+  const A = { ...R(1812, 90, 30), league: 'B League', needs: { league: 'A League', steps: ['8 more rated games', 'get verified'] } };
+  assert.deepEqual([ratingText(A), needsText(A), needsText(R(1790, 88, 90))], ['Rating 1812 ±90, B League', 'A League: 8 more rated games, then get verified.', '']);
   assert.equal(gameText(game(0, 'X', { left: true, winner: 2 })), 'Greedy won, weekend-bot left');
   for (const [size, view] of [['phone', PHONE], ['wide', WIDE]]) {
     const { p } = await open(browser, at, '/bots/weekend-bot', view, () => ({ ...BOT, rating: R(1812, 236, 8) }));
@@ -88,7 +88,7 @@ test('the rating', { skip }, () => site(async (browser, at) => {
     await fits(p); await shot(p, `rating-bot-${size}`);
   }
   const up = await open(browser, at, '/bots/weekend-bot', PHONE, () => ({ ...BOT, rating: A }));
-  await up.p.getByText('Get verified to enter A League.').waitFor();
+  await up.p.getByText('A League: 8 more rated games, then get verified.').waitFor();
   await fits(up.p); await shot(up.p, 'rating-needs');
   // The switch says that the rating is public, and asks for it; turning on a second bot of the owner's says that it turns off the first.
   const P0 = { rated: false, rating: null, verified: null, hidden_ok: false, on: false, today: 0, games: 0, version: 'v1' };
@@ -131,9 +131,26 @@ test('a commitment', { skip }, () => site(async (browser, at) => {
   await p.getByText(zk).waitFor();
   await p.getByRole('button', { name: 'New commitment: weekend-bot' }).waitFor();
   await fits(p); await shot(p, 'commit-set');
+  // In a league: what's left of its updates, and what one does, before it's confirmed.
+  const B = await open(browser, at, '/bots', PHONE, () => mine({ ...l, commitment: c, rating: { rating: 1812, pm: 90, games: 30, placement: null, provisional: false, league: 'A League' }, updates: { league: 'A League', left: 0, most: 2, per: 'season' }, warn: [4, 3] }));
+  await B.p.getByText('Keep it online: without 4 more rated games in the next 3 days it becomes inactive and loses its league.').waitFor();
+  await B.p.getByRole('button', { name: 'New commitment: weekend-bot' }).click();
+  await B.p.getByText('Another one now moves it down a league until next season. After an update it plays 6 placement games.').waitFor();
+  await fits(B.p); await shot(B.p, 'update-limit');
+  assert.deepEqual(B.bad, []);
   assert.deepEqual(posts, [{ do: 'commit', name: 'weekend-bot', commitment: zk }]);
   const page = await open(browser, at, '/bots/weekend-bot', PHONE, () => ({ ...BOT, rating: l.rating, versions: [{ ...BOT.versions[0], commitment: c }, BOT.versions[1]] }));
   await page.p.getByText(/^Committed on .*: (ab){32}$/).waitFor();
   await fits(page.p); await shot(page.p, 'commit-bot');
   assert.deepEqual([...bad, ...page.bad], []);
 }));
+
+test('what the league’s rules mean for a bot, in words', () => {
+  const u = (league, left, most, per = 'season') => ({ updates: { league, left, most, per } });
+  assert.deepEqual([updatesText({}), updatesText(u('A League', 1, 2)), updatesText(u('S League', 1, 1)), updatesText(u('B League', 1, 1, 'week')), updatesText(u('B League', 0, 1, 'week'))],
+    ['', 'A League: 1 of 2 updates left this season.', 'S League: 1 of 1 update left this season.', 'B League: one update every 7 days.', 'B League: one update every 7 days, and it had one.']);
+  assert.equal(updateText(u('A League', 1, 2)), 'A League: 1 of 2 updates left this season. After an update it plays 6 placement games.');
+  assert.match(updateText(u('A League', 0, 2)), /0 of 2 updates left this season\. Another one now moves it down a league until next season\./);
+  assert.equal(warnText({ warn: [4, 3] }), 'Keep it online: without 4 more rated games in the next 3 days it becomes inactive and loses its league.');
+  assert.deepEqual([warnText({ warn: null }), backText({ back: 1 }), backText({})], ['', 'Inactive. After 1 more rated game it has a league again.', '']);
+});
