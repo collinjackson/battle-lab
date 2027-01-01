@@ -2020,6 +2020,8 @@ class Playtests:
                     continue   # the Arena's sets: the stream only, while the month's compute lasts
                 if rec.get("ladder") and not (worker == "cloudrun" and budget_open and self.ladder_of(rec) and self.ladder_of(rec).on):
                     continue   # the ladder's: Cloud Run only, while it's on
+                if (rec.get("ladder") or {}).get("rated") and any(s["state"] == "claimed" for s in rec["slots"]):
+                    continue   # a provisional rating's games are played one at a time (server/practice.py)
                 if not needs(rec) <= set(rules or ()):
                     continue
                 if rec.get("teams") and worker != "offline" or worker == "offline" and self.held(rec) and self.long_games() >= LONG_LANES:

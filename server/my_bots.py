@@ -4,7 +4,7 @@ their keys, without asking anyone. The records and every limit are in server/api
   GET  /playtest/api/my-bots     {"user": {"login"} | null, "open", "max", "bots": [{"name", "hidden", "enabled", "held",
                                  "state" ("up", "down" or "off"), "key": {"hint", "issued"} | null, "source" (a link or null), "contact" (or null), "created", "renamed" ({"from", "at"}: Battle Lab gave it this name; or null)}]}
   POST /playtest/api/my-bots     {"do": "add", "name", "hidden", "source", "contact" (both optional)} | {"do": "details", "name"[, "source"][, "contact"]} ("": none) |
-                                 {"do": "rename", "name", "to"} | {"do": "games", "name", "games": 1 to 4} | {"do": "ladder" | "practice", "name", "on"} (server/ladder.py, server/practice.py) | {"do": "test", "name"} (its connection test, server/bot_tests.py; "test" of its "bots" entry follows it) | {"do": "rotate" | "hide" | "show" | "on" | "off" | "delete", "name"}
+                                 {"do": "rename", "name", "to"} | {"do": "games", "name", "games": 1 to 4} | {"do": "ladder" | "practice", "name", "on"} (server/ladder.py, server/practice.py; with practice, "rated": true asks for a provisional rating too) | {"do": "test", "name"} (its connection test, server/bot_tests.py; "test" of its "bots" entry follows it) | {"do": "rotate" | "hide" | "show" | "on" | "off" | "delete", "name"}
                                  {"do": "enter", "name", "blocks"} (ranked play, with the two blocks the seal command prints: server/signup.py) | {"do": "pause" | "resume" | "withdraw", "name"} (from ranked play) |
                                  {"do": "prove", "name"[, "commitment"]} (registers it, and makes a turn to prove: server/proof_signup.py) | {"do": "unprove", "name"} |
                                  a bot that runs here (server/modules.py): {"do": "add", ..., "module": {"repo", "tag", "file", "license"}} |
@@ -125,11 +125,13 @@ def routes(app, bots, api, session, modules=None, clock=time.monotonic, tests=No
             b = None
         if not isinstance(b, dict) or b.get("do") not in OWNER or not isinstance(b.get("name"), str) or not isinstance(b.get("hidden", False), bool) or not all(isinstance(b.get(k, ""), str) for k in ("source", "contact", "to", "blocks", "commitment")):
             return answer({"error": "Bad request."}, 400)
-        m = b.get("module")
+        m, rated = b.get("module"), b.get("rated") is True
         if b["do"] == "ladder" and not (api.ladder and api.ladder.public_on):
             return answer({"error": "The ladder isn't open."}, 409)
         if b["do"] == "practice" and not (api.practice and api.practice.public_on):
             return answer({"error": "Practice games aren't open."}, 409)
+        if b["do"] == "practice" and rated and not api.practice.rates(u["id"]):
+            return answer({"error": "Provisional ratings aren't open."}, 409)
         if b["do"] == "enter" and not (api.signup and api.signup.open_to(u["id"])) or b["do"] in RANKED and not api.signup:
             return answer({"error": "Ranked signup isn't open."}, 409)
         if b["do"] == "prove" and not (api.proof_signup and api.proof_signup.open_to(u["id"])) or b["do"] == "unprove" and not api.proof_signup:
@@ -154,7 +156,7 @@ def routes(app, bots, api, session, modules=None, clock=time.monotonic, tests=No
             if b["do"] == "rename":
                 await bots.rename(b["name"], b.get("to", ""), None, account=u)
                 return await page(u)
-            _, key = await bots.change(b["do"], b["name"], None, hidden=b.get("hidden", False), account=u, source=b.get("source"), contact=b.get("contact"), games=b.get("games"), on=b.get("on"))
+            _, key = await bots.change(b["do"], b["name"], None, hidden=b.get("hidden", False), account=u, source=b.get("source"), contact=b.get("contact"), games=b.get("games"), on=b.get("on"), rated=rated, hidden_ok=rated and api.practice.rating_trial)
         except (Refusal, CantTest) as e:
             return answer({"error": str(e)}, e.status)
         except ValueError as e:

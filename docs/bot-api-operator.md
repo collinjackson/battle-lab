@@ -104,7 +104,7 @@ and nothing is written.
 ## Practice games
 
 server/practice.py: unranked games between an API bot and our own bots, for bots whose owner turned them on at /bots. `/bots/NAME` (web/bot.html,
-web/bot.js) has the bot's results against each of ours for each of its versions. No rating, and no list of bots. Off until the relay has `PRACTICE=1`.
+web/bot.js) has the bot's results against each of ours for each of its versions. Off until the relay has `PRACTICE=1`.
 
 - `PRACTICE=trial` runs them for the operator only, as `LADDER=trial` does: bots join by `tools/bot-api-admin.py practice NAME on`, and the page's data
   needs the bearer token. Its files are `playtest/practice-trial...`. A relay deploy that doesn't give `PRACTICE` keeps the live relay's.
@@ -114,6 +114,12 @@ web/bot.js) has the bot's results against each of ours for each of its versions.
 - Up to 12 games a day for each bot. They're paid from `LADDER_USD`, a day's share at a time: past the month's share so far, no set starts until the next day (UTC).
 - A game its bot left is shown as unfinished, neither won nor lost. A game that failed for a reason of ours isn't counted.
 - `GET` and `POST /playtest/admin/practice` (bearer `EXHIBITION_TOKEN`) read and change `on`, `ours`, `per_day`, `sets`, `max_days`, `pool` and `cos`.
+- **Ratings:** `PROVISIONAL=1` opens them. `PROVISIONAL=trial` is for signup's testers, each of whom sees only their own bots' (a hidden one may have a rating too), and the
+  operator. A deploy that doesn't give it keeps the live relay's. A bot has one only if its owner asked at /bots; games begun before that never count. Only the bot's own
+  rating moves. Ours have their league ratings once they're placed in the open league, and until then `START` in server/practice.py: change those numbers there.
+- `GET /playtest/api/ratings.json` is the list at /league: everyone by rating, each with its `kind`: `own` (on its author's computer, not verified), `open` or
+  `sealed`. To split the list, filter by it.
+- To take the ratings off: deploy with `PROVISIONAL=0`. Their games stay in `playtest/practice.json`, and the practice games go on unrated.
 - Everything is in `playtest/practice.json`.
 
 ## The league

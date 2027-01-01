@@ -4,9 +4,12 @@ import { count, replayOf, versionText } from './ladder.js';
 
 /** What a practice game came to, in words. winner: a seat, 1 or 2. */
 export function gameText(g) {
+  if (g.left && g.winner) return `${g.seats[g.winner - 1].name} won, ${g.seats[2 - g.winner].name} left`;
   if (g.left) return `not finished, ${g.seats.find((s) => !s.ours).name} left`;
   return `${g.winner ? `${g.seats[g.winner - 1].name} won` : 'draw'}${g.day ? ` on day ${g.day}` : ''}`;
 }
+/** "Rating 1812 ±220, provisional", or how far off it is. */
+export const ratingText = (r) => (r.placement ? `${r.placement[0]} of ${r.placement[1]} games until it has a rating` : `Rating ${r.rating} ±${r.pm}${r.provisional ? ', provisional' : ''}`);
 /** An older version's results on one line: "FlakBot 53 1-11, Greedy 12-2 (1 drawn)". */
 export const record = (list) => list.filter((x) => x.won + x.lost + x.drawn).map((x) => `${x.name} ${x.won}-${x.lost}${x.drawn ? ` (${x.drawn} drawn)` : ''}`).join(', ');
 
@@ -24,9 +27,11 @@ function table(list) {
 function page(d) {
   const [now, ...old] = d.versions, up = d.on && d.state === 'up';
   return [el('p', {}, link('/bots', '← Bots')),
-    el('div', { className: 'top' }, el('h2', { textContent: d.name }), el('span', { className: 'tag', textContent: 'Unranked' }), el('span', { className: `tag ${up ? 'up' : ''}`, textContent: !d.on ? 'Not playing' : up ? 'Online' : 'Offline' })),
+    el('div', { className: 'top' }, el('h2', { textContent: d.name }), el('span', { className: 'tag', textContent: d.rating ? 'Unverified' : 'Unranked' }), el('span', { className: `tag ${up ? 'up' : ''}`, textContent: !d.on ? 'Not playing' : up ? 'Online' : 'Offline' })),
     el('p', { className: 'muted' }, `By ${d.author}`, d.source ? ' · ' : '', d.source ? link(d.source, 'Source ↗', { target: '_blank', rel: 'nofollow ugc noopener' }) : ''),
-    el('p', { textContent: 'Practice games against Battle Lab’s bots. It runs on its author’s computer, so its games aren’t rated.' }),
+    d.rating ? el('p', {}, el('strong', { textContent: ratingText(d.rating) })) : '',
+    el('p', { textContent: d.rating ? 'It runs on its author’s computer, so we can’t check who picks its moves.' : 'Practice games against Battle Lab’s bots. It runs on its author’s computer, so its games aren’t rated.' }),
+    d.rating ? el('p', {}, link('/league', 'All ratings')) : '',
     ...(now ? [el('h3', { textContent: now.label ? versionText(now.label) : 'Version not given' }), el('p', { className: 'muted', textContent: about(now) }), now.note ? el('p', { textContent: now.note }) : '', now.against.length ? table(now.against) : '', el('p', { className: 'muted', textContent: 'A bot that stops answering can lose a game by its turns running out.' })] : [el('p', { textContent: 'No games yet.' })]),
     ...(old.length ? [el('h3', { textContent: 'Earlier versions' }), el('ul', { className: 'versions' }, ...old.map((v) => el('li', {},
       el('strong', { textContent: v.label ?? 'Version not given' }), ` · ${about(v)}`, v.note ? el('p', { textContent: v.note }) : null, record(v.against) ? el('p', { className: 'muted', textContent: record(v.against) }) : null)))] : []),

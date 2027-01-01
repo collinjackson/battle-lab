@@ -23,7 +23,7 @@ OURS = ("greedy", "search", "commanderwars-counterpoint")
 NEAR = {"pool": [7], "ours": [{"bot": "greedy"}]}
 
 
-def world(test, tmp_path, monkeypatch, bots=("ann-bot", "bob-bot"), on="1", config=None, at=JAN, join=True, practice="0"):
+def world(test, tmp_path, monkeypatch, bots=("ann-bot", "bob-bot"), on="1", config=None, at=JAN, join=True, practice="0", provisional="0"):
     """w: .L the ladder, .P practice, .p the playtests, .bots {name: Bot}, .ids, .late (seconds to add to the clock), .tick(), .claim()."""
     data = _libaw_data()
     terrain, units, cos = (json.loads((data / f).read_text()) for f in ("terrain.json", "units.json", "cos.json"))
@@ -43,7 +43,7 @@ def world(test, tmp_path, monkeypatch, bots=("ann-bot", "bob-bot"), on="1", conf
         runner.api.setup_idle_s = 0.05
         lad = p.ladder = runner.api.ladder = L.Ladder(p, reg, clock=clock, log=p.log, rng=random.Random(1), on=on)
         lad.load()
-        prac = p.practice = runner.api.practice = Practice(p, reg, clock=clock, log=p.log, rng=random.Random(1), on=practice)
+        prac = p.practice = runner.api.practice = Practice(p, reg, clock=clock, log=p.log, rng=random.Random(1), on=practice, provisional=provisional)
         prac.load()
         if config is not None:
             lad.doc["config"] = {**L.CONFIG, "quiet_every": 0, "sets": 10, **config}

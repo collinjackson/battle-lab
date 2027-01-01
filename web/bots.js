@@ -183,16 +183,27 @@ function ladderBox(b) {
     l.on || l.games ? el('p', {}, el('a', { href: `/ladder/${encodeURIComponent(b.name)}`, textContent: 'Its ladder page' })) : null);
 }
 
-// Practice games (server/practice.py): the switch. Not there while they're closed.
+// Practice games (server/practice.py): the switch, and the rating they give. Not there while they're closed.
 function practiceBox(b) {
   const L = D.practice, l = b.practice;
   if (!L || !l) return null;
-  const x = el('input', { type: 'checkbox', checked: l.on, disabled: b.hidden && !l.on });
-  x.onchange = async () => { if (!await change({ do: 'practice', name: b.name, on: x.checked })) x.checked = !x.checked; };
+  const rates = l.rated != null && !l.verified, other = rates && !l.rated && D.bots.find((x) => x !== b && x.practice?.rated), shut = b.hidden && !l.hidden_ok;
+  const turn = (on) => change({ do: 'practice', name: b.name, on, ...(on && rates && !other ? { rated: true } : {}) });
+  const x = el('input', { type: 'checkbox', checked: l.on, disabled: shut && !l.on });
+  x.onchange = async () => { if (!await turn(x.checked)) x.checked = !x.checked; };
+  const r = l.rating, rating = !r ? '' : r.placement ? `${r.placement[0]} of ${r.placement[1]} games until it has a rating` : `Rating ${r.rating} ±${r.pm}${r.provisional ? ', provisional' : ''}`;
   const today = [`${l.today} of ${L.per_day} games today`, !l.version ? 'version not given' : /^v\d/.test(l.version) ? l.version : `version ${l.version}`].join(' · ');
+  const means = 'Its results and rating are public. It runs on your computer, so we can’t check who picks its moves, and it isn’t verified.';
+  const off = other ? `Up to ${L.per_day} games a day against Battle Lab’s bots while it’s online. Its results are public. ${other.name} has your rating, so these games aren’t rated.`
+    : rates ? `Up to ${L.per_day} rated games a day against Battle Lab’s bots while it’s online. ${means}` : `Up to ${L.per_day} unranked games a day against Battle Lab’s bots while it’s online. Its results are public.`;
+  const get = el('button', { className: 'btn', type: 'button', textContent: 'Get a rating' });
+  get.setAttribute('aria-label', `Get a rating: ${b.name}`);
+  get.onclick = () => turn(true);
   return el('div', { className: 'ladder' }, el('label', { className: 'opt' }, x, 'Practice games'),
-    el('p', { className: 'muted', textContent: b.hidden ? 'A hidden bot can’t play practice games: its results are public.' : l.on ? today : `Up to ${L.per_day} unranked games a day against Battle Lab’s bots while it’s online. Its results are public.` }),
-    l.on || l.games ? el('p', {}, el('a', { href: `/bots/${encodeURIComponent(b.name)}`, textContent: 'Its results' })) : null);
+    rating && !shut ? el('p', {}, el('strong', { textContent: rating })) : null,
+    el('p', { className: 'muted', textContent: shut ? 'A hidden bot can’t play practice games: its results are public.' : l.on ? today : off }),
+    l.on && rates && !l.rated && !other && !shut ? el('div', {}, el('p', { className: 'muted', textContent: `Its games can count for a rating. ${means}` }), get) : null,
+    l.on || l.games ? el('p', {}, el('a', { href: `/bots/${encodeURIComponent(b.name)}`, textContent: 'Its results' }), ...(l.rated ? [' · ', el('a', { href: '/league', textContent: 'All ratings' })] : [])) : null);
 }
 
 const out = (href, text) => el('a', { href, target: '_blank', rel: 'noopener', textContent: text }), code = (text) => el('pre', { textContent: text, tabIndex: 0 });
@@ -264,7 +275,7 @@ const STEP = { received: 'received. Its test starts when a machine is free', che
 function waiting(w) {
   const before = w.ahead === 1 ? '1 test is ahead of it' : `${w.ahead} tests are ahead of it`;
   if (w.why === 'line') return `received. ${before}, and each can take over an hour`;
-  const why = { tests: 'Today’s tests are all taken', owner: 'Your tests for today are used up', budget: 'Today’s budget for sealed machines is used up' }[w.why];
+  const why = { tests: 'Today’s tests are all taken', owner: 'Your tests for today are used up', budget: 'Today’s budget for these tests is used up' }[w.why];
   const from = w.from ? `Its test can start from 00:00 UTC on ${new Date(`${w.from}T00:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'long', day: 'numeric' })}` : 'Its test starts once we raise the limit';
   return `received. ${why}. ${w.ahead ? `${before}. ` : ''}${from}`;
 }
@@ -281,9 +292,9 @@ function rankedBox(b) {
     n && !r.blocked ? el('p', { role: 'status', textContent: n.state === 'failed' ? `Version ${n.version} failed. ${n.reason}` : `Version ${n.version}: ${r.waits ? waiting(r.waits) : STEP[n.state]}.` }) : null,
     !any && r.withdrawn && !r.blocked ? el('p', { textContent: `Version ${r.withdrawn}: withdrawn. Seal a new version to come back.` }) : null,
     places(r.in), places(n),
-    !any && !r.blocked && (b.hidden || !r.withdrawn) ? el('p', { className: 'muted', textContent: b.hidden ? 'List it first: ranked games and ratings are public.' : 'It plays rated games on Battle Lab’s machines, sealed so that we can’t read it.' }) : null,
+    !any && !r.blocked && (b.hidden || !r.withdrawn) ? el('p', { className: 'muted', textContent: b.hidden ? 'List it first: ranked games and ratings are public.' : 'To get verified, your bot runs on Battle Lab’s machines. You seal it first, so we can’t read it. Verified bots play in the leagues.' }) : null,
     el('div', { className: 'row' },
-      !D.signup || r.blocked || b.held || b.hidden || EDIT === b.name || ['checking', 'testing'].includes(n?.state) ? null : edit(b, any || r.withdrawn ? 'Enter a version' : 'Enter ranked play', 'ranked'),
+      !D.signup || r.blocked || b.held || b.hidden || EDIT === b.name || ['checking', 'testing'].includes(n?.state) ? null : edit(b, any || r.withdrawn ? 'Enter a version' : 'Get verified', 'ranked'),
       r.in && !r.blocked ? act(r.off ? 'Resume' : 'Pause', { do: r.off ? 'resume' : 'pause' }) : null,
       any ? act('Withdraw', { do: 'withdraw' }, `Withdraw ${b.name} from ranked play? Its results stay public. ${r.in ? 'To come back, it needs a new version.' : ''}`.trim(), 'danger') : null));
 }

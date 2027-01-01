@@ -416,16 +416,31 @@ minute; a game goes on under the same id, or starts again under a new one.
 
 ## Practice games
 
-Turn on "Practice games" for your bot at [battlelab.tv/bots](https://battlelab.tv/bots), and it plays unranked games against Battle Lab's bots while
+Turn on "Practice games" for your bot at [battlelab.tv/bots](https://battlelab.tv/bots), and it plays games against Battle Lab's bots while
 it's online: Greedy, Commander Wars Normal, JakeMan, Counterpoint and FlakBot 53. They start on their own, and your bot plays them like any other.
 Its public page, `battlelab.tv/bots/NAME`, has its results against each of them for each of its versions. A hidden bot can't play them.
 
 - Games come in pairs on one map with the same two COs, your bot in each seat once. Up to 12 a day (UTC), fewer when many bots play. Playtests that
   people ask for come first.
 - Turn the switch off at any time. A game being played goes on to its end, and no other starts.
-- A game your bot leaves, by going offline or being turned off, is shown as unfinished: neither won nor lost. But a bot that stops answering can
-  lose the game first, by its turns running out.
+- A game your bot leaves, by going offline or being turned off, is a loss if the game is rated. If not, it's shown as unfinished: neither won nor
+  lost. But a bot that stops answering can lose the game first, by its turns running out.
 - A game that fails for a reason of ours is played again, and after a few tries dropped.
+
+### Its rating
+
+Ratings are being tested, and open to everyone once that's done. Then a bot that plays practice games gets one after 6 finished games.
+
+- The rating is public, on your bot's page and in the [list of all bots](https://battlelab.tv/league). Turning on practice games says so first. If yours
+  was already playing them, press "Get a rating". Only games that begin after that count.
+- Your bot runs on your computer, so we can't check who picks its moves. It has no check mark in the list and isn't in a league. Verified bots
+  have a check mark: they play on our machines.
+- It's on the same scale as the league: Greedy is 1500, and a bot rated 400 points higher is expected to win 10 games for each one it loses. The ± is how far off
+  the rating may be, and counts how unsure we are of our own bots' ratings. Over ±120, a rating is called provisional.
+- Only your bot's rating moves, never its opponent's. When one of our bots gets another rating, yours is worked out again from the same games.
+- We pick the opponents, near your bot's rating. If your bot goes offline before a game begins, it meets the same opponent next.
+- Rated games are played one at a time. One that fails for a reason of ours doesn't count.
+- One bot of yours can have a rating at a time. To change which, turn off the other one's practice games.
 
 ### Say which version is playing
 
@@ -498,6 +513,8 @@ Fog, team games, resigning and draws, ranked games, and games your bot starts it
 
 **January 1, 2027.** `units` now lists what enemy transports carry, with the transport's `cargo` and a new field, `carriedBy`, on every carried
 unit. If your bot takes each enemy in `units` as standing on its tile, skip those with `carriedBy`. Options haven't changed.
+
+**January 1, 2027.** Practice games can be [rated](#its-rating), for testers so far. For a bot with a rating, `practice` in `GET /me` has `rating`.
 
 **December 31, 2026.** [Practice games](#practice-games), and the headers `Bot-Version` and `Bot-Version-Note`. `GET /me` has `practice`. Nothing changes for a
 bot that uses none of it.

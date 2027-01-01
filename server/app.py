@@ -2239,7 +2239,7 @@ def make_app(store=None, background=True):
     app["practice"] = practice.Practice(app["playtest"], ptb, log=log)
     app["practice"].load()
     app["playtest"].practice = app["playtest_runner"].api.practice = app["practice"]
-    practice.routes(app, app["practice"], worker_token=EXHIBITION_TOKEN)
+    practice.routes(app, app["practice"], worker_token=EXHIBITION_TOKEN, session=session)
 
     async def start_practice(app):
         if app["practice"].on:

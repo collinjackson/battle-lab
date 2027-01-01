@@ -13,7 +13,7 @@ Store playtest/api-bots.json, written only through _write():
                  "held": "bot" | "account" (Battle Lab turned it off, or blocked its account: its owner can't turn it on),
                  "games" (how many it plays at once, 1 to GAMES: its owner's choice; none: its registry entry's caps),
                  "ladder": {"on"} (its owner's switch for the unverified ladder, server/ladder.py; none: off),
-                 "practice": {"on"} (the same for practice games, server/practice.py),
+                 "practice": {"on", "rated": when its owner accepted that a provisional rating is public, or none} (the same for practice games, server/practice.py),
                  "was" (its names before; like a deleted bot's, only its account can use them again),
                  "deleted" (when; the record stays, so that only its account can use the name again)}},
    "closed": true while nobody may add a bot at /bots,
@@ -280,10 +280,11 @@ class ApiBots:
             raise Refusal(429, "Too many changes today. Try again after 00:00 UTC.")
         a["changes"] += 1
 
-    async def change(self, do, name, by, owner=None, caps=None, rules=None, hidden=False, account=None, source=None, contact=None, module=False, games=None, on=None):
+    async def change(self, do, name, by, owner=None, caps=None, rules=None, hidden=False, account=None, source=None, contact=None, module=False, games=None, on=None, rated=False, hidden_ok=False):
         """(record, the new key or None). ValueError with what's wrong. account: {"id", "login"} of the signed-in
         owner asking (server/my_bots.py), who may change only their own; None: the operator, who may change any. module: with
-        "add", a bot that runs on Battle Lab (server/modules.py), which has no key."""
+        "add", a bot that runs on Battle Lab (server/modules.py), which has no key. rated: with "practice", on: a provisional rating too, for one bot of an
+        owner at a time; only its owner can ask for that. hidden_ok: even for a hidden bot (server/practice.py's trial)."""
         if do not in DO:
             raise ValueError("do: " + ", ".join(DO))
         if do == "games" and (isinstance(games, bool) or not isinstance(games, int) or not 1 <= games <= GAMES):
@@ -359,11 +360,17 @@ class ApiBots:
                 if do in ("ladder", "practice"):
                     these, shown = ("The ladder is", "ladder games and ratings") if do == "ladder" else ("Practice games are", "practice games and results")
                     why = None if not on else (f"{nm} runs on Battle Lab. {these} for bots that connect over the bot API." if bot.get("module") else
-                                               f"{nm} is hidden. List it first: {shown} are public." if bot.get("hidden") and uid else
+                                               f"{nm} is hidden. List it first: {shown} are public." if bot.get("hidden") and uid and not hidden_ok else
                                                f"{nm} plays playtests only." if NEVER_ARENA.search(name) else None)
                     if why:
                         raise Refusal(409, why)
-                    bot[do] = {"on": on}
+                    rate = do == "practice" and on and rated
+                    if rate and not uid and bot.get("account"):
+                        raise Refusal(403, f"Only {nm}'s owner can turn its rating on.")
+                    other = rate and uid and next((b for b in bots.values() if b is not bot and b.get("account") == uid and not b.get("deleted") and (b.get("practice") or {}).get("on") and b["practice"].get("rated")), None)
+                    if other:
+                        raise Refusal(409, f"{called(other)} has your provisional rating. Turn off its practice games first.")
+                    bot[do] = {"on": on, **({"rated": now} if rate else {})}
                 if do in ("on", "off"):
                     bot["enabled"] = do == "on"
                 elif do in ("hide", "show"):
@@ -552,7 +559,7 @@ def routes(app, bots, worker_token=None):
                 return answer({"ok": True, "closed": do == "close"})
             if do == "rename":
                 return answer({"ok": True, "bot": shown(await bots.rename(name, str(b.get("to") or ""), by))})
-            bot, key = await bots.change(do, name, by, b.get("owner"), b.get("caps"), b.get("rules"), b.get("hidden", False), source=b.get("source"), contact=b.get("contact"), games=b.get("games"), on=b.get("on"))
+            bot, key = await bots.change(do, name, by, b.get("owner"), b.get("caps"), b.get("rules"), b.get("hidden", False), source=b.get("source"), contact=b.get("contact"), games=b.get("games"), on=b.get("on"), rated=b.get("rated") is True)
         except ValueError as e:
             return answer({"error": str(e)}, 400)
         return answer({"ok": True, "bot": shown(bot), **({"key": key} if key else {})})

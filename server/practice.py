@@ -1,5 +1,5 @@
 """Practice games: unranked games between a bot that connects over the bot API and Battle Lab's own bots, for as long as its owner's
-switch at /bots is on. Each bot's page (/bots/NAME) has its results against each of ours, version by version. No rating, no list.
+switch at /bots is on. Each bot's page (/bots/NAME) has its results against each of ours, version by version.
 
 Off unless PRACTICE=1. PRACTICE=trial: only the operator sees it and puts bots on it, hidden ones too, in its own files.
 
@@ -11,16 +11,31 @@ How a set is made, played, counted and let go is the ladder's (server/ladder.py,
   - the ladder's part of Cloud Run's month (LADDER_USD) is shared out by the day, so that a few busy bots don't use it up in the first week.
 The records are playtests with "ladder": {"practice": true, "who", ...} on them, so everything that sets the ladder's games apart from people's playtests holds.
 
-Store: playtest/practice.json {"config", "bots": {BOT ID: ladder.row(), its versions with "against": {OURS + variant: [won, drawn, lost, unfinished]}}, "sets", "recent"}.
-Routes: GET /playtest/api/practice/NAME.json (404 while it's off). Operator (bearer EXHIBITION_TOKEN): GET and POST /playtest/admin/practice, a partial config."""
-import asyncio, calendar, hmac, os, time
+Ratings (PROVISIONAL=1; trial: only signup's testers and the operator see them, and a tester's hidden bot may have one): a bot whose owner
+accepted that its rating is public ("rated" on its record's "practice": when) gets one from the games begun after that, shown after PLACEMENT of them.
+  - It is the likeliest rating for the bot's own games against ours, on the league's scale (ladder.fit). Ours have known ratings there (anchors()): the open
+    league's once they are placed in it, until then START. How sure those are is part of the ±. Nothing here changes a rating of ours, or of anyone else's.
+    When one of ours has another rating, every rating here is worked out again from its games.
+  - opponents are picked as in the league (league_rules.choose), and one that the bot wasn't there for is offered again;
+  - its games are played one at a time, and one that it left is lost;
+  - one bot of an owner at a time (api_bots.change). Once the bot has a rating in the league, it has none here.
+ratings() is the list of everyone: these bots ("kind": "own", on their authors' computers: not verified, never with a league) and the league's ("sealed", "open").
+
+Store: playtest/practice.json {"config", "bots": {BOT ID: ladder.row(), its versions with "against": {OURS + variant: [won, drawn, lost, unfinished]}, "rated": {"r", "rd", "games", "stretches", "results", "anchors", "since"}}, "sets", "recent"}.
+Routes: GET /playtest/api/practice/NAME.json, /playtest/api/ratings.json (404 while they're off). Operator (bearer EXHIBITION_TOKEN): GET and POST /playtest/admin/practice, a partial config."""
+import asyncio, calendar, hmac, os, statistics, time
 
 from aiohttp import web
 
 import ladder as L
+import league_rules as R
 import playtest as P
 
 OPEN = os.environ.get("PRACTICE", "0")      # "1": open; "trial": only the operator sees it; else off
+PROVISIONAL = os.environ.get("PROVISIONAL", "0")    # "1": open; "trial": signup's testers and the operator; else off
+# Ours before the open league has placed them: {variant: (rating, standard error)}, from its trial in December 2026.
+START = {"greedy": (1500, 0), "commanderwars-normal": (1730, 92), "commanderwars-counterpoint": (1846, 108), "jakeman": (1937, 107), "search": (2005, 137)}
+LEAGUE_ID = {"search": "search-ai"}     # the league's ids of ours, where they aren't the variant's
 KEYS = ("on", "ours", "per_day", "sets", "max_days", "pool", "cos")     # ladder.CONFIG's that mean something here
 CONFIG = {**{k: L.CONFIG[k] for k in KEYS}, "ours": [{"bot": b} for b in ("greedy", "commanderwars-normal", "jakeman", "commanderwars-counterpoint", "search")]}
 
@@ -32,10 +47,11 @@ def paced(spent, month_usd, now):
 
 
 class Practice(L.Ladder):
-    def __init__(self, pt, registry, clock=time.time, log=print, rng=None, on=OPEN):
+    def __init__(self, pt, registry, clock=time.time, log=print, rng=None, on=OPEN, provisional=PROVISIONAL):
         super().__init__(pt, registry, clock=clock, rng=rng, on=on, log=lambda m: log(m.replace("ladder:", "practice:", 1)))
         self.dir = "playtest/practice-trial" if self.trial else "playtest/practice"
         self.doc["config"] = {**CONFIG, "quiet_every": 0}
+        self.rating_on, self.rating_trial = self.on and provisional in ("1", "trial"), provisional == "trial"
 
     def load(self):
         super().load()
@@ -45,20 +61,133 @@ class Practice(L.Ladder):
         pass        # no version is compared with itself here
 
     def joined(self, b):
-        return super().joined(b and {**b, "ladder": b.get("practice")})
+        return super().joined(b and {**b, "ladder": b.get("practice"), "hidden": b.get("hidden") and not (self.rating_trial and self.asked(b))})
 
     def told(self, bot):
-        return {**super().told(bot), "on": bool((bot.get("practice") or {}).get("on"))}
+        x = self.rating(bot) if self.rates(bot.get("account")) else None
+        return {**super().told(bot), "on": bool((bot.get("practice") or {}).get("on")), **({"rating": x} if x else {})}
+
+    # ratings ---------------------------------------------------------------
+    def rates(self, uid):
+        """Whether this account may turn a rating on, and see them during a trial."""
+        signup = getattr(self.api, "signup", None)
+        return self.rating_on and bool(uid) and (not self.rating_trial or bool(signup) and (str(uid) in signup.operators or str(uid) in signup.config["testers"]))
+
+    def asked(self, b):
+        """Whether the bot's owner turned its rating on."""
+        p = (b or {}).get("practice") or {}
+        return bool(self.rating_on and p.get("on") and p.get("rated"))
+
+    def verified(self, b):
+        """The bot's id in the league, once it has a rating there, or None."""
+        league, signup = getattr(self.api, "league", None), getattr(self.api, "signup", None)
+        if not (league and signup and league.public_on):
+            return None
+        at = signup.mine(b)
+        return next((e["id"] for w, e in league.entrants().items() if at["in"] and e["id"] == at["id"] and league._line(w, e)["rating"] is not None), None)
+
+    def rated(self, b):
+        """Whether the bot's next games count for its rating here."""
+        return self.asked(b) and not self.verified(b)
+
+    def anchors(self):
+        """{one of ours: [rating, standard error]}, as the league has them now."""
+        league, out = getattr(self.api, "league", None), {L.OURS + k: [float(r), float(sd)] for k, (r, sd) in START.items()}
+        for w in {*out, *self.ours()} - {L.ANCHOR}:
+            v = w.removeprefix(L.OURS)
+            r = league.doc["bots"].get(LEAGUE_ID.get(v, v)) if league and league.public_on else None
+            if r and r["games"] >= L.PLACEMENT:
+                out[w] = [round(r["r"], 1), round(r["rd"], 1)]
+            elif w not in out:
+                out[w] = [self.fresh(w)["r"], L.OURS_RD]
+        return out
+
+    @staticmethod
+    def _refit(x, anchors):
+        """Works out a rating from its games. Ours are as sure here as their own ratings are, and keep those whatever comes out."""
+        nodes, first = x["stretches"], {w: tuple(anchors[w]) for w in {b for _, b, _ in x["results"]}}
+        first[nodes[0]["node"]] = (statistics.median(r for r, _ in anchors.values()), L.START_RD)
+        got = L.fit(first, [(a["node"], b["node"], b["spread"]) for a, b in zip(nodes, nodes[1:])], {(a, b): n for a, b, n in x["results"]})
+        r, rd = got[nodes[-1]["node"]]
+        x.update(r=r, rd=rd, anchors=anchors)
+
+    async def _moved(self):
+        """After a rating of ours changed: every rating here again."""
+        now = self.anchors()
+        for r in self.doc["bots"].values():
+            x = r.get("rated")
+            if x and x["anchors"] != now:
+                await asyncio.get_running_loop().run_in_executor(None, self._refit, x, now)
+                self.dirty = True
+
+    def _count_rated(self, me, other, i, version):
+        """A game against `other`. i: 0 won, 1 drawn, 2 lost; version: whether it's the first of a new one."""
+        now = self.anchors()
+        x = self.row(me).setdefault("rated", {"r": 0.0, "rd": L.START_RD, "games": 0, "stretches": [], "results": [], "anchors": now, "since": int(self.clock())})
+        results = {(a, b): n for a, b, n in x["results"]}
+        pair = (L.stretch(me, x, results, version=version), other)
+        results[pair] = [n + (k == i) for k, n in enumerate(results.get(pair, (0, 0, 0)))]
+        x["results"] = [[a, b, n] for (a, b), n in results.items()]
+        x["games"] += 1
+        self._refit(x, now)
+
+    def _rows(self, b, them):
+        if not self.rated(b):
+            return super()._rows(b, them)
+        r, now = self.row(b["id"]), self.anchors()
+        x = r.get("rated") or {"r": statistics.median(v for v, _ in now.values()), "rd": L.START_RD, "games": 0}
+        return {b["id"]: {**r, **{k: x[k] for k in ("r", "rd", "games")}}, **{w: {**self.fresh(w), "r": now[w][0], "rd": now[w][1]} for w in them}}
+
+    def _choose(self, b, rows, them):
+        return (R if self.rated(b) else L).choose(b["id"], rows, them, self.clock(), self.rng)
+
+    def _dropped(self, rec):
+        if rec["ladder"].get("rated"):      # it meets the same one next
+            me, other = sorted(rec["ladder"]["who"], key=L.ours)
+            self.row(me)["met"] = [m for m in self.row(me)["met"] if list(m) != [other, rec["created"]]]
+
+    @staticmethod
+    def _shown(rating, pm, games, placement=None):
+        """provisional: a rating that isn't settled yet, whoever's it is."""
+        return {"rating": rating, "pm": pm, "games": games, "placement": placement, "provisional": rating is not None and pm > 2 * L.SETTLED_RD}
+
+    def rating(self, b):
+        """What to show of a bot's rating here, or None. placement: [games so far, games until it shows]."""
+        x = (self.doc["bots"].get(b["id"]) or {}).get("rated")
+        if not self.rating_on or not (x or self.asked(b)) or self.verified(b):
+            return None
+        games = x["games"] if x else 0
+        return self._shown(*L.shown(x), games) if games >= L.PLACEMENT else self._shown(None, None, games, [games, L.PLACEMENT])
+
+    def shows(self, b, uid=None, operator=False):
+        """Whether this viewer may see the bot's rating, and in a trial its page because of it."""
+        return self.rating_on and (not self.rating_trial or operator or self.rates(uid) and str(b.get("account")) == str(uid))
+
+    def ratings(self, uid=None, operator=False):
+        """Everyone with a rating, or on the way to one, by rating. kind: "own" (not verified), "open" or "sealed"; to split the list, filter by it."""
+        league, out = getattr(self.api, "league", None), []
+        for b in self.bots.bots.values():
+            if self.joined(b) and self.asked(b) and self.shows(b, uid, operator) and (self.seen(b) or self.rating_trial) and (x := self.rating(b)):
+                out.append({"kind": "own", "name": self.name(b["id"]), "author": b.get("owner"), "page": f"/bots/{self.name(b['id'])}", "league": None, "version": ((self.doc["bots"].get(b["id"]) or {}).get("said") or {}).get("label"), **x})
+        if league and league.public_on:
+            out += [{**{k: x[k] for k in ("kind", "name", "author", "league", "version")}, "page": f"/league/{x['id']}", "off": x["off"], **self._shown(x["rating"], x["pm"], x["games"], x["placement"])} for x in league.public()["rows"]]
+        else:
+            now = self.anchors()
+            out += [{"kind": "sealed" if w == L.OURS + "search" else "open", "name": self.name(w), "author": "Battle Lab", "page": None, "league": None, "version": None, **self._shown(round(now[w][0]), round(2 * now[w][1]), None)} for w in self.ours()]
+        return {"placement": L.PLACEMENT, "rows": sorted(out, key=lambda x: (x["rating"] is None, -(x["rating"] or 0), x["name"]))}
 
     def free(self, b):
         return [w for w in self.ours() if w.removeprefix(L.OURS) in P.CLOUD_BOTS]
 
     def _record(self, *a, **more):
-        rec = super()._record(*a, practice=True, **more)
+        me = next(w for w in a[0] if not L.ours(w))
+        rec = super()._record(*a, practice=True, **({"rated": True} if self.rated(self.bot(me)) else {}), **more)
         rec["by"]["login"] = "practice"
         return rec
 
     async def _turn(self):
+        if self.pt.opened.is_set():
+            await self._moved()
         return self.pt.opened.is_set()      # no seasons
 
     async def _make_way(self):
@@ -87,21 +216,26 @@ class Practice(L.Ladder):
         now, who = int(self.clock()), self.seats(rec, s["n"])
         me = next(w for w in who if not L.ours(w))
         i, r, said, left = who.index(me), self.row(me), s.get("versions") or {}, s["state"] != "done"
-        winner = None if left else int((s.get("stats") or {}).get("winner") or 0) or None
-        self._version(r, said.get(me), now)
+        rated = self.rating_on and bool(rec["ladder"].get("rated"))
+        winner = (2 - i if rated else None) if left else int((s.get("stats") or {}).get("winner") or 0) or None
+        new = self._version(r, said.get(me), now)
         v = self._current(r)
         x = v.setdefault("against", {}).setdefault(who[1 - i], [0, 0, 0, 0])
-        x[3 if left else 1 if winner is None else 0 if winner == i + 1 else 2] += 1
+        end = 1 if winner is None else 0 if winner == i + 1 else 2
+        x[3 if left and not rated else end] += 1
+        if rated:
+            self._count_rated(me, who[1 - i], end, new)
         v["games"] += 1
         r["games"] += 1
         r["recent"] = [{"id": rec["id"], "n": s["n"], "map": rec["map"]["name"], "at": now, "day": (s.get("stats") or {}).get("day") or s.get("live_day"), "winner": winner, "left": left,
                         "seats": [{"who": w, "co": rec["cos"][k], "version": (said.get(w) or {}).get("label")} for k, w in enumerate(who)]}, *r["recent"]][:L.KEPT_RECENT]
         self.log(f"practice: {rec['id']} game {s['n']}: {[self.name(w) for w in who]}, " + ("the bot left" if left else f"winner {winner}"))
 
-    def page(self, name):
+    def page(self, name, uid=None, operator=False):
         """One bot's page, or None."""
         b = self.bots.named(name)
-        if not b or not self.seen(b):
+        show = bool(b) and self.shows(b, uid, operator)
+        if not b or not (self.seen(b) or show and self.rating_trial and self.asked(b) and self.joined(b)):
             return None
         r = self.doc["bots"].get(b["id"]) or self.fresh(b["id"])
         said, versions = r["said"], list(r["versions"])
@@ -111,7 +245,7 @@ class Practice(L.Ladder):
         results = lambda v: [{"name": self.name(w), **dict(zip(("won", "drawn", "lost", "unfinished"), x))} for w, x in sorted((v.get("against") or {}).items(), key=lambda x: order.get(x[0], 99))]
         # The one it plays as now, or last played as, comes first.
         now = said["label"] if said else r["changes"][-1]["label"] if r["changes"] else None
-        return {"name": self.name(b["id"]), "author": b.get("owner"), "source": b.get("source"), "on": self.joined(b), "state": self.api.state(b["name"]), "games": r["games"],
+        return {"name": self.name(b["id"]), "author": b.get("owner"), "source": b.get("source"), "on": self.joined(b), "state": self.api.state(b["name"]), "games": r["games"], **({"rating": x} if show and (x := self.rating(b)) else {}),
                 "versions": [{**{k: v[k] for k in ("label", "note", "at", "games")}, "against": results(v)} for v in sorted(versions, key=lambda v: (v["label"] != now, -v["at"]))],
                 "recent": [{**{k: g[k] for k in ("id", "n", "map", "at", "day", "winner", "left")}, "seats": [{"name": self.name(x["who"]), "co": x["co"], "version": x["version"], "ours": L.ours(x["who"])} for x in g["seats"]]} for g in r["recent"]]}
 
@@ -120,10 +254,11 @@ class Practice(L.Ladder):
         if not self.public_on or b.get("module"):
             return None
         r = self.doc["bots"].get(b["id"]) or {}
-        return {"on": bool((b.get("practice") or {}).get("on")), "today": self.today(b["id"]), "games": r.get("games", 0), "version": (r.get("said") or {}).get("label")}
+        return {**({"rated": self.asked(b), "rating": self.rating(b), "verified": self.verified(b), "hidden_ok": self.rating_trial} if self.rates(b.get("account")) else {}),
+                "on": bool((b.get("practice") or {}).get("on")), "today": self.today(b["id"]), "games": r.get("games", 0), "version": (r.get("said") or {}).get("label")}
 
 
-def routes(app, practice, worker_token=None):
+def routes(app, practice, worker_token=None, session=lambda r: None):
     def answer(doc, status=200):
         return web.json_response(doc, status=status, headers={"Cache-Control": "no-store"})
 
@@ -134,8 +269,15 @@ def routes(app, practice, worker_token=None):
         d = None
         if practice.public_on or practice.on and operator(r):
             await practice.bots.all()
-            d = practice.page(r.match_info["name"])
+            d = practice.page(r.match_info["name"], (session(r) or {}).get("id"), operator(r))
         return answer(d) if d else answer({"error": "no such bot"}, 404)
+
+    async def ratings(r):
+        uid = (session(r) or {}).get("id")
+        if not practice.rating_on or not (practice.public_on and not practice.rating_trial or operator(r) or practice.rates(uid)):
+            return answer({"error": "not open"}, 404)
+        await practice.bots.all()
+        return answer(practice.ratings(uid, operator(r)))
 
     async def admin(r):
         if not operator(r):
@@ -153,8 +295,10 @@ def routes(app, practice, worker_token=None):
             async with practice.lock:
                 practice.doc["config"] = cfg
                 await practice._save()
-        return answer({"open": practice.public_on, "trial": practice.trial, "config": {k: practice.config[k] for k in KEYS}, "sets": practice.doc["sets"], "usd": practice.pt.cloud.ladder_usd()})
+        return answer({"open": practice.public_on, "trial": practice.trial, "config": {k: practice.config[k] for k in KEYS}, "sets": practice.doc["sets"], "usd": practice.pt.cloud.ladder_usd(),
+                       "ratings": "trial" if practice.rating_on and practice.rating_trial else practice.rating_on, "anchors": practice.anchors()})
 
+    app.router.add_get("/playtest/api/ratings.json", ratings)
     app.router.add_get("/playtest/api/practice/{name}.json", one)
     app.router.add_get("/playtest/admin/practice", admin)
     app.router.add_post("/playtest/admin/practice", admin)

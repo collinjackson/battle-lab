@@ -1,4 +1,4 @@
-// "Enter ranked play" on /bots (web/bots.js), the public block on a bot's league page (web/league.js) and the operator's card
+// "Get verified" on /bots (web/bots.js), the public block on a bot's league page (web/league.js) and the operator's card
 // (server/submitted_bots.js). The page tests need a browser (playtest-browser.mjs); the relay is stubbed and everything is made up.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -37,7 +37,7 @@ const fits = async (p) => assert.ok(await p.evaluate(() => document.documentElem
 test('entering a bot', { skip }, () => site(async (browser, at) => {
   for (const [size, view] of [['phone', PHONE], ['wide', WIDE]]) {
     const w = await open(browser, at, view, mine(R), (w) => { if (w.posts.length === 1) return 'The second block isn’t <b>whole</b>.'; w.now = mine({ ...R, next: sub(1, 'received') }); });
-    await w.box.getByRole('button', { name: 'Enter ranked play' }).click();
+    await w.box.getByRole('button', { name: 'Get verified' }).click();
     const form = w.p.locator('form.edit');
     assert.deepEqual(await form.locator('pre').allInnerTexts(), ['git clone https://github.com/collinjackson/libaw-arena\nlibaw-arena/sealed/author check my-folder --start "node bot.js"',
       `libaw-arena/sealed/author seal weekend-bot my-folder --start "node bot.js" --project PROJECT --operator ${OPERATOR}`]);
@@ -98,8 +98,8 @@ test('how it stands', { skip }, () => site(async (browser, at) => {
     [{ why: 'line', ahead: 1, from: '2027-01-02' }, 'received. 1 test is ahead of it, and each can take over an hour.'],
     [{ why: 'tests', ahead: 2, from: '2027-01-02' }, 'received. Today’s tests are all taken. 2 tests are ahead of it. Its test can start from 00:00 UTC on January 2.'],
     [{ why: 'owner', ahead: 0, from: '2027-01-02' }, 'received. Your tests for today are used up. Its test can start from 00:00 UTC on January 2.'],
-    [{ why: 'budget', ahead: 0, from: '2027-02-01' }, 'received. Today’s budget for sealed machines is used up. Its test can start from 00:00 UTC on February 1.'],
-    [{ why: 'budget', ahead: 0, from: null }, 'received. Today’s budget for sealed machines is used up. Its test starts once we raise the limit.'],
+    [{ why: 'budget', ahead: 0, from: '2027-02-01' }, 'received. Today’s budget for these tests is used up. Its test can start from 00:00 UTC on February 1.'],
+    [{ why: 'budget', ahead: 0, from: null }, 'received. Today’s budget for these tests is used up. Its test starts once we raise the limit.'],
   ]) { [, text] = await at_({ ...R, waits, next: sub(1, 'received') }); assert.ok(text.includes(`Version 1: ${says}`), text); }
   [, text, buttons] = await at_({ ...R, next: sub(1, 'failed', { reason: 'Your bot ran out of time.', launch: null }) });
   assert.match(text, /Version 1 failed\. Your bot ran out of time\./); assert.deepEqual(buttons, ['Enter a version', 'Withdraw']);

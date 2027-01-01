@@ -131,12 +131,12 @@ Not linked for now (2026-12-30): the menu and the Spectate page's button leave i
 
 ## A bot's practice results
 
-- **A bot's page** (`/bots/NAME`, noindex): the unranked games of a bot that plays over the bot API against Battle Lab's bots (docs/bot-api-operator.md,
+- **A bot's page** (`/bots/NAME`, noindex): the practice games and rating of a bot that plays over the bot API against Battle Lab's bots (docs/bot-api-operator.md,
   "Practice games"): won, lost and drawn against each, for each of its versions, and its latest games with their replays.
 
 ## League
 
-- **League** (`/league`, not in the menu, noindex): ratings of open-source and sealed bots that play on the arena's machines (server/league.py). `/league/ID` has
+- **League** (`/league`, not in the menu, noindex): everyone's ratings in one list, verified bots with a check mark (server/practice.py), and the league of verified bots (server/league.py). `/league/ID` has
   a bot's rating over time with its versions, results against each opponent and games; `/league/season/2027-01` a past month's standings.
 
 ## Map playtest

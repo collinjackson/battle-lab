@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { gameText, record } from '../web/bot.js';
+import { gameText, ratingText, record } from '../web/bot.js';
 import { PHONE, WEB, shot, site, skip } from './playtest-browser.mjs';
 
 const T = 1798545600, D = 86400, WIDE = { viewport: { width: 1280, height: 900 } };
@@ -67,4 +67,42 @@ test('the switch', { skip }, () => site(async (browser, at) => {
   const shut = await open(browser, at, '/bots', PHONE, () => mine(null));
   await shut.p.getByText('Test connection').waitFor();
   assert.equal(await shut.p.getByLabel('Practice games').count(), 0);
+}));
+
+test('the rating', { skip }, () => site(async (browser, at) => {
+  const R = (rating, pm, games, placement = null) => ({ rating, pm, games, placement, provisional: pm > 120 });
+  assert.deepEqual([R(1812, 236, 8), R(1790, 88, 90), R(null, null, 3, [3, 6])].map(ratingText), ['Rating 1812 ±236, provisional', 'Rating 1790 ±88', '3 of 6 games until it has a rating']);
+  assert.equal(gameText(game(0, 'X', { left: true, winner: 2 })), 'Greedy won, weekend-bot left');
+  for (const [size, view] of [['phone', PHONE], ['wide', WIDE]]) {
+    const { p } = await open(browser, at, '/bots/weekend-bot', view, () => ({ ...BOT, rating: R(1812, 236, 8) }));
+    await p.getByText('Rating 1812 ±236, provisional').waitFor();
+    await p.getByText('It runs on its author’s computer, so we can’t check who picks its moves.').waitFor();
+    assert.equal(await p.getByText('Unverified', { exact: true }).count(), 1);
+    assert.doesNotMatch(await p.locator('#bot').innerText(), /sealed|aren’t rated/i);
+    await fits(p); await shot(p, `rating-bot-${size}`);
+  }
+  // The switch says that the rating is public, and asks for it; a second bot of the owner's plays unrated.
+  const P0 = { rated: false, rating: null, verified: null, hidden_ok: false, on: false, today: 0, games: 0, version: 'v1' };
+  const mine = (...ps) => ({ user: { login: 'saturday' }, open: true, max: 3, max_games: 4, modules: false, licenses: [], ladder: null, practice: { per_day: 12 },
+    bots: ps.map((practice, i) => ({ name: ['weekend-bot', 'other-bot'][i], hidden: false, enabled: true, held: false, state: 'up', key: { hint: 'x7Qa', issued: T }, source: null, contact: null, games: 2, renamed: null, test: null, ladder: null, practice })) });
+  const posts = [];
+  let now = mine(P0);
+  const { p, bad } = await open(browser, at, '/bots', PHONE, (q) => { if (q.method() === 'POST') { posts.push(q.postDataJSON()); now = mine({ ...P0, on: true, rated: true, rating: R(null, null, 3, [3, 6]), games: 3 }, P0); } return now; });
+  await p.getByText('Its results and rating are public. It runs on your computer, so we can’t check who picks its moves, and it isn’t verified.').waitFor();
+  await fits(p); await shot(p, 'rating-off');
+  await p.getByLabel('Practice games').click();
+  await p.getByText('3 of 6 games until it has a rating').waitFor();
+  await p.getByText('weekend-bot has your rating, so these games aren’t rated.').waitFor();
+  assert.deepEqual(posts, [{ do: 'practice', name: 'weekend-bot', on: true, rated: true }]);
+  await p.getByLabel('Practice games').last().click();
+  await p.waitForTimeout(200);
+  assert.deepEqual(posts[1], { do: 'practice', name: 'other-bot', on: true });
+  await fits(p); await shot(p, 'rating-on');
+  // One that already played before there were ratings: nothing is turned on for it.
+  now = mine({ ...P0, on: true, games: 40 });
+  const old = await open(browser, at, '/bots', PHONE, (q) => { if (q.method() === 'POST') posts.push(q.postDataJSON()); return now; });
+  await old.p.getByRole('button', { name: 'Get a rating: weekend-bot' }).click();
+  await old.p.waitForTimeout(200);
+  assert.deepEqual(posts[2], { do: 'practice', name: 'weekend-bot', on: true, rated: true });
+  assert.deepEqual([...bad, ...old.bad], []);
 }));

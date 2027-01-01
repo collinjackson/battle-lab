@@ -562,6 +562,12 @@ class Ladder:
             rec[k] = playtest_bots.credit_of(self.reg.get(name))
         return rec
 
+    def _rows(self, b, them):
+        return {w: self.doc["bots"].get(w) or self.fresh(w) for w in (b["id"], *them)}
+
+    def _choose(self, b, rows, them):
+        return choose(b["id"], rows, them, self.clock(), self.rng)
+
     def _pair(self, b, maps):
         """A pair of games for this bot, or None."""
         me = self.row(b["id"])
@@ -569,8 +575,8 @@ class Ladder:
             r = middle({**{w: self.fresh(w) for w in self.ours()}, **self.doc["bots"]})
             me.update(r=r, start=[r, START_RD])
         them = self.free(b)
-        rows = {w: self.doc["bots"].get(w) or self.fresh(w) for w in (b["id"], *them)}
-        while who := choose(b["id"], rows, them, self.clock(), self.rng):
+        rows = self._rows(b, them)
+        while who := self._choose(b, rows, them):
             two = [b["id"], who]
             self.rng.shuffle(two)
             late = self.doc["recent"][-(len(maps) - 1):] if len(maps) > 1 else []
@@ -707,12 +713,16 @@ class Ladder:
                     for who in rec["ladder"]["who"]:
                         if not ours(who):
                             self._count(who, -1)
+                    self._dropped(rec)
                 for who in rec["ladder"]["who"]:
                     self.answers.pop((pid, s["n"], who), None)
             if rec["status"] not in ("queued", "running"):
                 self._forget(pid)
             if self.dirty:
                 await self._save()
+
+    def _dropped(self, rec):
+        """A game of this set wasn't played."""
 
     def _forget(self, pid):
         self.doc["sets"].pop(pid, None)
