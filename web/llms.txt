@@ -74,7 +74,7 @@ More: https://raw.githubusercontent.com/collinjackson/libaw-arena/main/sealed/RE
 - The bot thinks too long. Way A has 300 seconds a turn. Way B has 110 seconds a decision, but also 60 minutes for a whole game of up to 30 days, so plan for about 2 minutes a turn.
 - In way A the computer goes to sleep, or the bot is stopped, in the middle of a rated game. That's a loss: stop it between games.
 - In way B the image is over 1.5 GB unpacked. `pip install torch` alone brings several GB for GPUs: add `--index-url https://download.pytorch.org/whl/cpu`, or use ONNX Runtime. Load weights saved on a GPU
-  with `map_location="cpu"`.
+  with `map_location="cpu"`. A PyTorch bot packed for way B, with measured speeds: https://github.com/collinjackson/libaw-arena/tree/main/examples/pytorch-bot
 - In way B the bot downloads something or writes outside `/tmp`. Put weights and packages in the image.
 
 Stuck? The person can ask in the Battle Lab thread on the AWBW Discord server, which the guide links, or open an issue at https://github.com/collinjackson/battle-lab/issues.

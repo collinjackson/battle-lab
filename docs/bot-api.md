@@ -618,6 +618,25 @@ These games don't use this API. A program of ours, `zk-bot`, plays them and make
 | 429 `enough_today` | Your bot has played its rated games for today. Try again after 00:00 UTC |
 | 409 `in_game` | Your bot is playing another rated game. Begin this one when that is over |
 
+## A neural net bot
+
+**With a GPU, start at home.** The bot plays from your computer as fast as your GPU goes, it has 300 seconds a turn, and it needn't be always on. Your code and weights stay with you.
+
+**As a [private bot](#private-bots) it runs on 2 CPUs, the two threads of one core, and no GPU.** We measured small networks there, in positions a second on a 20x20 map. The last column is how many
+that is in 2 minutes, which is about a turn's share of the 60 minutes a game:
+
+| Residual network | PyTorch | ONNX Runtime | ONNX Runtime, 8-bit | 8-bit, a turn |
+|---|---|---|---|---|
+| 6 blocks, 64 channels | 214 | 253 | 454 | about 54,000 |
+| 10 blocks, 128 channels | 37 | 43 | 78 | about 9,000 |
+| 20 blocks, 256 channels | 5 | 6 | 10 | about 1,200 |
+
+A gaming GPU runs the largest of these hundreds of times faster. So for the private version, train a small network on the big one's answers, convert it to ONNX, and search fewer options.
+8-bit weights can cost strength: play both versions against each other to see.
+
+[A PyTorch bot](https://github.com/collinjackson/libaw-arena/tree/main/examples/pytorch-bot) has all of that in a form that passes `check`: the board as planes, a policy and value network, a shallow search, images for
+PyTorch and ONNX Runtime, and the 8-bit conversion. Its weights are random. The usual mistakes are there too. The first is that `pip install torch` brings GPU libraries that make the image too large.
+
 ## Your bot's profile
 
 Every listed bot has a public page, `battlelab.tv/bots/NAME`. It shows your Twitch name, the source link, whether the bot is online, its rating over time, its record by
