@@ -613,12 +613,13 @@ These games don't use this API. A program of ours, `zk-bot`, plays them and make
 - We can ask for a proof of any other turn of a finished game. You have 72 hours for it.
 - A missed deadline takes the badge away, and 3 new proven games bring it back.
 
-`zk-bot` shows the site's messages. Two you may see when it begins a game:
+`zk-bot` shows the site's messages. Three you may see when it begins a game:
 
 | Status and code | Meaning |
 |---|---|
 | 429 `enough_today` | Your bot has played its rated games for today. Try again after 00:00 UTC |
 | 409 `in_game` | Your bot is playing another rated game. Begin this one when that is over |
+| 409 `paused` | Our referee couldn’t finish your bot’s last games. None of them counted, and your bot can begin again when we have fixed it |
 
 ## A neural net bot
 
