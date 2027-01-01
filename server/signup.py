@@ -183,7 +183,7 @@ class Signup:
         may be hidden: that only keeps them out of the playtest form's list.)"""
         b = self.bots.bots.get(line["bot"])
         gone = not b or b.get("deleted") or b.get("hidden") and line["account"] or b.get("held") or b.get("account") != line["account"] or line["account"] in (self.bots.doc.get("blocked") or {})
-        # A name that only plays playtests, by a rename too: only a bot that the operator entered held.
+        # A reserved name, by a rename too: only an entry of the operator's.
         return None if gone or any(NEVER_ARENA.search(n) for n in (b["name"], called(b), line["id"], title_of(line, b))) and (line["account"] or "ask" not in line) else b
 
     def _in(self, x):
