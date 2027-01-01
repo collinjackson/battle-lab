@@ -1,5 +1,5 @@
 """Signup for bots that prove their turns (/bots, "Enter with proofs"; server/proofs.py makes the turns and has the proofs checked). Off unless PROOF_SIGNUP=1
-(PROOF_SIGNUP=trial: only the ranked signup's testers and the operators) and PROOF_CHECK_URL is set. There are no rated games for these bots yet: they have a file of their own,
+(PROOF_SIGNUP=trial: only the ranked signup's testers and the operators) and PROOF_CHECK_URL is set. Their games are server/proof_games.py's: they have a file of their own,
 and server/league.py never hears of them.
 
 An author registers a commitment, downloads a turn, proves it on their own computer and uploads the proof. "due" (a turn waits for its proof) -> "entered". A proof that

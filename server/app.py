@@ -2265,7 +2265,7 @@ def make_app(store=None, background=True):
     app["league_live"] = league_live.Live(app["playtest"], app["league"], app["practice"], LIBAW_WEB, picture=lambda name: app["profiles"].picture(name) if "profiles" in app else None,
                                             arena=lambda: (app["hub"].exhibition, app["hub"].exhibition_at))
     league_live.routes(app, app["league_live"], worker_token=EXHIBITION_TOKEN, session=session)
-    # Bots that prove their turns (server/proof_signup.py): off without PROOF_SIGNUP=1. They play no rated games.
+    # Bots that prove their turns (server/proof_signup.py): off without PROOF_SIGNUP=1.
     app["proof_signup"] = app["playtest_runner"].api.proof_signup = proof_signup.ProofSignup(app["playtest"].store, app["playtest_runner"].api_bots, proofs.Proofs(log=log), app["signup"], log=log)
     app["proof_signup"].load()
     # Their games (server/proof_games.py): off without PROOF_GAMES=1.
