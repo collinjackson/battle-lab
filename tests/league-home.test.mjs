@@ -74,7 +74,7 @@ test('the page', { skip }, () => site(async (browser, at) => {
     const key = p.locator('.foot details'), wide = p.viewportSize().width >= 900;
     assert.equal(await key.evaluate((e) => e.open), wide);      // folded on a phone
     if (!wide) await key.locator('summary').click();
-    assert.match(await p.locator('.foot').innerText(), /^What the badges mean\s+Lab-run\s[^]*Proofs\s[^]*Committed\s[^]*Web\s[^]*GitHub\s+Its code is in a public repository\. The mark beside a name links to it\.\s+A bot without Lab-run or Proofs runs on its author’s computer/);
+    assert.match(await p.locator('.foot').innerText(), /^What the badges mean\s+Lab-run\s[^]*Proofs\s[^]*Committed\s[^]*Web\s[^]*GitHub\s+Its code is in a public repository\. The mark beside a name links to it\.\s+Ratings compare bots on Battle Lab\.[^\n]*\s+A bot without Lab-run or Proofs runs on its author’s computer/);
     await fits(p); await shot(p, `league-home-${size}`);
     assert.deepEqual(bad, []);
   }
