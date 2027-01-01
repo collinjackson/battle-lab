@@ -798,5 +798,5 @@ body:has(> .site-foot) { height: auto; min-height: 100%; }   /* so a page taller
 .repo .on-dark, :root[data-theme="dark"] .repo .on-light { display: none; }
 :root[data-theme="dark"] .repo .on-dark { display: inline; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .repo .on-light { display: none; } :root:not([data-theme="light"]) .repo .on-dark { display: inline; } }
-.badge-key > p { margin: 0; align-self: center; font-size: .8rem; line-height: 1.35; }
+.badge-key > p { margin: 0; grid-column: 1 / -1; font-size: .8rem; line-height: 1.35; }
 .badge-key { margin: 16px 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr)); gap: 8px 16px; color: var(--muted); }
