@@ -72,7 +72,7 @@ test('the page', { skip }, () => site(async (browser, at) => {
     assert.equal(await p.getByText('Watch in the Arena', { exact: true }).count(), 1);
     assert.match(await bot('g0').innerText(), /^Greedy beat FlakBot 53\s+By forfeit: no answer · Some Field · 5 min ago\s*$/);
     const change = await p.locator('.change').allInnerTexts();
-    assert.match(change[0], /^2050 ▲20$/);
+    assert.match(change[0], size === 'phone' ? /^▲20$/ : /^2050 ▲20$/);
     assert.equal(change.filter((t) => t.includes('▼')).length, 0);
     assert.match(await p.locator('.fixed').getAttribute('title'), /never changes/);
     assert.equal(await p.getByRole('link', { name: 'Create bot' }).getAttribute('href'), '/bots/new');
@@ -139,9 +139,15 @@ test('a result has a picture of its last position, if there is one', { skip }, (
   assert.deepEqual(await p.locator('[data-key=g1] .last').evaluate((e) => [e.offsetWidth, e.offsetHeight]), [64, 64]);
   assert.equal(await p.locator('[data-key=g1]').getByRole('link').count(), 1);      // one link to a screen reader and the Tab key
   for (const k of ['g0', 'g2']) assert.equal(await p.locator(`[data-key=${k}] .last`).count(), 0);
+  const lefts = (q) => q.locator('.result .what').evaluateAll((l) => [...new Set(l.map((e) => Math.round(e.getBoundingClientRect().left - e.closest('.results').getBoundingClientRect().left)))]);
+  assert.deepEqual(await lefts(p), [76]);       // the titles line up
   await p.clock.runFor(25000);
   assert.equal(times, 1);
   await fits(p); assert.deepEqual(bad, []);
+  const none = await open(browser, at, '/league', PHONE, [{ ...FEED, games: [gone, old] }]);
+  await none.p.locator('.last').waitFor({ state: 'detached' });
+  await none.p.locator('[data-key=g2]').waitFor();
+  assert.deepEqual(await lefts(none.p), [0]);      // no picture at all: no space for one
 }));
 
 const LIBAW = join(WEB, '../vendor/libaw/web'), noLibaw = !existsSync(join(LIBAW, 'js/art.js')) && 'needs tools/vendor_libaw.sh';

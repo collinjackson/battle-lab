@@ -99,7 +99,7 @@ function lastPosition(g) {
 }
 function result(g, now) {
   const [title, how] = beat(g), won = g.winner ? g.seats[g.winner - 1] : null;
-  const gain = (s) => (s.after != null && s.before != null && s.after > s.before ? el('span', {}, s === won ? `${s.after} ` : `${s.name} ${s.after} `, el('b', { className: 'up', textContent: `▲${s.after - s.before}` })) : '');      // gains only; a bot's page has its losses
+  const gain = (s) => (s.after != null && s.before != null && s.after > s.before ? el('span', {}, s === won ? '' : `${s.name} `, el('span', { className: 'new', textContent: `${s.after} ` }), el('b', { className: 'up', textContent: `▲${s.after - s.before}` })) : '');      // gains only; a bot's page has its losses
   return el('li', { className: 'result' }, g.final ? lastPosition(g) : '', el('div', { className: 'what' }, link(g.href, title), el('small', {}, `${[how, g.map, ...lateText(g)].filter(Boolean).join(' · ')} · `, el('time', { textContent: ago(g.at, now) }))), el('div', { className: 'change' }, ...g.seats.map(gain)));
 }
 
