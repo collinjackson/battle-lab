@@ -1,5 +1,6 @@
 """The league (/league): rated games between bots whose code runs on the arena's machines: open-source bots from their public code, and sealed
-ones. Off unless LEAGUE=1; LEAGUE=trial: only the operator sees it, in its own files. It stands apart from the Arena's leaderboard.
+ones. Off unless LEAGUE=1; LEAGUE=ready: the same league, before it opens: its games count, and only the operator sees it; LEAGUE=trial: only the operator sees
+it, in files of its own, and nothing of it counts. It stands apart from the Arena's leaderboard.
 
 This module picks who plays whom, publishes it, counts what the games came to and shows it. It plays nothing: the arena's runner claims each
 game over the work routes below, starts a sealed seat's machine, plays, and sends back the result with what the check of each sealed seat's
@@ -132,8 +133,8 @@ def clean_config(body, base, cos_all):
 class League:
     def __init__(self, pt, clock=time.time, log=print, rng=None, on=OPEN):
         self.pt, self.clock, self.log, self.rng = pt, clock, log, rng or random.Random()
-        self.on, self.trial = on in ("1", "trial"), on == "trial"
-        self.public_on = self.on and not self.trial
+        self.on, self.trial = on in ("1", "ready", "trial"), on == "trial"
+        self.public_on, self.counts = on == "1", self.on and not self.trial
         self.dir = "playtest/league-trial" if self.trial else "playtest/league"
         self.lock = asyncio.Lock()
         self.signup = None      # server/signup.py: the bots their owners entered

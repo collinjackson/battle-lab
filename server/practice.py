@@ -43,7 +43,7 @@ import playtest as P
 
 OPEN = os.environ.get("PRACTICE", "0")      # "1": open; "trial": only the operator sees it; else off
 PROVISIONAL = os.environ.get("PROVISIONAL", "0")    # "1": open; "trial": signup's testers and the operator; else off
-# Ours before the open league has placed them: {variant: (rating, standard error)}, from its trial in December 2026.
+# Ours before the league has placed them: {variant: (rating, standard error)}, from its trial in December 2026.
 START = {"greedy": (1500, 0), "commanderwars-normal": (1730, 92), "commanderwars-counterpoint": (1846, 108), "jakeman": (1937, 107), "search": (2005, 137)}
 LEAGUE_ID = {"search": "search-ai"}     # the league's ids of ours, where they aren't the variant's
 KEYS = ("on", "ours", "per_day", "sets", "max_days", "pool", "cos")     # ladder.CONFIG's that mean something here
@@ -156,7 +156,7 @@ class Practice(L.Ladder):
         league, out = getattr(self.api, "league", None), {L.OURS + k: [float(r), float(sd)] for k, (r, sd) in START.items()}
         for w in {*out, *self.ours()} - {L.ANCHOR}:
             v = w.removeprefix(L.OURS)
-            r = league.doc["bots"].get(LEAGUE_ID.get(v, v)) if league and league.public_on else None
+            r = league.doc["bots"].get(LEAGUE_ID.get(v, v)) if league and league.counts else None
             if r and r["games"] >= L.PLACEMENT:
                 out[w] = [round(r["r"], 1), round(r["rd"], 1)]
             elif w not in out:
@@ -316,6 +316,15 @@ class Practice(L.Ladder):
             if x and not b.get("deleted") and N.seen(x, self.asked(b) and self.joined(b) and self.api.state(b["name"]) == "up", self.clock()):
                 self.dirty = True
 
+    async def start_over(self):
+        """Ends the trial of the ratings: no bot has one, and no game so far counts for one. The games themselves stay."""
+        async with self.lock:
+            for r in self.doc["bots"].values():
+                r.pop("rated", None)
+                for c in r["changes"]:
+                    c.update({k: None for k in ("start", "end") if k in c})
+            await self._save()
+
     def placed(self):
         """For the end of a season (league_rules.season_over): {bot: (rating, its checks)} of those here that take a place."""
         out = {}
@@ -376,7 +385,7 @@ class Practice(L.Ladder):
             out += [{**{k: x[k] for k in ("kind", "name", "author", "league", "version")}, "page": f"/league/{x['id']}", "off": x["off"], **self._shown(x["rating"], x["pm"], x["games"], x["placement"]), "inactive": x["inactive"]} for x in league.public()["rows"]]
         else:
             now = self.anchors()
-            played = lambda w, v: next((r["games"] for k in (w, LEAGUE_ID.get(v, v)) if league and (r := league.doc["bots"].get(k))), None)      # in the league's trial
+            played = lambda w, v: next((r["games"] for k in (w, LEAGUE_ID.get(v, v)) if league and (r := league.doc["bots"].get(k))), None)      # in the league, before it opens
             out += [{"kind": "sealed" if w == L.OURS + "search" else "open", "name": self.name(w), "author": "Battle Lab", "page": None, "league": None, "version": None, **self._shown(round(now[w][0]), round(2 * now[w][1]), played(w, w.removeprefix(L.OURS)))} for w in self.ours()]
         return {"placement": L.PLACEMENT, "rows": sorted(out, key=lambda x: (x["rating"] is None, -(x["rating"] or 0), x["name"]))}
 
@@ -506,6 +515,11 @@ def routes(app, practice, worker_token=None, session=lambda r: None):
                 return answer({"error": "PRACTICE isn't set"}, 409)
             try:
                 body = await r.json()
+                if body == {"start_over": True}:
+                    if not practice.rating_trial:
+                        raise ValueError("ratings are open: nobody's is taken away")
+                    await practice.start_over()
+                    body = {}
                 if not isinstance(body, dict) or set(body) - set(KEYS):
                     raise ValueError("a JSON object of: " + ", ".join(KEYS))
                 cfg = L.clean_config(body, practice.config, practice.pt.cos)

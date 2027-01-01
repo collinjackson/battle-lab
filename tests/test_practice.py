@@ -322,7 +322,7 @@ def test_ours_have_their_league_ratings_once_placed(tmp_path, monkeypatch):
         await w.games("wlwlwl")
         old, games = dict(w.row()), w.row()["results"]
         rows = {"commanderwars-counterpoint": {"games": 6, "r": 2100.0, "rd": 90.0}, "search-ai": {"games": 5, "r": 900.0, "rd": 90.0}}
-        league = w.api.league = SimpleNamespace(config={"entrants": [], "inactive_days": 14, "active_games": 10}, public_on=True, doc={"bots": rows, "season": "2027-01", "leagues": [{"name": "C League", "line": None}]}, entrants=lambda: {"ann-bot": {"id": "ann-bot"}}, _line=lambda who, e: {"rating": league.at}, at=None, public=lambda: {"rows": []})
+        league = w.api.league = SimpleNamespace(config={"entrants": [], "inactive_days": 14, "active_games": 10}, public_on=True, counts=True, doc={"bots": rows, "season": "2027-01", "leagues": [{"name": "C League", "line": None}]}, entrants=lambda: {"ann-bot": {"id": "ann-bot"}}, _line=lambda who, e: {"rating": league.at}, at=None, public=lambda: {"rows": []})
         now = w.P.anchors()
         assert now[L.OURS + "commanderwars-counterpoint"] == [2100.0, 90.0] and now[L.OURS + "search"] == [2005.0, 137.0] and now[GREEDY] == [1500.0, 0.0]
         await w.P.tick()
@@ -473,7 +473,7 @@ def test_a_home_bots_league(tmp_path, monkeypatch):
         ann, zk, badge = w.ids["ann-bot"], "ab" * 32, set()
         w.api.proven = lambda who: {"proven": 6, "asked": 6} if who in badge else None
         lines = [{"name": "A League", "line": 1700}, {"name": "B League", "line": 1600}, {"name": "C League", "line": None}]
-        w.api.league = SimpleNamespace(config={"entrants": [], "inactive_days": 14, "active_games": 10}, public_on=True, doc={"bots": {}, "season": "2027-01", "leagues": lines}, entrants=lambda: {}, public=lambda: {"rows": []})
+        w.api.league = SimpleNamespace(config={"entrants": [], "inactive_days": 14, "active_games": 10}, public_on=True, counts=True, doc={"bots": {}, "season": "2027-01", "leagues": lines}, entrants=lambda: {}, public=lambda: {"rows": []})
         show = lambda: w.P.rating(w.P.bot(ann))
         await w.ask()
         await w.games("wwwwww")
@@ -625,7 +625,7 @@ def test_updates_and_time_away_from_home(tmp_path, monkeypatch):
         ann = w.ids["ann-bot"]
         bot = lambda: w.P.bot(ann)
         lines = [{"name": "B League", "line": 1600}, {"name": "C League", "line": None}]
-        w.api.league = SimpleNamespace(config={"entrants": [], "inactive_days": 14, "active_games": 10}, public_on=True, doc={"bots": {}, "season": "2027-01", "leagues": lines}, entrants=lambda: {}, public=lambda: {"rows": []})
+        w.api.league = SimpleNamespace(config={"entrants": [], "inactive_days": 14, "active_games": 10}, public_on=True, counts=True, doc={"bots": {}, "season": "2027-01", "leagues": lines}, entrants=lambda: {}, public=lambda: {"rows": []})
         w.P.config["per_day"] = 60
         show = lambda: w.P.rating(bot())
 
@@ -662,3 +662,38 @@ def test_updates_and_time_away_from_home(tmp_path, monkeypatch):
         await w.games("w")
         assert not show()["inactive"] and show()["league"] == "C League"
     rated(test, tmp_path, monkeypatch)
+
+
+def test_ours_are_placed_before_the_league_opens(tmp_path, monkeypatch):
+    async def test(w):
+        rows = {"commanderwars-counterpoint": {"games": 6, "r": 2100.0, "rd": 150.0}, "search-ai": {"games": 7, "r": 2200.0, "rd": 140.0}, "ours:greedy": {"games": 30, "r": 1500.0, "rd": 0.0}, "someone": {"games": 9, "r": 2500.0, "rd": 60.0}}
+        w.api.league = SimpleNamespace(config={"entrants": [], "inactive_days": 14, "active_games": 10}, public_on=False, counts=True, doc={"bots": rows, "season": "2027-01", "leagues": [{"name": "C League", "line": None}]}, entrants=lambda: {})
+        got = {r["name"]: r for r in (await w.get("/playtest/api/ratings.json"))[1]["rows"]}
+        assert got["Counterpoint"]["rating"] == 2100 and got["Counterpoint"]["pm"] == 300 and got["Counterpoint"]["games"] == 6 and got["Counterpoint"]["league"] is None and got["Counterpoint"]["page"] is None
+        assert got["Greedy"]["games"] == 30 and "someone" not in got        # only ours, until the league opens
+        await w.ask()
+        await w.games("wlwlwl")
+        assert w.P.rating(w.P.bot(w.ids["ann-bot"]))["league"] is None
+        w.api.league.counts = False     # a trial's games say nothing
+        assert w.P.anchors()[L.OURS + "commanderwars-counterpoint"] == [1846.0, 108.0]
+    rated(test, tmp_path, monkeypatch)
+
+
+def test_ratings_start_over_when_they_open(tmp_path, monkeypatch):
+    async def test(w):
+        async def post(body):
+            async with w.http.post(w.root + "/playtest/admin/practice", json=body, headers={"Authorization": f"Bearer {ADMIN}"}) as r:
+                return r.status
+        await w.ask()
+        await w.games("wlwlwl")
+        r, played, recent = w.P.doc["bots"][w.ids["ann-bot"]], w.P.doc["bots"][w.ids["ann-bot"]]["games"], list(w.P.doc["recent"])
+        assert r["rated"]["games"] == 6 and await post({"start_over": True}) == (200 if w.P.rating_trial else 400)
+        if w.P.rating_trial:
+            assert "rated" not in r and r["games"] == played and w.P.doc["recent"] == recent and all(c.get("end") is None for c in r["changes"]) and w.P.rated(w.P.bot(w.ids["ann-bot"]))
+            await w.go()
+            await w.games("w")
+            assert r["rated"]["games"] == 1
+        else:
+            assert r["rated"]["games"] == 6
+    rated(test, tmp_path / "trial", monkeypatch, provisional="trial", testers=["77"])
+    rated(test, tmp_path / "open", monkeypatch)

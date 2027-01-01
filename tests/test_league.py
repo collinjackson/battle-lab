@@ -153,6 +153,22 @@ def test_leagues_by_what_a_bot_has_done():
     assert after["b19"]["ended"] == A and after["b19"]["updates"] == [] and after["b00"]["ended"] == B
 
 
+def test_ready_is_the_league_itself_unseen(tmp_path):
+    async def test(w):
+        assert w.g.counts and not w.g.public_on and not w.g.trial
+        for path in ("/api/league.json", "/api/bot/ann.json", "/api/season/2027-01.json"):
+            assert (await w.call("GET", path))[0] == 404
+        await w.g.tick()
+        job = await w.claim()
+        assert job["trial"] is False
+        await w.play(job, 1)
+        assert w.p.store.read("playtest/league.json") and w.p.store.read("playtest/league-trial.json") is None
+        opened = G.League(w.p, on="1")
+        opened.load()
+        assert opened.public_on and opened.doc["results"] == w.g.doc["results"] and opened.doc["results"]
+    world(test, tmp_path, on="ready")
+
+
 def test_days_without_matchmaking_are_ours(tmp_path):
     async def test(w):
         await w.g.tick()

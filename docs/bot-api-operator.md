@@ -126,6 +126,8 @@ web/bot.js) has the bot's results against each of ours for each of its versions.
 - **Staying active:** `active_games` in `inactive_days` days, both in the league's settings (`POST /league/admin`). Each bot's row has `days`: how long we looked that day, and how
   long it was there. A day with under 12 hours of looking, or one when the bot was there and had no game, doesn't count. Our own bots are never inactive.
 - **Version history** on a bot's page comes from `changes` in its row: each game adds to the line of the version that played it.
+- To open the ratings after a trial: POST `{"start_over": true}` to `/playtest/admin/practice`, then deploy with `PROVISIONAL=1`. Nobody's games from the trial count for a rating.
+  It works only during a trial.
 - To take the ratings off: deploy with `PROVISIONAL=0`. Their games stay in `playtest/practice.json`, and the practice games go on unrated.
 - Everything is in `playtest/practice.json`.
 
@@ -133,6 +135,7 @@ web/bot.js) has the bot's results against each of ours for each of its versions.
 
 server/league.py: rated games between bots whose code runs on the arena's machines. The relay picks the pairs, counts results and shows `/league`; the
 arena's runner plays the games. Off until the relay has `LEAGUE=1`; `LEAGUE=trial` is for the operator only, in its own files (`playtest/league-trial...`).
+`LEAGUE=ready` is the league itself before it opens: its games count, our own bots' ratings show in the list at /league once they're placed, and nothing else of it is public.
 
 - The runner's bearer token is the secret `battle-lab-league-token` (`LEAGUE_TOKEN`). It opens `/league/work/...` and nothing else.
 - `GET` and `POST /league/admin` (bearer `EXHIBITION_TOKEN`) read and change its settings (`CONFIG`), part by part. `entrants` is the list of bots: keep it
