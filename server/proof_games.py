@@ -60,7 +60,25 @@ AT_ONCE = 8                 # games being played, of all bots
 BODY = 4096                 # an action is under 1 KB, its path included
 RATE, BURST = 20, 60        # requests a second for one bot, and how many it may save up
 SEATS = ("101", "102")
+MAP = (15, 9)               # the map of every proof game: the referee's start.json
+STOPS = 2                   # games of one bot that the referee didn't finish before it begins no more with that referee
 OPPONENT = ("greedy", "Greedy")    # as the ratings name it, and as the record does
+
+
+def readable(action):
+    """Whether an answer is of a form that the referee can read: plain values, a few levels deep, and every square on the map."""
+    def plain(v, deep):
+        if isinstance(v, dict):
+            return deep > 0 and all(plain(k, 0) and plain(x, deep - 1) for k, x in v.items())
+        if isinstance(v, list):
+            return deep > 0 and all(plain(x, deep - 1) for x in v)
+        if isinstance(v, str):
+            return not any("\ud800" <= c <= "\udfff" for c in v)
+        return v is None or isinstance(v, bool) or isinstance(v, int) and abs(v) < 2 ** 53 or isinstance(v, float) and math.isfinite(v)
+
+    def square(p):
+        return isinstance(p, list) and len(p) == 2 and all(type(n) is int and 0 <= n < size for n, size in zip(p, MAP))
+    return plain(action, 4) and (not isinstance(path := action.get("path"), list) or all(map(square, path)))
 
 
 def secret_hash(secret):
@@ -181,6 +199,8 @@ class ProofGames:
             raise No(409, "not_rated", "Turn on rated games for this bot at battlelab.tv/bots first.")
         if file not in (None, c):
             raise No(409, "other_file", "This module and salt aren’t the bot you entered. Play with the files you entered, or enter this one at battlelab.tv/bots.")
+        if self._stopped(b):
+            raise No(409, "paused", "Our referee couldn’t finish your bot’s last games, so its games with proofs are paused until we fix that. None of them counted.")
         why = self.refuses(bot)
         if why == "day":
             raise No(429, "enough_today", "Your bot has played its rated games for today. Try again after 00:00 UTC.")
@@ -243,9 +263,10 @@ class ProofGames:
         return json.loads(await asyncio.wait_for(t.proc.stdout.readline(), 60))
 
     async def _again(self, t):
-        """The referee stopped at the seat's last answer: a new one plays the game so far, and if it stops there too, once more with no action in
-        that answer's place."""
-        for action in (t.moves[-1], None):
+        """The referee stopped after the seat's last answer: a new one plays the game so far. If it stops there too and the answer isn't readable(), that
+        answer counts as no action. Any other stop is our fault, and nobody's loss: None."""
+        answer = t.moves[-1]
+        for action in (answer,) if readable(answer) else (answer, None):
             if t.proc.returncode is None:
                 t.proc.kill()
             t.moves[-1], t.proc = action, await self._referee()
@@ -253,6 +274,7 @@ class ProofGames:
                 return await self._say(t, {**t.head, "moves": t.moves})
             except Exception as e:
                 self.log(f"proof games: {t.game}: the referee failed again: {type(e).__name__}")
+        t.moves[-1] = answer
 
     async def _hear(self, t, g, line):
         """Sends the referee a line and takes its next: a question for the seat, or the record. In t.lock."""
@@ -262,7 +284,7 @@ class ProofGames:
             self.log(f"proof games: {t.game}: the referee failed: {type(e).__name__}")
             said = await self._again(t) if "action" in line else None
         if not said:        # our failure: the game counts for nobody
-            return await self._void(t, g)
+            return await self._void(t, g, self._build() if "action" in line else None)
         if "record" in said:
             return await self._ended(t, g, said["record"])
         t.ask = said
@@ -273,10 +295,23 @@ class ProofGames:
                 await self._file(t.game, {**f, "moves": t.moves})
                 t.saved = len(t.moves)
 
-    async def _void(self, t, g):
+    async def _void(self, t, g, referee=None):
+        """Our fault. The whole input is kept. referee: the one that stopped after an answer. A bot with STOPS such games begins no more until there is another."""
         self._clear(t)
-        g.update(state="done", result="void", why="the referee failed", ended=int(self.clock()))
-        await self._save()
+        g.update(state="done", result="void", why="the referee failed", ended=int(self.clock()), referee=referee)
+        self.log(f"proof games: ALERT: {t.game} of {g['bot']} is void: the referee stopped at move {len(t.moves)}; its input is kept")
+        try:
+            await self._file(t.game, {**await self._file(t.game), "moves": t.moves})
+        finally:
+            await self._save()
+
+    def _build(self):
+        """Which referee this relay has."""
+        return hashlib.sha256(Path(self.bin).read_bytes()).hexdigest()
+
+    def _stopped(self, b):
+        by = [g["referee"] for x in b["list"] if (g := self.doc["games"].get(x)) and g.get("referee")]
+        return len(by) >= STOPS and by.count(self._build()) >= STOPS
 
     def _clear(self, t):
         self.tables.pop(t.game, None)

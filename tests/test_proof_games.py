@@ -473,7 +473,7 @@ def strict(x):
         w.now += 10
         d = (await w.call("GET", "seat"))[1]
         for n in range(3):
-            raw = f'{{"game": "{d["game"]}", "n": {n}, "action": {{"type": "x", "end": "loss", "more": {bad if n == 1 else 0}}}}}'
+            raw = f'{{"game": "{d["game"]}", "n": {n}, "action": {{"type": "x", "end": "loss", "path": {bad if n == 1 else 0}}}}}'
             s, d = await w.call("POST", "seat", raw=raw.encode(), kind="application/json")
             assert s == 200 and d["state"] == ("over" if n == 2 else "playing") and (n == 2 or d["n"] == n + 1), d
             if n == 1:
@@ -506,6 +506,40 @@ def test_asking_while_a_game_ends_sets_up_no_second_table(tmp_path):
         (_, a), (s, b) = await asyncio.gather(w.call("POST", "seat", {"game": d["game"], "n": 2, "action": {"type": "x", "end": "loss"}}), ask())
         assert a["result"] == "loss" and (s, b["state"]) in ((200, "over"), (200, "none")) and not made and not w.g.tables, (s, b)
     world(test, tmp_path)
+
+
+def test_an_answer_is_readable_or_not():
+    move = {"type": "move", "unit_id": 7, "path": [[3, 8], [4, 8]], "then": {"type": "attack", "target": [5, 8]}}
+    assert G.readable(move) and G.readable({"type": "end_turn"}) and G.readable({"type": "build", "at": [1, 1], "unit": "Infantry"})
+    for path in ([[3, 8], [3, 9], [3, 8]], [[15, 0]], [[-1, 0]], [[1]], [[1.0, 1]], [3], [["3", 8]]):
+        assert not G.readable({**move, "path": path}), path
+    for x in (float("inf"), float("nan"), "\ud800", 10 ** 400, [[[[1]]]]):
+        assert not G.readable({**move, "more": x}) and not G.readable({**move, "then": {"type": x}}), x
+
+
+def test_a_referee_that_stops_at_a_readable_answer_costs_nobody(tmp_path):
+    """Our fault: void, with the whole input kept. A bot it happens to twice begins no more games until there is another referee."""
+    fake = tmp_path / "referee"
+    fake.write_text((REFEREE % sys.executable).replace('        a = x["action"]\n', '        a = x["action"]\n    if n == 1:\n        sys.exit(1)\n'))
+    fake.chmod(0o755)
+
+    async def test(w):
+        for k in range(G.STOPS):
+            s, d = await w.call("POST", "game")
+            assert s == 200, d
+            w.now += 10
+            d = (await w.call("GET", "seat"))[1]
+            game = d["game"]
+            for n in range(2):
+                await w.call("POST", "seat", {"game": game, "n": n, "action": {"type": "x", "end": "loss", "n": n}})
+            g = w.g.doc["games"][game]
+            assert (g["state"], g["result"]) == ("done", "void") and not w.rated and game not in w.g.tables
+            assert [m["n"] for m in (await w.g._file(game))["moves"]] == [0, 1]
+        s, d = await w.call("POST", "game")
+        assert s == 409 and d["error"]["code"] == "paused", d
+        fake.write_text(fake.read_text() + "\n")
+        assert (await w.call("POST", "game"))[0] == 200
+    world(test, tmp_path, referee=fake)
 
 
 def test_a_referee_that_stops_once_goes_on_with_the_answer(tmp_path):
