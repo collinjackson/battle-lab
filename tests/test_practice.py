@@ -1,5 +1,5 @@
 """Practice games (server/practice.py): only against ours, counted by version and opponent, off by default. The world is test_ladder.py's."""
-import json, math
+import json, math, random
 from types import SimpleNamespace
 
 import pytest
@@ -852,6 +852,30 @@ def test_many_requested_games_do_not_end_a_bots_rated_day(tmp_path, monkeypatch)
         await w.go()
         assert not any(w.ids["bob-bot"] in r["ladder"]["who"] for r in w.p.recs.values())
     rated(test, tmp_path, monkeypatch)
+
+
+def test_a_rated_bot_from_home_never_meets_the_same_one_twice_running():
+    ours = {GREEDY: 800, L.OURS + "normal": 1000, L.OURS + "counterpoint": 1080, L.OURS + "jakeman": 1175, L.OURS + "search": 1395}
+
+    def meets(rating, pairs, there=ours, rated=True, games=9, met=()):
+        me, now, met = {**L.row("me"), "r": rating, "rd": 100, "games": games}, [1000], [list(x) for x in met]
+        p = SimpleNamespace(rated=lambda b: rated, _placing=lambda b: rated and games < L.PLACEMENT, clock=lambda: now[0], rng=random.Random(5))
+        for _ in range(pairs):
+            now[0] += 3600
+            who = PR.Practice._choose(p, {"id": "me"}, {"me": {**me, "met": [list(x) for x in met]}, **{w: {**L.row(w), "r": float(r), "games": 9} for w, r in there.items()}}, list(there))
+            if who:
+                met.append([who, now[0]])
+        return [w.removeprefix(L.OURS) for w, _ in met]
+    for rating in (1550, 1900, 2600):       # however far above ours: its two nearest in turn, with no wait
+        assert meets(rating, 6) == ["search", "jakeman"] * 3
+    assert meets(500, 4) == ["greedy", "normal"] * 2 and meets(1100, 4) == ["counterpoint", "jakeman"] * 2
+    # before it has a rating: the same, and Greedy once
+    assert meets(1550, 3, games=0) == ["search", "jakeman", "search"] and meets(700, 4, games=0) == ["greedy", "normal", "counterpoint", "normal"]
+    assert meets(1550, 1, met=[(L.OURS + "search", 1), (L.OURS + "search", 2)], games=4)[-1] == "jakeman"
+    # only when nobody else can play
+    assert meets(1550, 3, there={L.OURS + "search": 1395}) == ["search"] * 3 and meets(1550, 1, there={}) == []
+    assert meets(700, 2, there={GREEDY: 800}, games=0) == ["greedy"] * 2
+    assert len(meets(2400, 4, rated=False)) <= 1        # a bot that plays for no rating: as before
 
 
 def test_flakbot_13_is_listed_with_its_league_rating_and_meets_no_ones_bot(tmp_path, monkeypatch):

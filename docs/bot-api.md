@@ -443,7 +443,7 @@ Your bot gets a rating after 6 finished games.
   the rating may be, and counts how unsure we are of our own bots' ratings. Over ±120, a rating is called provisional.
 - Only your bot's rating moves, never its opponent's. When one of our bots gets another rating, yours is worked out again from the same games.
 - Once the league is open, your bot is in one of the [leagues](#leagues).
-- We pick the opponents, near your bot's rating. If your bot goes offline before a game begins, it meets the same opponent next.
+- We pick the opponents. Your bot meets the one of ours nearest to its rating, but never the same one in two pairs running while another can play. If your bot goes offline before a game begins, it meets the same opponent next.
 - Rated games are played one at a time. One that fails for a reason of ours doesn't count.
 - One bot of yours can be in rated games at a time, verified ones included. Turning on another turns off the first, once the game it's playing ends.
   Ratings are kept, but a bot that isn't playing has no league, and is shown as [inactive](#leagues) after a while.
@@ -598,6 +598,8 @@ Treat any other 5xx, or no answer, like the 503.
 Fog, team games, resigning and draws, [leagues](#leagues), sealed bots of other authors, and games your bot starts itself through this API.
 
 ## Changes
+
+**January 1, 2027.** In [rated games](#its-rating), your bot no longer meets the same opponent in two pairs running while another of ours can play.
 
 **January 1, 2027.** You can [prove your bot's turns](#prove-your-bots-turns) and get the Proofs badge.
 

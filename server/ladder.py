@@ -75,7 +75,7 @@ CONFIG = {
     "on": True,         # false: no new games; those under way go on
     "per_day": 12,      # ladder games a day for each bot
     "sets": 4,          # pairs under way at most
-    "max_days": 20,
+    "max_days": 30,
     # The Arena's 1v1 maps (AWBW map numbers). A map is used once its data is in the store: nothing here asks AWBW.
     "pool": [36927, 77060, 61748, 56354, 80184],
     "cos": ["Andy", "Max", "Sami", "Jess", "Grit", "Drake", "Eagle", "Kindle", "Rachel", "Sonja", "Koal", "Adder"],

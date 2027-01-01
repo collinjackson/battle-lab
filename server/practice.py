@@ -385,7 +385,16 @@ class Practice(L.Ladder):
         return {b["id"]: {**r, **{k: x[k] for k in ("r", "rd", "games")}}, **{w: {**self.fresh(w), "r": now[w][0], "rd": now[w][1]} for w in them}}
 
     def _choose(self, b, rows, them):
-        return (R if self.rated(b) else L).choose(b["id"], rows, them, self.clock(), self.rng)
+        """A bot that plays for a rating: the nearest of ours, but never the one of its last pair while another can play, however far. Until it has its rating it also
+        meets Greedy only once, unless there's nobody else."""
+        if not self.rated(b) or not them:
+            return L.choose(b["id"], rows, them, self.clock(), self.rng)
+        me = rows[b["id"]]
+        last = max(me["met"], key=lambda m: m[1], default=[None])[0]
+        there = [w for w in them if w != last] or them
+        if self._placing(b) and any(w == L.ANCHOR for w, _ in me["met"]):
+            there = [w for w in there if w != L.ANCHOR] or there
+        return min(there, key=lambda w: (abs(rows[w]["r"] - me["r"]), self.rng.random()))
 
     def _dropped(self, rec):
         if rec["ladder"].get("rated"):      # it meets the same one next
