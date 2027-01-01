@@ -36,10 +36,10 @@ function list(all, d) {
     ...(r.rating == null ? [el('td', { className: 'num', colSpan: 2, textContent: `${r.placement[0]} of ${r.placement[1]} games` })] : [rating(r), el('td', { className: 'num', textContent: r.games ?? '' })]));
   const rows = all?.rows ?? d.rows.map((r) => ({ ...r, page: page(r) }));
   return [el('h2', { textContent: d ? 'League' : 'Ratings' }),
-    badgeKey(), rows.some((r) => !isVerified(r.badges)) ? el('p', { className: 'muted', textContent: 'A bot without Hosted or Proofs runs on its author’s computer, and we can’t check who picks its moves.' }) : '',
     d ? el('p', {}, link(RULES, 'Rules', { target: '_blank', rel: 'noopener' })) : '',
     d?.season ? el('h3', { textContent: `${monthText(d.season)} season, until ${lastDay(d.season)}` }) : '',
     rows.length ? table(el('tbody', {}, ...rows.map(row))) : el('p', { textContent: 'No bots yet.' }),
+    badgeKey(), rows.some((r) => !isVerified(r.badges)) ? el('p', { className: 'muted', textContent: 'A bot without Hosted or Proofs runs on its author’s computer, and we can’t check who picks its moves.' }) : '',
     ...(d?.games.length ? [el('h3', { textContent: 'Latest games' }), games(d.games)] : []),
     ...(d?.next.length ? [el('h3', { textContent: 'Next games' }), el('ul', { className: 'games' }, ...d.next.map((g) => el('li', { textContent: `${g.map}: ${g.seats.map((s) => `${s.name} (${s.co})`).join(' vs ')}` })))] : []),
     ...(d?.seasons.length ? [el('h3', { textContent: 'Past seasons' }), el('p', { className: 'seasons' }, ...d.seasons.map((x) => link(`/league/season/${x}`, monthText(x))))] : [])];

@@ -76,6 +76,7 @@ test('verified bots and others in one list', { skip }, () => site(async (browser
     assert.equal(await p.getByRole('button', { name: /^Hosted: Battle Lab runs it/ }).count(), 2);
     assert.equal(await p.getByRole('link', { name: 'weekend-bot' }).getAttribute('href'), '/bots/weekend-bot');
     assert.doesNotMatch(await p.locator('#league').innerText(), /sealed|season/i);
+    assert.ok(await p.evaluate(() => document.querySelector('#league table').getBoundingClientRect().bottom <= document.querySelector('#league .badge-key').getBoundingClientRect().top), 'the key comes after the list');
     await fits(p); await shot(p, `ratings-${size}`);
     assert.deepEqual(bad, []);
   }
