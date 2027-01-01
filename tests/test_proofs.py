@@ -116,3 +116,21 @@ def test_with_the_real_checker():
     finally:
         run.kill()
         run.wait()
+
+
+def test_many_checks_in_a_day_are_warned_of(monkeypatch):
+    async def go():
+        said, now = [], [1798800000]
+        p = X.Proofs(url="http://checker", clock=lambda: now[0], log=said.append)
+
+        async def ask(expect, raw):
+            return {"program": X.PROGRAM, "ok": True}
+        p._ask = ask
+        monkeypatch.setattr(X, "MANY", 3)
+        for _ in range(2):
+            assert await p._verdict({}, b"") is None
+        now[0] += 86400         # another day starts again
+        for _ in range(7):
+            await p._verdict({}, b"")
+        assert said == ["WARNING: proofs: 3 checks today", "WARNING: proofs: 6 checks today"]
+    asyncio.run(go())

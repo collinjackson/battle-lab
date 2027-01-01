@@ -47,6 +47,7 @@ CODES = {
     "checker_down": "We couldn’t check the proof just now. Upload the same file again later. This doesn’t count as a try.",
 }
 FROM_CHECKER = tuple(CODES)[:9]
+MANY = 1000                 # checks in a day that the log warns of
 
 
 def fields(doc):
@@ -60,6 +61,7 @@ class Proofs:
     def __init__(self, url=None, clock=time.time, log=print, turns=None):
         self.service = Sandbox(os.environ.get("PROOF_CHECK_URL", "") if url is None else url, clock)
         self.clock, self.log = clock, log
+        self.day, self.asked = None, 0      # checks today, since this relay started
         self.turns = json.loads((Path(__file__).parent / "proof-turns.json").read_text()) if turns is None else turns
 
     @property
@@ -94,7 +96,16 @@ class Proofs:
         position = hashlib.sha256(base64.b64decode(turn["position"])).hexdigest()
         return await self._verdict({**{k: turn[k] for k in ("commitment", "dice", "seat", "day", "actions", "position_after")}, "position": position, "qualify": False}, raw)
 
+    def _count(self):
+        day = time.strftime("%Y-%m-%d", time.gmtime(self.clock()))
+        if day != self.day:
+            self.day, self.asked = day, 0
+        self.asked += 1
+        if self.asked % MANY == 0:
+            self.log(f"WARNING: proofs: {self.asked} checks today")
+
     async def _verdict(self, expect, raw):
+        self._count()
         d = await self._ask(expect, raw)
         if d is None or d.get("program") != PROGRAM:
             self.log("proofs: the checker " + ("isn't answering" if d is None else "is for another program"))

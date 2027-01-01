@@ -189,6 +189,12 @@ server/signup.py: an owner enters a sealed bot in the league at /bots, and the a
 - Tests are paid from the league's budget and count toward its machines a day.
 - The page of submitted bots shows every entry with its second block (where the sealed bot is; the signed records of its games show that too), and has "Block from ranked play".
 
+## Proofs
+
+`PROOF_SIGNUP` and `PROOF_GAMES`: `0` off, `trial` for the ranked signup's testers and the operators, `1` everyone. Once they are `1`, the testers' list means nothing for them.
+What the checker (`PROOF_CHECK_URL`) can cost is limited by its size alone: 2 machines at most, one check at a time on each, which is $4 to $5 a day if both are always busy.
+The relay's log warns (`WARNING: proofs: 1000 checks today`) at every 1,000 checks in a day, counted since the relay started.
+
 ## The page of submitted bots
 
 `https://battlelab.tv/playtest/api/admin/bots` (server/submitted_bots.py) lists every submitted bot, newest first, with its author,
