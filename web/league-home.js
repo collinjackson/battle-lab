@@ -78,7 +78,7 @@ function card(g) {
 }
 
 function result(g, now) {
-  const change = (s) => { const n = s.after != null && s.before != null ? s.after - s.before : 0; return !n ? '' : el('span', {}, `${s.name} ${s.after} `, el('b', { className: n > 0 ? 'up' : 'down', textContent: n > 0 ? `▲${n}` : `▼${-n}` })); };
+  const change = (s) => { const n = s.after != null && s.before != null ? s.after - s.before : 0; return n <= 0 ? '' : el('span', {}, `${s.name} ${s.after} `, el('b', { className: 'up', textContent: `▲${n}` })); };      // gains only; a bot's page has its losses
   return el('li', { className: 'result' }, el('div', {}, link(g.href, [resultText(g), ...lateText(g)].join('. ')), el('small', {}, `${g.seats.map((s) => s.name).join(' vs ')} · ${g.map} · `, el('time', { textContent: ago(g.at, now) }))), el('div', { className: 'change' }, ...g.seats.map(change)));
 }
 

@@ -63,7 +63,7 @@ test('the page', { skip }, () => site(async (browser, at) => {
     assert.match(await p.getByText('Greedy won: FlakBot 53 stopped answering').innerText(), /./);
     const change = await p.locator('.change').allInnerTexts();
     assert.match(change[0], /^Sami-Rush 2050 ▲20$/);
-    assert.match(change[1], /^FlakBot 53 1990 ▼10$/);
+    assert.equal(change.filter((t) => t.includes('▼')).length, 0);
     assert.match(await p.locator('.fixed').getAttribute('title'), /never changes/);
     assert.equal(await p.getByRole('link', { name: 'Create bot' }).getAttribute('href'), '/bots/new');
     assert.equal(await p.getByRole('link', { name: 'Your bots' }).count(), 0);
