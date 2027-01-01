@@ -38,9 +38,9 @@ function group(all, title, first, rows, open) {
 }
 const versionName = (v) => (v.label ? versionText(v.label) : 'Version not given');
 
-function record(rec, v) {
+function record(rec, v, title = 'Record') {
   const x = v ?? rec.all, f = facts(x), by = (...a) => group(games(x), ...a);
-  return [el('h3', { textContent: 'Record' }), el('p', { textContent: `${count(games(x), 'game')}: ${totals(x)}` }),
+  return [el('h3', { textContent: title }), el('p', { textContent: `${count(games(x), 'game')}: ${totals(x)}` }),
     f.length ? el('dl', { className: 'facts' }, ...f.map(([k, t]) => el('div', {}, el('dt', { textContent: k }), el('dd', { textContent: t })))) : '',
     rec.since ? el('p', { className: 'muted', textContent: `Counted since ${day(rec.since)}.` }) : '',
     by('By opponent', 'Opponent', x.by.opponent, true), by('By seat', 'Seat', x.by.seat.map((s) => ({ ...s, name: `Player ${s.name}` }))), by('By map', 'Map', x.by.map), by('By CO', 'CO', x.by.co),
@@ -61,7 +61,7 @@ function results(d) {
       vs.length > 1 ? choose('Version', ['All versions', ...vs.map((x) => `${versionName(x)}, ${short(x.at)}`)], vs.indexOf(v) + 1, (i) => { v = vs[i - 1] ?? null; }) : ''].filter(Boolean);
     root.replaceChildren(...[filters.length ? el('div', { className: 'filters' }, ...filters) : '',
       ...(history.length > 1 ? [el('h3', { textContent: 'Rating' }), chart({ name: d.name, history, changes: part.changes })] : []),
-      ...(part.record ? record(part.record, v) : []),
+      ...(part.record ? record(part.record, v, d.ours && part.kind === 'practice' ? 'Games against bots from home' : 'Record') : []),
       ...(recent.length ? [el('h3', { textContent: 'Latest games' }), el('ul', { className: 'games' }, ...recent.map(gameItem))] : []),
       ...(v ? [] : versionHistory(part.log))].filter(Boolean));
     if (focus) [...root.querySelectorAll('.filters label')].find((x) => x.firstChild.textContent === focus)?.querySelector('select').focus();

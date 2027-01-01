@@ -130,6 +130,8 @@ test('league and practice games, and bots with little to show', { skip }, () => 
   await shot(e.p, 'profile-empty');
   const greedy = await open(browser, at, '/bots/greedy', PHONE, () => ({ ...empty, ours: true, own: false, name: 'Greedy', rating: { ...R, rating: 1500, pm: 0 }, fixed: true }));
   await greedy.p.getByText('This rating never changes: every other rating is measured from it.').waitFor(); assert.match(await greedy.p.locator('.figures').innerText(), /^1500\s+rating$/);
+  const house = await open(browser, at, '/bots/flakbot-53', PHONE, () => ({ ...both, ours: true, own: false, name: 'FlakBot 53', parts: both.parts.filter((x) => x.kind === 'practice') }));
+  await house.p.getByRole('heading', { name: 'Games against bots from home' }).waitFor(); assert.equal(await house.p.getByRole('heading', { name: 'Record' }).count(), 0); await fits(house.p);
   const broken = await open(browser, at, '/bots/weekend-bot', PHONE, () => BOT, false);       // AWBW has no such file: the plain default
   await broken.p.waitForTimeout(200); assert.equal(await broken.p.locator('.bot-pic').innerText(), 'W');
   const none = await open(browser, at, '/bots/nobody', PHONE, () => null);
