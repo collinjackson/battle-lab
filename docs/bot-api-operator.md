@@ -92,7 +92,7 @@ The page is web/bots.html, its routes server/my_bots.py, and every rule and limi
 - Our own bots have no practice record of their own: theirs is the other side of the listed bots' records, and follows when one is wiped or hidden.
 - Records are counted as games end, on the bot's row (`tally`, server/tally.py), by version. The 60 latest versions are kept apart. A practice row without one is
   counted once from the stored sets. A league row counts from then on, and the page says since when.
-- `profile` on a bot's record has its description and picture (a kind, name, army and set from server/pictures.py, never an address). Deleting the bot deletes them.
+- `profile` on a bot's record has its description and picture (a kind, name, army, set and terrain under a unit, `on`, from server/pictures.py, never an address). Deleting the bot deletes them.
 - `notes` on it has what its author says changed in each version (server/version_notes.py). They come before the note in the `Bot-Version-Note` header. `names` has what
   its author calls each. Until they name one, it has the release's tag or the `Bot-Version` header. "Clear note" at /playtest/admin/bots takes the note away, the header's
   too, and a name its author gave. An account that may not set descriptions can't write notes either, and its headers' notes aren't shown.
@@ -139,7 +139,7 @@ server/practice.py: unranked games between an API bot and our own bots, for bots
   weaker one. Off, both games of a pair have the same two random COs of `cos`. A pair that has begun keeps its rule. `{"prefer": ["Kindle", ...]}` is the order in which our bots pick. A bot
   that can't be asked, a module or a League bot, goes by its owner's order (`cos` in its record, set on its page; nobody else is shown it). With nothing on offer there, the CO is drawn from the strongest tier on offer. AWBW's tier lists come with the relay (server/co_pick.py). Without them, `picks` changes nothing.
 - `GET` and `POST /playtest/admin/practice` (bearer `EXHIBITION_TOKEN`) read and change `on`, `ours`, `per_day`, `sets`, `max_days`, `pool` and `cos`.
-  `{"pictures": {"greedy": {"kind": "co", "name": "Colin"}}}` sets the picture of one of our bots (by its name in playtest.HOUSE_BOTS; `null` takes it away), from the same list that authors pick from (server/pictures.py). `"set": "ds"` picks a CO's Dual Strike portrait; without it, AWBW's `aw2` one comes first.
+  `{"pictures": {"greedy": {"kind": "co", "name": "Colin"}}}` sets the picture of one of our bots (by its name in playtest.HOUSE_BOTS; `null` takes it away), from the same list that authors pick from (server/pictures.py). `"set": "ds"` picks a CO's Dual Strike portrait; without it, AWBW's `aw2` one comes first. `"on": "Road"` puts a unit on that terrain; without it, it's on Plain, or a ship on Sea.
 - **Ratings:** `PROVISIONAL=1` opens them. `PROVISIONAL=trial` is for signup's testers, each of whom sees only their own bots' (a hidden one may have a rating too), and the
   operator. A deploy that doesn't give it keeps the live relay's. A bot has one only if its owner asked at /bots; games begun before that never count. Only the bot's own
   rating moves. Ours have their league ratings once they're placed in the open league, and until then `START` in server/practice.py: change those numbers there.

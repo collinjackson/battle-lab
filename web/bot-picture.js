@@ -1,8 +1,11 @@
 // A bot's picture (server/pictures.py): a CO portrait, unit, building or terrain tile of AWBW's, loaded from AWBW when it's shown, never copied here.
-// A picture is {kind, name, army, set, label}; set: which of AWBW's two portraits of a CO ('aw2' or 'ds'), if it matters; label is its name in words ("Orange Star Tank").
+// A picture is {kind, name, army, set, on, label}; set: which of AWBW's two portraits of a CO ('aw2' or 'ds'), if it matters; on: the terrain a unit stands on, if it isn't usualOn();
+// label is its name in words ("Orange Star Tank on a Road").
 const SITE = 'https://awbw.amarriner.com/terrain/';
 const TILE = { Road: 'hroad', Bridge: 'hbridge', River: 'vriver', Shoal: 'hshoal', Pipe: 'hpipe', 'Pipe Seam': 'hpipeseam', 'Teleport Tile': 'teleporter' };
 const SHIPS = new Set(['Battleship', 'Carrier', 'Cruiser', 'Sub', 'Lander', 'Black Boat']);
+const GAPS = new Set(['Wood', 'Mountain', 'Missile Silo']);       // tiles that one sees Plain through
+const usualOn = (name) => (SHIPS.has(name) ? 'Sea' : 'Plain');
 const flat = (s) => s.toLowerCase().replace(/\s+/g, '');
 
 /** Where AWBW may have it, the first place first. */
@@ -17,7 +20,8 @@ export const scale = (w, h, box) => Math.max(1, Math.min(Math.floor(box / h), w 
     their pixels in line. The tile repeats, for a box that isn't a whole number of tiles. If it can't load, the unit is there without it. */
 export function standing(p, width, height, k) {
   const off = (n, down) => `calc(50% + ${n % 2 ? (down ? k : -k) / 2 : 0}px)`;
-  return `url(${sources(p)[0]}) ${off(width)} ${off(height, height < 16)} / ${width * k}px ${height * k}px no-repeat, url(${sources({ kind: 'terrain', name: SHIPS.has(p.name) ? 'Sea' : 'Plain' })[0]}) 50% 50% / ${16 * k}px auto`;
+  const on = p.on ?? usualOn(p.name), tile = (name) => `url(${sources({ kind: 'terrain', name })[0]})`, size = `${16 * k}px auto`;
+  return `url(${sources(p)[0]}) ${off(width)} ${off(height, height < 16)} / ${width * k}px ${height * k}px no-repeat, ${GAPS.has(on) ? `${tile(on)} 50% 100% / ${size} no-repeat, ${tile('Plain')}` : tile(on)} 50% 50% / ${size}`;
 }
 
 /** The picture in a box of 32, 48 or 96 pixels. Until it loads, if it can't, and for a bot without one: the first letter of its name. */
@@ -45,14 +49,32 @@ const GROUPS = [['co', 'COs'], ['unit', 'Units'], ['building', 'Buildings'], ['t
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const same = (a, b) => (a?.kind === b?.kind && a?.name === b?.name && (a?.army ?? null) === (b?.army ?? null) && (a?.set ?? 'aw2') === (b?.set ?? 'aw2'));
 
-/** The picker. had: the picture now. Its element has .value: {kind, name[, army][, set]}, or null for none. Nothing is loaded before it's opened. */
+/** The picker. had: the picture now. Its element has .value: {kind, name[, army][, set][, on]}, or null for none. Nothing is loaded before it's opened. */
 export function picker(had, name) {
   const root = el('div', { className: 'pic-pick' }), now = el('span', {}), panel = el('div', { className: 'pic-panel', hidden: true }), open = el('button', { className: 'btn', type: 'button', textContent: 'Choose a picture' });
   const none = el('button', { className: 'btn', type: 'button', textContent: 'No picture' }), words = el('span', { className: 'muted' });
+  const under = el('div', { role: 'group', ariaLabel: 'Terrain', hidden: true }, el('strong', { textContent: 'Terrain' }), el('div', { className: 'pic-on' }));
   let C = null, group = had?.kind ?? 'co', army = had?.army ?? 'os', value = had ?? null;
   open.ariaExpanded = 'false';
-  const show = () => { now.replaceChildren(pictureBox(value, name)); words.textContent = value?.label ?? ''; none.hidden = !value; root.value = value && { kind: value.kind, name: value.name, ...(value.army ? { army: value.army } : {}), ...(value.set ? { set: value.set } : {}) }; };
-  const pick = (p) => { value = p; show(); for (const b of panel.querySelectorAll('.pic-grid button')) b.ariaPressed = String(!!p && same(b.picture, p)); };
+  const show = () => { now.replaceChildren(pictureBox(value, name)); words.textContent = value?.label ?? ''; none.hidden = !value; root.value = value && { kind: value.kind, name: value.name, ...(value.army ? { army: value.army } : {}), ...(value.set ? { set: value.set } : {}), ...(value.on ? { on: value.on } : {}) }; };
+  const pick = (p) => { value = p; show(); for (const b of panel.querySelectorAll('.pic-grid button')) b.ariaPressed = String(!!p && same(b.picture, p)); ground(); };
+  const button = (p, title, on, go) => {
+    const b = el('button', { type: 'button', title, ariaLabel: title, ariaPressed: String(on) }, pictureBox(p, p.name));
+    b.firstChild.removeAttribute('role'); b.firstChild.removeAttribute('aria-label'); b.firstChild.removeAttribute('title'); b.firstChild.ariaHidden = 'true';
+    b.onclick = go;
+    return b;
+  };
+  /** The unit p on this terrain. */
+  const put = (p, on) => { const { on: _, ...bare } = p, label = `${C.armies[p.army]} ${p.name}`; return on === usualOn(p.name) ? { ...bare, label } : { ...bare, on, label: `${label} on ${on === 'Sea' ? 'the' : 'a'} ${on}` }; };
+  /** The row of terrain for the unit that is chosen. A relay from before it has no C.on. */
+  const ground = () => {
+    const list = group === 'unit' && value?.kind === 'unit' ? C?.on?.[value.name] ?? [] : [];
+    under.hidden = !list.length;
+    under.lastChild.replaceChildren(...list.map((on) => button(put(value, on), on, on === (value.on ?? usualOn(value.name)), (e) => {
+      value = put(value, on); show();
+      for (const b of under.querySelectorAll('button')) b.ariaPressed = String(b === e.currentTarget);
+    })));
+  };
   const draw = () => {
     const colored = group === 'unit' || group === 'building';
     const tabs = el('div', { className: 'row' }, ...GROUPS.map(([k, text]) => { const b = el('button', { className: 'btn', type: 'button', textContent: text, ariaPressed: String(k === group) }); b.onclick = () => { group = k; draw(); panel.querySelector('[aria-pressed=true]').focus(); }; return b; }));
@@ -61,12 +83,11 @@ export function picker(had, name) {
     which.onchange = () => { army = which.value; draw(); panel.querySelector('select').focus(); };
     panel.replaceChildren(tabs, ...(colored ? [el('label', {}, 'Army', which)] : []), el('div', { className: 'pic-grid' }, ...C[group].flatMap((n) => (group === 'co' && C.two?.includes(n) ? [[n], [n, 'ds']] : [[n]])).map(([n, set]) => {
       const p = { kind: group, name: n, ...(colored ? { army } : {}), ...(set ? { set } : {}), label: colored ? `${C.armies[army]} ${n}` : n }, title = set ? `${n}, Dual Strike portrait` : p.label;
-      const b = el('button', { type: 'button', title, ariaLabel: title, ariaPressed: String(same(p, value)) }, pictureBox(p, n));
+      const b = button(p, title, same(p, value), () => pick(group === 'unit' && C.on?.[n]?.includes(value?.on) ? put(p, value.on) : p));        // the next unit keeps the terrain, where it can be
       b.picture = p;
-      b.firstChild.removeAttribute('role'); b.firstChild.removeAttribute('aria-label'); b.firstChild.ariaHidden = 'true';
-      b.onclick = () => pick(p);
       return b;
-    })));
+    })), under);
+    ground();
   };
   open.onclick = async () => {
     if (!panel.hidden) { panel.hidden = true; open.ariaExpanded = 'false'; return; }

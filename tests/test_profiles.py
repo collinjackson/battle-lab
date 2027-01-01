@@ -1,5 +1,6 @@
 """Bots' profiles (server/profiles.py): what an author may write and pick, who may change and see it, what the operator can clear, and the record (server/tally.py)."""
-import json
+import json, re
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -59,6 +60,23 @@ def test_a_picture_is_one_of_the_lists():
             pictures.clean(v, cos)
 
 
+def test_a_unit_stands_on_terrain_that_it_can_be_on():
+    cos, sub, heli = ["Andy"], {"kind": "unit", "name": "Sub", "army": "bm"}, {"kind": "unit", "name": "B-Copter", "army": "bm"}
+    label = lambda v: pictures.shown(v, cos)["label"]
+    assert [label(v) for v in (TANK, {**TANK, "on": "Road"}, {**sub, "on": "Reef"}, {**heli, "on": "Sea"})] == ["Orange Star Tank", "Orange Star Tank on a Road", "Blue Moon Sub on a Reef", "Blue Moon B-Copter on the Sea"]
+    assert pictures.clean({**TANK, "on": "Road"}, cos) == {**TANK, "on": "Road"} and "on" not in pictures.shown(TANK, cos)
+    for v in (*({**TANK, "on": x} for x in ("Sea", "Mountain", "Pipe", "Lava", "", "../x", None, 1, ["Road"])), {**sub, "on": "Plain"}, {"kind": "co", "name": "Andy", "on": "Plain"}, {"kind": "terrain", "name": "Reef", "on": "Plain"},
+              {"kind": "building", "name": "HQ", "army": "os", "on": "Plain"}, {**TANK, "name": "Nobody", "on": "Plain"}):
+        with pytest.raises(ValueError):
+            pictures.clean(v, cos)
+    assert pictures.shown({**TANK, "on": "Lava"}, cos) == {**TANK, "label": "Orange Star Tank"}       # kept from when it was offered
+    on = pictures.choices(cos)["on"]
+    assert list(on) == list(pictures.UNITS) and all(set(x) <= set(pictures.TERRAIN) and len(set(x)) == len(x) for x in on.values())
+    js = (Path(__file__).resolve().parent.parent / "web/bot-picture.js").read_text()       # the page has the usual one itself, for a picture without "on"
+    ships = set(re.findall(r"'([^']+)'", re.search(r"const SHIPS = new Set\((.*?)\)", js)[1]))
+    assert {u: x[0] for u, x in on.items()} == {u: "Sea" if u in ships else "Plain" for u in pictures.UNITS}
+
+
 def test_only_the_owner_changes_it(tmp_path):
     async def test(w):
         await w.do("71", "add", login="ann")
@@ -73,6 +91,9 @@ def test_only_the_owner_changes_it(tmp_path):
         assert (await w.do("71", "profile", description=""))[1]["bots"][0]["description"] is None
         b = (await w.mine("71"))["bots"][0]
         assert b["picture"]["name"] == "Tank"      # one without the other
+        assert (await w.do("71", "profile", picture={**TANK, "on": "Sea"}))[0] == 400
+        b = (await w.do("71", "profile", picture={**TANK, "on": "Wood"}))[1]["bots"][0]
+        assert b["picture"] == {**TANK, "on": "Wood", "label": "Orange Star Tank on a Wood"} and w.bots.named("my-bot")["profile"]["picture"] == {**TANK, "on": "Wood"}
         await w.do("71", "delete")
         assert (await w.do("71", "add"))[1]["bots"][0]["picture"] is None      # the name used again starts without it
     world(test, tmp_path)

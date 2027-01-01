@@ -256,6 +256,8 @@ test('where a unit stands', () => {
   const at = 'https://awbw.amarriner.com/terrain/aw2/';
   assert.equal(standing(TANK, 13, 13, 3), `url(${at}ostank.gif) calc(50% + -1.5px) calc(50% + 1.5px) / 39px 39px no-repeat, url(${at}plain.gif) 50% 50% / 48px auto`);
   assert.equal(standing({ kind: 'unit', name: 'Black Boat', army: 'ge' }, 16, 16, 6), `url(${at}geblackboat.gif) calc(50% + 0px) calc(50% + 0px) / 96px 96px no-repeat, url(${at}sea.gif) 50% 50% / 96px auto`);
+  const on = (x) => standing({ ...TANK, on: x }, 13, 13, 3).split(', ').slice(1);
+  assert.deepEqual([on('Road'), on('Wood')], [[`url(${at}hroad.gif) 50% 50% / 48px auto`], [`url(${at}wood.gif) 50% 100% / 48px auto no-repeat`, `url(${at}plain.gif) 50% 50% / 48px auto`]]);       // Plain shows through a Wood
   assert.match(standing(TANK, 16, 17, 2), /calc\(50% \+ -1px\) \/ 32px 34px/);       // one that is taller than its tile keeps its feet
 });
 
@@ -274,6 +276,40 @@ test('a unit stands on a tile, and is shown without one', { skip }, () => site(a
   assert.deepEqual(middle, RED); assert.notDeepEqual(corner, GREEN);
   const gone = await draw(48, ['ostank.gif']);
   assert.deepEqual(await gone.box(0).evaluate((e) => [e.textContent, e.style.background]), ['W', '']);
+}));
+
+test('the terrain under a unit', { skip }, () => site(async (browser, at) => {
+  const mine = OWN, ON = { ...Object.fromEntries(UNITS.map((u) => [u, ['Plain', 'Wood', 'Road']])), Infantry: ['Plain', 'Wood', 'Road', 'Mountain'], Cruiser: ['Sea', 'Reef'] };
+  for (const [size, view] of [['phone', { ...PHONE, ...DARK }], ['wide', { ...WIDE, ...LIGHT }]]) {
+    const posts = [];
+    let choices = { ...CHOICES, on: ON }, now = mine();
+    const { p, bad } = await open(browser, at, '/bots/weekend-bot#settings', view, (q) => {
+      if (q.url().includes('/profile/')) return null;
+      if (q.url().endsWith('/pictures')) return choices;
+      if (q.method() === 'POST') { const b = q.postDataJSON(); posts.push(b.picture); now = mine({ picture: { ...b.picture, label: b.picture.on ? `Orange Star ${b.picture.name} on a ${b.picture.on}` : `Orange Star ${b.picture.name}` } }); }
+      return now;
+    });
+    const edit = async () => { await p.getByRole('button', { name: 'Edit profile: weekend-bot' }).click(); await p.getByRole('button', { name: 'Choose a picture' }).click(); };
+    const row = p.getByRole('group', { name: 'Terrain' }), unit = (n) => p.getByRole('button', { name: `Orange Star ${n}`, exact: true }), tile = (n) => row.getByRole('button', { name: n, exact: true });
+    const state = async () => [await row.getByRole('button').evaluateAll((l) => l.map((b) => b.title)), await row.locator('[aria-pressed=true]').evaluateAll((l) => l.map((b) => b.title).join()), await p.locator('.pic-now .muted').innerText(), await p.locator('.pic-pick').evaluate((e) => e.value)];
+    const value = (name, on) => ({ kind: 'unit', name, army: 'os', ...(on ? { on } : {}) });
+    await edit(); await p.getByRole('button', { name: 'Sami', exact: true }).click(); await p.getByRole('button', { name: 'Units', exact: true }).click();
+    assert.equal(await row.count(), 0);       // no unit is chosen yet
+    await unit('Tank').click(); assert.deepEqual(await state(), [ON.Tank, 'Plain', 'Orange Star Tank', value('Tank')]);
+    await tile('Road').click(); assert.deepEqual(await state(), [ON.Tank, 'Road', 'Orange Star Tank on a Road', value('Tank', 'Road')]);
+    assert.equal(await tile('Road').evaluate((b) => b === document.activeElement), true); assert.equal(await unit('Tank').getAttribute('aria-pressed'), 'true');
+    await p.waitForTimeout(200); await fits(p); await full(p, `picker-stands-${size}`);
+    await unit('Infantry').click(); assert.deepEqual(await state(), [ON.Infantry, 'Road', 'Orange Star Infantry on a Road', value('Infantry', 'Road')]);       // it stays for the next unit
+    await unit('Cruiser').click(); assert.deepEqual(await state(), [ON.Cruiser, 'Sea', 'Orange Star Cruiser', value('Cruiser')]);        // unless that one can't be there
+    await unit('Tank').click(); await tile('Road').click(); await tile('Plain').click(); assert.deepEqual((await state()).slice(1), ['Plain', 'Orange Star Tank', value('Tank')]);
+    await tile('Wood').click(); await p.getByRole('button', { name: 'Terrain', exact: true }).click(); assert.equal(await row.count(), 0);
+    await p.getByRole('button', { name: 'Save' }).click(); await p.getByRole('button', { name: 'Edit profile: weekend-bot' }).waitFor(); assert.deepEqual(posts, [value('Tank', 'Wood')]);
+    await edit(); await tile('Wood').waitFor(); assert.deepEqual(await state(), [ON.Tank, 'Wood', 'Orange Star Tank on a Wood', value('Tank', 'Wood')]);        // as it was saved
+    await p.getByRole('button', { name: 'No picture' }).click(); assert.equal(await row.count(), 0);
+    // A relay from before this offers no terrain, and would refuse it.
+    choices = CHOICES; now = mine({ picture: TANK }); await p.reload(); await edit(); await unit('Infantry').click();
+    assert.equal(await row.count(), 0); assert.deepEqual(await p.locator('.pic-pick').evaluate((e) => e.value), value('Infantry')); assert.deepEqual(bad, []);
+  }
 }));
 
 test('every kind of picture beside a portrait', { skip: skip || (!process.env.ART && 'set ART') }, () => site(async (browser, at) => {
