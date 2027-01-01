@@ -139,6 +139,7 @@ def test_hidden_bots_and_others_without_a_page(tmp_path):
         for name in ("juggernaut-x", "plain-name", "nobody", "search", "learned", "guide", "../my-bot"):
             assert p.page(name) is None and p.page(name, None, True) is None, name
         assert p.page("flakbot-53")["pick"] == P.FLAKBOT and p.page("flakbot-13")["pick"] is None and p.page("greedy")["source"].startswith("https://")
+        assert [p.page(n)["badges"] for n in ("flakbot-53", "flakbot-13", "greedy", "jakeman")] == [["hosted"]] * 2 + [["hosted", "open", "web"]] * 2
         # Over the relay, to a visitor and its owner.
         await w.do("72", "add", "bob-bot", hidden=True)
         app = web.Application()
@@ -254,6 +255,9 @@ def test_ratings_in_a_trial_are_for_testers(tmp_path, monkeypatch):
             d = p.page("ann-bot", uid, operator)
             assert bool(d["rating"]) == bool(d["parts"][0]["history"]) == sees and d["badges"] == (["committed"] if sees else []) and d["parts"][0]["record"]["all"]["won"] == 4, uid
             assert all(bool(x["end"]) == sees for x in d["parts"][0]["log"]) and bool(p.page("flakbot-53", uid, operator)["rating"]) == sees, uid
+        link = "https://github.com/ann/bot"
+        w.P.bot(w.ids["ann-bot"]).update(source=link, repo={"link": link, "ok": True, "at": 0})
+        assert p.page("ann-bot")["badges"] == ["open"] and p.page("ann-bot", "77")["badges"] == ["committed", "open"]
         await w.change("hide", "ann-bot", "test")
         assert p.page("ann-bot") is None and p.page("ann-bot", "88") is None and p.page("ann-bot", "77")["rating"]
         await w.P.start_over()      # the trial is over: no rating and no chart of it, and the games stay

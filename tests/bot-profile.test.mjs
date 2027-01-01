@@ -98,6 +98,8 @@ test('league and practice games, and bots with little to show', { skip }, () => 
   await p.waitForTimeout(150); await fits(p); await full(p, 'profile-league');
   await p.getByRole('combobox', { name: 'Games' }).selectOption('1');
   await p.getByText('92 games: 42 won').waitFor(); await fits(p);
+  const five = await open(browser, at, '/bots/weekend-bot', { ...PHONE, viewport: { width: 320, height: 640 } }, () => ({ ...both, name: 'the-longest-bot-name-20', badges: ['hosted', 'proofs', 'committed', 'open', 'web'] }));
+  await five.p.getByRole('button', { name: /Open source: Its code is on GitHub\. Web: Runs in a browser \(WebAssembly\)\.$/ }).waitFor(); await fits(five.p); await shot(five.p, 'profile-five-badges');
   const empty = { ...BOT, about: null, picture: null, source: null, state: 'down', pick: null, version: null, rating: null, parts: [], playtests: [] };
   const e = await open(browser, at, '/bots/weekend-bot', PHONE, () => empty);
   await e.p.getByText('Offline').waitFor();

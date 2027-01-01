@@ -79,6 +79,9 @@ test('verified bots and others in one list', { skip }, () => site(async (browser
     await fits(p); await shot(p, `ratings-${size}`);
     assert.deepEqual(bad, []);
   }
+  const long = [{ ...x('own', 'the-longest-bot-name-20', '/bots/x', null, 1812, 236, 8), badges: ['hosted', 'proofs', 'committed', 'open', 'web'] }, { ...rows[2], badges: ['hosted', 'open', 'web'] }, { ...rows[1], badges: ['open'] }];
+  const five = (await open(browser, at, '/league', { ...PHONE, viewport: { width: 320, height: 640 } }, { '/playtest/api/ratings.json': { placement: 6, rows: long } })).p;
+  await five.getByRole('link', { name: 'the-longest-bot-name-20' }).waitFor(); await fits(five); await shot(five, 'ratings-five-badges');
   const { p } = await open(browser, at, '/league', WIDE, { '/league/api/league.json': LIST, '/playtest/api/ratings.json': { placement: 6, rows: [x('sealed', 'Bramble', '/league/bramble', B, 1900, 60, 90), ...rows.slice(1)] } });
   await p.getByText('someone · B League').waitFor();
   await p.getByText('March 2027 season').waitFor();

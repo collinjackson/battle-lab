@@ -2,7 +2,7 @@
 their keys, without asking anyone. The records and every limit are in server/api_bots.py.
 
   GET  /playtest/api/my-bots     {"user": {"login"} | null, "open", "max", "bots": [{"name", "hidden", "enabled", "held",
-                                 "state" ("up", "down" or "off"), "key": {"hint", "issued"} | null, "source" (a link or null), "contact" (or null), "created", "renamed" ({"from", "at"}: Battle Lab gave it this name; or null)}]}
+                                 "state" ("up", "down" or "off"), "key": {"hint", "issued"} | null, "source" (a link or null), "repo" ("public", "none", "waiting": what GitHub says of it, or null), "contact" (or null), "created", "renamed" ({"from", "at"}: Battle Lab gave it this name; or null)}]}
   POST /playtest/api/my-bots     {"do": "add", "name", "hidden", "source", "contact" (both optional)} | {"do": "details", "name"[, "source"][, "contact"]} ("": none) |
                                  {"do": "rename", "name", "to"} | {"do": "games", "name", "games": 1 to 4} | {"do": "ladder" | "practice", "name", "on"} (server/ladder.py, server/practice.py; with practice, "rated": true asks for a provisional rating too, and takes the account's other bots out of rated games: server/one_bot.py) | {"do": "profile", "name"[, "description"][, "picture"]} (its page: server/profiles.py; "" or null: none) | {"do": "commit", "name", "commitment": "" for none} | {"do": "test", "name"} (its connection test, server/bot_tests.py; "test" of its "bots" entry follows it) | {"do": "rotate" | "hide" | "show" | "on" | "off" | "delete", "name"}
                                  {"do": "enter", "name", "blocks"} (ranked play, with the two blocks the seal command prints: server/signup.py) | {"do": "pause" | "resume" | "withdraw", "name"} (from ranked play) |
@@ -24,6 +24,7 @@ from aiohttp import web
 import one_bot
 import pictures
 import proofs
+import repos
 import twitch_session
 from api_bots import BOTS, DESCRIPTION_MAX, GAMES, Refusal, called, renamed_by_us
 from bot_tests import CantTest
@@ -53,7 +54,7 @@ def routes(app, bots, api, session, modules=None, clock=time.monotonic, tests=No
         mine = sorted(bots.of(u["id"]), key=lambda b: b["created"]) if u else []
         return answer({"user": {"login": u["login"]} if u else None, "open": not bots.doc.get("closed"), "max": BOTS, "max_games": GAMES, "max_description": DESCRIPTION_MAX, "unwritten": bool(u and u["id"] in (bots.doc.get("unwritten") or {})), "modules": bool(modules and modules.on), "licenses": LICENSES if modules and modules.on else [], "ladder": api.ladder.limits() if api.ladder else None, "practice": api.practice.limits() if api.practice else None, "league": bool(api.league and api.league.public_on), "signup": api.signup.limits(u["id"]) if api.signup and u else None, "proofs": bool(api.proof_signup and u and api.proof_signup.open_to(u["id"])),
                        "bots": [{"name": called(b), **({"exempt": True} if api.signup and b["name"] in api.signup.config["exempt"] else {}), "hidden": bool(b.get("hidden")), "enabled": b["enabled"], "held": bool(b.get("held")), "state": state_of(b, api, modules), **({"module": modules.shown(b)} if b.get("module") and modules else {}),
-                                 "key": {"hint": b["key"]["hint"], "issued": b["key"]["issued"]} if b["key"] else None, "test": await tests.shown(b) if tests and b["key"] else None, "games": ((bots.reg.get(b["name"]) or {}).get("caps") or {}).get("at_once", 1), "source": b.get("source"), "contact": b.get("contact"), "description": (b.get("profile") or {}).get("description"), "picture": pictures.shown((b.get("profile") or {}).get("picture"), bots.reg.cos_all), "created": b["created"], "renamed": renamed_by_us(b), "ladder": api.ladder.mine(b) if api.ladder else None, "practice": api.practice.mine(b) if api.practice else None, "ranked": api.signup.mine(b) if api.signup else None, "proof": api.proof_signup.mine(b) if api.proof_signup else None} for b in mine], **more})
+                                 "key": {"hint": b["key"]["hint"], "issued": b["key"]["issued"]} if b["key"] else None, "test": await tests.shown(b) if tests and b["key"] else None, "games": ((bots.reg.get(b["name"]) or {}).get("caps") or {}).get("at_once", 1), "source": b.get("source"), "repo": {None: "waiting", True: "public", False: "none"}[(b.get("repo") or {}).get("ok")] if repos.github(b.get("source")) else None, "contact": b.get("contact"), "description": (b.get("profile") or {}).get("description"), "picture": pictures.shown((b.get("profile") or {}).get("picture"), bots.reg.cos_all), "created": b["created"], "renamed": renamed_by_us(b), "ladder": api.ladder.mine(b) if api.ladder else None, "practice": api.practice.mine(b) if api.practice else None, "ranked": api.signup.mine(b) if api.signup else None, "proof": api.proof_signup.mine(b) if api.proof_signup else None} for b in mine], **more})
 
     def too_many(uid):
         now = clock()
@@ -173,6 +174,11 @@ def routes(app, bots, api, session, modules=None, clock=time.monotonic, tests=No
         except Exception as e:
             bots.log(f"bot api: {b['do']} by account {u['id']}: {type(e).__name__}: {str(e)[:120]}")
             return answer({"error": "That didn't work. Reload the page and try again."}, 503)
+        if b["do"] in ("add", "details") and b.get("source"):
+            try:
+                await bots.look(bot_id(b["name"]))
+            except Exception as e:      # the link is saved, and asked about again later
+                bots.log(f"bot api: source link: {type(e).__name__}: {str(e)[:120]}")
         if modules and b["do"] in ("add", "delete"):
             await modules.drop(bot_id(b["name"]))
         return await page(u, **({"key": key} if key else {}))

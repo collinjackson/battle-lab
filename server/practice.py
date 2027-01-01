@@ -272,9 +272,10 @@ class Practice(L.Ladder):
         r = self.doc["bots"].get(b["id"]) or {}
         return bool((r.get("said") or {}).get("commitment")) and ((r.get("rated") or {}).get("committed") or {}).get("games", 0) >= L.PLACEMENT
 
-    def badges(self, b):
-        """Of a bot that plays from its author's computer (badges.py)."""
-        return badges.of(proofs=bool(self.badge(b)), committed=self.committed(b))
+    def badges(self, b, rated=True):
+        """Of a bot that plays from its author's computer (badges.py). rated: whether the viewer may see what is its rated games'."""
+        proofs = rated and bool(self.badge(b))
+        return badges.of(proofs=proofs, committed=rated and self.committed(b), open=self.bots.on_github(b), web=proofs)
 
     def owed(self, x, ahead=0):
         """league_needs.owed() of a rating here."""
@@ -408,7 +409,7 @@ class Practice(L.Ladder):
         else:
             now = self.anchors()
             played = lambda w, v: next((r["games"] for k in (w, LEAGUE_ID.get(v, v)) if league and (r := league.doc["bots"].get(k))), None)      # in the league, before it opens
-            out += [{"kind": "sealed" if w == L.OURS + "search" else "open", "badges": badges.of(hosted=True, open=w.removeprefix(L.OURS) in P.OPEN_BOTS), "name": self.name(w), "author": "Battle Lab", "page": "/bots/" + self.name(w).lower().replace(" ", "-"), "league": None, "version": None, **self._shown(round(now[w][0]), round(2 * now[w][1]), played(w, w.removeprefix(L.OURS)))} for w in self.ours()]
+            out += [{"kind": "sealed" if w == L.OURS + "search" else "open", "badges": badges.house(P.HOUSE_BOTS[w.removeprefix(L.OURS)]), "name": self.name(w), "author": "Battle Lab", "page": "/bots/" + self.name(w).lower().replace(" ", "-"), "league": None, "version": None, **self._shown(round(now[w][0]), round(2 * now[w][1]), played(w, w.removeprefix(L.OURS)))} for w in self.ours()]
         return {"placement": L.PLACEMENT, "rows": sorted(out, key=lambda x: (x["rating"] is None, -(x["rating"] or 0), x["name"]))}
 
     def free(self, b):

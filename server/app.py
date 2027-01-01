@@ -2266,6 +2266,10 @@ def make_app(store=None, background=True):
     app["profiles"] = profiles.Profiles(app["playtest"], ptb, app["practice"], app["league"], app["signup"])
     profiles.routes(app, app["profiles"], worker_token=EXHIBITION_TOKEN, session=session)
 
+    async def start_looking(app):
+        app["leader"].job("source-links", once_open(app["playtest_runner"].api_bots.looking))
+    app.on_startup.append(start_looking)
+
     async def start_league(app):
         if app["league"].on:
             app["leader"].job("league", once_open(app["league"].loop))

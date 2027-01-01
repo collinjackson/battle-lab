@@ -14,6 +14,7 @@ import hmac, re
 
 from aiohttp import web
 
+import badges
 import ladder as L
 import my_bots
 import pictures
@@ -179,6 +180,12 @@ class Profiles:
         return {"kind": "league", "history": d["history"], "changes": d["changes"], "record": tally.record(r, named), "log": d["log"], "recent": recent}, d
 
     # the page ---------------------------------------------------------------
+    def _module(self, b):
+        """The badges of a bot that runs here as a module, from a release on GitHub (modules.py)."""
+        m = self.pt.runner.modules
+        here = bool(m and m.playing(b["name"], b.get("account")))
+        return badges.of(hosted=here, open=here, web=here)
+
     def find(self, name, uid, operator):
         """("bot", its record) | ("house", its page's name) | ("league", an entrant's id) | None."""
         n = bot_id(name)
@@ -220,17 +227,18 @@ class Profiles:
                      source=x.get("source") or e.get("link"), state=state, version=(e.get("version") if x.get("module") else None), pick=x["name"] if state == "up" and not x.get("hidden") else None)
             if pr:
                 d.update(rating=pr.get("rating"), playing=pr["on"], version=pr["versions"][0]["label"] if pr["versions"] else None, commitment=pr["versions"][0].get("commitment") if pr["versions"] else None,
-                         note=pr["versions"][0]["note"] if pr["versions"] else None, verified={"kind": "own", "proven": pr["proven"]} if pr.get("proven") else None, badges=self.practice.badges(x) if self.practice.shows(x, uid, operator) else [])
+                         note=pr["versions"][0]["note"] if pr["versions"] else None, verified={"kind": "own", "proven": pr["proven"]} if pr.get("proven") else None)
+            d["badges"] = self._module(x) if x.get("module") else self.practice.badges(x, rated=bool(pr) and self.practice.shows(x, uid, operator))
             key = x["id"]
         else:
             h = self.house.get(x) or {}
             league, lg = self._league(h.get("league", x), operator)
             practice = self._ours(h["who"]) if h else None
             if h:
-                d.update({k: h[k] for k in ("name", "author", "about", "source", "version")}, pick=h["pick"] if h["pick"] == P.FLAKBOT or self.pt.plays(h["variant"]) else None)
+                d.update({k: h[k] for k in ("name", "author", "about", "source", "version")}, badges=badges.house(P.HOUSE_BOTS.get(h["variant"], {})), pick=h["pick"] if h["pick"] == P.FLAKBOT or self.pt.plays(h["variant"]) else None)
             row = next((r for r in self.practice.ratings(uid, operator)["rows"] if r["kind"] != "own" and r["name"] == h["name"]), None) if h and ranks else None
             if row:
-                d.update(rating={k: row.get(k) for k in ("rating", "pm", "games", "placement", "provisional", "league", "inactive")}, verified={"kind": row["kind"]}, badges=row["badges"])
+                d.update(rating={k: row.get(k) for k in ("rating", "pm", "games", "placement", "provisional", "league", "inactive")}, verified={"kind": row["kind"]})
             key = h["name"].lower() if h else x
         if lg:
             # A rating in the league comes before one from practice games. Until it has one, the other stays.

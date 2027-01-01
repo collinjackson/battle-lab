@@ -8,6 +8,7 @@ Store playtest/api-bots.json, written only through _write():
                  "log": [{"at", "by", "what"}],
                  "account" (the Twitch id it belongs to; none: the operator added it), "hidden",
                  "source" (where its owner says its code is: source_link(); their claim, not checked),
+                 "repo" ({"link", "ok", "at"}: whether that link was a public repository on GitHub when we asked (repos.py); none: not asked yet, or another host),
                  "module": true (it runs here: server/modules.py; it has no key),
                  "profile": {"description", "picture"} (what its owner put on its page, server/profiles.py; "picture" is one of server/pictures.py's; none: neither),
                  "contact" (how to reach its owner; private: only its owner and the operator are ever shown it),
@@ -44,6 +45,7 @@ import asyncio, contextlib, hashlib, hmac, json, re, secrets, time, unicodedata
 from aiohttp import web
 
 import pictures
+import repos
 from playtest_bots import NEVER_ARENA, bot_id
 
 NAME = "playtest/api-bots.json"
@@ -55,6 +57,7 @@ DO = ("add", "on", "off", "hide", "show", "rotate", "revoke", "delete", "details
 # kind in a day, names it has ever used. ALL_NEW: bots added in a day by everyone together. RENAMES and PROFILES: an account's in a day. Days are UTC.
 BOTS, NEW, KEYS, CHANGES, NAMES, ALL_NEW, RENAMES, PROFILES = 3, 3, 10, 60, 12, 30, 3, 20
 DESCRIPTION_MAX = 280
+LOOK_S = 600        # between tries at a source link that GitHub didn't answer for
 # Not inside a new bot's name, whatever its case, dashes or look-alike digits (skeleton): our bots, others' bots, staff.
 OURS = ("flakbot", "juggermaster", "creedfish", "commanderwars", "jakeman", "battlelab", "official", "admin", "operator", "moderator", "verified")
 # Not a word of it (the parts between dashes) either.
@@ -198,6 +201,7 @@ class ApiBots:
         self.store, self.reg, self.clock, self.log = store, registry, clock, log
         self.doc, self.bots, self.read_at, self.loaded = {"bots": {}}, {}, None, False      # loaded: read at least once, so a bot that isn't in it doesn't exist
         self.lock = asyncio.Lock()
+        self.public, self.later = repos.public, {}      # asks GitHub about a link; {a link it didn't answer for: when to ask again}
         self.runner = None      # playtest_bots.HostedRunner: the playtests and connections a rename has to look at
 
     def _read(self):
@@ -382,6 +386,8 @@ class ApiBots:
                         bot.pop(k, None)
                     if do in ("add", "details") and given.get(k):
                         bot[k] = given[k]
+                if (r := bot.get("repo")) and (r["link"] != bot.get("source") or not r["ok"] and "source" in given):
+                    del bot["repo"]     # another link, or the same one again after a no
                 if do == "profile":
                     bot["profile"] = {k: v for k, v in {**(bot.get("profile") or {}), **about}.items() if v}
                 key = None
@@ -573,6 +579,37 @@ class ApiBots:
                 self._enter(b)
         self.log(f"bot api: account {who} {'blocked' if on else 'unblocked'} by {by}")
         return who
+
+    def on_github(self, b):
+        """Whether the bot has a public repository on GitHub listed."""
+        r = b.get("repo")
+        return bool(r and r["ok"] and r["link"] == b.get("source"))
+
+    async def look(self, name=None):
+        """Asks GitHub about the links it hasn't said anything of yet: one bot's, or a few of all. Without an answer a link waits LOOK_S."""
+        now = self.clock()
+        todo = [(b["id"], b["source"]) for b in self.bots.values() if name in (None, b["name"]) and not b.get("deleted") and repos.github(b.get("source")) and not b.get("repo") and (name or now >= self.later.get(b["source"], 0))]
+        for id, link in todo[:10]:
+            ok = await self.public(link)
+            if ok is None:
+                self.later = {**{k: t for k, t in self.later.items() if t > now}, link: now + LOOK_S}
+                continue
+
+            def work(doc, at):
+                b = doc["bots"].get(id)
+                if b and b.get("source") == link:
+                    b["repo"] = {"link": link, "ok": ok, "at": at}
+            async with self.lock:
+                await self._write(work)
+
+    async def looking(self):
+        while True:
+            try:
+                await self.all()
+                await self.look()
+            except Exception as e:
+                self.log(f"bot api: source links: {type(e).__name__}: {str(e)[:120]}")
+            await asyncio.sleep(LOOK_S)
 
     async def unwrite(self, on, by, uid):
         """Stops an account from setting descriptions and pictures, or lets it again. What its bots have stays until it is cleared."""

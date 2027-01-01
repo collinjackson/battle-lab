@@ -3,8 +3,12 @@
   hosted      its games run on our machines
   proofs      it proves its random turns, and still does (Practice.badge)
   committed   the fingerprint of its code was published before its games
-  open        it is played from a public source that we checked: one of the open bots we run. A link from an outside bot's author is only their word, so it gives none."""
-ORDER = ("hosted", "proofs", "committed", "open")
+  open        it has a public repository on GitHub listed: an author's link once GitHub said so (repos.py), and ours. Nobody compared that code to the bot
+  web         it is a WebAssembly module that imports nothing but libaw.ask, so any browser can run it: one that we run as a module, or that its proofs are of
+              (they are of nothing else: proofs.py). Of a sealed bot we don't know"""
+import repos
+
+ORDER = ("hosted", "proofs", "committed", "open", "web")
 
 
 def of(**has):
@@ -14,6 +18,11 @@ def of(**has):
     return [b for b in ORDER if has.get(b)]
 
 
+def house(h):
+    """Of a bot of playtest.HOUSE_BOTS, all of which we run; the open ones are modules."""
+    return of(hosted=True, open=bool(repos.github(h.get("link"))), web=bool(h.get("open")))
+
+
 def entrant(e):
-    """Of a bot in the league (league.clean_entrants): each was entered with a commitment, or the sha256 of a public module."""
-    return of(hosted=True, committed=bool(e.get("commitment") or e.get("sha256")), open=e["kind"] == "open" and bool(e.get("source")))
+    """Of a bot in the league (league.clean_entrants): each was entered with a commitment, or the sha256 of a public module. "repo": its author's link, checked."""
+    return of(hosted=True, committed=bool(e.get("commitment") or e.get("sha256")), open=bool(e.get("repo") or repos.github(e.get("source"))), web=e["kind"] == "open")

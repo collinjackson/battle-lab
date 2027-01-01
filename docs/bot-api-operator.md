@@ -66,7 +66,8 @@ The page is web/bots.html, its routes server/my_bots.py, and every rule and limi
   is the name as typed, kept only when it has capitals and only ever shown (`api_bots.called`). Renaming to other capitals changes only the label:
   it is allowed during a game, and counts as a change but not as one of the 3 renames.
 - Names: `name_taken` refuses ones close to another bot's, reserved words and slurs (kept as hashes).
-- A source link is the owner's claim: we don't check or fetch it, and nothing calls the bot open source or verified because of it.
+- A source link is the owner's claim: nobody compares that code to the bot. A plain `https://github.com/OWNER/REPO` link gets the **Open source** badge once GitHub
+  says the repository is public: the relay asks when the link is saved (`server/repos.py`), and every ten minutes while GitHub doesn't answer. A yes stays until the link changes.
   `source_link` takes only a repository's page on five code hosts. Playtests keep no copy, so changing or clearing one changes
   old ones too. `tools/bot-api-admin.py source NAME` clears it, `block` hides an account's until `unblock`, and `list` shows them:
   owners to contact about ranked games.
