@@ -21,7 +21,9 @@ export async function site(test) {
   });
   await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
   const m = await import(pathToFileURL(join(PW, 'index.js')).href);
-  const browser = await (m.chromium ?? m.default.chromium).launch({ headless: true, channel: process.env.CHANNEL ?? 'chrome' });
+  // The headless shell if it's installed (`playwright-core install chromium-headless-shell`): Chrome itself flashes its icon in a Mac's Dock at every start.
+  const pw = m.chromium ?? m.default.chromium, start = (channel) => pw.launch({ headless: true, channel });
+  const browser = process.env.CHANNEL ? await start(process.env.CHANNEL) : await start('chromium-headless-shell').catch(() => start('chrome'));
   try { await test(browser, `http://127.0.0.1:${server.address().port}`); } finally { await browser.close(); server.close(); }
 }
 /** The pages under /bots, as the site serves them: the list and the form (bots.html), and each bot's own page. profiles: what the relay says of a bot to everyone, by its page's name; none is a 404. */
