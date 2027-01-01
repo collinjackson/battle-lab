@@ -488,6 +488,28 @@ def test_a_bot_that_loses_two_machines_in_a_season_is_paused(tmp_path):
     world(test, tmp_path)
 
 
+def test_a_stop_of_the_referee_is_nobodys_loss(tmp_path):
+    async def test(w):
+        job, seat = await one_sealed(w)
+        open_ = 3 - seat
+        for n, more in enumerate(({"fault": open_}, {"fault": open_, "lost": seat})):        # of any bot, an open one too; and "fault" goes before "lost"
+            assert w.g.doc["paused"] == {}
+            assert (await w.play(job, status="void", winner=None, seats={}, **more))[0] == 200
+            assert not w.g.doc["games"] and all(x.get("fault") for v in w.g.doc["lost"].values() for x in v)
+            who = job["seats"][str(open_)]["bot"] if n == 0 else who
+            again = await w.claim()
+            assert n or (again["id"], again["attempt"]) == (job["id"], 2)
+            job = again
+        assert len(w.g.doc["paused"]) == 1 and w.g.health() == "paused" and next(iter(w.g.doc["paused"])).removeprefix(L.OURS) == who.removeprefix(L.OURS)
+        assert all(not r["games"] for r in w.g.doc["bots"].values())
+        # A machine lost and a fault are counted apart; and a lost machine, then a fault, is no forfeit.
+        w.g.doc.update(paused={}, lost={})
+        w.g._count_lost("bob", {"season": "2027-01", "id": 90, "attempt": 1})
+        w.g._count_lost("bob", {"season": "2027-01", "id": 91, "attempt": 1}, True)
+        assert w.g.doc["paused"] == {}
+    world(test, tmp_path)
+
+
 def test_a_loss_on_fuel(tmp_path):
     async def test(w):
         await w.g.tick()

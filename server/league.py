@@ -52,8 +52,9 @@ Operator (bearer EXHIBITION_TOKEN): GET and POST /league/admin, a partial config
                              "late": {"1": turns its loader ended because the bot gave no answer}, of a sealed seat that had any,
                              "failed": "no_answer", in a forfeit whose loser stopped answering,
                              "unsigned": true, in a forfeit whose loser signed no transcript that shows it; "lost": 1 | 2, in a void: the seat whose machine was out of reach.
+                             "fault": 1 | 2, in a void: our referee stopped on that seat's turn. Never a loss, however often.
                              A game is played again once; if the same seat's machine is lost again, that seat loses.
-                             LOST_MAX lost machines in a season pause a sealed bot, until the operator sends {"resume": [ID]} to /league/admin. /health says "paused"."""
+                             LOST_MAX lost machines in a season pause a sealed bot, and LOST_MAX faults any bot, until the operator sends {"resume": [ID]} to /league/admin. /health says "paused"."""
 import asyncio, calendar, gzip, hashlib, hmac, json, math, os, random, re, secrets, statistics, time
 
 from aiohttp import web
@@ -595,13 +596,14 @@ class League:
         for w in g["who"] if not g.get("always") else ():       # those aren't counted toward a day
             self._count(w, -1)
 
-    def _count_lost(self, who, g):
-        """One more machine lost under this bot. At LOST_MAX in a season it plays no more games until the operator has looked."""
+    def _count_lost(self, who, g, fault=False):
+        """One more machine lost under this bot, or stop of our referee on its turn (fault). At LOST_MAX of either in a season it plays no more games until the operator has looked."""
         n = self.doc["lost"].setdefault(who, [])
-        n[:] = [x for x in n if x["season"] == g["season"]] + [{"season": g["season"], "game": g["id"], "attempt": g["attempt"], "at": int(self.clock())}]
+        n[:] = [x for x in n if x["season"] == g["season"]] + [{"season": g["season"], "game": g["id"], "attempt": g["attempt"], "at": int(self.clock()), **({"fault": True} if fault else {})}]
+        n = [x for x in n if bool(x.get("fault")) == fault]
         if len(n) >= LOST_MAX and who not in self.doc["paused"]:
             self.doc["paused"][who] = {"at": int(self.clock()), "games": [f"{x['game']}-{x['attempt']}" for x in n]}
-            self.log(f"league: {who} is paused: {len(n)} machines lost under it this season")
+            self.log(f"league: {who} is paused: {len(n)} {'stops of the referee on its turns' if fault else 'machines lost under it'} this season")
 
     def _void(self, g, reason):
         self.log(f"league: game {g['id']} is void: {reason}")
@@ -820,7 +822,11 @@ class League:
                 self._rehearsed(g, d, d["status"] != "void" and all((y := d["seats"].get(str(i + 1)) or {}).get("verified") is True and y.get("commitment") == x["commitment"] for i, x in enumerate(g["seats"]) if x["kind"] == "sealed"))
                 await self._write(self.doc)
                 return True, None
-            lost = d.get("lost") if d["status"] == "void" and d.get("lost") in (1, 2) and not isinstance(d["lost"], bool) else None
+            seat = lambda k: d.get(k) if d["status"] == "void" and d.get(k) in (1, 2) and type(d[k]) is int else None
+            fault = seat("fault")
+            lost = seat("lost") if fault is None else None
+            if fault is not None:
+                self._count_lost(g["who"][fault - 1], g, True)
             if lost is not None and g["seats"][lost - 1]["kind"] == "sealed":
                 self._count_lost(g["who"][lost - 1], g)
             again = lost is not None and g["attempt"] == 2 and g.get("lost") == lost
@@ -985,7 +991,7 @@ class League:
         return {"games": len(self.doc["ends"]), "limit": len(at), "draws": sum(not e[4] for e in at), "smaller_army_won": sum(e[6][e[4] - 1] < e[6][2 - e[4]] for e in won), "army_known": len(won)}
 
     def health(self):
-        """"ok", "off" (no new games), "stopped" or "silent"; "paused": a bot lost too many machines and waits for the operator; "behind": games go on, but the runner's tools need an update soon. Why: /league/admin. For whoever watches."""
+        """"ok", "off" (no new games), "stopped" or "silent"; "paused": a bot lost too many machines, or our referee stopped on its turns, and it waits for the operator; "behind": games go on, but the runner's tools need an update soon. Why: /league/admin. For whoever watches."""
         if not self.config["on"]:
             return "off"
         return "stopped" if self.runner["problem"] else "silent" if self.clock() - self.runner["at"] > SILENT_S else "paused" if self.doc["paused"] else "behind" if self.runner["notes"] else "ok"
