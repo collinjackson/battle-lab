@@ -170,7 +170,7 @@ class Profiles:
         there = g.entrants()
         who = next(w for w, e in there.items() if e["id"] == entry_id)
         r = g.doc["bots"].get(who) or L.row(who)
-        named = lambda w: {"name": g.title(w), **({"page": f"/bots/{self.home(there[w]['id'])}"} if w in there else {})}
+        named = lambda w: {"name": g.title(w), **({"page": f"/bots/{self.home(there[w]['id'])}"} if w in there and there[w].get("page", True) else {})}
         recent = []
         for raw, x in zip(r["recent"], d["recent"]):
             i = next(i for i, s in enumerate(raw["seats"]) if s["who"] == who)

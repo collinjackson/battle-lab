@@ -16,6 +16,7 @@ Boards are in the feed twice: as PNGs of a pixel a tile (server/previews.py), an
 (Playtests.on_turn). Until the first one it is the map as the game starts on it."""
 import asyncio, base64, hmac, json, time
 from pathlib import Path
+from urllib.parse import quote
 
 from aiohttp import web
 
@@ -24,6 +25,8 @@ import league_needs as N
 import playtest as P
 import practice as PR
 import previews
+from league import who_of
+from playtest_bots import NEVER_ARENA
 
 FRESH_S, GAMES, NEXT = 5, 12, 8
 ARENA_OLD_S = 600       # the Arena's board is no game being played once it is this old
@@ -59,6 +62,7 @@ class Live:
         self.maps = {}          # {(map, version): the same of its start}
         self.made = {}          # {viewer: (when, {mine: bytes})}
         self.lock = asyncio.Lock()
+        league.listed = self.listed
         league.on_turn = lambda key, turn: self.saw(key, turn)
         pt.on_turn = lambda rec, n, turn: self.saw((rec["id"], n), turn) if (rec.get("ladder") or {}).get("rated") else None
 
@@ -70,6 +74,19 @@ class Live:
 
     def may(self, uid, operator=False):
         return self.league.public_on or self.rates(uid, operator)
+
+    def _ours(self):
+        """{the id in the league of each of ours in the list of ratings: its id there}"""
+        return {PR.LEAGUE_ID.get(v := w.removeprefix(L.OURS), v): w for w in self.practice.ours()}
+
+    def listed(self):
+        """Our bots that everyone sees in the list of ratings: whose games with each other may be seen before the league opens (LEAGUE=games). By their ids in the
+        operator's config: a name proves nothing. And the bots that the operator held and then let in."""
+        p, ours = self.practice, self._ours()
+        if not (p.rating_on and p.public_on and not p.rating_trial):
+            return frozenset()
+        released = self.league.signup.released() if self.league.signup else ()
+        return frozenset(w for w, e in self.league.entrants().items() if w in released) | frozenset(who_of(e) for e in self.league.config["entrants"] if e.get("house") and e["id"] in ours and not any(NEVER_ARENA.search(str(e.get(k) or "")) for k in ("id", "title", "author")))
 
     # boards ---------------------------------------------------------------
     def _letters(self):
@@ -112,12 +129,12 @@ class Live:
         if self.rates(uid, operator):
             rows = pr.ratings(uid, operator)["rows"]
         else:
-            rows = [{**{k: x[k] for k in ("kind", "badges", "name", "author", "league", "version", "off", "inactive")}, "page": f"/bots/{i}", **pr._shown(x["rating"], x["pm"], x["games"], x["placement"])} for i, x in public.items()]
-        out, in_league, at_home = [], {}, {}
+            rows = [{**{k: x[k] for k in ("kind", "badges", "name", "author", "league", "version", "off", "inactive")}, "entry": i, "page": f"/bots/{i}" if x.get("page", True) else None, **pr._shown(x["rating"], x["pm"], x["games"], x["placement"])} for i, x in public.items()]
+        out, in_league, at_home, let_in = [], {}, {}, {}
         own = {pr.name(b["id"]): b["id"] for b in pr.bots.bots.values() if not b.get("deleted") and (pr.asked(b) or pr.idle(b))}
         ours = {pr.name(w): w for w in pr.ours()}
         for x in rows:
-            i = None if x["kind"] == "own" else next((i for i, y in public.items() if x["page"] and x["page"].rsplit("/", 1)[-1] == i and y["name"] == x["name"]), None)
+            i = x.get("entry") if x.get("entry") in public else None
             r = {**{k: x.get(k) for k in ("name", "author", "page", "kind", "badges", "league", "rating", "pm", "games", "placement", "provisional")}, "off": bool(x.get("off")), "inactive": bool(x.get("inactive")),
                  **({"proven": x["proven"]} if x.get("proven") else {}), "key": f"league:{i}" if i else f"{'own' if x['kind'] == 'own' else 'ours'}:{x['name']}",
                  "picture": self.picture(x["page"].rsplit("/", 1)[-1]) if x["page"] else None}
@@ -129,7 +146,11 @@ class Live:
                 who = next((w for w in ours.values() if PR.LEAGUE_ID.get(v := w.removeprefix(L.OURS), v) == i), None)
             if who:
                 at_home[who] = r
+            if x.get("entry"):
+                let_in[x["entry"]] = r
             out.append(r)
+        if lg.games_on and not lg.public_on:
+            in_league = {**{i: at_home[w] for i, w in self._ours().items() if w in at_home}, **let_in}
         return out, in_league, at_home
 
     @staticmethod
@@ -166,23 +187,23 @@ class Live:
         lg, pr = self.league, self.practice
         rows, leagued, home = self.rows(uid, operator)
         playing, games, waiting = [], [], []
-        if lg.public_on:
-            bare = lambda w: w.removeprefix(L.OURS)
+        if lg.public_on or lg.games_on and lg.doc.get("codes"):
+            bare, at = lambda w: w.removeprefix(L.OURS), lambda g: f"/replay?game={quote(lg.href(g), safe='')}&kind=arena"
             for g in sorted(lg.doc["queue"].values(), key=lambda g: g["id"]):
                 two = [leagued.get(bare(w)) for w in g["who"]]
-                if not all(two):
+                if not all(two) or not lg.seen(g["who"]):
                     continue
                 key = f"{g['id']}-{g['attempt']}"
-                x = {"key": "league:" + key, "map": g["map"]["name"], "seats": [self._seat(r, s["co"]) for r, s in zip(two, g["seats"])]}
+                x = {"key": "league:" + (key if lg.public_on else lg.code(g["id"])), "map": g["map"]["name"], "seats": [self._seat(r, s["co"]) for r, s in zip(two, g["seats"])]}
                 if g["state"] != "claimed":
                     waiting.append(x)
                     continue
                 day = lg.days.get(key)
-                playing.append({**x, "day": day, **self._board(key, g["map"]), "href": f"/replay?game=%2Fleague%2Fapi%2Fgame%2F{key}%2Freplay.json&kind=arena" if day else None})
+                playing.append({**x, "day": day, **self._board(key, g["map"]), "href": at(g) if day else None})
             for g in lg.doc["games"][:GAMES]:
                 two = [leagued.get(bare(s["who"])) for s in g["seats"]]
-                if all(two):
-                    games.append({**lg._game(g), "key": f"league:{g['id']}", "href": f"/replay?game=%2Fleague%2Fapi%2Fgame%2F{g['id']}-{g['attempt']}%2Freplay.json&kind=arena",
+                if all(two) and (lg.public_on or lg.seen([s["who"] for s in g["seats"]])):
+                    games.append({**{k: v for k, v in lg._game(g).items() if k not in ("id", "attempt", "round")}, "key": f"league:{g['id'] if lg.public_on else lg.code(g['id'])}", "href": at(g),
                                   "seats": [self._seat(r, s["co"], c) for r, s, c in zip(two, g["seats"], g.get("rated") or [None, None])]})
         if self.rates(uid, operator):
             for pid in pr.doc["sets"]:

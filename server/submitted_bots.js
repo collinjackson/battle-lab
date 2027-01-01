@@ -119,7 +119,8 @@ function ranked(r) {
     el('p', { className: 'small muted', textContent: `Commitment ${s.verified.commitment}` }), s.launch && el('p', { className: 'small muted', textContent: `Where it is: ${s.launch.bundle} · ${s.launch.kms_key} · ${s.launch.wip}` }));
   return el('div', {}, el('p', {}, el('strong', { textContent: 'Ranked play' }), ` as ${r.id} `, tag(r.blocked ? 'Blocked' : r.held ? 'Held' : r.plays ? 'Entered' : r.off ? 'Paused' : r.in ? 'Not playing' : 'Not entered', r.blocked ? 'bad' : r.plays ? 'up' : '')),
     r.in && at(r.in, 'entered'), r.next && at(r.next, RANKED[r.next.state]),
-    r.in && r.held && !r.blocked && el('p', { className: 'small', textContent: `${r.ask || 'Its author'} must agree before you let it into the league. Its games, results and rating are public there.` }));
+    r.in && r.held && !r.blocked && el('p', { className: 'small', textContent: `${r.ask || 'Its author'} must agree before you let it into the league. Its games, results and rating are public there.` }),
+    r.until_open && el('p', { className: 'small', textContent: 'It waits for the league to open: until then only listed bots get ranked games.' }));
 }
 
 /** Its games played with proofs (server/proof_games.py), and a way to ask for a proof of any of its turns. */

@@ -195,7 +195,7 @@ echo "relay.sh: ${ENVS[-1]}" >&2
 # Ratings from practice games: PROVISIONAL=1 opens them, PROVISIONAL=trial is for signup's testers and the operator.
 ENVS+=("PROVISIONAL=${PROVISIONAL:-$(live_env PROVISIONAL 0)}")
 echo "relay.sh: ${ENVS[-1]}" >&2
-# The league (server/league.py): LEAGUE=1 opens it, LEAGUE=ready plays its games before that, LEAGUE=trial is for the operator only. Its runner's token is the secret battle-lab-league-token.
+# The league (server/league.py): LEAGUE=1 opens it, LEAGUE=ready plays its games before that, LEAGUE=games shows those of the listed bots too, LEAGUE=trial is for the operator only. Its runner's token is the secret battle-lab-league-token.
 ENVS+=("LEAGUE=${LEAGUE:-$(live_env LEAGUE 0)}")
 echo "relay.sh: ${ENVS[-1]}" >&2
 # Ranked signup (server/signup.py): RANKED_SIGNUP=1 lets everyone enter a sealed bot, RANKED_SIGNUP=trial its testers and the operators only. It does nothing without LEAGUE.

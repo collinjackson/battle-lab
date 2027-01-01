@@ -1,0 +1,263 @@
+"""LEAGUE=games (server/league.py, server/league_live.py): before the league opens everyone sees the games between its listed bots, and no sign of any other."""
+import gzip, json, re
+
+from aiohttp import web
+from aiohttp.test_utils import TestClient, TestServer
+
+from test_bot_api import ADMIN
+from test_league import KEY, entrant
+from test_signup import OPERATOR, blocks, paste
+from test_practice import pytestmark, rated  # noqa: F401
+import app as appmod
+import ladder as L
+import league as G
+import league_live
+import practice as PR
+import signup as S
+
+SECRET = ("kettle", "someone private", "teapot", "rehears", "stand-in", "stand in")      # parts of the made-up names below
+KETTLE = {"id": "secret-kettle", "title": "Secret Kettle", "author": "Someone Private"}       # its names in the league; its record has another
+
+
+def turn(day=3):
+    return {"format": "libaw-storyboard", "version": 1, "day": day, "turn": day, "player": 1, "countries": {"1": "os", "2": "bm"}, "steps": [], "secret": "teapot", "names": {"1": "teapot", "2": "x"}, "game": 7000000441,
+            "start": {"day": day, "width": 2, "height": 2, "terrain": [1, 1, 34, 1], "buildings": [[0, 1, {"owner": 1}]], "units": {}, "weather_seed": 7000000441}}
+
+
+def site(test, tmp_path, monkeypatch, on="games", more=(), rate=True):
+    """The League page's routes and the league's, with our bots in the list of ratings. more: other entrants that the operator configured."""
+    async def go(w):
+        variants = [x.removeprefix(L.OURS) for x in w.P.ours()]
+        ours = [entrant(PR.LEAGUE_ID.get(v, v), "sealed" if v == "search" else "open", house=True, title=w.P.name(L.OURS + v), author="Battle Lab") for v in variants]
+        g = w.g = G.League(w.p, clock=w.P.clock, log=w.logs.append, on=on)
+        g.load()
+        g.doc["config"].update(pool=w.P.config["pool"] if "pool" in w.P.config else L.CONFIG["pool"], entrants=G.clean_entrants([*ours, *more]), per_day=40, launches_day=400)
+        g.signup = w.api.signup = w.signup = S.Signup(w.p.store, w.p.runner.api_bots, g, clock=w.P.clock, log=w.logs.append, on="1", operators=[])
+        await w.signup.configure({"operator": OPERATOR})
+
+        async def holds():
+            """A held bot of the operator's, ready for the switch, whose record is hidden and has another name."""
+            rec, _ = await w.change("add", "stand-in", "operator", owner="Stand In Owner", hidden=True)
+            await w.signup.submit(rec, paste(*blocks("secret-kettle", c="c")), "operator", held=True, ask="Someone Private", as_=KETTLE)
+            e = await w.signup.entry()
+            assert (await w.signup.entered({"id": e["id"], "attempt": e["attempt"], "status": "entered", "commitment": e["verified"]["commitment"]}))[0]
+            assert set(g.held()) == {"secret-kettle"}
+        w.holds, w.switch = holds, lambda on: w.signup.hold("secret-kettle", not on, "operator")
+        w.api.league = g
+        if not rate:
+            w.P.public_on = False
+        w.ours = {e["id"] for e in ours}
+        w.live = league_live.Live(w.p, g, w.P, appmod.LIBAW_WEB, clock=w.P.clock)
+        app = web.Application(client_max_size=1 << 20)
+        G.routes(app, g, worker_token=ADMIN, token=KEY)
+        league_live.routes(app, w.live, worker_token=ADMIN, session=lambda r: None)
+        async with TestClient(TestServer(app)) as c:
+            async def call(method, path, body=None, key=None, data=None):
+                r = await c.request(method, path, json=body, data=data, headers={"Authorization": f"Bearer {key}"} if key else {})
+                return r.status, r.headers, await r.read()
+
+            async def feed():
+                w.late[0] += league_live.FRESH_S
+                s, _, b = await call("GET", "/league/api/live.json")
+                return json.loads(b) if s == 200 else s
+
+            async def job():
+                return json.loads((await call("POST", "/league/work/claim", {"sealed": 2}, KEY))[2])["job"]
+
+            async def end(j, winner=1, status="played"):
+                q = f"?id={j['id']}&attempt={j['attempt']}&name="
+                for name in ("replay", "record"):
+                    data = json.dumps({"format": "libaw-game", "turns": [turn(1), turn(3)], "meta": {"game": 7000000441, "season": "teapot"}}).encode()
+                    assert (await call("POST", f"/league/work/file{q}{name}.json", data=data, key=KEY))[0] == 200
+                seats = {k: {"verified": True, "commitment": x["commitment"], "seconds": 660} for k, x in j["seats"].items() if x["kind"] == "sealed"}
+                s, _, b = await call("POST", "/league/work/result", {"id": j["id"], "attempt": j["attempt"], "status": status, "winner": winner, "day": 12, "seats": seats}, KEY)
+                assert s == 200, b
+
+            async def progress(j):
+                return (await call("POST", f"/league/work/progress?id={j['id']}&attempt={j['attempt']}", data=json.dumps({"turns": [turn(1), turn(3)]}).encode(), key=KEY))[0]
+            w.call, w.feed, w.job, w.end, w.progress = call, feed, job, end, progress
+            await test(w)
+    rated(go, tmp_path, monkeypatch)
+
+
+def clean(text):
+    return not any(x in text.lower() for x in SECRET)
+
+
+def replay(x):
+    return re.fullmatch(r"/replay\?game=(%2Fleague%2Fapi%2Fwatch%2F[0-9a-f]{20}%2Freplay\.json)&kind=arena", x["href"]).group(1).replace("%2F", "/")
+
+
+async def places(w):
+    """What stays closed: the league's own pages and files."""
+    out = {}
+    ids = [*range(1, 12), G.REHEARSAL, G.REHEARSAL + 1]
+    for p in ("league", "bot/search-ai", "bot/greedy", "bot/secret-kettle", f"season/{w.g.doc['season']}", *(f"game/{i}-1/{f}" for i in ids for f in ("replay", "record"))):
+        out[p] = (await w.call("GET", f"/league/api/{p}.json"))[0]
+    return {p for p, s in out.items() if s != 404}
+
+
+def test_a_game_of_two_listed_bots_from_waiting_to_its_result(tmp_path, monkeypatch):
+    async def test(w):
+        await w.g.tick()
+        d = await w.feed()
+        assert d["next"] and not d["playing"] and not d["games"] and d["season"] is None and d["leagues"] == d["closed"] == d["seasons"] == [] and all(r["league"] is None for r in d["rows"])
+        j = await w.job()
+        assert j["trial"] is False
+        d = await w.feed()
+        assert d["playing"][0]["href"] is None and d["playing"][0]["day"] is None
+        assert await w.progress(j) == 200
+        g = (await w.feed())["playing"][0]
+        s, h, b = await w.call("GET", replay(g))
+        live = json.loads(b)
+        assert s == 200 and h["Cache-Control"] == "no-store" and live["meta"]["live"] and clean(b.decode()) and "7000000441" not in b.decode()
+        await w.end(j, winner=2)
+        d = await w.feed()
+        r = d["games"][0]
+        assert not d["playing"] and r["winner"] == 2 and r["key"] == g["key"] and replay(r) == replay(g) and not {"id", "attempt", "round"} & set(r)
+        s, h, b = await w.call("GET", replay(r))
+        doc = json.loads(b)
+        assert s == 200 and h["Cache-Control"] == "no-store" and doc["meta"]["over"] and len(doc["turns"]) == 2 and clean(b.decode()) and "7000000441" not in b.decode()
+        assert set(doc["turns"][0]) <= {*G.TURN_KEYS, "names"} and [p["name"] for p in doc["meta"]["players"]] == [x["name"] for x in r["seats"]] == list(doc["turns"][0]["names"].values())
+        assert not await places(w)
+        assert w.g.health() and w.g.counts and not w.g.public_on
+    site(test, tmp_path, monkeypatch)
+
+
+def test_no_sign_of_an_entrant_that_isnt_listed(tmp_path, monkeypatch):
+    """One the operator configured, one of a tester that chose our name, and one that is held: no name, count, gap or other answer."""
+    more = [entrant("teapot-bot", "open", author="Someone Private"), entrant("greedy-two", "open", title="Greedy", author="Battle Lab")]
+
+    async def test(w):
+        seen = []
+        for _ in range(4):
+            await w.g.tick()
+            assert all(x in w.ours or x == L.ANCHOR for g in w.g.doc["queue"].values() for x in g["who"])        # they aren't drawn with ours, nor with each other
+            while j := await w.job():
+                assert await w.progress(j) == 200
+                seen.append(json.dumps(await w.feed()))
+                await w.end(j)
+            w.late[0] += 3600
+        assert w.g.doc["games"] and w.g.waits() == ["greedy-two", "teapot-bot"]
+        # A game with one of them, however it came to be there: waiting, played, over.
+        g = next(iter(w.g.doc["games"]))
+        put = {"id": 900, "attempt": 1, "who": ["teapot-bot", L.ANCHOR], "state": "waiting", "map": {"id": 7, "v": None, "name": "Teapot Field"}, "seats": [{"co": "Andy", "kind": "open"}] * 2, "since": int(w.P.clock()), "season": w.g.doc["season"], "at": 0, "round": 1}
+        base = await w.feed()
+        for state in ("waiting", "claimed"):
+            w.g.doc["queue"]["900"] = {**put, "state": state}
+            w.p.store.write_bytes(f"{w.g.dir}/g/900-1/live.json", gzip.compress(b"{}"))
+            d = await w.feed()
+            assert {**d, "at": 0} == {**base, "at": 0}
+            if state == "claimed":
+                assert await w.progress({"id": 900, "attempt": 1}) == 409
+            assert (await w.call("GET", f"/league/api/watch/{w.g.code(900, 1)}/replay.json"))[0] == 404
+        del w.g.doc["queue"]["900"]
+        w.g.doc["games"] = [{**g, "id": 901, "map": "Teapot Field", "seats": [{**g["seats"][0], "who": "teapot-bot"}, g["seats"][1]]}, *w.g.doc["games"]]
+        w.p.store.write_bytes(f"{w.g.dir}/g/901-1/replay.json", b"{}")
+        d = await w.feed()
+        assert clean(json.dumps(d)) and clean("".join(seen)) and len(d["games"]) >= len(base["games"]) - 1
+        # Every code that isn't a game to be seen is the same answer.
+        answers = {(s, b, h["Cache-Control"]) for s, h, b in [await w.call("GET", f"/league/api/watch/{c}/replay.json") for c in (w.g.code(900, 1), w.g.code(901, 1), w.g.code(2, 7), w.g.code(G.REHEARSAL, 1), "0" * 20, "1-1", "x")]}
+        assert len(answers) == 1 and next(iter(answers))[0] == 404 and next(iter(answers))[2] == "no-store"
+        assert not await places(w)
+        names = [r["name"] for r in d["rows"]]
+        assert names.count("Greedy") == 1
+    site(test, tmp_path, monkeypatch, more=more)
+
+
+def test_only_a_game_that_counted_is_a_result(tmp_path, monkeypatch):
+    async def test(w):
+        await w.g.tick()
+        j = await w.job()
+        assert await w.progress(j) == 200
+        url = replay((await w.feed())["playing"][0])
+        await w.end(j, None, "void")
+        d = await w.feed()
+        s, _, b = await w.call("GET", url)
+        assert not d["games"] and not d["playing"] and (s, b) == (await w.call("GET", "/league/api/watch/" + "0" * 20 + "/replay.json"))[::2]
+    site(test, tmp_path, monkeypatch)
+
+
+def test_the_operators_switch_lists_a_held_bot(tmp_path, monkeypatch):
+    async def test(w):
+        async def play(n=3):
+            said = []
+            for _ in range(n):
+                await w.g.tick()
+                while j := await w.job():
+                    shown = await w.progress(j)
+                    said.append((j, shown, json.dumps(await w.feed())))
+                    await w.end(j)
+                w.late[0] += 3600
+            return said
+        await w.holds()
+        before = await play()
+        w.g.doc["queue"].clear()
+        await w.g.rehearse("secret-kettle")
+        rehearsed = await play(1)
+        mine = [x for x in rehearsed if x[0]["id"] >= G.REHEARSAL]
+        assert mine and all(shown == 409 for _, shown, _ in mine) and all(clean(t) for *_, t in [*before, *rehearsed])
+        text = json.dumps(w.P.ratings()) + json.dumps(await w.feed())
+        assert clean(text) and not await places(w) and w.g.waits() == [] and "secret-kettle" not in w.g.doc["bots"]
+        # One switch.
+        await w.switch(True)
+        await w.g.tick()
+        d = await w.feed()
+        row = next(r for r in d["rows"] if r["name"] == "Secret Kettle")
+        assert row["kind"] == "sealed" and row["page"] is None and row["league"] is None and row["games"] == 0 and w.g.waits() == []
+        after = await play(6)       # a pair a tick, and the others are being placed too
+        assert any("Secret Kettle" in [s["name"] for s in g["seats"]] for *_, t in after for g in json.loads(t)["playing"])
+        its = [(j, shown) for j, shown, _ in after if "secret-kettle" in [x["bot"] for x in j["seats"].values()]]
+        assert its and all(shown == 200 for _, shown in its)
+        d = await w.feed()
+        row = next(r for r in d["rows"] if r["name"] == "Secret Kettle")
+        assert row["games"] == len(its)
+        text = (json.dumps([d, w.P.ratings()]) + after[-1][2]).lower()
+        assert "stand" not in text and "owner" not in text and row["author"] == "Someone Private" and all(x["page"] is None for g in d["games"] for x in g["seats"] if x["name"] == "Secret Kettle")
+        g = next(g for g in d["games"] if "Secret Kettle" in [s["name"] for s in g["seats"]])
+        assert (await w.call("GET", replay(g)))[0] == 200 and not await places(w)
+        # And back.
+        await w.switch(False)
+        w.late[0] += 60
+        await w.g.tick()
+        assert clean(json.dumps(await w.feed())) and clean(json.dumps(w.P.ratings())) and (await w.call("GET", replay(g)))[0] == 404
+    site(test, tmp_path, monkeypatch)
+
+
+def test_back_to_ready_hides_the_games_and_changes_nothing(tmp_path, monkeypatch):
+    async def test(w):
+        await w.g.tick()
+        while j := await w.job():
+            await w.end(j)
+        d = await w.feed()
+        loaded = []
+        for on in ("games", "ready"):
+            g = G.League(w.p, clock=w.P.clock, log=w.logs.append, on=on)
+            g.load()
+            loaded.append(json.dumps(g.doc))
+        url, had, rows = replay(d["games"][0]), loaded[0], w.P.ratings()
+        assert loaded[1] == had and g.doc["games"] == w.g.doc["games"]
+        g.signup, w.api.league, was = w.signup, g, w.g
+        w.live = league_live.Live(w.p, g, w.P, appmod.LIBAW_WEB, clock=w.P.clock)
+        d = w.live.doc()
+        assert d["games"] == d["playing"] == d["next"] == [] and g.watch(url.split("/")[4]) is None and json.dumps(g.doc) == had and w.P.ratings() == rows
+        assert was.watch(url.split("/")[4])
+    site(test, tmp_path, monkeypatch)
+
+
+def test_nothing_while_the_ratings_arent_public(tmp_path, monkeypatch):
+    async def test(w):
+        await w.g.tick()
+        assert w.g.listed() == frozenset() and await w.feed() == 404 and not await places(w)
+    site(test, tmp_path, monkeypatch, rate=False)
+
+
+def test_ready_shows_no_game(tmp_path, monkeypatch):
+    async def test(w):
+        await w.g.tick()
+        j = await w.job()
+        assert await w.progress(j) == 409
+        await w.end(j)
+        d = await w.feed()
+        assert d["games"] == d["playing"] == d["next"] == [] and "codes" not in w.g.doc and w.g.code(j["id"], 1) is None
+    site(test, tmp_path, monkeypatch, on="ready")

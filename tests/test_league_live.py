@@ -189,7 +189,7 @@ def test_held_bots_and_rehearsals_are_never_in_it(tmp_path):
 
 def home(test, tmp_path, monkeypatch, **more):
     async def go(w):
-        off = SimpleNamespace(public_on=False, doc={"queue": {}, "games": [], "leagues": [], "seasons": [], "season": None}, config=G.CONFIG, days={})
+        off = SimpleNamespace(public_on=False, games_on=False, doc={"queue": {}, "games": [], "leagues": [], "seasons": [], "season": None}, config=G.CONFIG, days={})
         w.live = league_live.Live(w.p, off, w.P, appmod.LIBAW_WEB, clock=w.P.clock)
         await asked(w.live, lambda get: test(w, get))
     rated(go, tmp_path, monkeypatch, **more)

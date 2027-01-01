@@ -203,7 +203,7 @@ class Signup:
             b = self._in({**x, "held": False}) if held and x["held"] else None if held else self._in(x)
             if b:
                 out.append({"id": x["id"], "title": title_of(x, b), "author": (x.get("as") or {}).get("author") or b["owner"] or "Battle Lab", "kind": x["kind"], "version": x["in"]["version"], "commitment": x["in"]["verified"]["commitment"],
-                            **{k: v for k, v in (x["about"] or {}).items() if v}, **({"repo": True} if self.bots.on_github(b) else {}), **({"off": True} if x["off"] else {}),
+                            **{k: v for k, v in (x["about"] or {}).items() if v}, **({"repo": True} if self.bots.on_github(b) else {}), **({"off": True} if x["off"] else {}), **({"page": False} if b.get("hidden") else {}),
                             **({"house": True} if not x["account"] and b["owner"] == "Battle Lab" else {})})        # it may meet our others
         return out
 
@@ -211,6 +211,10 @@ class Signup:
         """The public block of a bot that is in, for its league page."""
         x = self.doc["bots"].get(name)
         return {k: x["in"]["verified"][k] for k in ("commitment", "ciphertext", "loader", "since")} if self._in(x) else None
+
+    def released(self):
+        """The ids of the bots that were held and let into the league with the operator's switch: the switch is what makes them public."""
+        return {x["id"] for x in self.doc["bots"].values() if x.get("released") and self._in(x)}
 
     def unlisted(self, name):
         """What other bots' pages call one that was in and may not be shown any more, or None."""
@@ -511,7 +515,7 @@ class Signup:
         out = []
         for x in sorted(self.doc["bots"].values(), key=lambda x: -max([s["at"] for s in (x["in"], x["next"]) if s] or [0])):
             b = self.bots.bots.get(x["bot"])
-            out.append({"id": x["id"], "bot": x["bot"], "title": title_of(x, b) if b else x["id"], "owner": (x.get("as") or {}).get("author") or b and b.get("owner"), "off": x["off"], "blocked": x["blocked"], "held": x["held"], "ask": x.get("ask"),
+            out.append({"id": x["id"], "bot": x["bot"], "title": title_of(x, b) if b else x["id"], "owner": (x.get("as") or {}).get("author") or b and b.get("owner"), "off": x["off"], "blocked": x["blocked"], "held": x["held"], "until_open": bool(self._in(x)) and x["id"] in self.league.waits(), "ask": x.get("ask"),
                         "plays": bool(self._in(x)) and not x["off"], "in": self._shown(x["in"]), "next": x["next"] and {**self._shown(x["next"]), "code": x["next"]["code"], "detail": x["next"].get("detail")}})
         return out
 
@@ -536,7 +540,7 @@ class Signup:
                 raise ValueError("It's gone. Reload the page.")
             if not on and not (x["in"] and x["held"]):
                 raise ValueError(f"{name} isn't ready: it has to pass its test first.")
-            x["held"] = on
+            x["held"], x["released"] = on, not on
             x["log"] = [*x["log"], {"at": now, "by": by, "what": "held" if on else "into the league"}][-LOG:]
         async with self.lock:
             await self._write(work)

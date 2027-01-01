@@ -143,6 +143,7 @@ Not linked for now (2026-12-30): the menu and the Spectate page's button leave i
 
 - **League** (`/league`, noindex): every bot with a rating, a league at a time, with its badges (`server/badges.py` decides them, `web/badges.js` draws and explains them); who is playing now, with each game's board as it stands and a link to watch it;
   the latest results with what they did to the ratings, and the games waiting. It is in the menu (and Bots isn't) only for who may see it: the relay answers 404 to the others.
+  Before the league opens it is one list by rating; with `LEAGUE=games` (docs/bot-api-operator.md) it has the listed bots' games too, with addresses that don't tell a game's number.
   Boards are drawn in AWBW's art (web/board-picture.js), loaded from AWBW; until then, or without it, a colored square a tile. The Arena's own game is a card too, marked
   "Arena, not rated", when two bots that the relay may name play it (ARENA in server/league_live.py): no playtest on its stream and no team game.
   The page asks for one small feed (`/league/api/live.json`, server/league_live.py) every 12 seconds, and not while its tab is hidden. `/league/ID`

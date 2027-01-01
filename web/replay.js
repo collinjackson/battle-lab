@@ -334,6 +334,8 @@ function pollGame(url) {
       try {
         const x = await fetch(url, { cache: 'no-store' });
         if (x.status === 410) { LIVE.ended = true; liveState('over', 'This game was canceled.'); return; }   // its playtest was
+        if (x.status === 404) { LIVE.ended = true; liveState('over', 'This game can’t be watched any more.'); return; }
+        if (!x.ok) throw new Error(x.status);
         const d = await x.json();
         if ((d.turns?.length ?? 0) >= (LIVE.doc?.turns?.length ?? 0)) { LIVE.doc = d; LIVE.dirty = true; liveApply(); }
         if (d.meta?.day && SRC) { SRC.r.days = d.meta.day; }
@@ -387,9 +389,9 @@ let RESULT = null;
 const COUNTRY = new Map();   // a playtest's player id -> country ("Orange Star")
 const BRAIN = new Map();   // player name -> brain (Arena bots), shown on their card
 function card(r) {
-  const arena = r.kind === 'arena', aw = r.kind === 'awbw';
-  $(aw ? 'nav-spectate' : arena ? 'nav-arena' : 'nav-bg').setAttribute('aria-current', 'page');
-  $('r-kind').textContent = aw ? `AWBW${r.fog ? ' · fog of war' : ''}` : r.playtest ? 'Playtest' : arena ? '🤖 Arena' : 'Battleground';
+  const arena = r.kind === 'arena', aw = r.kind === 'awbw', league = /^\/league\//.test(r.replay ?? '');
+  ((league && $('nav-league')) || $(aw ? 'nav-spectate' : arena ? 'nav-arena' : 'nav-bg')).setAttribute('aria-current', 'page');
+  $('r-kind').textContent = aw ? `AWBW${r.fog ? ' · fog of war' : ''}` : r.playtest ? 'Playtest' : league ? 'League' : arena ? '🤖 Arena' : 'Battleground';
   const title = r.players?.length ? matchup(r) : arena ? 'Arena game' : `AWBW game ${r.game}`;
   document.title = `${title} · Battle Lab`;
   // The result is shown only once the board reaches the game's end (no spoiler for a caster).

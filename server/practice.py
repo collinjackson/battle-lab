@@ -141,10 +141,10 @@ class Practice(L.Ladder):
     def verified(self, b):
         """The bot's id in the league, once it has a rating there, or None."""
         league, signup = getattr(self.api, "league", None), getattr(self.api, "signup", None)
-        if not (league and signup and league.public_on):
+        if not (league and signup and (league.public_on or league.games_on)):
             return None
         at = signup.mine(b)
-        return next((e["id"] for w, e in league.entrants().items() if at["in"] and e["id"] == at["id"] and league._line(w, e)["rating"] is not None), None)
+        return next((e["id"] for w, e in league.entrants().items() if (league.public_on or w in league.listed()) and at["in"] and e["id"] == at["id"] and league._line(w, e)["rating"] is not None), None)
 
     def idle(self, b):
         """Whether it has a rating and its owner turned its rated games off, maybe by turning on another bot's."""
@@ -405,11 +405,15 @@ class Practice(L.Ladder):
             if (self.joined(b) and self.asked(b) or self.idle(b)) and self.shows(b, uid, operator) and (self.seen(b) or self.rating_trial) and (x := self.rating(b)):
                 out.append({"kind": "own", "badges": self.badges(b), "name": self.name(b["id"]), "author": b.get("owner"), "page": f"/bots/{self.name(b['id'])}", "league": x.pop("league", None), "version": ((self.doc["bots"].get(b["id"]) or {}).get("said") or {}).get("label"), **{k: v for k, v in x.items() if k not in ("needs", "back")}, **({"proven": p} if (p := self.badge(b)) else {})})
         if league and league.public_on:
-            out += [{**{k: x[k] for k in ("kind", "badges", "name", "author", "league", "version")}, "page": f"/bots/{x['id']}", "off": x["off"], **self._shown(x["rating"], x["pm"], x["games"], x["placement"]), "inactive": x["inactive"]} for x in league.public()["rows"]]
+            out += [{**{k: x[k] for k in ("kind", "badges", "name", "author", "league", "version")}, "entry": x["id"], "page": f"/bots/{x['id']}" if x.get("page", True) else None, "off": x["off"], **self._shown(x["rating"], x["pm"], x["games"], x["placement"]), "inactive": x["inactive"]} for x in league.public()["rows"]]
         else:
             now = self.anchors()
             played = lambda w, v: next((r["games"] for k in (w, LEAGUE_ID.get(v, v)) if league and (r := league.doc["bots"].get(k))), None)      # in the league, before it opens
             out += [{"kind": "sealed" if w == L.OURS + "search" else "open", "badges": badges.house(P.HOUSE_BOTS[w.removeprefix(L.OURS)]), "name": self.name(w), "author": "Battle Lab", "page": "/bots/" + self.name(w).lower().replace(" ", "-"), "league": None, "version": None, **self._shown(round(now[w][0]), round(2 * now[w][1]), played(w, w.removeprefix(L.OURS)))} for w in self.ours()]
+            if league and league.games_on:      # let into the league by the operator: they are placed in it, and have no place until it opens
+                there, ours = league.entrants(), {LEAGUE_ID.get(v := w.removeprefix(L.OURS), v) for w in self.ours()}
+                for x in (league._line(w, there[w]) for w in league.listed() if w in there and there[w]["id"] not in ours):
+                    out.append({**{k: x[k] for k in ("kind", "badges", "name", "author", "version", "off")}, "entry": x["id"], "page": None, "league": None, **self._shown(x["rating"], x["pm"], x["games"], x["placement"])})
         return {"placement": L.PLACEMENT, "rows": sorted(out, key=lambda x: (x["rating"] is None, -(x["rating"] or 0), x["name"]))}
 
     def free(self, b):

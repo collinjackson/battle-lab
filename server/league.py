@@ -1,5 +1,6 @@
 """The league (/league): rated games between bots whose code runs on the arena's machines: open-source bots from their public code, and sealed
-ones. Off unless LEAGUE=1; LEAGUE=ready: the same league, before it opens: its games count, and only the operator sees it; LEAGUE=trial: only the operator sees
+ones. Off unless LEAGUE=1; LEAGUE=ready: the same league, before it opens: its games count, and only the operator sees it; LEAGUE=games: as ready, but everyone
+sees the games that two of our listed bots play (League.seen), and nothing else of it; LEAGUE=trial: only the operator sees
 it, in files of its own, and nothing of it counts. It stands apart from the Arena's leaderboard.
 
 This module picks who plays whom, publishes it, counts what the games came to and shows it. It plays nothing: the arena's runner claims each
@@ -31,6 +32,8 @@ an open bot of the league: the league's maps, COs, limits, machines and checks, 
 gets one only when no league game waits. They are in "rehearsals" {"serial", "day", "starts", "queue", "games"} and under playtest/league/rehearsals/, which no public route reads.
 
 Routes, 404 while it's off: GET /league/api/league.json, /league/api/bot/ID.json, /league/api/season/2027-01.json, /league/api/game/ID-ATTEMPT/NAME.
+With LEAGUE=games those stay 404, and GET /league/api/watch/CODE/replay.json has a game that everyone may see, while it is played and once it has counted. CODE
+(League.code) tells nothing of other games; the replay has the moves and our names for the bots, and nothing else of the record. Any other CODE is the same 404.
 Operator (bearer EXHIBITION_TOKEN): GET and POST /league/admin, a partial config. The runner (bearer LEAGUE_TOKEN, good for nothing else):
   POST /league/work/claim   {"sealed": seats it can start now, 0 to 2, "open": whether it has room for a game without any,
                              "have": ["ID-ATTEMPT"] of the games it has claimed: any other is offered again, for its answer was lost} -> {"job": null | {"id", "attempt", "map", "cos", "round", "seats", ...}}
@@ -47,7 +50,7 @@ Operator (bearer EXHIBITION_TOKEN): GET and POST /league/admin, a partial config
                              "unsigned": true, in a forfeit whose loser signed no transcript that shows it; "lost": 1 | 2, in a void: the seat whose machine was out of reach.
                              A game is played again once; if the same seat's machine is lost again, that seat loses.
                              LOST_MAX lost machines in a season pause a sealed bot, until the operator sends {"resume": [ID]} to /league/admin. /health says "paused"."""
-import asyncio, calendar, gzip, hmac, json, math, os, random, re, statistics, time
+import asyncio, calendar, gzip, hmac, json, math, os, random, re, secrets, statistics, time
 
 from aiohttp import web
 
@@ -68,6 +71,7 @@ SETTLED_PM = 60
 DRAND_START, DRAND_S, DRAND_WAIT_S = 1692803367, 3, 60
 FILES = re.compile(r"(?:replay|record|jwks|transcript-[12])\.json")
 FILE_MAX, KEPT_ENDS = 64 << 20, 5000
+TURN_KEYS = ("format", "version", "day", "turn", "player", "countries", "start", "steps", "over")       # what everyone may see of a turn
 ID = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
 CONFIG = {
     "on": True,
@@ -136,10 +140,16 @@ def clean_config(body, base, cos_all):
     return c
 
 
+def bare_turn(t, names):
+    """A turn for everyone, with our names for the bots, and without the seeds, which tell a game's number."""
+    return {**{k: t[k] for k in TURN_KEYS if k in t}, "names": names, "start": {k: v for k, v in t["start"].items() if "seed" not in k}}
+
+
 class League:
     def __init__(self, pt, clock=time.time, log=print, rng=None, on=OPEN):
         self.pt, self.clock, self.log, self.rng = pt, clock, log, rng or random.Random()
-        self.on, self.trial = on in ("1", "ready", "trial"), on == "trial"
+        self.on, self.trial = on in ("1", "ready", "games", "trial"), on == "trial"
+        self.games_on, self.listed = on == "games", frozenset      # before the league opens, whose games everyone sees: server/league_live.py says
         self.public_on, self.counts = on == "1", self.on and not self.trial
         self.dir = "playtest/league-trial" if self.trial else "playtest/league"
         self.lock = asyncio.Lock()
@@ -297,6 +307,9 @@ class League:
         sealed, spare = lambda x: all_[x]["kind"] == "sealed", self.for_tests()
         # Whom it may meet at all, and of those the ones that can play now.
         may = {w: x for w, x in all_.items() if w != who and not self.off(w, x) and (x["author"].casefold() != e["author"].casefold() or e.get("house") and x.get("house"))}
+        if self.games_on:       # a game of a listed bot with another would move a rating that everyone sees, with nothing to show for it
+            listed = self.listed()
+            may = {w: x for w, x in may.items() if w in listed and who in listed}
         them = [w for w, x in may.items() if self.ready(w, x, 0 if me["placed"] else R.PLACING_MORE) and self.affords(sealed(who) + sealed(w), spare)]
         rows = {w: self.doc["bots"].get(w) or L.row(w) for w in (who, *may)}
         other = R.choose(who, rows, them, self.clock(), self.rng)
@@ -317,6 +330,8 @@ class League:
             return
         async with self.lock:
             now, before = self.clock(), json.dumps(self.doc)
+            if self.games_on:
+                self.doc.setdefault("codes", secrets.token_hex(16))
             for g in list(self.doc["queue"].values()):
                 if g["state"] == "claimed" and now - g["since"] > CLAIM_S:
                     s = self.spent()        # what its machines cost isn't known: as much as they can
@@ -332,7 +347,7 @@ class League:
                     del re_["queue"][str(g["id"])]
             all_ = self.entrants()
             for g in list(self.doc["queue"].values()):
-                if g["state"] == "waiting" and (g["season"] != L.month(now) or any(w not in all_ or self.off(w, all_[w]) for w in g["who"])):
+                if g["state"] == "waiting" and (g["season"] != L.month(now) or self.games_on and not self.seen(g["who"]) or any(w not in all_ or self.off(w, all_[w]) for w in g["who"])):
                     self._drop(g)
             turned = await self._turn()
             if turned and self.config["on"]:
@@ -484,8 +499,46 @@ class League:
 
     def watchable(self, gid, attempt):
         """The game, if anybody may watch it while it is played: an open league's, of bots that are all in the league now."""
-        g, there = self.claimed(gid, attempt), self.entrants()
-        return g if g and self.public_on and gid < REHEARSAL and all(w in there for w in g["who"]) else None
+        g = self.claimed(gid, attempt)
+        return g if g and gid < REHEARSAL and self.seen(g["who"]) else None
+
+    def seen(self, who):
+        """Whether everyone may see these bots' games with each other."""
+        there = self.entrants() if self.public_on else self.listed() if self.games_on else ()
+        return bool(who) and all(w in there for w in who)
+
+    def code(self, gid, attempt=0):
+        """What a game is called where its number would tell of others. None before the first tick."""
+        key = self.doc.get("codes")
+        return hmac.new(key.encode(), f"{gid}-{attempt}".encode(), "sha256").hexdigest()[:20] if key else None
+
+    def href(self, g):
+        """The address of a game's replay."""
+        return f"/league/api/game/{g['id']}-{g['attempt']}/replay.json" if self.public_on else f"/league/api/watch/{self.code(g['id'], g['attempt'])}/replay.json"
+
+    def watch(self, code):
+        """A replay that everyone may see, or None: of a game being played, or one that has counted. Blocking."""
+        if not self.doc.get("codes") or not (self.public_on or self.games_on):
+            return None
+        for g in list(self.doc["queue"].values()):
+            if code == self.code(g["id"], g["attempt"]):
+                return self.pt.store.read_bytes(f"{self.dir}/g/{g['id']}-{g['attempt']}/live.json") if self.watchable(g["id"], g["attempt"]) else None
+        for g in [*self.doc["games"], *(g for r in list(self.doc["bots"].values()) for g in r["recent"])]:
+            if code == self.code(g["id"], g["attempt"]):
+                raw = self.pt.store.read_bytes(f"{self.dir}/g/{g['id']}-{g['attempt']}/replay.json") if self.seen([x["who"] for x in g["seats"]]) else None
+                return raw and self.bare(g, raw)
+        return None
+
+    def bare(self, g, raw):
+        """A finished game's replay for everyone: its turns, and the bots by our names for them."""
+        d, names = json.loads(gzip.decompress(raw) if raw[:2] == b"\x1f\x8b" else raw), {str(i + 1): self.title(x["who"]) for i, x in enumerate(g["seats"])}
+        turns = [bare_turn(t, names) for t in d["turns"]]
+        meta = {"map": g["map"], "day": g["day"], "over": True, "players": [{"id": str(i + 1), "name": names[str(i + 1)], "co": x["co"]} for i, x in enumerate(g["seats"])]}
+        return gzip.compress(json.dumps({"format": "libaw-game", "turns": turns, "meta": meta}, separators=(",", ":")).encode(), 6)
+
+    def waits(self):
+        """The ids of entrants that get no rated games until the league opens: in LEAGUE=games, those that everyone doesn't see. For the operator."""
+        return sorted(e["id"] for w, e in self.entrants().items() if w not in self.listed()) if self.games_on else []
 
     async def progress(self, gid, attempt, data):
         """A game being played, for who watches it: (ok, what's wrong). Nothing of a trial's or a rehearsal's is kept. What is served says who plays from our own records."""
@@ -500,7 +553,7 @@ class League:
             if type(day) is not int:
                 raise ValueError
             names = {str(i + 1): self.title(w) for i, w in enumerate(g["who"])}
-            turns = [{**t, "names": names} for t in turns]
+            turns = [bare_turn(t, names) for t in turns]
             doc = {"format": "libaw-game", "turns": turns, "meta": {"live": True, "map": g["map"]["name"], "day": day, "players": [{"id": str(i + 1), "name": self.title(w), "co": x["co"]} for i, (w, x) in enumerate(zip(g["who"], g["seats"]))]}}
             self.pt.store.write_bytes(f"{self.dir}/g/{key}/live.json", gzip.compress(json.dumps(doc, separators=(",", ":")).encode(), 6))
             self.on_turn(key, turns[-1])
@@ -562,7 +615,7 @@ class League:
             if d["status"] == "void" or bad:
                 g["lost"] = lost
                 self._void(g, L.plain_text(d.get("reason"), 300) or "It failed." if d["status"] == "void" else f"The signed transcript of seat {bad[0]} doesn't check out.")
-                if self.public_on:       # its part of a replay isn't a game's: who followed it is told that it's over
+                if self.seen(g["who"]):       # its part of a replay isn't a game's: who followed it is told that it's over
                     await asyncio.get_running_loop().run_in_executor(None, self.pt.store.write_bytes, f"{self.dir}/g/{g['id']}-{d['attempt']}/void", b"1")
             else:
                 await self._rate(g, d)
@@ -695,13 +748,18 @@ class League:
         # A bot that is placed again stays in its old league until that's done.
         league = None if away else r["league"] or r.get("was") or (self.doc["leagues"][L.league_at(rating, self.doc["leagues"])]["name"] if rated else None)
         return {"id": e["id"], "name": e["title"], "author": e["author"], "kind": e["kind"], "badges": badges.entrant(e), "version": f"v{e['version']}", "league": league, "rating": rating if rated else None, "pm": pm if rated else None,
-                "games": r["played"], "placement": [of - min(left, of), of] if not r["placed"] and who != GREEDY else None, "off": self.off(who, e), "inactive": away}
+                "games": r["played"], "placement": [of - min(left, of), of] if not r["placed"] and who != GREEDY else None, "off": self.off(who, e), "inactive": away, "page": e.get("page", True)}
+
+    @staticmethod
+    def _paged(who, there):
+        """Whether it is in the league and has a page to link to."""
+        return who in there and there[who].get("page", True)
 
     def _game(self, g):
         there, end = self.entrants(), next((e for e in reversed(self.doc["ends"]) if e[0] == g["id"]), None)
         return {**{k: g[k] for k in ("id", "attempt", "map", "at", "day", "winner", "forfeit", "round")}, "limit": {"props": end[5]} if end and end[3] else None,
                 "fuel": bool((g.get("fuel") or {}).get("lost")), "unsigned": g.get("unsigned", False), "late": g.get("late") or {}, "failed": g.get("failed"), "time": round(t["limit_ms"] / 60_000, 1) if (t := g.get("time")) and t["lost"] else None,
-                "seats": [{"id": self._id(x["who"]), "name": self.title(x["who"]), "gone": x["who"] not in there, **{k: x[k] for k in ("co", "version", "kind")}} for x in g["seats"]]}
+                "seats": [{"id": self._id(x["who"]), "name": self.title(x["who"]), "gone": not self._paged(x["who"], there), **{k: x[k] for k in ("co", "version", "kind")}} for x in g["seats"]]}
 
     def public(self):
         rows = sorted((self._line(w, e) for w, e in self.entrants().items() if not e.get("off") or (self.doc["bots"].get(w) or {}).get("played")), key=lambda x: (x["rating"] is None, -(x["rating"] or 0), x["name"]))
@@ -741,7 +799,7 @@ class League:
         there = self.entrants()
         return {**self._line(who, e), "season": self.doc["season"], "needs": N.next_step(self.doc["leagues"], r["league"], L.shown(r)[0], R.facts(r)) if r["placed"] and r["league"] else None, **({"back": N.BACK - r["away"]} if r.get("away") is not None else {}), "source": e.get("source"), "commitment": e.get("commitment"), "sealed": self.signup.public(e["id"]) if self.signup else None, "past": r["past"][::-1],
                 "outlook": L.outlook(r, [x for x in self.doc["leagues"] if N.may(x["name"], R.facts(r))]) if r["placed"] and r["league"] else None, "alone": self.alone(who, r),
-                "opponents": [{"id": self._id(w), "name": self.title(w), "gone": w not in there, "won": x[0], "drawn": x[1], "lost": x[2]} for w, x in sorted(r["against"].items(), key=lambda x: -sum(x[1]))],
+                "opponents": [{"id": self._id(w), "name": self.title(w), "gone": not self._paged(w, there), "won": x[0], "drawn": x[1], "lost": x[2]} for w, x in sorted(r["against"].items(), key=lambda x: -sum(x[1]))],
                 "history": [*r["history"], L.Ladder._point(r, int(self.clock()))] if r["history"] and r["games"] >= L.PLACEMENT and who != GREEDY else [], "changes": [{k: x[k] for k in ("label", "at")} for x in r["changes"]], "log": L.lines(r, self.title),
                 "versions": [{k: v[k] for k in ("label", "note", "at", "games")} for v in sorted(r["versions"], key=lambda v: -v["at"])], "recent": [self._game(g) for g in r["recent"]]}
 
@@ -750,7 +808,7 @@ class League:
         if season not in self.doc["seasons"]:
             return None
         d, there = json.loads(self.pt.store.read(f"{self.dir}/season-{season}.json")), self.entrants()
-        return {"season": season, "ended": d["ended"], "leagues": d["leagues"], "active": L.ACTIVE, "rows": [{**{k: v for k, v in x.items() if k != "who"}, "id": self._id(x["who"]), **({} if self._id(x["who"]) else {"name": self.title(x["who"]), "author": None}), "gone": x["who"] not in there} for x in d["standings"]]}
+        return {"season": season, "ended": d["ended"], "leagues": d["leagues"], "active": L.ACTIVE, "rows": [{**{k: v for k, v in x.items() if k != "who"}, "id": self._id(x["who"]), **({} if self._id(x["who"]) else {"name": self.title(x["who"]), "author": None}), "gone": not self._paged(x["who"], there)} for x in d["standings"]]}
 
 
 def routes(app, league, worker_token=None, token=TOKEN):
@@ -779,6 +837,10 @@ def routes(app, league, worker_token=None, token=TOKEN):
         if data is None and league.pt.store.read_bytes(f"{league.dir}/g/{gid}-{attempt}/live.json"):
             return answer({"error": "This game can't be watched any more."}, 410)      # who was watching it is told so
         return None if data is None else web.Response(body=data, content_type="application/json", headers={"Cache-Control": "public, max-age=86400" if league.public_on else "no-store", **({"Content-Encoding": "gzip"} if data[:2] == b"\x1f\x8b" else {})})
+
+    async def watch(r):
+        data = await asyncio.get_running_loop().run_in_executor(None, league.watch, r.match_info["code"])
+        return web.Response(body=data, content_type="application/json", headers={"Cache-Control": "no-store", "Content-Encoding": "gzip"}) if data else answer({"error": "not found"}, 404)
 
     def work(do):
         async def go(r):
@@ -871,13 +933,14 @@ def routes(app, league, worker_token=None, token=TOKEN):
                     league.doc["lost"].pop(ids[x], None)
                 await league._write(league.doc)
         return answer({"open": league.public_on, "trial": league.trial, "config": league.config, "queue": league.doc["queue"], "spent": league.doc["spent"], "health": league.health(), "runner": league.runner, "paused": league.doc["paused"], "lost": league.doc["lost"],
-                       "rehearsals": league.doc["rehearsals"], "held": sorted(league.held()), "limits": league.limits(), "ends": league.doc["ends"]})
+                       "rehearsals": league.doc["rehearsals"], "held": sorted(league.held()), "until_open": league.waits(), "limits": league.limits(), "ends": league.doc["ends"]})
 
     add = app.router.add_get
     add("/league/api/league.json", public(lambda r: league.public()))
     add("/league/api/bot/{id}.json", public(lambda r: league.page(r.match_info["id"])))
     add(r"/league/api/season/{season:\d{4}-\d\d}.json", public(lambda r: league.past(r.match_info["season"]), reads=True))
     add(r"/league/api/game/{id:\d+}-{attempt:[12]}/{name}", public(file, reads=True))
+    add("/league/api/watch/{code}/replay.json", watch)
     add("/league/admin", admin)
     app.router.add_post("/league/admin", admin)
     for name, do in (("claim", claim), ("result", result), ("file", put), ("progress", progress), ("state", state)):

@@ -60,7 +60,8 @@
     if (!r.ok && r.status !== 404) return;
     try { sessionStorage.setItem(MAY, r.ok ? '1' : '0'); } catch {}
     if (r.ok === league) return;
-    league = r.ok; panel.innerHTML = links(league); label();
+    const at = panel.querySelector('a[aria-current="page"]');      // replay.js may have set it
+    league = r.ok; panel.innerHTML = links(league); if (at) document.getElementById(at.id)?.setAttribute('aria-current', 'page'); label();
   }, () => {});
   new MutationObserver(label).observe(panel, { subtree: true, attributes: true, attributeFilter: ['aria-current'] });
   const set = open => {

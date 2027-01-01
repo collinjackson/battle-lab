@@ -152,6 +152,9 @@ server/practice.py: unranked games between an API bot and our own bots, for bots
 server/league.py: rated games between bots whose code runs on the arena's machines. The relay picks the pairs, counts results and shows `/league`; the
 arena's runner plays the games. Off until the relay has `LEAGUE=1`; `LEAGUE=trial` is for the operator only, in its own files (`playtest/league-trial...`).
 `LEAGUE=ready` is the league itself before it opens: its games count, our own bots' ratings show in the list at /league once they're placed, and nothing else of it is public.
+`LEAGUE=games` is the same, and everyone sees the games that two listed bots play with each other: results, replays, live and waiting ones. Listed are our own bots in the list at /league, and a
+bot that was held and then let into the league on /playtest/admin/bots: that switch makes it public at once. Listed bots meet only each other. An entrant that isn't listed gets no rated games until the
+league opens; the operator's view says so (`until_open`). Places, seasons, signup and proofs stay as with `LEAGUE=ready`, and going back to it hides the games again and changes no stored data.
 
 - The runner's bearer token is the secret `battle-lab-league-token` (`LEAGUE_TOKEN`). It opens `/league/work/...` and nothing else.
 - `GET` and `POST /league/admin` (bearer `EXHIBITION_TOKEN`) read and change its settings (`CONFIG`), part by part. `entrants` is the list of bots: keep it
