@@ -548,10 +548,10 @@ function sideColors(o, i) {
   return cs.length ? [...new Set(cs)] : [SIDE[i % SIDE.length]];
 }
 // Equal stripes of a team's colours, for a background or border-image.
-function sideStripes(o, i, dir = 'to bottom') {
+function sideStripes(o, i) {
   const cs = sideColors(o, i);
   if (cs.length === 1) return cs[0];
-  return `linear-gradient(${dir}, ${cs.map((c, k) => `${c} ${(100 * k / cs.length).toFixed(1)}% ${(100 * (k + 1) / cs.length).toFixed(1)}%`).join(', ')})`;
+  return `linear-gradient(to bottom, ${cs.map((c, k) => `${c} ${(100 * k / cs.length).toFixed(1)}% ${(100 * (k + 1) / cs.length).toFixed(1)}%`).join(', ')})`;
 }
 
 // A desk seat's name: the leaderboards' (the account as it is now) win over a past result's or trade's,
@@ -595,7 +595,7 @@ function qrSvg() {
 function oddsBar(label, outs, get) {
   const total = outs.reduce((n, o) => n + (get(o) ?? 0), 0) || 1;
   return `<div class="sx-bar"><small>${label}</small><div class="sx-track">` +
-    outs.map((o, i) => { const v = (get(o) ?? 0) / total; return `<i style="width:${(100 * v).toFixed(1)}%;background:${sideStripes(o, i, 'to right')}">${v >= 0.12 ? cents(v) : ''}</i>`; }).join('') +
+    outs.map((o, i) => { const v = (get(o) ?? 0) / total; return `<i style="width:${(100 * v).toFixed(1)}%;background:${sideStripes(o, i)}">${v >= 0.12 ? cents(v) : ''}</i>`; }).join('') +
     '</div></div>';
 }
 
@@ -658,12 +658,11 @@ function streamSeats() {
   return true;
 }
 // Shrink to fit 720 px (team games are tall), in this order: seat rows on two lines (each seat's army
-// value and properties are in its team's line), standings without the 7-day column and header, the
-// odds bars folded into the seat panel (model % and market price by each side), notes to one line,
-// then none, desk cards on one line, and last no standings. Desk cards and standings stay as long as they can.
+// value and properties are in its team's line), standings without the 7-day column and header, notes to
+// one line, the odds bars folded into the seat panel (model % and market price by each side), then no notes, desk cards on one line, and last no standings. Desk cards and standings stay as long as they can.
 // A number trims the desk's reasons to that many lines, one card at a time (the tallest first), so a little overflow
 // costs one card a line, not every card, and the free space under the standings goes to the reasons.
-const FITS = [3, 2, 'fit1', 'fit2', 'fit3', 1, 'fit5', 'fit6', 'fit7'];
+const FITS = [3, 2, 'fit1', 'fit2', 1, 'fit3', 'fit5', 'fit6', 'fit7'];
 function streamFit() {
   const sx = $('sx'); if (!sx) return;
   const fits = () => sx.scrollHeight <= sx.clientHeight + 1;
@@ -742,7 +741,7 @@ function streamDraw() {
     const side = t ? (M.state?.market?.outcomes || []).findIndex((o) => o.id === t.outcome_id) : -1;
     const o = side >= 0 ? M.state.market.outcomes[side] : null;   // a team's pick shows every bot's colour
     const edge = !o ? '' : sideColors(o, side).length > 1 ? `border-image:${sideStripes(o, side)} 1` : `border-color:${sideColor(o, side)}`;
-    return `<div class="sx-card"${edge ? ` style="${edge}"` : ''}><div class="sx-who"><b>${esc(s.label)}</b><small>${esc(s.username)}</small></div><div class="sx-pick">${what}</div>` +
+    return `<div class="sx-card${t ? '' : ' none'}"${edge ? ` style="${edge}"` : ''}><div class="sx-who"><b>${esc(s.label)}</b><small>${esc(s.username)}</small></div><div class="sx-pick">${what}</div>` +
       (t?.note ? `<div class="sx-note">“${esc(t.note)}”</div>` : '') + '</div>';
   }).join('');
   // Standings: gold and rank, profit over 24 h and 7 days.

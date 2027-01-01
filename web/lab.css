@@ -601,11 +601,12 @@ html.stream #stage.sx-has-result .gameover { display: none; }
 .sx-names > span > b { margin-left: auto; font-variant-numeric: tabular-nums; font-size: 17px; }
 .sx-bar { display: grid; grid-template-columns: 74px 1fr; align-items: center; gap: 8px; margin-top: 5px; }
 .sx-bar small { color: var(--muted); font-size: 12px; }
-.sx-track { display: flex; height: 18px; border-radius: 5px; overflow: hidden; background: var(--bar); }
+.sx-track { display: flex; gap: 3px; height: 22px; border-radius: 5px; overflow: hidden; background: var(--bar); }
 .sx-track i { display: grid; place-items: center; font: 700 11px/1 system-ui, sans-serif; color: #fff; font-style: normal; transition: width .6s ease; text-shadow: 0 1px 1px #0006; }
 .sx-desk { display: grid; gap: 7px; padding: 8px 10px !important; }
 .sx-desk[hidden] { display: none; }
 .sx-card { border-left: 3px solid var(--accent); padding: 2px 0 2px 9px; min-width: 0; }
+.sx-card.none { display: flex; gap: 8px; align-items: baseline; }
 .sx-who { display: flex; gap: 8px; align-items: baseline; }
 .sx-who small { color: var(--muted); font-size: 12px; }
 .sx-pick { font-size: 14px; font-variant-numeric: tabular-nums; }
@@ -695,7 +696,7 @@ html.bgstream .sx-cta { flex: none; margin-top: auto; }
 .sx.fit1 .sx-seat:not(:has(.sx-pct)) .sx-st { grid-column: 3 / -1; }
 /* A power in use: its label replaces the (drained) stars, so the stats beside them keep their room. */
 .sx.fit1 .sx-meter:has(.plabel.on) .stars { display: none; }
-.sx.fit2 .sx-stand { padding-top: 5px; padding-bottom: 5px; } .sx.fit2 .sx-stand thead, .sx.fit2 .sx-stand .wk { display: none; } .sx.fit2 .sx-stand td { padding: 0; }
+.sx.fit2 { gap: 7px; } .sx.fit2 .sx-stand { padding-top: 5px; padding-bottom: 5px; } .sx.fit2 .sx-stand thead, .sx.fit2 .sx-stand .wk { display: none; } .sx.fit2 .sx-stand td { padding: 0; }
 .sx-mkt { display: none; font-size: 12px; font-weight: 600; }
 .sx.fit3 .sx-odds { display: none; } .sx.fit3 .sx-mkt { display: inline; }
 .sx.fit5 .sx-note { display: none; }
@@ -824,4 +825,4 @@ a.person, a.person:visited { color: inherit; white-space: nowrap; }
 .seat .name a { color: inherit; }
 .sx-stand tr.on td { font-weight: 700; color: var(--ink); }
 .sx-stand td small { color: var(--muted); font-weight: 400; }
-.sx-join { margin: 2px; font-size: 16px; } .sx-join b { color: var(--accent); }
+.sx-pt, .sx-join { flex: none; } .sx-join { margin: 2px; font-size: 16px; } .sx-join b { color: var(--accent); }
