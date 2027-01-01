@@ -2,7 +2,7 @@
 
   hosted      its games run on our machines
   proofs      it proves its random turns, and still does (Practice.badge)
-  committed   the fingerprint of its code was published before its games
+  committed   the ID of its code (a hash) was published before its games
   open        it has a public repository on GitHub listed: an author's link once GitHub said so (repos.py), and ours. Nobody compared that code to the bot
   web         it is a WebAssembly module that imports nothing but libaw.ask, so any browser can run it: one that we run as a module, or that its proofs are of
               (they are of nothing else: proofs.py). Of a sealed bot we don't know"""
