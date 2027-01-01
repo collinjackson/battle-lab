@@ -12,7 +12,7 @@ const WIDE = { viewport: { width: 1280, height: 900 } };
 
 test('a long ID is shown by its first 12 digits', () => {
   const hex = '818559209bae'.padEnd(64, '0');
-  assert.deepEqual([hex, `sha256:${hex}`].map(shortId), ['818559209bae', '818559209bae']);
+  assert.deepEqual([hex, `sha256:${hex}`].map(shortId), [`${hex.slice(0, 5)}…${hex.slice(-5)}`, `${hex.slice(0, 5)}…${hex.slice(-5)}`]);
   assert.deepEqual(['', '2026-12-08', '818559209bae', 'sha256:xyz', undefined].map(shortId), ['', '', '', '', '']);
 });
 

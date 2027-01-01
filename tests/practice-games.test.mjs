@@ -103,7 +103,7 @@ test('a commitment', { skip }, () => site(async (browser, at) => {
   await p.getByLabel('Commitment').fill(zk);
   await fits(p); await shot(p, 'commit-form');
   await p.getByRole('button', { name: 'Commit', exact: true }).click();
-  await p.getByText(zk.slice(0, 12), { exact: true }).waitFor();      // short, and copied whole
+  await p.getByText(`${zk.slice(0, 5)}…${zk.slice(-5)}`, { exact: true }).waitFor();      // short, and copied whole
   await p.evaluate(() => { Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (t) => { window.COPIED = t; } } }); });
   await p.getByRole('button', { name: 'Copy the whole ID' }).click();
   await p.getByText('Copied', { exact: true }).waitFor();

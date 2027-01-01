@@ -70,19 +70,24 @@ export const el = (tag, props = {}, ...kids) => { const e = Object.assign(docume
 const svg = (tag, attrs = {}, text) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text != null) e.textContent = text; return e; };
 export const link = (href, text, more = {}) => el('a', { href, textContent: text, ...more });
 
-/** The first 12 digits of a long ID ("sha256:" left out), or '' if it isn't one. */
-export const shortId = (v) => /^(?:sha256:)?([0-9a-f]{12})[0-9a-f]{28,}$/i.exec(v)?.[1] ?? '';
-/** A bot's ID: short, as GitHub shows a commit's, with a button that copies all of it. Anything else comes whole. */
+/** A long ID's first and last 5 digits ("sha256:" left out), or '' if it isn't one. */
+export const shortId = (v) => { const m = /^(?:sha256:)?([0-9a-f]{5})[0-9a-f]{30,}([0-9a-f]{5})$/i.exec(v); return m ? `${m[1]}…${m[2]}` : ''; };
+// Google's Material Symbols "content_copy" and "check" (Apache-2.0).
+const COPY = 'M360-240q-33 0-56.5-23.5T280-320v-480q0-33 23.5-56.5T360-880h360q33 0 56.5 23.5T800-800v480q0 33-23.5 56.5T720-240H360Zm0-80h360v-480H360v480ZM200-80q-33 0-56.5-23.5T120-160v-560h80v560h440v80H200Zm160-240v-480 480Z';
+const DONE = 'M382-240 154-468l57-57 171 171 367-367 57 57-424 424Z';
+/** A bot's ID: both ends of it, with a button that copies all of it. Anything else comes whole. */
 export function codeId(value, what = 'ID') {
   const v = String(value), s = shortId(v), code = el('code', { textContent: s || v });
   if (!s) return code;
-  const copy = el('button', { type: 'button', className: 'copy-id', textContent: 'Copy', ariaLabel: `Copy the whole ${what}`, title: v });
+  const copy = el('button', { type: 'button', className: 'copy-id', ariaLabel: `Copy the whole ${what}`, title: `Copy ${v}` });
+  const said = el('span', { className: 'copy-said', role: 'status' }), icon = (d) => { copy.innerHTML = `<svg viewBox="0 -960 960 960" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="${d}"/></svg>`; };
+  icon(COPY);
   code.title = v;
   copy.onclick = async () => {
-    try { await navigator.clipboard.writeText(v); copy.textContent = 'Copied'; setTimeout(() => { copy.textContent = 'Copy'; }, 2000); }
-    catch { code.textContent = v; getSelection().selectAllChildren(code); copy.textContent = 'Selected: copy it'; }
+    try { await navigator.clipboard.writeText(v); icon(DONE); said.textContent = 'Copied'; setTimeout(() => { icon(COPY); said.textContent = ''; }, 2000); }
+    catch { code.textContent = v; getSelection().selectAllChildren(code); said.textContent = 'Selected: copy it'; }
   };
-  return el('span', { className: 'code-id' }, code, ' ', copy);
+  return el('span', { className: 'code-id' }, code, copy, said);
 }
 const page = (name) => `/ladder/${encodeURIComponent(name)}`;
 const unverified = () => el('span', { className: 'tag', textContent: 'Unverified' });
