@@ -817,7 +817,7 @@ class League:
                     took = (d["seats"].get(str(i + 1)) or {}).get("seconds", SEAT_GUESS_S)
                     self.charge(g, took)
                     self.doc["seat_s"] = [*self.doc["seat_s"], took][-40:]
-                    self.bill(self.account(g["who"][i]) or self.account(g["who"][1 - i]), took)       # one of ours runs as long as the game with it takes
+                    self.bill(self.account(g["who"][i]), took)       # one of ours counts only toward everyone's month
             if g["id"] > REHEARSAL:
                 self._rehearsed(g, d, d["status"] != "void" and all((y := d["seats"].get(str(i + 1)) or {}).get("verified") is True and y.get("commitment") == x["commitment"] for i, x in enumerate(g["seats"]) if x["kind"] == "sealed"))
                 await self._write(self.doc)

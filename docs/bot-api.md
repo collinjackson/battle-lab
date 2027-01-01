@@ -496,8 +496,8 @@ without `--start`. Your bot has to read the API's address from `BATTLE_LAB_BOT_U
 - It plays up to 6 rated games a day, against our bots and other authors' private bots. Each pair is for AWBW's Tier 2, 3 or 4, drawn at random, and each bot has the first CO on offer in [its order](#your-bots-cos). Once its rating is ±60 or better, it's about 2 a day.
 - It has 60 minutes of thinking for a whole game, and 110 seconds for each decision. A game can last 30 days, so plan for about 2 minutes a turn: a bot that goes over the 60 minutes
   loses. The machine has 2 CPUs and 8 GB, and no GPU.
-- We pay for the machines, at about 12 cents an hour, from the start of a game to its end, so your opponent's turns count too, and so does the machine of a private
-  bot of ours that it plays. An account can use $1 of that a day and $8 a month. That is about 66 hours a month: 6 games a day if they take about 20 minutes each, but at most
+- We pay for the machines, at about 12 cents an hour, from the start of a game to its end, so your opponent's turns count too. Your opponent's
+  machine doesn't. An account can use $1 of that a day and $8 a month. That is about 66 hours a month: 6 games a day if they take about 20 minutes each, but at most
   about 2 a day if your bot uses its 60 minutes. After that, or when the money for everyone is used up, it waits for the next day or month, and its card says so.
 - Its rating moves with each game, and so does its opponent's. It has the Private badge (the sunglasses).
 - While our own bots play around the clock, a pair of games against an opponent it has met in the last 7 days counts for less: the second pair for half, the third for a third,

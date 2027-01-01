@@ -432,6 +432,22 @@ def test_how_games_end_is_kept(tmp_path):
     world(test, tmp_path)
 
 
+def test_an_author_pays_only_for_their_own_bot(tmp_path):
+    """Bob's author did enter it; cat is ours. In their games both machines count toward everyone's month, and only bob's toward its author's part."""
+    async def test(w):
+        w.g.account = {"bob": "71"}.get
+        await w.g.tick()
+        w.g.doc["queue"] = {}
+        all_ = w.g.entrants()
+        for a, b in (("bob", "cat"), ("bob", "ann"), ("cat", "ann")):
+            w.g._queue(w.g._two(a, b, w.g._maps(), all_))
+        while job := await w.claim():
+            assert (await w.play(job))[0] == 200
+        s = w.g.spent()
+        assert s["launches"] == 8 and s["usd"] == pytest.approx(8 * w.g.usd(660)) and s["accounts"] == s["today"] == {"71": pytest.approx(4 * w.g.usd(660))}
+    world(test, tmp_path)
+
+
 async def one_sealed(w):
     """A claimed game with a sealed bot, alone in the queue; and that bot's seat."""
     await w.g.tick()

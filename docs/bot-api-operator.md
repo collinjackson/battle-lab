@@ -172,7 +172,7 @@ league opens; the operator's view says so (`until_open`). Places, seasons, signu
   in step with libaw-arena's `bots.json`. `usd_month` (80) is what sealed seats may cost in a month, by the minutes the runner reports.
   Each day's share is what is left divided by the days that are left. A sealed game starts only if the share holds even if it and every machine that is running last their
   full 3 hours (36 cents each at `seat_usd_h` 0.12, which includes the small referee machine). Money that a day doesn't use goes to the days that follow. A share under about $1.08, so `usd_month` under about 34, stops sealed games.
-- `usd_account` (8) and `usd_account_day` (1) are an author's part of that, by Twitch account: tests, its bots' machines, and the machine of a sealed bot of ours that they play. Past it, its
+- `usd_account` (8) and `usd_account_day` (1) are an author's part of that, by Twitch account: tests and its own bots' machines. The machine of a sealed bot of ours counts only toward everyone's month. Past it, its
   tests and games wait for the next month or day, and its card says so. What has begun is finished, so a pair of slow games can end up to $1.44 past it. `spent` has what each used.
 - `launches_day` (24) is how many sealed seats may start in a day, games played again included: raise it as sealed bots join, 6 for each. Once a bot's ± is 60 or
   less it starts `settled_day` (2) games a day instead of `per_day` (6), but others may still pick it.
