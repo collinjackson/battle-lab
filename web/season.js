@@ -2,7 +2,7 @@
 // publicly never a bare season number, since Battleground numbers its own seasons) (libaw-arena docs/seasons.md),
 // from the relay's copy of the season runner's files (/arena-season/SEASON/standings.json). Each bot's
 // Bradley-Terry rating with its uncertainty, games and record; a Verified badge for sealed seats
-// (sealed by the author, sandboxed by the arena, signed transcripts). Under it, every game with its
+// (private code, sandboxed by the arena, signed transcripts). Under it, every game with its
 // replay and, for sealed seats, its signed transcript. The pilot season is labeled as one.
 import { loadRegistry, regBadge } from './registry.js';
 import { hydrateMaps } from './map-credit.js';
@@ -25,7 +25,7 @@ export function standingsRows(doc, reg = new Map()) {
   if (!rows.length) return '<tr><td colspan="6" class="empty">No games yet.</td></tr>';
   return rows.map((r) => {
     const e = reg.get(r.name);
-    const badge = r.kind === 'verified' ? (e?.verified ? regBadge(e, { transcripts: false }) : ' <span class="verified" title="Sealed by its author and sandboxed by the arena; anyone can check its signed transcripts">Verified</span>') : '';
+    const badge = r.kind === 'verified' ? (e?.verified ? regBadge(e, { transcripts: false }) : ' <span class="verified" title="Its code is private, and the Arena runs it without being able to read it. Anyone can check its signed transcripts">Verified</span>') : '';
     const rec = `${r.wins}-${r.draws}-${r.losses}`;
     return `<tr><td class="rank">${r.rank}</td><td class="who"><b>${esc(safeBot(brainLabel(r.title)))}</b>${badge}</td>` +
       `<td class="num" title="Bradley-Terry rating, Elo scale; ± two standard errors">${r.rating}<small class="pm"> ±${r.pm}</small></td>` +

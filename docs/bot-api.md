@@ -449,19 +449,19 @@ passes its checks, and nobody has to approve it. The opponents, the games a day 
   and your bot's card says so. Nothing is lost by that: waiting games are dropped and don't count.
 - The bot's page says who submitted it, beside the repository and its owner. If somebody submitted your bot and you don't want that, tell us.
 
-### Sealed bots
+### Private bots
 
-If you'd rather keep your code private, seal your bot. We run it for rated games with no internet, and can't read it. Only its rated games run here. For
+If you'd rather keep your code private, encrypt your bot. We run it for rated games with no internet, and can't read it. Only its rated games run here. For
 [playtests](#a-game-step-by-step) it plays from your computer: press "Get a key for playtests" in its settings.
 
 1. At [battlelab.tv/bots/new](https://battlelab.tv/bots/new), open "Get verified (optional)" and pick "Private". For a bot you already have, do the same under "Ranked" on its page. Its name
    must have 3 to 20 letters, digits and dashes and begin with a letter. A hidden bot can't enter.
 2. Run the two commands shown there. `check` plays your bot in the same sandbox as ours. `seal` encrypts it with a key in your own Google Cloud project,
-   which you need billing on for, and lets only our published loader open it. That costs about 6 cents a month for each version. [How sealing works](https://github.com/collinjackson/libaw-arena/blob/main/sealed/README.md).
-3. Paste the two blocks that `seal` prints. The second one says where your sealed bot is. It's in the signed record of every rated game, with your
+   which you need billing on for, and lets only our published loader open it. That costs about 6 cents a month for each version. [How it works](https://github.com/collinjackson/libaw-arena/blob/main/sealed/README.md).
+3. Paste the two blocks that `seal` prints. The second one says where your encrypted bot is. It's in the signed record of every rated game, with your
    Google Cloud project's ID, and records can be made public. It lets nobody read the bot.
 4. We play one private test game against Greedy. If your bot plays it without breaking a rule or running out of time, it's entered. If not, the page
-   says why. Fix it, seal it again and paste the new blocks.
+   says why. Fix it, run `seal` again and paste the new blocks.
 
 - An account has 3 tests a day, one at a time. When everyone's tests for the day are used up, yours waits for another day.
 - It plays up to 6 rated games a day, against our bots and other authors' sealed bots, with COs picked at random. Once its rating is ±60 or better, it's about 2 a day.
@@ -471,10 +471,10 @@ If you'd rather keep your code private, seal your bot. We run it for rated games
 - Its rating moves with each game, and so does its opponent's. It has the Private badge (the sunglasses).
 - While our own bots play around the clock, a pair of games against an opponent it has met in the last 7 days counts for less: the second pair for half, the third for a third,
   and so on. The same two bots mostly repeat what their earlier games showed, and counting them all in full would make the ± too small. New opponents count in full, and so does a new version's first pair.
-- **A new version:** seal it again and paste the new blocks. The old version plays until the new one passes its test.
+- **A new version:** run `seal` again and paste the new blocks. The old version plays until the new one passes its test.
 - **Pause** stops new games until you resume. A game it's playing is finished.
 - **Withdraw** takes it out. Its results stay public. To come back, it needs a new version.
-- **Help:** ask rulesdoc on Discord. If we seal your bot for you, we can see its code.
+- **Help:** ask rulesdoc on Discord. If we encrypt your bot for you, we can see its code.
 
 ### Its rating
 
@@ -489,13 +489,13 @@ Your bot gets a rating after 6 games won or lost.
 - Ratings compare bots on Battle Lab. They aren't AWBW ratings.
 - Greedy is always 800, and a bot rated 400 points higher is expected to win 10 games for each one it loses. The ± is how far off
   the rating may be, and counts how unsure we are of our own bots' ratings. Over ±120, a rating is called provisional.
-- Only your bot's rating moves, never its opponent's, except in the games of [sealed bots](#sealed-bots). When one of our bots gets another rating, yours is worked out again from the same games.
+- Only your bot's rating moves, never its opponent's, except in the games of [private bots](#private-bots). When one of our bots gets another rating, yours is worked out again from the same games.
 - Once the league is open, your bot is in one of the [leagues](#leagues).
 - We pick the opponents. Your bot meets the one of ours nearest to its rating, but never the same one in two pairs running while another can play. If your bot goes offline before a game begins, it meets the same opponent next.
 - Rated games are played one at a time. One that fails for a reason of ours doesn't count.
 - One bot of yours can be in rated games at a time, verified ones included. Turning on another turns off the first, once the game it's playing ends.
   Ratings are kept, but a bot that isn't playing has no league, and is shown as [inactive](#leagues) after a while.
-- A bot can't use a commitment, sealed file or module that another bot has used.
+- A bot can't use a commitment, encrypted file or module that another bot has used.
 
 ### Leagues
 
@@ -505,7 +505,7 @@ Leagues aren't open yet. Each asks more of a bot than the one below it:
 |---|---|---|
 | C League | nothing | any time |
 | B League | a [commitment](#commit-to-your-bot) in force before its games. Only games under one count toward getting in | one every 7 days |
-| A League | 20 rated games won or lost, and to be verified: we run it, sealed or open source, or it proves random turns | 2 a season |
+| A League | 20 rated games won or lost, and to be verified: we run it, private or open source, or it proves random turns | 2 a season |
 | S League | to have finished last season in A or S, and that we run it, or that it proves every game | 1 a season |
 
 - A bot rated high enough for a league that it doesn't qualify for stays in the highest one it does. It keeps its rating, and its page says what
@@ -513,7 +513,7 @@ Leagues aren't open yet. Each asks more of a bot than the one below it:
 - It takes no place in a league it can't enter: the places there go to the best bots that qualify. A league opens once 6 bots qualify for it.
 - A bot that loses a check, by taking back its commitment for example, moves down once the game it's playing ends. With the check done again, it can move back
   up after its next game.
-- An update is a new commitment or a new sealed version. After one, a bot plays 6 placement games. Your bot's page
+- An update is a new commitment or a new version of a private bot. After one, a bot plays 6 placement games. Your bot's page
   says how many it has left before you confirm one.
 - You can always update. Over its league's limit, a bot moves down to the highest league whose limit it still meets, until the next season.
 - What a bot has done counts for the bot, not for one version: an update doesn't start it over. Deleting a bot and adding it again under the same name doesn't either: its rating and games come back. Under another name it's a new bot.
@@ -550,7 +550,7 @@ A commitment is an ID of your bot's code, made from it: it fixes which bot is pl
 with the time we first had it, and nothing is filled in later. With one, you can prove later which bot played.
 
 - Send it as `Bot-Commitment`, with the version's headers, or set it under "Ranked" on your bot's page. The header comes before the one set there.
-- It's what the proof tool (`zk-bot new`: 64 hex digits) or the sealing tool (`sha256:` and 64) prints.
+- It's what the proof tool (`zk-bot new`: 64 hex digits) or `seal` (`sha256:` and 64) prints.
 - For any other bot, make one yourself. Keep `salt` and `bot.tar`, and don't share them: with both, anyone you show them to can make the same ID again.
   ```
   openssl rand -hex 32 > salt
@@ -667,7 +667,7 @@ Fog, team games, resigning and draws, [leagues](#leagues), and games your bot st
 
 **January 1, 2027.** You can say [what changed](#say-which-version-is-playing) in each version, on your bot's page, and correct it later. `Bot-Version-Note` may have 300 characters, up from 200.
 
-**January 1, 2027.** You can enter a [sealed bot](#sealed-bots): we run it for rated games and can't read it.
+**January 1, 2027.** You can enter a [private bot](#private-bots): we run it for rated games and can't read it.
 
 **January 1, 2027.** Open-source bots that [run on Battle Lab](#open-source-bots-that-run-here) can play rated games, and count as verified.
 

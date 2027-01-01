@@ -303,7 +303,7 @@ function lbxDraw() {
   const shown = [...new Set([...(d?.bots ?? []), ...(d?.brains ?? []), ...(d?.unranked?.bots ?? [])].map((x) => x.registry).filter(Boolean))]
     .map((n) => REG.get(n)).filter((e) => e?.verified);
   $('xlbv').hidden = !shown.length;
-  $('xlbv').innerHTML = shown.length ? `<b class="verified">Verified</b>: sealed by its author, sandboxed by the arena, and anyone can check its games' signed transcripts: ` +
+  $('xlbv').innerHTML = shown.length ? `<b class="verified">Verified</b>: private code that the Arena runs without being able to read it. Anyone can check these bots' signed transcripts: ` +
     shown.map((e) => `<a href="${esc(e.verified.transcripts)}" target="_blank" rel="noopener">${esc(e.title)}</a>`).join(', ') + '.' +
     ' Each ranked game\'s referee record is published too, so you can <a href="https://github.com/collinjackson/libaw-arena/blob/main/docs/verified-bots.md#rerunning-a-game" target="_blank" rel="noopener">verify it yourself</a>.' : '';
 }

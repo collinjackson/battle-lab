@@ -441,16 +441,16 @@ libaw-arena/sealed/author check my-folder --start "node bot.js"`)),
   return f;
 }
 
-// What shows that a bot picks its own moves. id: the part of a page an address can open; was: the same part's name in the guide, which opens it too.
+// What shows that a bot picks its own moves. id: the part of a page an address can open; guide: the same part's name in the guide, which opens it too, and so does its old name.
 const WAYS = {
-  wasm: { badge: 'wasm', id: 'webassembly', was: 'open-source-bots-that-run-here', text: 'For an open source bot. You attach it to a GitHub release as a WebAssembly module, and Battle Lab runs it.' },
-  private: { badge: 'private', id: 'private', was: 'sealed-bots', text: 'For code you don’t want to show. You encrypt it in your own Google Cloud project, and Battle Lab runs it with no internet and can’t read it.' },
-  proofs: { badge: 'proofs', id: 'proofs', was: 'prove-your-bots-turns', text: 'For a bot that stays on your computer. You prove random turns of its games, on a computer with an NVIDIA GPU.' },
+  wasm: { badge: 'wasm', id: 'webassembly', guide: 'open-source-bots-that-run-here', text: 'For an open source bot. You attach it to a GitHub release as a WebAssembly module, and Battle Lab runs it.' },
+  private: { badge: 'private', id: 'private', guide: 'private-bots', old: 'sealed-bots', text: 'For code you don’t want to show. You encrypt it in your own Google Cloud project, and Battle Lab runs it with no internet and can’t read it.' },
+  proofs: { badge: 'proofs', id: 'proofs', guide: 'prove-your-bots-turns', text: 'For a bot that stays on your computer. You prove random turns of its games, on a computer with an NVIDIA GPU.' },
 };
-const wayOf = (hash) => Object.keys(WAYS).find((k) => hash === `#${WAYS[k].id}` || hash === `#${WAYS[k].was}`);
+const wayOf = (hash) => Object.keys(WAYS).find((k) => [WAYS[k].id, WAYS[k].guide, WAYS[k].old].includes(hash.slice(1)));
 const VERIFY = 'Get verified (optional)';
 const wayText = (k) => [el('div', { className: 'name' }, badgeIcon(k, 22), el('strong', { textContent: BADGES[WAYS[k].badge].name })), el('p', { textContent: WAYS[k].text })];
-const guide = (k) => el('a', { href: `/bots/guide#${WAYS[k].was}`, textContent: 'How it works' });
+const guide = (k) => el('a', { href: `/bots/guide#${WAYS[k].guide}`, textContent: 'How it works' });
 
 /** What a bot needs from its author, or is waiting for: [{text, hash, bad}]. hash: where on its page. */
 function needs(b) {

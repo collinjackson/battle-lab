@@ -62,7 +62,10 @@ export function regTag(e, name, cls = 'tag') {
 }
 
 // A sealed bot's older build on the leaderboard ({ version, old }): its number. '' for every other row.
-export const regVersion = (x) => (x?.old && Number.isInteger(x.version) ? ` <small class="ver" title="An older sealed build, with its own games and rating">version ${x.version} (old)</small>` : '');
+export const regVersion = (x) => (x?.old && Number.isInteger(x.version) ? ` <small class="ver" title="An older version, with its own games and rating">version ${x.version} (old)</small>` : '');
+
+// What Verified means for a bot. One whose source is public can be read by everyone.
+const means = (e) => (e.source === 'closed' ? 'its code is private, and the Arena runs it without being able to read it' : 'the Arena runs it in a sandbox, with no outside help');
 
 // "Verified" (linked to its registry entry, which holds its commitment) and a link to its signed
 // transcripts; for a hosted bot that isn't verified, "unranked". Empty for anything else.
@@ -73,7 +76,7 @@ export function regBadge(e, { transcripts = true, row = null } = {}) {
   if (!e.verified) return ' <span class="unranked" title="A hosted bot on its owner\'s server: nothing shows its moves are its own, so its games are unranked">unranked</span>';
   const v = e.verified;
   const own = row?.old && row.commitment ? String(row.commitment) : null;
-  const t = `Verified${v.since && !own ? ` since ${v.since}` : ''}: sealed by its author (commitment ${(own ?? v.commitment).slice(0, 19)}…) and sandboxed by the arena under an approved loader, so its games are ranked. Opens its registry entry.`;
+  const t = `Verified${v.since && !own ? ` since ${v.since}` : ''}: ${means(e)}, so its games are ranked (commitment ${(own ?? v.commitment).slice(0, 19)}…). Opens its registry entry.`;
   return ` <a class="verified" href="${esc(e.href)}" target="_blank" rel="noopener" title="${esc(t)}">Verified</a>` +
     (transcripts ? ` <a class="vtx" href="${esc(v.transcripts)}" target="_blank" rel="noopener" title="The signed transcripts of its verified games: anyone can check them with libaw-arena's verify">transcripts</a>` : '');
 }
@@ -81,7 +84,7 @@ export function regBadge(e, { transcripts = true, row = null } = {}) {
 // The badge on a seat (a bare check mark if verified): a button (data-k) that opens and closes what it means. '' for a bot not in the registry.
 export function regButton(e, key, open) {
   if (!e) return '';
-  const [cls, text, t] = e.verified ? ['verified', 'Verified', 'Verified: sealed by its author, and anyone can check its games']
+  const [cls, text, t] = e.verified ? ['verified', 'Verified', `Verified: ${means(e)}. Anyone can check its games`]
     : ['unranked', 'unranked', "Runs on its owner's server, so its games are unranked"];
   return ` <button type="button" class="${cls}" data-k="${esc(key)}" aria-expanded="${!!open}" aria-label="${text}" title="${esc(t)}">${e.verified ? '' : text}</button>`;
 }
@@ -90,7 +93,7 @@ export function regButton(e, key, open) {
 export function regInfo(e) {
   if (!e) return '';
   const how = e.verified
-    ? `Verified: sealed by its author and run by the Arena with no outside help, and anyone can <a href="${esc(e.verified.transcripts)}" target="_blank" rel="noopener">check its games</a>.`
+    ? `Verified: ${means(e)}. Anyone can <a href="${esc(e.verified.transcripts)}" target="_blank" rel="noopener">check its games</a>.`
     : "Runs on its owner's server, so its games are unranked.";
   const src = e.source === 'closed' ? 'Closed source. '
     : e.sourceHref ? `<a href="${esc(e.sourceHref)}" target="_blank" rel="noopener">Source</a>. ` : '';

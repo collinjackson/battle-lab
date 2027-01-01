@@ -39,9 +39,9 @@ test('badges: Verified links the entry and its transcripts; hosted is unranked',
   assert.match(regBadge(r.get('unlisted')), /class="unranked"/);
   assert.doesNotMatch(regBadge(r.get('unlisted')), /Verified/);
   assert.equal(regBadge(undefined), '');
-  assert.match(regInfo(r.get('ok')), /Plays &lt;well&gt;\. Closed source\. Verified: sealed by its author/);
+  assert.match(regInfo(r.get('ok')), /Plays &lt;well&gt;\. Closed source\. Verified: its code is private, and the Arena runs it without being able to read it\./);
   assert.match(regTag(r.get('ok'), 'ok'), />OK<\/a>$/);
-  assert.match(regInfo(r.get('ok')), /anyone can <a href="https:\/\/github\.com\/collinjackson\/libaw-arena\/tree\/main\/sealed\/transcripts"[^>]*>check its games<\/a>\.$/);
+  assert.match(regInfo(r.get('ok')), /Anyone can <a href="https:\/\/github\.com\/collinjackson\/libaw-arena\/tree\/main\/sealed\/transcripts"[^>]*>check its games<\/a>\.$/);
   assert.match(regButton(r.get('ok'), 't:"A"', true), /^ <button type="button" class="verified" data-k="t:&quot;A&quot;" aria-expanded="true" aria-label="Verified" title="[^"]+"><\/button>$/);
   assert.match(regButton(r.get('unlisted'), 'k', false), /class="unranked".*aria-expanded="false"/);
   assert.equal(regButton(undefined, 'k', false), '');
@@ -57,7 +57,7 @@ test('a public source links to the entry\'s commit, never a default branch', () 
     { ...entry('badsource'), source: 'javascript:alert(1)', commit: c },
   ] }), LOADERS);
   assert.equal(r.get('pinned').sourceHref, `${fork}/tree/${c}`);
-  assert.match(regInfo(r.get('pinned')), new RegExp(`<a href="${fork}/tree/${c}"[^>]*>Source</a>\\. Verified: sealed by its author`));
+  assert.match(regInfo(r.get('pinned')), new RegExp(`<a href="${fork}/tree/${c}"[^>]*>Source</a>\\. Verified: the Arena runs it in a sandbox, with no outside help\\.`));
   assert.equal(r.get('repo').sourceHref, fork);
   assert.equal(r.get('badcommit').sourceHref, fork);
   assert.equal(r.get('badsource').sourceHref, null);
@@ -77,7 +77,7 @@ test('libaw-arena checkout: search-ai is verified', { skip: !existsSync(new URL(
   assert.ok(r.get('search-ai')?.verified, 'search-ai verified');
 });
 
-test('an older sealed build says so, keeps its badge and names its own commitment', () => {
+test('an older version says so, keeps its badge and names its own commitment', () => {
   const e = parseRegistry(BOTS, LOADERS).get('ok'), old = { registry: 'ok', commitment: B, version: 1, old: true }, now = { registry: 'ok', commitment: C, version: 2 };
   assert.match(regVersion(old), />version 1 \(old\)</);
   for (const x of [now, { registry: 'ok' }, {}, null, { old: true, version: '<b>' }]) assert.equal(regVersion(x), '');

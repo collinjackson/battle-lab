@@ -144,7 +144,7 @@ test('verification: one line, its ways, and what is under way', { skip }, () => 
   assert.equal(await p.locator('.verify form').count(), 0); assert.equal(await p.getByRole('link', { name: 'Add it as a new bot' }).getAttribute('href'), '/bots/new#webassembly');
   await p.getByRole('button', { name: 'Choose Private: weekend-bot' }).click(); await p.getByLabel('The two blocks').waitFor(); assert.equal(await p.locator('.verify form').count(), 1); await fits(p); await shot(p, 'verify-private');
   assert.deepEqual(bad, []);
-  for (const [hash, label] of [['#sealed-bots', 'The two blocks'], ['#private', 'The two blocks'], ['#prove-your-bots-turns', 'Commitment']]) { const x = await go(hash); await x.p.locator('.verify').getByLabel(label, { exact: true }).waitFor(); assert.deepEqual(x.bad, []); }
+  for (const [hash, label] of [['#sealed-bots', 'The two blocks'], ['#private-bots', 'The two blocks'], ['#private', 'The two blocks'], ['#prove-your-bots-turns', 'Commitment']]) { const x = await go(hash); await x.p.locator('.verify').getByLabel(label, { exact: true }).waitFor(); assert.deepEqual(x.bad, []); }
   // Under way, due or failed: in full, outside the closed part, and said on the other tabs.
   for (const [more, says, full] of [[{ ranked: { ...RK, next: { version: 2, state: 'failed', reason: 'It ran out of time.', launch: null } } }, 'Version 2 failed its test.', 'Version 2 failed. It ran out of time.'],
     [{ ranked: { ...RK, next: { version: 2, state: 'testing', launch: null } } }, 'Version 2 is playing its test game.', /^Version 2: playing its test game/], [{ proof: { in: null, next: { commitment: hx('a'), expires: soon, over: false, why: null } } }, /^Proof due by /, /^Proof due by .*for commitment/]]) {

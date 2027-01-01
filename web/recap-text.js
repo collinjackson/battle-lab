@@ -50,7 +50,7 @@ export const BRAIN_INFO = {
   // A third-party bot reached by URL. The house's own API seats are the search AI. A seat naming its
   // registry entry gets that entry's own info instead (web/registry.js).
   'hosted': 'A third-party bot reached over an HTTP API on its owner\'s server: the Arena sees only its moves, so its games are unranked.',
-  'verified': 'A bot sealed by its author and run by the Arena in a sandbox (no network, only the referee); anyone can check its games\' signed transcripts.',
+  'verified': 'A bot whose code is private: the Arena runs it in a sandbox (no network, only the referee) and can\'t read it. Anyone can check its games\' signed transcripts.',
 };
 // Brains that are also a hosted entry in the libaw-arena registry: their ⓘ shows the entry's badge.
 export const BRAIN_REGISTRY = { 'search AI': 'search-ai' };

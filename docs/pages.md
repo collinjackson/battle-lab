@@ -150,7 +150,7 @@ Not linked for now (2026-12-30): the menu and the Spectate page's button leave i
   leads to the bot's profile, above; `/league/season/2027-01` has a past month's standings.
 - **Your bots** (`/bots`): a list of the signed-in author's bots, with their ratings and what needs their author. Without any, or signed out, it goes to `/bots/new`.
 - **Create bot** (`/bots/new`): the form that adds a bot. Sign in with Twitch comes back to it. The ways to be verified are closed below it: `#webassembly`, `#private` and `#proofs` open one,
-  and so do the names of their parts in the guide (`#sealed-bots`).
+  and so do the names of their parts in the guide (`#private-bots`, and its old name `#sealed-bots`, which a news post links to).
 - **A bot's page** (`/bots/NAME`): everyone sees its rating, versions and games. Its owner, signed in, has tabs there: `#results`, `#versions`, `#ranked` and `#settings` (web/bots.js, which nobody
   else's page loads; its data comes from `/playtest/api/my-bots`, for the session's account alone). The three anchors above work there too.
 
@@ -248,7 +248,7 @@ The Arena (and `?stream=1`) shows one rated League game at a time (`web/rated.js
 - **Verified** (Arena seats and leaderboard): a seat or row naming a bot in
   [libaw-arena's registry](https://github.com/collinjackson/libaw-arena/blob/main/bots.json) (its
   `registry`) shows the entry's title and a **Verified** badge if its `verified` object names a loader
-  digest listed in libaw-arena's `sealed/LOADERS`: the author sealed it, the arena ran it sandboxed,
+  digest listed in libaw-arena's `sealed/LOADERS`: its code is private, the Arena ran it in a sandbox without being able to read it,
   and anyone can verify the games' signed transcripts (`sealed/transcripts/`). The badge links to
   the registry entry (its commitment), and the seat's ⓘ and the leaderboard's note link the
   transcripts. A hosted bot that isn't verified shows **unranked**: it plays on its owner's server,

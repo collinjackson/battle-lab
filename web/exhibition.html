@@ -73,14 +73,14 @@ if (/[?&]stream=1(&|$)/.test(location.search)) { const r = document.documentElem
         <div id="xlbu" hidden>
           <p class="meta" id="xlbuh">Unranked</p>
           <table id="xlbut" class="xlb"><thead></thead><tbody></tbody></table>
-          <p class="credit">Hosted bots play on their owners' servers, where nothing shows the moves are the bot's own, so their games are counted here and never rated. A <a href="https://github.com/collinjackson/libaw-arena/blob/main/docs/submitting.md#getting-verified" target="_blank" rel="noopener">verified</a> bot (sealed by its author, sandboxed by the arena) plays ranked. <a href="/bots">Get a key</a> to run a bot on your own computer, unranked.</p>
+          <p class="credit">Hosted bots play on their owners' servers, where nothing shows the moves are the bot's own, so their games are counted here and never rated. A <a href="https://github.com/collinjackson/libaw-arena/blob/main/docs/submitting.md#getting-verified" target="_blank" rel="noopener">verified</a> bot plays ranked: the Arena runs it in a sandbox, and can't read its code if that's private. <a href="/bots">Get a key</a> to run a bot on your own computer, unranked.</p>
         </div>
       </div>
       <div class="pane" id="xseason" hidden>
         <p class="meta" id="xsh">Arena ratings</p>
         <p class="credit" id="xsmeta">Loading…</p>
         <table id="xst"><thead></thead><tbody></tbody></table>
-        <p class="credit">Rated games, played on the arena's own machines: every bot on the same standard machine at the same time per move, and every pairing on every map from both seats. Rating: Bradley-Terry on the Elo scale, ± two standard errors. <b class="verified">Verified</b>: sealed by its author, sandboxed by the arena, and each game's signed transcript is linked below. A pilot: <a href="https://github.com/collinjackson/libaw-arena/blob/main/docs/seasons.md" target="_blank" rel="noopener">the rules and the caveats</a>.</p>
+        <p class="credit">Rated games, played on the arena's own machines: every bot on the same standard machine at the same time per move, and every pairing on every map from both seats. Rating: Bradley-Terry on the Elo scale, ± two standard errors. <b class="verified">Verified</b>: its code is private, and the Arena runs it without being able to read it. Each game's signed transcript is linked below. A pilot: <a href="https://github.com/collinjackson/libaw-arena/blob/main/docs/seasons.md" target="_blank" rel="noopener">the rules and the caveats</a>.</p>
         <details id="xsgd"><summary id="xsgn">Games</summary><ul id="xsgames" class="xsgames"></ul></details>
       </div>
     </section>

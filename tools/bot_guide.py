@@ -10,6 +10,7 @@ import html, os.path, pathlib, re, sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 GUIDE = "docs/bot-api.md"
 REPO = "https://github.com/collinjackson/battle-lab"
+RENAMED = {"private-bots": ("sealed-bots",)}     # a heading's anchor: those it had before, which links from elsewhere still use
 
 ITEM = re.compile(r"( {0,3})([-*+]|\d{1,9}[.)])( +)(\S.*)")
 HEADING = re.compile(r"(#{1,6}) +(.*?)(?: +#+)? *")
@@ -90,8 +91,10 @@ class Guide:
             anchor = f"{slug}-{n}"
         self.anchors[slug] = n
         self.anchors.setdefault(anchor, 0)
+        was = [x for x in RENAMED.get(anchor, ()) if x not in self.anchors]
+        self.anchors.update(dict.fromkeys(was, 0))
         self.headings.append((level, anchor, inner))
-        return f'<h{level} id="{anchor}">{inner}</h{level}>'
+        return "".join(f'<span id="{x}"></span>' for x in was) + f'<h{level} id="{anchor}">{inner}</h{level}>'
 
     def table(self, lines, i, out):
         def cells(line):
