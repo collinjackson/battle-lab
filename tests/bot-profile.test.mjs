@@ -18,6 +18,7 @@ const ALL = { ...n(42, 46, 2, 2), by, win_day: 13.4, turn_s: 2.6, lost_by: { tim
 const version = (label, at, to, x) => ({ label, at, to, by, lost_by: {}, ...x });
 const V2 = version('v0.4.1', T - 9 * D, T, { ...n(28, 22, 1), win_day: 12.1, turn_s: 2.1 }), V1 = version('v0.3.0', T - 24 * D, T - 9 * D - 3600, { ...n(14, 24, 1, 2), by: { ...by, map: [] } });
 const history = Array.from({ length: 30 }, (_, i) => [T - 24 * D + i * 0.8 * D, Math.round(1560 + 210 * (1 - Math.exp(-i / 9)) + 32 * Math.sin(i * 1.3)), Math.round(190 - i * 4), 6 + i * 3]);
+history.push([T, 1771, 74, 92]);       // as the relay sends it: the last point is the rating now
 const game = (i, result, name, map, more) => ({ map, at: T - i * 5400, day: 14, how: null, result, left: null, seat: 1, me: { name: 'weekend-bot', co: 'Sami', version: i < 3 ? 'v0.4.1' : 'v0.3.0' }, them: { name, page: `/bots/${name.toLowerCase().replace(' ', '-')}`, co: 'Max', version: null },
   replay: `/playtest/api/p/0123456789/game/${i}.json`, ...more });
 const RECENT = [game(1, 'won', 'Greedy', 'Caustic Finale', { how: 'HQ captured' }), game(2, 'lost', 'FlakBot 53', 'Amber Valley', { day: 30, how: 'day limit' }), game(3, 'unfinished', 'JakeMan', 'Celeste', { day: null, replay: null, left: { by: 'me' } })];
@@ -40,7 +41,7 @@ test('words', () => {
   assert.equal(totals(ALL), '42 won, 46 lost, 2 drawn, 2 unfinished'); assert.equal(totals(n(1, 0)), '1 won, 0 lost');
   assert.deepEqual(facts(ALL), [['Average win', 'day 13.4'], ['Average turn', '2.6 s'], ['Lost on time', 3], ['Lost by going offline', 2]]); assert.deepEqual(facts({ lost_by: {} }), []);
   assert.deepEqual([placingText({ rating: null, placement: [3, 6] }), placingText(R), needsText({ needs: { step: 'Get verified', league: 'A League' } }), needsText(R)], ['3 of 6 games until it has a rating', '', 'Get verified to enter A League.', '']);
-  assert.equal(historyOf(PRACTICE, V2).length + historyOf(PRACTICE, V1).length, 30);
+  assert.equal(historyOf(PRACTICE, V2).length + historyOf(PRACTICE, V1).length, 31);
 });
 
 test('pictures', () => {
@@ -72,7 +73,7 @@ test('a profile', { skip }, () => site(async (browser, at) => {
     const text = await p.locator('#bot').innerText();
     assert.match(text, /By saturday · v0\.4\.1 · Source/); assert.ok(text.includes(BOT.about)); assert.match(text, /1771 ±74\s+rating/); assert.match(text, /92 games: 42 won, 46 lost, 2 drawn, 2 unfinished/);
     assert.equal(await p.locator('.about a, .about b').count(), 0);      // what the author writes stays text
-    assert.equal(await p.getByRole('link', { name: 'Play it' }).getAttribute('href'), '/maps/playtest?bot=weekend-bot'); assert.equal(await p.getByRole('link', { name: 'Edit profile' }).count(), 0);
+    assert.equal(await p.locator('#bot').getByRole('link', { name: 'Playtest', exact: true }).getAttribute('href'), '/maps/playtest?bot=weekend-bot'); assert.equal(await p.getByRole('link', { name: 'Edit profile' }).count(), 0);
     assert.equal(await p.getByRole('img', { name: 'Orange Star Tank' }).count(), 1);
     assert.deepEqual(await p.locator('summary').allInnerTexts(), ['By opponent 92 games', 'By seat 92 games', 'By map 92 games', 'By CO 92 games', 'By version 92 games']);
     assert.equal(await p.getByRole('link', { name: 'Replay' }).count(), 2);       // an unfinished game has none
@@ -134,6 +135,7 @@ test('the form on /bots', { skip }, () => site(async (browser, at) => {
     await p.getByRole('button', { name: 'Units', exact: true }).click(); assert.equal(await p.getByLabel('Army').inputValue(), 'bm');
     await p.getByLabel('Army').selectOption('os'); await p.getByRole('button', { name: 'Orange Star Tank' }).click();
     assert.equal(await p.getByRole('button', { name: 'Orange Star Tank' }).getAttribute('aria-pressed'), 'true');
+    assert.ok(await p.locator('.pic-grid').evaluate((g) => g.scrollHeight <= g.clientHeight), 'a picture is cut off');
     await p.waitForTimeout(150); await fits(p); await full(p, `picker-units-${size}`);
     await p.getByLabel('Description').fill('refused'); await p.getByRole('button', { name: 'Save' }).click();
     await p.getByText('Write the description in other words.').waitFor(); assert.equal(await p.getByLabel('Description').inputValue(), 'refused');
