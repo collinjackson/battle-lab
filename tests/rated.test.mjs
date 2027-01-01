@@ -1,0 +1,212 @@
+// The rated game on the Arena: how it's picked (web/rated-core.js), and the page as it goes from a rated game to the Arena's own and back (web/rated.js).
+// The page tests need a browser (playtest-browser.mjs) and libaw's pages (tools/vendor_libaw.sh). Every bot and rating is made up, and the relay is stubbed.
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import test from 'node:test';
+import { boardOf, finished, listed, liveText, pick, replayOf, speedFor, standings, startAt } from '../web/rated-core.js';
+import { PHONE, WEB, shot, site, skip } from './playtest-browser.mjs';
+
+const row = (key, kind, rating, more = {}) => ({ key, name: key.toUpperCase(), page: `/bots/${key.toUpperCase()}`, kind, rating, pm: 80, provisional: false, ...more });
+const ROWS = [row('a', 'open', 1000), row('b', 'sealed', 1100), row('c', 'open', 800), row('new', 'sealed', null), row('out', 'own', 1600)];
+const at = (key) => `/replay?game=${encodeURIComponent(`/playtest/api/p/${key}/game/0.json`)}&kind=arena`;
+const game = (key, x, y, more = {}) => ({ key, map: 'Small Field', day: 3, href: at(key), seats: [x, y].map((k) => { const r = ROWS.find((z) => z.key === k); return { key: k, name: r.name, page: `/bots/${r.name}`, picture: null, rating: r.rating, co: 'Andy' }; }), ...more });
+const feed = (playing = [], games = [], more = {}) => ({ at: 1798800000, rows: ROWS, playing, next: [], games, leagues: [], closed: [], seasons: [], season: null, mine: false, ...more });
+
+test('which game is featured: a bot from outside, first games, close ratings, and a tie by key', () => {
+  const far = game('1', 'b', 'c'), near = game('2', 'a', 'b'), first = game('3', 'new', 'c'), outside = game('4', 'out', 'c');
+  const of = (...g) => pick(feed(g))?.key;
+  assert.equal(of(far, near), '2');
+  assert.equal(of(far, near, first), '3');
+  assert.equal(of(far, near, first, outside), '4');
+  assert.equal(of(game('z', 'a', 'b'), game('y', 'b', 'a')), 'y');
+  assert.equal(of({ ...outside, href: null }), undefined);
+  assert.equal(of({ ...outside, seats: [outside.seats[0], { ...outside.seats[1], key: 'not in the list' }] }), undefined);
+  assert.equal(pick(feed([far, outside]), new Set(['4'])).key, '1');
+  assert.equal(pick(null), null);
+  // The relay's choice, when it makes one.
+  assert.equal(pick(feed([far, outside], [], { featured: '1' })).key, '1');
+  assert.equal(pick(feed([far, outside], [], { featured: null })), null);
+});
+
+test('a game’s turns, address and place in the feed', () => {
+  const t = (turn, more = {}) => ({ turn, player: 1, steps: [], names: { 1: 'x (A)', 2: 'y (B)' }, ...more });
+  assert.equal(finished({ meta: { live: true }, turns: [t(0, { live: true }), t(1, { live: true })] }).length, 1);      // from home: the last one goes on
+  assert.equal(finished({ meta: { live: true }, turns: [t(0), t(1)] }).length, 2);        // the League's own runner sends turns that are over
+  assert.equal(finished({ meta: {}, turns: [t(0, { live: true }), t(1, { live: true, over: {} })] }).length, 2);
+  assert.equal(finished(null).length, 0);
+  const b = boardOf(t(4), game('k', 'out', 'b'), new Map(ROWS.map((r) => [r.key, r])));
+  assert.deepEqual([b.game, b.turn, b.names, b.exhibition.seats[1].rated.rating, b.hurry], ['k', 4, { 1: 'OUT', 2: 'B' }, 1600, false]);
+  assert.equal(replayOf(game('k', 'a', 'b')), '/playtest/api/p/k/game/0.json');
+  assert.equal(replayOf({ href: '/replay?game=https%3A%2F%2Fexample.test%2Fx' }), null);
+  assert.ok(listed(feed([], [game('k', 'a', 'b')]), 'k') && !listed(feed(), 'k'));
+  assert.deepEqual([0, 1, 3, 6].map(speedFor), [1.5, 2, 2.5, 3]);
+  assert.deepEqual([liveText(0, 9e6), liveText(2, 5000), liveText(2, 200000)], ['Live', 'Under 1 min behind', '3 min behind']);
+  assert.deepEqual([1, 6, 7].map(startAt), [0, 0, 6]);
+  assert.deepEqual(standings(ROWS, ['C', 'NEW'], 2).map((r) => [r.place, r.name, r.on]), [[1, 'OUT', false], [2, 'B', false], [4, 'C', true], [null, 'NEW', true]]);
+});
+
+test('the site serves its files', () => {
+  const sh = readFileSync(join(WEB, '../deploy/web.sh'), 'utf8'), app = readFileSync(join(WEB, '../server/app.py'), 'utf8');
+  for (const f of ['rated.js', 'rated-core.js']) assert.ok(sh.includes(`$HERE/web/${f}`) && sh.includes(`|${f}|`) && app.includes(`"${f}"`), f);
+});
+
+// A 4 by 4 board: each side has an HQ and an Infantry; each turn moves one of them.
+const board = (turn, more = {}) => {
+  const player = turn % 2 + 1, day = Math.floor(turn / 2) + 1, unit = (id, owner, x, y) => ({ id, owner, kind: 'Infantry', x, y, hp: { lo: 100, hi: 100 }, moved: false, fuel: 99, ammo: 0 });
+  const p = (id, co) => ({ id, co, team: String(id), order: id, funds: 1000, meter: 0, cop_cost: 27000, scop_cost: 54000, power: 'N', eliminated: false });
+  return { format: 'libaw-storyboard', version: 1, day, turn, player, countries: { 1: 'os', 2: 'bm' }, names: { 1: 'one (A)', 2: 'two (B)' }, steps: [{ type: 'end' }],
+    start: { day, current: player, width: 4, height: 4, terrain: [42, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 47], buildings: [[0, 0, { terrain: 42, owner: 1, capture: 20 }], [3, 3, { terrain: 47, owner: 2, capture: 20 }]], units: { 1: unit(1, 1, 1, 0), 2: unit(2, 2, 2, 3) }, players: [p(1, 'Andy'), p(2, 'Max')], weather: 'C', fog: false, funds_per_property: 1000, unit_limit: 50, powers: true }, ...more };
+};
+const HOUSE = { ...board(8), game: 1798800001, live: true, names: { 1: 'Fangbot', 2: 'Moonbot' }, exhibition: { map: 'House Field', mode: 'live', max_days: 20, seats: { 1: { name: 'Fangbot', engine: 'greedy AI' }, 2: { name: 'Moonbot', engine: 'greedy AI' } } } };
+const MARKET = { market: { id: 7, status: 'open', title: 'Arena game #1798800001: Fangbot vs Moonbot', external_id: '1798800001', outcomes: [{ id: 1, name: 'Fangbot', price: 0.5 }, { id: 2, name: 'Moonbot', price: 0.5 }] }, phase: 'live', trades: [], model: [], updated_at: '2027-01-01T00:00:00Z' };
+const LIBAW = join(WEB, '../vendor/libaw'), no = skip || (!existsSync(join(LIBAW, 'web/replay.html')) && 'needs tools/vendor_libaw.sh');
+
+/** S: what the relay says now: {feed, games: {key: its replay}, me}. */
+async function arena(browser, at, S, view, q = '') {
+  const c = await browser.newContext(view), p = await c.newPage(), bad = [], asked = [];
+  p.on('pageerror', (e) => { if (!/Failed to fetch/.test(e.message)) bad.push(e.message); });
+  await p.clock.install();
+  await p.route((u) => u.origin !== at, (r) => r.abort());
+  await p.route((u) => u.origin === at && !/^\/[^/]*\.(js|css|svg|html)$/.test(u.pathname), (r) => {
+    const u = new URL(r.request().url()).pathname, f = u.startsWith('/libaw/') && join(LIBAW, u.slice(7)), json = (d) => (d ? r.fulfill({ json: d }) : r.fulfill({ status: 404, json: {} }));
+    if (u === '/arena') return r.fulfill({ body: readFileSync(join(WEB, 'exhibition.html'), 'utf8'), contentType: 'text/html' });
+    if (f) return existsSync(f) ? r.fulfill({ body: readFileSync(f), contentType: { js: 'text/javascript', html: 'text/html', json: 'application/json', css: 'text/css' }[f.split('.').pop()] ?? 'application/octet-stream' }) : json(null);
+    if (u === '/league/api/live.json' || u.startsWith('/playtest/api/p/')) asked.push([u, r.request().headers().cookie]);
+    if (u === '/league/api/live.json') return json(S.feed);
+    if (u.startsWith('/playtest/api/p/')) return json(S.games[u.split('/')[4]]);
+    if (u === '/exhibition.json') return json(HOUSE);
+    if (u === '/market/v1/state') return json(S.market ?? MARKET);
+    if (u === '/market/v1/me') return json({ account: { username: 'eve', gold: 900, betting_power: 900, positions: S.holds ? [{ outcome_id: 1, outcome_name: 'Fangbot', shares: 10, total_cost: 5 }] : [], open_orders: [] } });
+    return json(u.endsWith('leaderboard') ? { entries: [] } : u.endsWith('.json') ? {} : null);
+  });
+  if (S.holds) await p.addInitScript(() => localStorage.setItem('battle-lab-market-session', 'x'));
+  await p.goto(`${at}/arena${q}`);
+  const run = async (s) => { for (let i = 0; i < s; i++) { await p.clock.runFor(1000); await p.waitForTimeout(15); } };
+  return { p, c, bad, asked, run, seats: () => p.locator('#players').innerText(), text: (id) => p.locator(id).innerText() };
+}
+const live = (n) => ({ format: 'libaw-game', meta: { live: true }, turns: Array.from({ length: n }, (_, i) => board(i)) });
+const ended = (n) => ({ format: 'libaw-game', meta: {}, turns: [...live(n - 1).turns, board(n - 1, { over: { winners: ['1'], losers: ['2'], message: '' } })] });
+
+test('from a rated game to its result, and to the Arena’s own game', { skip: no }, () => site(async (browser, at) => {
+  for (const [size, view] of [['phone', PHONE], ['wide', { viewport: { width: 1280, height: 900 } }], ['dark', { viewport: { width: 1280, height: 900 }, colorScheme: 'dark' }]]) {
+    const S = { feed: feed([game('r1', 'out', 'b'), game('r2', 'a', 'c')]), games: { r1: live(2), r2: live(2) } };
+    const { p, bad, asked, run, seats, text } = await arena(browser, at, S, view);
+    await run(12);
+    assert.equal(await text('#mtitle'), 'OUT vs B');
+    assert.match(await text('#mmeta'), /^Live · .*Day 1/);
+    assert.match(await seats(), /OUT\s+1600 ±80[^]*B\s+1100 ±80/);
+    assert.equal(await p.locator('#players').getByRole('link', { name: 'OUT' }).getAttribute('href'), '/bots/OUT');
+    assert.equal(await text('#bbar .bb-grow'), 'Featured rated game');
+    // Beside it: the ratings with the two players marked, and the other game's market only for who asks.
+    assert.equal(await p.locator('#xbet').isVisible(), false);
+    assert.match(await text('#xleague'), /1\s+OUT playing\s+1600 ±80\s+2\s+B playing\s+1100[^]*3\s+A\s+1000/);
+    assert.deepEqual(await p.locator('#xleague tr.on a').allInnerTexts(), ['OUT', 'B']);
+    assert.equal(await p.locator('#rated-line').isVisible(), false);
+    assert.equal(await p.getByRole('tab', { name: 'Commentary' }).count(), 0);
+    assert.equal(await p.locator('#mk-band').count(), 0);
+    assert.ok(asked.every(([, cookie]) => !cookie));
+    assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await shot(p, `arena-rated-${size}`);
+    // The Arena's own game, and back.
+    await p.getByRole('tab', { name: 'Bet' }).click();
+    assert.match(await text('#xbet'), /This market is on the Arena’s own game/);
+    await shot(p, `arena-rated-bet-${size}`);
+    await p.getByRole('button', { name: 'Show that game' }).click();
+    await run(4);
+    assert.match(await seats(), /Fangbot[^]*Moonbot/);
+    assert.equal(await text('#bbar .bb-grow'), 'Bot game, not rated');
+    assert.match(await text('#rated-line'), /^Rated game now: OUT vs B\./);
+    assert.doesNotMatch(await text('#xbet'), /not the one on the board/);
+    await shot(p, `arena-house-${size}`);
+    await run(25);
+    assert.match(await seats(), /Fangbot/);      // it stays where the visitor put it
+    await p.getByRole('button', { name: 'Watch it' }).click();
+    await run(4);
+    assert.match(await seats(), /OUT/);
+    // It ends: for a moment it's in no list, then among the results. The next one waits for it.
+    S.games.r1 = ended(3); S.feed = feed([game('r2', 'a', 'c')]);
+    await run(14);
+    assert.equal(await text('#gameover span'), 'OUT wins');
+    S.feed = feed([game('r2', 'a', 'c')], [game('r1', 'out', 'b')]);
+    await run(3);
+    assert.match(await seats(), /OUT/);
+    await run(30);
+    assert.equal(await text('#mtitle'), 'A vs C');
+    S.games.r2 = ended(3); S.feed = feed([], [game('r2', 'a', 'c')]);
+    await run(50);
+    assert.match(await seats(), /Fangbot[^]*Moonbot/);
+    assert.equal(await p.locator('#rated-line').isVisible(), false);
+    assert.equal(await p.getByRole('tab', { name: 'League' }).count(), 0);
+    assert.deepEqual(bad, []);
+    await p.context().close();
+  }
+}));
+
+test('a game that leaves the public feed leaves the page, and nothing says so', { skip: no }, () => site(async (browser, at) => {
+  const S = { feed: feed([game('r1', 'out', 'b')]), games: { r1: live(2) } }, { p, bad, run, seats } = await arena(browser, at, S, PHONE);
+  await run(8);
+  assert.match(await seats(), /OUT/);
+  S.feed = feed([]); S.feed.rows = ROWS.filter((r) => r.key !== 'out');
+  assert.ok(await p.locator('#xleague').isVisible());
+  await run(24);
+  assert.ok(await p.locator('#xbet').isVisible());       // the pane there was before
+  assert.match(await seats(), /Fangbot/);
+  assert.doesNotMatch(await p.locator('body').innerText(), /OUT\b|[Hh]idden/);
+  S.feed = null;      // the League closes
+  await run(12);
+  assert.match(await seats(), /Fangbot/);
+  assert.deepEqual(bad, []);
+}));
+
+test('who holds a bet stays on that game, and may look at the other', { skip: no }, () => site(async (browser, at) => {
+  const S = { holds: true, feed: feed([game('r1', 'out', 'b')]), games: { r1: live(2) } }, { p, bad, run, seats } = await arena(browser, at, S, PHONE);
+  await run(15);
+  assert.match(await seats(), /Fangbot/);
+  await p.getByRole('button', { name: 'Watch it' }).click();
+  await run(4);
+  assert.match(await seats(), /OUT/);
+  assert.ok(await p.locator('#xbet').isVisible());
+  await p.getByRole('button', { name: 'Show that game' }).click();
+  await run(4);
+  assert.match(await seats(), /Fangbot/);
+  assert.deepEqual(bad, []);
+}));
+
+test('an address can name the game, and can turn rated games off', { skip: no }, () => site(async (browser, at) => {
+  const S = { feed: feed([game('r1', 'out', 'b'), game('r2', 'a', 'c')]), games: { r1: live(2), r2: live(2) } };
+  const one = await arena(browser, at, S, PHONE, '?game=r2');
+  await one.run(8);
+  assert.equal(await one.text('#mtitle'), 'A vs C');
+  const off = await arena(browser, at, S, PHONE, '?rated=0');
+  await off.run(15);
+  assert.match(await off.seats(), /Fangbot/);
+  assert.equal(off.asked.length, 0);
+}));
+
+test('the stream', { skip: no }, () => site(async (browser, at) => {
+  for (const [name, view, q] of [['stream', { viewport: { width: 1280, height: 720 } }, '?stream=1'], ['stream-phone', { viewport: { width: 1080, height: 1920 } }, '?stream=1&layout=vertical']]) {
+    const S = { feed: feed([game('r1', 'out', 'b')]), games: { r1: live(2) } }, { p, bad, run, text } = await arena(browser, at, S, view, q);
+    await run(8);
+    assert.match(await text('#sx-pt'), /^Rated · Live/);
+    assert.match(await text('#sx-seats'), /OUT[^]*1600[^]*B[^]*1100/);
+    assert.match(await text('#sx-stand'), /League[^]*OUT\s+1600 ±80/);
+    assert.equal(await text('#sx-day'), 'Day 1');       // not the day limit of the game underneath
+    for (const id of ['#sx-odds', '#sx-desk']) assert.equal(await p.locator(id).isVisible(), false);
+    await shot(p, `arena-${name}`);
+    // The Arena's own game ends meanwhile: its result is shown once the stream is back on it.
+    S.market = { ...MARKET, market: { ...MARKET.market, id: 8, title: 'Arena game #1798800002: Fangbot vs Moonbot', external_id: '1798800002' }, updated_at: '2027-01-01T01:00:00Z',
+      last_result: { market_id: 7, title: MARKET.market.title, status: 'resolved', resolved_at: new Date(await p.evaluate(() => Date.now())).toISOString(), winning_outcome: { name: 'Fangbot' }, results: [] } };
+    await run(16);
+    assert.equal(await p.locator('#sx-result').count(), 0);
+    S.games.r1 = ended(3); S.feed = feed([], [game('r1', 'out', 'b')]);
+    await run(28);
+    assert.match(await text('#sx-seats'), /OUT/);
+    await run(25);
+    assert.match(await text('#sx-seats'), /Fangbot[^]*Moonbot/);
+    assert.equal(await text('#sx-pt'), 'Bot game, not rated');
+    assert.match(await text('#sx-result'), /The Arena’s last game\s+Fangbot wins/i);
+    await shot(p, `arena-${name}-back`);
+    assert.deepEqual(bad, []);
+  }
+}));

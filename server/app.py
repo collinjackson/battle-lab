@@ -2401,7 +2401,8 @@ def make_app(store=None, background=True):
     app.router.add_get("/site-foot.js", page_file("site-foot.js"))
     app.router.add_get("/page-sound.js", page_file("page-sound.js"))
     app.router.add_get("/boardbar.js", page_file("boardbar.js"))
-    app.router.add_get("/arena-game.js", page_file("arena-game.js"))
+    for f in ("arena-game.js", "rated.js", "rated-core.js"):
+        app.router.add_get("/" + f, page_file(f))
     app.router.add_get("/season.js", page_file("season.js"))
     app.router.add_get("/replay.js", page_file("replay.js"))
     app.router.add_get("/turn-notes.js", page_file("turn-notes.js"))

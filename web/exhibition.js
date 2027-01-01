@@ -2,13 +2,14 @@
 // board, sound, settings and cards are lab.js's, shared with the Battleground page; this adds the
 // seat panel (compact, by team, following the seat to move), the live commentary (each bot
 // turn's lines, in step with the board) and the bots' leaderboard.
-import { hooks, ARMY, COS, esc, gold, codeOf, barBtn, RELAY, portrait } from './lab.js';
+import { hooks, rated, ARMY, COS, esc, gold, codeOf, barBtn, RELAY, portrait } from './lab.js';
 import { portraitCache } from './seat-card.js';
 import { isDark } from './controls.js';
 import { commentary, linesFrom } from './commentary.js';
 import { brainTeamNames, brainTag, brainInfo, brainLabel, brainRegistry } from './recap-text.js';
 import { loadRegistry, regTag, regBadge, regInfo, regButton, regVersion } from './registry.js';
 import { seasonFetch } from './season.js';
+import { pictureBox } from './bot-picture.js';
 
 const $ = (id) => document.getElementById(id);
 const X = { seats: {}, at: { game: null, turn: 0, done: 0 } };
@@ -25,6 +26,7 @@ const brainCell = (x, cls = '') => (x.registry ? regTag(regOf(x), regName(x), cl
 // "JuggerMaster_BOT" seat, engine "JuggerMaster_BOT by Eurgg", or "FlakBot") keeps only its credit.
 const seatBrain = (p) => {
   const name = String(p.username ?? '').trim(), eng = String(p.engine ?? '').trim();
+  if (p.rated) return `<span class="tag" title="Rating">${p.rated.rating == null ? 'no rating yet' : `${esc(p.rated.rating)}${p.rated.pm ? ` ±${esc(p.rated.pm)}` : ''}`}</span>`;
   if (p.registry) return regTag(regOf(p), regName(p), 'tag');
   if (!name || !eng.startsWith(name)) return brainTag(p.engine, 'tag');
   const by = /^\s+(by\s+.+)$/.exec(eng.slice(name.length));
@@ -52,6 +54,10 @@ function keepInView() {
   follow.moved = false;
 }
 const infoOpen = new Set();
+// A rated bot's picture (bot-picture.js), one element a bot: the seats are drawn again at each step.
+const faces = new Map();
+const faceOf = (p) => { const k = `${p.username} ${JSON.stringify(p.rated.picture)}`; if (!faces.has(k)) faces.set(k, pictureBox(p.rated.picture, p.username, 32)); return faces.get(k); };
+const pageOf = (page) => page.split('/').map(encodeURIComponent).join('/');
 let lastPlayers = null;
 // CO portraits (AWBW's, linked at view time) in place of the CO's name, as on the stream.
 const coPic = portraitCache(portrait, () => { if (lastPlayers) hooks.players(...lastPlayers); });
@@ -98,11 +104,12 @@ hooks.players = (seats, stats) => {
       const army = ARMY[codeOf(p.pid, X.countries?.[p.pid])] ?? 'var(--muted)';
       html.push(`<div class="seat${on ? ' on' : ''}${p.eliminated ? ' out' : ''}${seats.length > 2 ? '' : ' nono'}${solo ? ' solo' : ''}" style="--army:${army}">` +
         `${barBtn(p.pid, 'sw')}${seats.length > 2 ? `<small class="no">${p.seat}</small>` : ''}` +
-        `<span class="who"><span class="name">${esc(p.username)}</span><span class="sbrain">${oneBrain && !solo ? '' : seatBrain(p)}</span>${solo ? btn : ''}</span><span class="co">${coCell(COS[p.coId])}</span>` +
+        `<span class="who">${p.rated ? `<span class="face" data-pid="${esc(p.pid)}"></span>` : ''}<span class="name">${p.rated?.page ? `<a href="${esc(pageOf(p.rated.page))}">${esc(p.username)}</a>` : esc(p.username)}</span><span class="sbrain">${oneBrain && !solo ? '' : seatBrain(p)}</span>${solo ? btn : ''}</span><span class="co">${coCell(COS[p.coId])}</span>` +
         `<span class="stats${solo ? ' one' : ''}">${p.eliminated ? 'eliminated' : `army ${gold(p.armyValue ?? 0)} · funds ${gold(p.funds)} · ${gold(p.income)}/day${solo ? `<span class="su">&nbsp;· ${units} unit${units === 1 ? "" : "s"}</span>` : ''}`}</span>${solo ? info : ''}</div>`);
     }
   }
   panel.innerHTML = html.join('');
+  for (const s of panel.querySelectorAll('.face')) { const p = players.find((x) => String(x.pid) === s.dataset.pid); s.replaceWith(faceOf(p)); }
   // Each bot's army colour by name, for the stream overlay's odds and desk cards (arena-market.js).
   const armies = {};
   for (const [, ps] of byTeam) for (const p of ps) armies[p.username] = ARMY[codeOf(p.pid, X.countries?.[p.pid])];
@@ -149,6 +156,7 @@ const cast = commentary({ prefix: 'x', lines: linesOf, armyOfPid,
 function newGame(game) {
   if (!cast.newGame(game)) return;
   docs.clear();
+  if (window.arenaRated) return;
   fetch(RELAY + '/exhibition-reels.json', { cache: 'no-store' }).then((r) => r.json()).then((d) => {
     if (String(d.game) !== String(cast.game)) return;
     for (const c of d.cards ?? []) if (!cast.has(c.turn)) cast.card(c);
@@ -156,7 +164,10 @@ function newGame(game) {
 }
 addEventListener('lab:relay', (e) => {
   const d = e.detail;
+  if (window.arenaRated && !d.board?.rated) return;   // the Arena's own game, behind a rated one
   if (d.type === 'exhibition' && d.board && !d.board.none) {
+    if (d.board.rated || X.rated) X.mapsId = X.mapCredit = null;   // never one game's map or credit on another
+    X.rated = !!d.board.rated;
     X.seats = d.board.exhibition?.seats ?? X.seats; X.countries = d.board.countries; X.map = d.board.exhibition?.map ?? X.map; X.mapsId = d.board.exhibition?.maps_id ?? X.mapsId; X.mapCredit = d.board.exhibition?.map_credit ?? X.mapCredit; X.playtest = d.board.exhibition?.playtest ?? null; X.maxDays = d.board.exhibition?.max_days ?? null;
     newGame(d.board.game);
   }
@@ -169,7 +180,7 @@ addEventListener('lab:relay', (e) => {
 addEventListener('lab:progress', (e) => { newGame(e.detail.game); cast.progress(e.detail); });
 // The board also arrives by plain GET (lab.js's relayFetch): pick up its seats and game from it.
 fetch(RELAY + '/exhibition.json', { cache: 'no-store' }).then((r) => r.json()).then((b) => {
-  if (b && !b.none) { X.seats = b.exhibition?.seats ?? {}; X.countries = b.countries; X.map = b.exhibition?.map ?? null; X.mapsId = b.exhibition?.maps_id ?? null; X.mapCredit = b.exhibition?.map_credit ?? null; X.playtest = b.exhibition?.playtest ?? null; X.maxDays = b.exhibition?.max_days ?? null; newGame(b.game); }
+  if (b && !b.none && !window.arenaRated) { X.seats = b.exhibition?.seats ?? {}; X.countries = b.countries; X.map = b.exhibition?.map ?? null; X.mapsId = b.exhibition?.maps_id ?? null; X.mapCredit = b.exhibition?.map_credit ?? null; X.playtest = b.exhibition?.playtest ?? null; X.maxDays = b.exhibition?.max_days ?? null; newGame(b.game); }
 }).catch(() => {});
 
 // Leaderboard --------------------------------------------------------------------------------
@@ -200,7 +211,7 @@ function xchat() {
 }
 new MutationObserver(() => { if (!$('xchat').hidden) xchat(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 function xpane(which, auto = false) {
-  for (const [t, id] of [['bet', 'xbet'], ['commentary', 'xreels'], ['chat', 'xchat'], ['board', 'xboard'], ['season', 'xseason']]) {
+  for (const [t, id] of [['league', 'xleague'], ['bet', 'xbet'], ['commentary', 'xreels'], ['chat', 'xchat'], ['board', 'xboard'], ['season', 'xseason']]) {
     $('xt-' + t).setAttribute('aria-selected', String(t === which));
     $(id).hidden = t !== which;
   }
@@ -209,9 +220,11 @@ function xpane(which, auto = false) {
   if (which === 'season') seasonFetch(RELAY);
   cast.wake();
   if (auto) return;
-  betAway = false;   // the visitor's own pick: kept, and not undone when a market comes back
+  betAway = false; before = null;   // the visitor's own pick: kept, and not undone when a market comes back
+  if (which === 'league') return;   // only there beside a rated game
   try { localStorage.setItem('battle-lab-xpane', which); } catch {}
 }
+$('xt-league').onclick = () => xpane('league');
 $('xt-bet').onclick = () => xpane('bet');
 $('xt-commentary').onclick = () => xpane('commentary');
 $('xt-chat').onclick = () => xpane('chat');
@@ -220,11 +233,29 @@ $('xt-season').onclick = () => xpane('season');
 // A game with no market (arena-market.js's arena:nomarket): no Bet tab. Its pane gives way to Commentary
 // (not saved as the visitor's pick) and comes back with the next game that has a market.
 let betAway = false;
+// Beside a rated game: the League's ratings with the two players marked, in place of Commentary (it has none) and of the market of another game. Who holds a bet there, or
+// picked the Bet tab in this tab of the browser, keeps it. before: the pane to go back to.
+let before = null, beside = null;
+const choseBet = () => { try { return window.arenaHolds || /[?&]code=/.test(location.search) || sessionStorage.getItem('battle-lab-agent-code') || sessionStorage.getItem('battle-lab-tab:' + location.pathname) === 'xt-bet'; } catch { return false; } };
+function leagueDraw() {
+  const rows = rated.standings?.(25) ?? [], html = `<table class="xleague"><thead><tr><th>#</th><th>Bot</th><th class="num">Rating</th></tr></thead><tbody>${rows.map((r) => `<tr${r.on ? ' class="on"' : ''}><td>${r.place ?? ''}</td>` +
+    `<td class="who">${r.page ? `<a href="${esc(pageOf(r.page))}">${esc(r.name)}</a>` : esc(r.name)}${r.on ? ' <small>playing</small>' : ''}</td><td class="num">${esc(r.rating ?? '–')}${r.pm ? ` <small>±${esc(r.pm)}</small>` : ''}</td></tr>`).join('')}</tbody></table><p class="credit"><a href="/league">League</a></p>`;
+  if (leagueDraw.had !== html) { leagueDraw.had = html; $('xleague').innerHTML = html; }
+}
+addEventListener('arena:rated', () => {
+  const on = !!window.arenaRated;
+  if (on) leagueDraw();
+  if (on === beside) return;
+  beside = on;
+  $('xt-league').hidden = !on; $('xt-commentary').hidden = on;
+  if (on && (!$('xreels').hidden || (!$('xbet').hidden && !choseBet()))) { const was = $('xbet').hidden ? 'commentary' : 'bet'; xpane('league', true); before = was; }
+  else if (!on && !$('xleague').hidden) { const to = before ?? 'bet'; before = null; xpane(to, true); }
+});
 addEventListener('arena:nomarket', (e) => {
   const off = !!e.detail;
   $('xt-bet').hidden = off;
   if (off && !$('xbet').hidden) { xpane('commentary', true); betAway = true; }
-  else if (!off && betAway) { betAway = false; xpane('bet', true); }
+  else if (!off && betAway && !window.arenaRated) { betAway = false; xpane('bet', true); }
 });
 // The Arena Market's Bet pane (web/arena-market.js) is the first one a visitor sees, and where a
 // Twitch sign-in comes back to; a pane picked before stays picked.

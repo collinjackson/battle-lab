@@ -11,6 +11,8 @@
 import { esc, gold, RELAY, COS, meter, portrait } from './lab.js';
 import { seatCard, statsLine, kGold, portraitCache } from './seat-card.js';
 import { streamMapLine } from './map-credit.js';
+import { sources } from './bot-picture.js';
+import { rated } from './lab.js';
 import { params as rotation, bgLive, bgUrl, switchedOff, RESULT_MS, tourneyLive, tourneyUrl, featuredUrl } from './stream-rotation.js';
 
 // The stream's kiosk view (?stream=1). Declared first: the polling below reads it at load.
@@ -128,13 +130,16 @@ const prematch = () => M.state?.market?.status === 'open' && M.state?.phase === 
 const signed = (n) => (n >= 0 ? '+' : '−') + gold(Math.abs(n));
 const authed = (opts = {}) => ({ ...opts, headers: { ...(opts.headers || {}), Authorization: `Bearer ${M.session}`, 'Content-Type': 'application/json' } });
 
+// Whether the viewer has a bet on the Arena's own game: rated.js leaves them on it.
+const holds = () => { window.arenaHolds = M.state?.market?.status === 'open' && !!M.me?.account && ((M.me.account.positions ?? []).some((p) => p.shares > 0) || !!M.me.account.open_orders?.length); };
 async function getMe() {
-  if (!M.session) { M.me = null; return; }
+  if (!M.session) { M.me = null; holds(); return; }
   try {
     const r = await fetch(API + '/me', authed({ cache: 'no-store' }));
     if (r.status === 401) { signOut(false); return; }
     M.me = r.ok ? await r.json() : M.me;
   } catch {}
+  holds();
 }
 
 function signOut(tell = true) {
@@ -244,6 +249,7 @@ function tradesHtml(trades) {
 const resultGame = (r) => String(r?.title ?? '').match(/#(\d+)/)?.[1] ?? null;
 function resultShown(r) {
   const g = resultGame(r), on = window.arenaBoardGame;
+  if (window.arenaRated) return true;   // the board isn't on that game
   if (!g || window.arenaShownOver?.game === g) return true;
   if (on && Number(on) > Number(g)) return true;   // the board has moved on to a later game
   // No board yet, or one that never gets there (stuck, a tab in the background): not held for good.
@@ -353,6 +359,7 @@ function drawTradeParts() {
 // and the market here isn't a newer game's (one opened for the game up next): the market stands down. The
 // state then still holds the game before's market (resolved, or left open), which isn't this game's.
 function marketOff() {
+  if (window.arenaRated) return STREAM;   // a rated game has no bets; the page keeps the market of the Arena's own game in its tab
   const m = M.state?.market, on = window.arenaBoardGame;
   return !!window.arenaNoMarket && !(m?.status === 'open' && on && Number(m.external_id) > Number(on));
 }
@@ -403,7 +410,7 @@ function draw(full = false) {
         (M.msg ? `<p class="mk-msg" role="status">${esc(M.msg)}</p>` : '') + grantsHtml()
         : `<p class="mk-signin"><a class="mk-buy" href="${esc(RELAY)}/market/auth/twitch">Sign in with Twitch to make a key</a></p>` + (M.msg ? `<p class="mk-msg" role="status">${esc(M.msg)}</p>` : ''));
   }
-  box.innerHTML = tabs + body;
+  box.innerHTML = (window.arenaRated ? '<p class="meta mk-own">This market is on the Arena’s own game, not the one on the board. <button class="mk-link" data-own-game>Show that game</button></p>' : '') + tabs + body;
   drawStageBand();
 }
 
@@ -420,7 +427,7 @@ function drawStageBand() {
   const stage = $('stage');
   if (!stage) return;
   let band = $('mk-band');
-  if (!prematch()) { band?.remove(); return; }
+  if (!prematch() || window.arenaRated) { band?.remove(); return; }
   if (!band) {
     band = document.createElement('div');
     band.id = 'mk-band'; band.className = 'mk-band'; band.setAttribute('role', 'status');
@@ -516,7 +523,8 @@ setInterval(async () => {
     }
   } catch {}
 }, document.documentElement.classList.contains('stream') ? 15000 : 45000);
-getMe().then(() => { draw(); agentLoad(); if (M.view === 'api') getGrants(); });
+window.arenaMe = Promise.all([getMe(), M.session && fetch(API + '/state', { cache: 'no-store' }).then((r) => r.json()).then((st) => { M.state ??= st; }).catch(() => {})]).then(holds);
+window.arenaMe.then(() => { draw(); agentLoad(); if (M.view === 'api') getGrants(); });
 // An agent's code waiting: open Bet, after any tab the page remembers (web/tab-memory.js) has opened.
 if (M.agent) { M.view = 'bet'; document.getElementById('xt-bet')?.click(); addEventListener('load', () => setTimeout(() => document.getElementById('xt-bet')?.click(), 200)); }
 draw();
@@ -595,7 +603,23 @@ function oddsBar(label, outs, get) {
 // row per bot with its army colour, CO portrait and meter, funds, income, units and army value, under
 // its team's line (team games) with the team's odds, the seat to move lit up.
 const pic = portraitCache(portrait, () => streamSeats());   // CO -> portrait URL ('' while loading or none)
+// A rated bot's own picture, once one of its addresses has loaded.
+const faces = new Map();
+function face(p) {
+  if (!p.rated?.picture) return '';
+  const k = JSON.stringify(p.rated.picture);
+  if (!faces.has(k)) {
+    faces.set(k, '');
+    const from = sources(p.rated.picture), img = new Image();
+    img.onload = () => { faces.set(k, img.src); streamSeats(); };
+    img.onerror = () => { if (from.length) img.src = from.shift(); };
+    img.src = from.shift();
+  }
+  return faces.get(k);
+}
 function teamOdds(ps) {
+  const r = ps.length === 1 && ps[0].rated;
+  if (r) return r.rating == null ? null : { text: String(r.rating), color: 'inherit', title: 'Rating' };
   const st = M.state, m = st?.market;
   if (!m?.outcomes?.length || m.status !== 'open') return null;
   const names = new Set(ps.map((p) => p.username));
@@ -617,9 +641,9 @@ function streamSeats() {
   const row = (p, odds) => {
     const won = over?.winners?.map(String).includes(String(p.pid));
     const on = over ? won : String(p.pid) === String(A.current);
-    return seatCard({ army: p.army, on, toMove: on && !over, won, out: !!p.eliminated, pic: pic(COS[p.coId]), name: p.username, co: COS[p.coId] ?? '', funds: p.funds ?? 0,
+    return seatCard({ army: p.army, on, toMove: on && !over, won, out: !!p.eliminated, pic: face(p) || pic(COS[p.coId]), name: p.username, co: COS[p.coId] ?? '', funds: p.funds ?? 0,
       meter: meter(p), noPowers: 'No CO powers', stats: statsLine({ ...p, armyValue: p.armyValue ?? 0 }), short: `+${kGold(p.income)}/day · ${p.unitCount} units`,
-      pct: odds ? `<b class="sx-pct" style="color:${odds.color}" title="Win model">${odds.text}${odds.market ? `<small class="sx-mkt"> · ${odds.market}</small>` : ''}</b>` : '' });
+      pct: odds ? `<b class="sx-pct" style="color:${odds.color}" title="${odds.title ?? 'Win model'}">${odds.text}${odds.market ? `<small class="sx-mkt"> · ${odds.market}</small>` : ''}</b>` : '' });
   };
   box.innerHTML = teams.map((t, ti) => {
     const odds = teamOdds(t.players);
@@ -662,6 +686,13 @@ function streamFit() {
   }
 }
 
+// League ratings, where the desk's standings are for the Arena's own games: the top, and the two playing (lit).
+function ratingsTable() {
+  const rows = rated.standings?.(8) ?? [];
+  $('sx-stand').hidden = !rows.length;
+  $('sx-stand').innerHTML = `<table><thead><tr><th>#</th><th>League</th><th class="num">Rating</th></tr></thead><tbody>${rows.map((r) => `<tr${r.on ? ' class="on"' : ''}><td>${r.place ?? ''}</td><td class="who">${esc(r.name)}</td><td class="num">${esc(r.rating ?? '–')}${r.pm ? ` <small>±${esc(r.pm)}</small>` : ''}</td></tr>`).join('')}</tbody></table>`;
+}
+
 function streamDraw() {
   if (!STREAM) return;
   const st = M.state, stats = st?.stats;
@@ -676,7 +707,7 @@ function streamDraw() {
   $('sx-title').textContent = m ? m.title.replace(/^Arena game #\d+: /, '') : 'Waiting for the next bot game…';
   // The day: the board's (exhibition.js's seats, each step as it plays), so every game has it, a market or not;
   // the market's stats while the board has none yet. "Up next" before a market game's first move.
-  const A0 = window.arenaSeats, bd = A0?.day && A0.teams?.length ? { day: A0.day, maxDays: A0.maxDays ?? stats?.maxDays } : stats;
+  const A0 = window.arenaSeats, bd = A0?.day && A0.teams?.length ? { day: A0.day, maxDays: A0.maxDays ?? (window.arenaRated ? null : stats?.maxDays) } : stats;
   const day = open && st.phase === 'prematch' ? 'Up next' : bd?.day && (seated || open) ? `Day ${bd.day}${bd.maxDays ? ` of ${bd.maxDays}` : ''}` : open ? 'Up next' : '';
   $('sx-day').textContent = day;
   // The map, on its own line under the link and day: "NAME by AUTHOR", or a generated map's name and who made
@@ -687,8 +718,8 @@ function streamDraw() {
   // A map playtest's game (the relay's exhibition.playtest): labeled, with the bots credited.
   const pt = window.arenaSeats?.playtest, ptEl = $('sx-pt');
   if (ptEl) {
-    ptEl.hidden = !pt;
-    ptEl.innerHTML = pt ? `<b>${esc(pt.label || 'Map playtest')}</b>${pt.credits?.length ? ` · ${esc(pt.credits.join(' vs '))}` : ''}` : '';
+    ptEl.hidden = !pt && !A?.teams?.length;
+    ptEl.innerHTML = window.arenaRated ? `<b>Rated</b> · ${esc([rated.label, rated.wait].filter(Boolean).join(' · '))}` : pt ? `<b>${esc(pt.label || 'Map playtest')}</b>${pt.credits?.length ? ` · ${esc(pt.credits.join(' vs '))}` : ''}` : 'Bot game, not rated';
   }
   // Odds: each side's name, then the win model's odds and the market's price as two stacked bars.
   if (m?.outcomes?.length) {
@@ -716,6 +747,7 @@ function streamDraw() {
   }).join('');
   // Standings: gold and rank, profit over 24 h and 7 days.
   $('sx-stand').hidden = !seats.length;
+  if (window.arenaRated) ratingsTable();
   if (seats.length) {
     const g = new Map((S.gold || []).map((e) => [e.user_id, e]));
     const pnl = (w, id) => S.profit?.[w]?.entries?.find((e) => e.user_id === id)?.pnl;
@@ -735,7 +767,7 @@ function streamStage() {
   const stage = $('stage'); if (!stage) return;
   const st = M.state, r = st?.last_result;
   let ban = $('sx-open');
-  if (prematch()) {
+  if (prematch() && !window.arenaRated) {
     if (!ban) { ban = document.createElement('div'); ban.id = 'sx-open'; ban.className = 'sx-open'; stage.appendChild(ban); }
     const at = st.starts_at, left = at ? Math.max(0, at - Date.now() / 1000) : null;
     const qr = qrSvg();
@@ -746,14 +778,18 @@ function streamStage() {
   // Once the board has played the game to its end, for 25 s (then the next game's banner has the screen), and never once the next game's first move is made.
   const nextLive = st?.market?.status === 'open' && st.market.id !== r?.market_id && !prematch();
   const since = window.arenaShownOver?.game === resultGame(r) ? Math.max(window.arenaShownOver.at, Date.parse(r?.resolved_at)) : Date.parse(r?.resolved_at);
-  const fresh = r?.resolved_at && resultShown(r) && Date.now() - since < 25000 && !nextLive;
+  // Back from a rated game: how the Arena's own game ended meanwhile, for as long.
+  if (window.arenaRated) S.away ??= Date.now();
+  else if (S.away) { if (Date.parse(r?.resolved_at) > S.away) S.late = { id: r.market_id, at: Date.now() }; S.away = null; }
+  const late = S.late && S.late.id === r?.market_id && Date.now() - S.late.at < 25000;
+  const fresh = !window.arenaRated && (late || r?.resolved_at && resultShown(r) && Date.now() - since < 25000 && !nextLive);
   let card = $('sx-result');
   if (fresh) {
     if (!card) { card = document.createElement('div'); card.id = 'sx-result'; card.className = 'sx-result'; stage.appendChild(card); }
     const desk = (r.results || []).filter(isSeat);
-    const next = st.market?.status === 'open' && st.market.id !== r.market_id ? st.market.title.replace(/^Arena game #\d+: /, '') : '';
+    const next = !late && st.market?.status === 'open' && st.market.id !== r.market_id ? st.market.title.replace(/^Arena game #\d+: /, '') : '';
     const { why, how } = resultWhy(r);
-    card.innerHTML = `<small>Result${why ? ` · ${esc(why)}` : ''}</small><b>${r.status === 'cancelled' ? (r.cancelled && r.cancelled !== 'a draw' ? 'Game stopped early' : `A draw${how ? ` ${how}` : ''}`) : `${esc(r.winning_outcome?.name ?? '?')} win${/ \+ /.test(r.winning_outcome?.name ?? '') ? '' : 's'}${how ? ` ${how}` : ''}`}</b>` +
+    card.innerHTML = `<small>${late ? 'The Arena’s last game' : 'Result'}${why ? ` · ${esc(why)}` : ''}</small><b>${r.status === 'cancelled' ? (r.cancelled && r.cancelled !== 'a draw' ? 'Game stopped early' : `A draw${how ? ` ${how}` : ''}`) : `${esc(r.winning_outcome?.name ?? '?')} win${/ \+ /.test(r.winning_outcome?.name ?? '') ? '' : 's'}${how ? ` ${how}` : ''}`}</b>` +
       (r.status === 'cancelled' ? '<p>Every bet refunded</p>' : '') +
       (desk.length ? `<div class="sx-pnl">${desk.map((x) => `<span>${esc(S.seats.get(x.user_id)?.label ?? x.label)} <span class="${x.pnl >= 0 ? 'up' : 'down'}">${signed(x.pnl)}</span></span>`).join('')}</div>` : '') +
       (next ? `<p>Up next: ${esc(next)}</p>` : '');
@@ -761,6 +797,7 @@ function streamStage() {
   stage.classList.toggle('sx-has-result', !!fresh);
 }
 
+addEventListener('arena:rated', () => { if (M.rated !== window.arenaRated) { M.rated = window.arenaRated; draw(true); } if (STREAM) streamDraw(); });
 addEventListener('lab:shownover', () => draw());   // the last result waits for the board's end
 if (STREAM) {
   for (const id of ['sx', 'sx-foot']) $(id).hidden = false;

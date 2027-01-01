@@ -26,10 +26,10 @@ const BAR = (rewind) => `<div class="bbar" id="bbar">
 
 /**
  * stage: the board's section; rewind: offer the rewind (the Arena); relay: its address;
- * look: the page's settings; liveFrame(): the live board's iframe; bg(): the board colour;
+ * rated(): the rated game so far, when one is on the board instead; look: the page's settings; liveFrame(): the live board's iframe; bg(): the board colour;
  * onFrame(f): for each frame it adds (the page's own listeners).
  */
-export function initBoardBar({ stage, rewind, relay, look, liveFrame, bg, onFrame }) {
+export function initBoardBar({ stage, rewind, relay, look, liveFrame, bg, onFrame, rated = () => null }) {
   stage.insertAdjacentHTML('beforeend', BAR(rewind));
   stage.classList.add('with-bar');
   const $ = (id) => document.getElementById(id);
@@ -46,7 +46,7 @@ export function initBoardBar({ stage, rewind, relay, look, liveFrame, bg, onFram
   $('bb-fit').onclick = () => { rp()?.fit?.(); zoomUi(); };
   zoomUi();
 
-  if (!rewind) return { take() {}, zoomUi, hook: (f) => f.contentWindow?.addEventListener('libaw-zoom', zoomUi) };
+  if (!rewind) return { take() {}, reset() {}, zoomUi, hook: (f) => f.contentWindow?.addEventListener('libaw-zoom', zoomUi) };
 
   function ui() {
     const G = H.G;
@@ -68,7 +68,7 @@ export function initBoardBar({ stage, rewind, relay, look, liveFrame, bg, onFram
     $('bb-scrub').disabled = true;
     $('bb-at').textContent = '…';
     let doc;
-    try { doc = await fetchArenaGame(relay); } catch { doc = null; }
+    try { doc = rated() ?? await fetchArenaGame(relay); } catch { doc = null; }
     if (seq !== H.seq) return;
     if (!doc?.turns?.length) { close(); $('bb-rew').title = 'Nothing to rewind yet'; return; }
     // Turns that came in on the socket while it loaded.
@@ -162,5 +162,5 @@ export function initBoardBar({ stage, rewind, relay, look, liveFrame, bg, onFram
   }
   addEventListener('keydown', keys);
 
-  return { take, zoomUi, hook: (f) => f.contentWindow?.addEventListener('libaw-zoom', zoomUi), get rewound() { return H.open; } };
+  return { take, reset() { if (H.open) close(); }, zoomUi, hook: (f) => f.contentWindow?.addEventListener('libaw-zoom', zoomUi), get rewound() { return H.open; } };
 }

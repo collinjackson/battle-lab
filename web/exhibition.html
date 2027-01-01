@@ -37,6 +37,7 @@ if (/[?&]stream=1(&|$)/.test(location.search)) { const r = document.documentElem
     <section class="card" id="market" aria-label="Seats">
       <p class="title" id="mtitle">Waiting for the next bot game…</p>
       <p class="meta" id="mmeta">Bot game, played off AWBW</p>
+      <p class="rated-line" id="rated-line" hidden></p>
       <p class="map-credit" id="map-credit" hidden></p>
       <p class="credit" id="arena-link">Bots run on <a href="https://github.com/collinjackson/libaw-arena">libaw-arena</a>, the open bot arena.</p>
       <div class="players seats" id="players" tabindex="0" aria-label="Seats, in turn order"></div>
@@ -44,12 +45,14 @@ if (/[?&]stream=1(&|$)/.test(location.search)) { const r = document.documentElem
 
     <section class="card" id="xpanes">
       <div class="tabs" role="tablist">
+        <button role="tab" id="xt-league" aria-selected="false" title="League ratings" aria-label="League" hidden>League</button>
         <button role="tab" id="xt-bet" aria-selected="true" title="Bet on this game (play money)" aria-label="Bet">Bet</button>
         <button role="tab" id="xt-commentary" aria-selected="false" title="Commentary" aria-label="Commentary">Commentary</button>
         <button role="tab" id="xt-chat" aria-selected="false" title="The stream's Twitch chat" aria-label="Chat">Chat</button>
         <button role="tab" id="xt-board" aria-selected="false" title="Leaderboard" aria-label="Leaderboard">Leaderboard</button>
         <button role="tab" id="xt-season" aria-selected="false" title="Arena ratings (pilot): rated games" aria-label="Arena ratings (pilot)">Ratings</button>
       </div>
+      <div class="pane" id="xleague" hidden></div>
       <div class="pane" id="xbet" aria-live="polite"></div>
       <div class="pane" id="xreels" hidden>
         <div class="cast" id="xcast" hidden>
@@ -99,6 +102,7 @@ if (/[?&]stream=1(&|$)/.test(location.search)) { const r = document.documentElem
 <script src="/visit.js" defer></script>
 <script type="module" src="/exhibition.js"></script>
 <script type="module" src="/arena-market.js"></script>
+<script type="module" src="/rated.js"></script>
 <script type="module" src="/recaps.js"></script>
 <script type="module" src="/tab-memory.js"></script>
 <script src="/site-foot.js"></script>

@@ -4,6 +4,7 @@ import { author, badgeKey, badges, isVerified, repoLink } from './badges.js';
 import { boardPicture } from './board-picture.js';
 import { pictureBox } from './bot-picture.js';
 import { el, lastDay, link, monthText } from './ladder.js';
+import { pick } from './rated-core.js';
 import { lateText, placing, resultText } from './league.js';
 
 const FEED = '/league/api/live.json', EVERY_MS = 12000, MOVE_MS = 350;
@@ -42,6 +43,7 @@ export function playing(d) {
 
 const FIXED = 'This rating never changes: every other rating is measured from it.';
 const dot = () => el('i', { className: 'on', ariaHidden: 'true' });
+const inArena = (g) => `/arena?game=${encodeURIComponent(g.key)}`;       // the featured game opens there (web/rated.js)
 const dayText = (g) => (g.day ? `day ${g.day}` : 'starting');
 
 /** The name before any credits: "Robosturm (Commander Wars), ported by someone" -> "Robosturm". The bot's page has all of it. */
@@ -62,19 +64,19 @@ export function pages(items, room) {
 const WIDE = '(min-width: 900px)', ROW = 58, AROUND = 240;      // a row's height, and what stands above and below the rows
 const roomFor = () => (matchMedia(WIDE).matches ? Math.max(6, Math.floor((innerHeight - AROUND) / ROW)) : 10);
 
-function row(r, games) {
-  const many = (games?.length ?? 0) > 1, live = many ? [el('a', { className: 'live', href: '#now' }, dot(), ` ${games.length} games now`)] : (games ?? []).map((g) => { const text = ` ${g.day ? `Day ${g.day}` : 'Starting'} vs ${g.seats.find((s) => s.key !== r.key).name}`; return g.href ? el('a', { className: 'live', href: g.href }, dot(), text) : el('span', { className: 'live' }, dot(), text); });
+function row(r, games, star) {
+  const many = (games?.length ?? 0) > 1, live = many ? [el('a', { className: 'live', href: '#now' }, dot(), ` ${games.length} games now`)] : (games ?? []).map((g) => { const text = ` ${g.day ? `Day ${g.day}` : 'Starting'} vs ${g.seats.find((s) => s.key !== r.key).name}`; return g.href ? el('a', { className: 'live', href: g.key === star ? inArena(g) : g.href }, dot(), text) : el('span', { className: 'live' }, dot(), text); });
   const note = [r.rating != null ? placing(r) : '', r.off ? 'on a break' : ''].filter(Boolean).join(', ');
   return el('li', { className: live.length ? 'bot playing' : 'bot' }, el('span', { className: 'place', textContent: r.place ?? '' }), pictureBox(r.picture, r.name, 48),
     el('div', { className: 'who' }, el('strong', {}, bot(r), ' ', badges(r.badges, r), repoLink(r.repo, r.name)), el('small', { className: 'by' }, r.submitted ? author(r) : shortAuthor(r.author), ...live)),
     el('div', { className: 'score' }, r.rating == null ? el('small', { textContent: `${r.placement[0]} of ${r.placement[1]} games` }) : [el('b', r.fixed ? { className: 'fixed', title: FIXED, textContent: r.rating } : { textContent: r.rating }), r.pm ? el('span', { className: 'pm', title: r.provisional ? 'Provisional: it can still move a lot' : '', textContent: ` ±${r.pm}` }) : '', note ? el('small', { textContent: note }) : '']));
 }
 
-function card(g) {
+function card(g, star) {
   const seat = (s) => el('div', { className: 'seat' }, pictureBox(s.picture, s.name, 48), el('div', {}, el('strong', { textContent: s.name }), el('small', { textContent: [s.rating ?? 'no rating yet', s.co].filter(Boolean).join(' · ') })));
   const title = `Watch ${g.seats.map((s) => s.name).join(' vs ')}`;
-  return el('li', { className: 'card match' }, g.board ? boardPicture(g.key, AWBW_ART ? g.scene : null, g.board) : '', el('div', { className: 'sides' }, ...g.seats.map(seat), el('p', {}, dot(), ` ${g.day ? `Day ${g.day}` : 'Starting'} · ${g.map}`)),
-    g.href ? el('a', { className: 'cover', href: g.href, ariaLabel: `${title}, ${dayText(g)}` }) : '');
+  return el('li', { className: 'card match' }, g.board ? boardPicture(g.key, AWBW_ART ? g.scene : null, g.board) : '', el('div', { className: 'sides' }, ...g.seats.map(seat), el('p', {}, dot(), ` ${g.day ? `Day ${g.day}` : 'Starting'} · ${g.map}`), star ? el('p', { className: 'in-arena', textContent: 'Watch in the Arena' }) : ''),
+    g.href ? el('a', { className: 'cover', href: star ? inArena(g) : g.href, ariaLabel: `${title}${star ? ' in the Arena' : ''}, ${dayText(g)}` }) : '');
 }
 
 function result(g, now) {
@@ -117,12 +119,12 @@ export function page(d) {
   let at = 0, seen = -1, shown = d;
   function show(d) {
     shown = d;
-    const live = playing(d), now = d.at, G = groups(d);
+    const live = playing(d), now = d.at, G = groups(d), star = pick(d)?.key;
     when.textContent = d.season ? `${monthText(d.season)} season, until ${lastDay(d.season)}` : '';
     mine.hidden = !d.mine;
     count.hidden = !d.playing.length;
     count.replaceChildren(dot(), ` ${d.playing.length} ${d.playing.length === 1 ? 'game' : 'games'} now`);
-    const all = pages(G.flatMap((g) => [...(g.name ? [[`league ${g.name}`, [g.name, g.line], () => el('li', { className: 'league' }, el('h3', { textContent: g.name }), g.line != null ? el('small', { textContent: `${g.line} and up` }) : '')]] : []), ...g.rows.map((r) => [r.key, [r, live[r.key]], () => row(r, live[r.key])])]), roomFor()), size = (p) => p.filter(([k]) => !k.startsWith('league ')).length;
+    const all = pages(G.flatMap((g) => [...(g.name ? [[`league ${g.name}`, [g.name, g.line], () => el('li', { className: 'league' }, el('h3', { textContent: g.name }), g.line != null ? el('small', { textContent: `${g.line} and up` }) : '')]] : []), ...g.rows.map((r) => [r.key, [r, live[r.key], !!live[r.key]?.some((x) => x.key === star)], () => row(r, live[r.key], star)])]), roomFor()), size = (p) => p.filter(([k]) => !k.startsWith('league ')).length;
     at = Math.max(0, Math.min(at, all.length - 1));
     sync(lists.bots, all[at], seen === at);
     seen = at;
@@ -131,7 +133,7 @@ export function page(d) {
     where.textContent = `${before + 1}–${before + size(all[at])} of ${d.rows.length}`;
     const fixed = d.rows.find((r) => r.fixed);
     notes.replaceChildren(...(fixed ? [el('p', { textContent: `Ratings compare bots on Battle Lab. ${fixed.name} is fixed at ${fixed.rating}. They aren’t AWBW ratings.` })] : []), ...(d.rows.some((r) => !isVerified(r.badges)) ? [el('p', { textContent: 'A bot without Lab-run or Proofs runs on its author’s computer, and we can’t check who picks its moves.' })] : []), ...d.closed.map((x) => el('p', { textContent: closedText(x) })));
-    sync(lists.playing, d.playing.map((g) => [g.key, g, () => card(g)]));
+    sync(lists.playing, d.playing.map((g) => [g.key, [g, g.key === star], () => card(g, g.key === star)]));
     sync(lists.results, d.games.map((g) => [g.key, g, () => result(g, now)]));
     lists.results.querySelectorAll('time').forEach((t, i) => { t.textContent = ago(d.games[i].at, now); });
     sync(lists.next, d.next.map((g) => [g.key, g, () => el('li', {}, el('span', { textContent: g.seats.map((s) => s.name).join(' vs ') }), el('small', { textContent: g.map }))]));

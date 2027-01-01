@@ -56,10 +56,11 @@ test('the page', { skip }, () => site(async (browser, at) => {
     const { p, bad } = await open(browser, at, '/league', view, [FEED]);
     await p.getByText('<i>eve</i>').waitFor();
     const bot = (key) => p.locator(`[data-key="${key}"]`);
-    assert.equal(await bot('flakbot-53').getByRole('link', { name: 'Day 9 vs Greedy' }).getAttribute('href'), '/replay?game=live');
+    assert.equal(await bot('flakbot-53').getByRole('link', { name: 'Day 9 vs Greedy' }).getAttribute('href'), '/arena?game=p1');        // the featured game: the Arena has it
     assert.match(await bot('sami-rush').innerText(), /Starting vs Greedy/);
     assert.equal(await bot('sami-rush').getByRole('link').count(), 1);       // a game that can't be watched yet is no link
-    assert.equal(await p.getByRole('link', { name: 'Watch FlakBot 53 vs Greedy, day 9' }).count(), 1);
+    assert.equal(await p.getByRole('link', { name: 'Watch FlakBot 53 vs Greedy in the Arena, day 9' }).getAttribute('href'), '/arena?game=p1');
+    assert.equal(await p.getByText('Watch in the Arena', { exact: true }).count(), 1);
     assert.match(await p.getByText('Greedy won: FlakBot 53 stopped answering').innerText(), /./);
     const change = await p.locator('.change').allInnerTexts();
     assert.match(change[0], /^Sami-Rush 2050 ▲20$/);

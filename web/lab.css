@@ -724,7 +724,7 @@ html.stream.vertical .sx-head .sx-mode { margin: 0; }
 html.stream.vertical .sx-head .sx-day, html.stream.vertical .sx-head .sx-map { font-size: 14px; }
 html.stream.vertical .sx-head .sx-map { margin: -6px 2px 0; }
 html.stream.vertical .sx { zoom: 1.75; gap: 8px; }
-html.stream.vertical .sx-stand { display: none !important; }
+html.stream.vertical:not(.rated) .sx-stand { display: none !important; }
 html.stream.vertical .sx-foot { zoom: 1.6; justify-content: center; text-align: center; }
 html.stream.vertical .sx-foot > span + span { display: none; }
 html.stream.vertical .sx-open, html.stream.vertical .sx-result { zoom: 1.7; }
@@ -805,3 +805,17 @@ body:has(> .site-foot) { height: auto; min-height: 100%; }   /* so a page taller
 :root[data-theme="dark"] .repo .on-dark { display: inline; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .repo .on-light { display: none; } :root:not([data-theme="light"]) .repo .on-dark { display: inline; } }
 .badge-key { margin: 16px 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr)); gap: 8px 16px; color: var(--muted); }
+
+/* A rated League game on the Arena (rated.js). */
+.rated-line { margin: 2px 0 6px; font-size: 13px; }
+.rated-line[hidden], html.rated #arena-link, html.rated .sx-line { display: none !important; }
+#xleague { overflow-y: auto; padding: 10px 12px; }
+.xleague { width: 100%; font-size: 13px; }
+.xleague small { color: var(--muted); }
+.xleague tr.on td { font-weight: 700; background: color-mix(in srgb, var(--accent) 12%, transparent); }
+#xt-league { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 21V9h6v12M3 21v-7h6M15 13h6v8M2 21h20'/%3E%3C/svg%3E"); }
+.seat .who .bot-pic { margin-right: 6px; border-radius: 5px; }
+.seat .who .bot-pic img { width: 100%; height: 100%; object-fit: contain; }
+.seat .name a { color: inherit; }
+.sx-stand tr.on td { font-weight: 700; color: var(--ink); }
+.sx-stand td small { color: var(--muted); font-weight: 400; }

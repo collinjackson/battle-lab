@@ -72,6 +72,25 @@ function boardBackground() {
 }
 // Your own copy (the relay run with GAME=<id>): which game, or null on Battleground's.
 let own = window.BATTLE_LAB_GAME ? String(window.BATTLE_LAB_GAME) : null;
+// A rated League game in the Arena's place (rated.js). on: its key, or null; label, wait: what the page says of it; standings(top): the ratings list; soFar(): the game up to the board, for the rewind.
+// While one is on, the relay's boards (the Arena's own game) are left alone, and the newest is asked for when it ends.
+export const rated = { on: null, label: '', wait: '', soFar: null, standings: null };
+export function showRated(doc) {
+  const key = doc?.game ?? null, moved = key !== rated.on;
+  if (!moved && !key) return;
+  rated.on = window.arenaRated = key;
+  document.documentElement.classList.toggle('rated', !!key);
+  if (moved) {
+    BAR?.reset();
+    BOARD.timers.forEach(clearTimeout); BOARD.timers = [];
+    BOARD.next = null; BOARD.nextAt = null; BOARD.busy = false; BOARD.key = ''; BOARD.changes = []; BOARD.jump = null;
+    dispatchEvent(new CustomEvent('arena:rated'));
+  }
+  if (!key) { rated.soFar = null; return arenaFetch(true); }
+  dispatchEvent(new CustomEvent('lab:relay', { detail: { type: 'exhibition', board: doc } }));
+  showBoard(doc, 0);
+}
+if (EXHIB) addEventListener('arena:rated', () => render());
 // The exhibition page follows the relay's external game feed (bot games played off AWBW, live),
 // as for a single followed game (own), without AWBW links.
 if (EXHIB) own = 'exhibition';
@@ -225,11 +244,11 @@ function ownCards(gs) {
     for (const p of gs.players ?? []) sizes[p.team] = (sizes[p.team] ?? 0) + 1;
     players.forEach((p) => {
       const x = d.exhibition?.seats?.[p.pid] ?? {};
-      Object.assign(p, { team: team[p.pid], engine: x.engine ?? '', registry: x.registry ?? null });
+      Object.assign(p, { team: team[p.pid], engine: x.engine ?? '', registry: x.registry ?? null, rated: x.rated ?? null });
     });
     [...players].sort((a, b) => (a.order ?? 0) - (b.order ?? 0)).forEach((p, i) => { p.seat = i + 1; });
     state = { own: true, exhibition: true, mode: d.exhibition?.mode, stats: { players, currentTurnPid: gs.current ?? d.player, day: gs.day ?? d.day, weather: gs.weather },
-              game: { game_id: d.game, title: `${d.exhibition?.map ?? 'Bot game'}: ${sidesLabel(Object.values(sizes))}`, game_url: null } };
+              game: { game_id: d.game, title: d.rated ? names : `${d.exhibition?.map ?? 'Bot game'}: ${sidesLabel(Object.values(sizes))}`, game_url: null } };
     render();
     return;
   }
@@ -334,7 +353,7 @@ function render() {
   const title = m?.title ?? (g ? g.title ?? `Game #${g.game_id}` : b ? `Game #${b.game}${bname ? `: ${bname}` : ''}` : state ? 'No game on stream' : 'Loading…');
   const url = g?.game_url ?? (b ? `https://awbw.amarriner.com/game.php?games_id=${encodeURIComponent(b.game)}` : null);
   $('mtitle').innerHTML = url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(title)}</a>` : esc(title);
-  $('mmeta').textContent = state?.own ? [state.exhibition ? (state.mode === 'live' ? 'Live bot game, played off AWBW' : 'Bot game, played off AWBW') : null, s?.day ? `Day ${s.day}` : null, weatherLabel(s), BOARD.doc?.over ? 'game over' : null].filter(Boolean).join(' · ')
+  $('mmeta').textContent = state?.own ? [...(!state.exhibition ? [] : rated.on ? [rated.label, rated.wait, $('map-credit')?.hidden ? BOARD.doc?.exhibition?.map : null] : [state.mode === 'live' ? 'Live bot game, played off AWBW' : 'Bot game, played off AWBW']), s?.day ? `Day ${s.day}` : null, weatherLabel(s), BOARD.doc?.over && !rated.on ? 'game over' : null].filter(Boolean).join(' · ')
     : m ? [s?.day ? `Day ${s.day}` : null, s?.fog ? 'fog of war' : null, m.status === 'open' ? 'betting open' : m.status].filter(Boolean).join(' · ')
     : b ? [b.day ? `Day ${b.day}` : null, b.over ? 'game over' : null].filter(Boolean).join(' · ')
     : state?.last_result ? `Last: ${state.last_result.title} → ${state.last_result.winning_outcome?.name ?? 'cancelled'}` : state ? 'Between games.' : '';
@@ -403,7 +422,7 @@ export function rulesOf(doc) {
   return out;
 }
 // What the page is showing, in AWBW's words, under the board at the left: "Featured fog game". The Arena's are bots' games.
-export const kindOf = (doc, exhib, fog = false) => (!doc || doc.none ? '' : exhib ? 'Featured bot game'
+export const kindOf = (doc, exhib, fog = false) => (!doc || doc.none ? '' : exhib ? (doc.rated ? 'Featured rated game' : 'Bot game, not rated')
   : `Featured ${fog || doc.fog || doc.fogged || doc.start?.fog ? 'fog' : (doc.start?.funds_per_property ?? 1000) > 1000 ? 'high funds' : 'standard'} game`);
 function rulesButton() {
   const m = $('mmeta'), d = BOARD.doc;
@@ -557,7 +576,7 @@ const look = initLook(() => {
 const closeMenu = initMenu();
 // Under the board: zoom, and on the Arena a rewind (boardbar.js).
 const liveFrame = () => document.querySelector('#view-board iframe:not(.leaving)');
-const BAR = $('stage') ? initBoardBar({ stage: $('stage'), rewind: EXHIB, relay: RELAY, look, liveFrame,
+const BAR = $('stage') ? initBoardBar({ stage: $('stage'), rewind: EXHIB, relay: RELAY, look, liveFrame, rated: () => rated.soFar?.(),
   bg: () => getComputedStyle(document.documentElement).getPropertyValue('--board').trim() || '#0b0d11',
   onFrame: (f) => { f.contentDocument?.addEventListener('pointerdown', closeMenu); f.contentDocument?.addEventListener('pointerdown', wakeSound, { once: true }); } }) : null;
 const lookParams = (doc = BOARD.doc) => `art=${look.art}&face=sides&pad=even&anim=${look.anim ? 1 : 0}&shoals=${look.shoals}&hp=${look.hp ? 'bars' : ''}&camera=${look.camera ? 1 : ''}${(EXHIB || doc?.fog_replay) && look.cloud ? '&cloud=1' : ''}&ghost=${look.ghost && !fastFor(doc) ? 1 : ''}${fastFor(doc) ? `&overlap=${FAST_OVERLAP}` : ''}${look.tip ? '' : '&tip=0'}${powAnimParam(look)}&armies=${armiesParam(doc)}` +
@@ -565,6 +584,7 @@ const lookParams = (doc = BOARD.doc) => `art=${look.art}&face=sides&pad=even&ani
 // age: seconds since the relay made the board (null if unknown). A page that has just opened
 // starts the turn that far in, as if it had been watching, or on its end.
 function showBoard(doc, age = doc?.age ?? null) {
+  if (rated.on && !doc?.rated) return;
   const got = Date.now();
   BAR?.take(doc);   // rewound: the live game's turns keep coming in
   if (doc?.own && doc.game && !own) enterOwn(doc.game);
@@ -712,7 +732,7 @@ function showBoard(doc, age = doc?.age ?? null) {
           if (f.style.opacity === '0') requestAnimationFrame(reveal);   // after this first frame is drawn
           // Catching up with a newer turn: drop the ghost's cursor and menus (libaw's ghostPace),
           // as Ghost Input does when it falls behind; back to full when caught up.
-          const pace = BOARD.next && !EXHIB ? 0 : 1;
+          const pace = (BOARD.next && !EXHIB) || BOARD.doc?.hurry ? 0 : 1;   // hurry: a rated game with turns waiting (rated-core.js)
           if (r.ghostPace && pace !== (BOARD.pace ?? 1)) { BOARD.pace = pace; pos = r.ghostPace(pace, pos); }
           // Arena: one steady, slightly brisk speed (the runner releases moves at this pace:
           // awbw-bot exhibit anim_speed), never a rush to catch up.
@@ -793,6 +813,7 @@ function revive(why) {
   const d = BOARD.next ?? BOARD.doc;
   BOARD.next = null; BOARD.nextAt = null; BOARD.busy = false;
   BOARD.key = ''; BOARD.fresh = true; BOARD.jump = 1e9;
+  if (rated.on) { BOARD.jump = null; return void dispatchEvent(new CustomEvent('arena:revive')); }   // rated.js has its newest turn
   // Arena: the relay's game as it is now, outright (a game may have ended and another begun
   // while the tab was away), from the start of its current turn.
   if (EXHIB) { BOARD.jump = null; return arenaFetch(true); }
@@ -910,14 +931,16 @@ if (BG_DELAY) setInterval(() => fetch(RELAY + '/board.json' + DELAYQ, { cache: '
 // it; otherwise (every 30 s) only when the page is waiting, or is on an older game, though the
 // relay has a live one.
 function arenaFetch(fresh = false) {
+  if (rated.on) return;
   fetch(RELAY + '/exhibition.json', { cache: 'no-store' }).then((r) => r.json()).then((d) => {
-    if (!d || d.none) return;
+    if (rated.on || !d || d.none) return;
     const shownGame = BOARD.doc && !BOARD.doc.none ? Number(BOARD.doc.game) : 0;
     const stuck = BOARD.key === 'none' || BOARD.key === '' || Number(d.game) > shownGame && !(BOARD.next && Number(BOARD.next.game) === Number(d.game));
     if (!fresh && !stuck) return;
     if (!fresh) console.info('battle-lab: the Arena was stuck; showing the relay\'s game', d.game);
     BOARD.timers.forEach(clearTimeout); BOARD.timers = [];
     BOARD.next = null; BOARD.nextAt = null; BOARD.busy = false; BOARD.key = ''; BOARD.fresh = true;
+    if (fresh) dispatchEvent(new CustomEvent('lab:relay', { detail: { type: 'exhibition', board: d } }));   // its seats and commentary
     showBoard(d, 0);
     relayLater(0);
   }).catch(() => {});
@@ -929,7 +952,7 @@ if (EXHIB) setInterval(() => { if (!document.hidden) arenaFetch(); }, 30000);
 // animations kept the screen-hash watchdog content; a queued newer board kept arenaFetch from stepping in.)
 if (EXHIB && document.documentElement.classList.contains('stream')) setInterval(() => {
   fetch(RELAY + '/exhibition.json', { cache: 'no-store' }).then((r) => r.json()).then((d) => {
-    if (!d || d.none) return;
+    if (rated.on || !d || d.none) return;
     const b = BOARD.doc, idle = Date.now() - (BOARD.movedAt ?? 0);
     const behind = !b || b.none || String(b.game) !== String(d.game) || Number(b.turn) < Number(d.turn);
     if (behind && idle > 180000) {

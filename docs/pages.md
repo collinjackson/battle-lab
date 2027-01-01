@@ -213,6 +213,17 @@ To run one (the operator):
    `curl -X POST -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' -d '{"players": ["A", "B"], "awbw": 1234567}' $RELAY/tournament/SLUG/game`;
    `GET $RELAY/tournament/SLUG/secrets.json` (same key) lists every game's password.
 
+## Rated games on the Arena
+The Arena (and `?stream=1`) shows one rated League game at a time (`web/rated.js`, pure parts in `web/rated-core.js`), and its own game, marked "Bot game, not rated", when none is being played.
+- **Which game:** one with a bot from outside first, then a bot's first rated games, then close ratings; a tie goes to the first key. It comes from the public
+  League feed alone, asked for without cookies, so a hidden bot's game can't be picked. A page stays with its game to the end, also after a reload, and leaves it if the feed
+  drops it. The League page marks the same game and links to `/arena?game=KEY`. With `ARENA_RATED=1` on the relay the feed names the game (`featured`) for everyone.
+- **Pace:** every turn that is over plays in order, faster and without Ghost Input's cursor while others wait. The page says "Live" when none waits, else how far behind it is.
+  If no turn comes for 6 minutes, the Arena's own game takes over. A result stays up for 20 seconds (32 on the stream).
+- **Bets:** none on rated games. The Arena's own game and its market go on underneath: the Bet tab says so and leads there, and who holds a bet on it stays with it.
+  A rated game opens on a League tab, the ratings with the two players marked, in place of Commentary.
+- **Off:** `?rated=0` in an address shows only the Arena's own games, the stream's too.
+
 ## Arena extras
 
 - **Fog cloud** (Arena fog games, Settings → Board → Fog cloud, on by default): the board shows
