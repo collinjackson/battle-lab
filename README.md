@@ -23,9 +23,9 @@ effects. It also runs bot games, with a play-money market for betting on them.
 - **Stream**: the Arena, with some Battleground games mixed in, plays on
   [twitch.tv/battlelabtv](https://twitch.tv/battlelabtv).
 
-### Maps
+### Build
 
-- **Edit** (`/editor`): make AWBW maps, import and export AWBW's map text, or turn an image into a
+- **Maps** (`/editor`): make AWBW maps, import and export AWBW's map text, or turn an image into a
   map. See [docs/map-editor.md](docs/map-editor.md).
 - **Playtest** (`/maps/playtest`): let bots try out a map before people play it.
   1. Sign in with Twitch (only your Twitch name is used) and paste an AWBW map link. Pick the bots,

@@ -12,11 +12,9 @@
       ['bg', '/battleground', 'Battleground', "AWBW Battleground's stream game"],
       ['spectate', '/spectate', 'Spectate', 'Replay any AWBW game, finished or live'],
     ]],
-    ['Maps', [
-      ['editor', '/editor', 'Edit', 'Make AWBW maps'],
-      ['playtest', '/maps/playtest', 'Playtest', 'Bots try out a map'],
-    ]],
     ['Build', [
+      ['editor', '/editor', 'Maps', 'Make AWBW maps'],
+      ['playtest', '/maps/playtest', 'Playtest', 'Bots try out a map'],
       ['bots', '/bots', 'Bots', 'Add your own bot, and manage its keys and games'],
     ]],
     ['Data', [
