@@ -269,7 +269,7 @@ def test_a_new_version_and_the_same_one_sealed_again(tmp_path):
             await w.g.tick()
             await w.win("ann")
         d = (await w.call("GET", "/api/bot/bob.json"))[1]
-        assert d["placement"] == [2, 6] and d["league"] == "C League" and [v["label"] for v in d["versions"]] == ["v2", "v1"] and d["versions"][0]["note"] == "Builds more Infantry." and d["rating"]
+        assert d["placement"] == [2, 6] and d["league"] == "C League" and [v["label"] for v in d["versions"]] == ["v2", "v1"] and "Infantry" not in str(d["versions"]) and d["rating"]
         assert d["opponents"][0]["won"] >= 6        # its old games stay
     world(test, tmp_path)
 

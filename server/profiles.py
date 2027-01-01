@@ -21,6 +21,7 @@ import pictures
 import playtest as P
 import practice as PR
 import tally
+import version_notes
 from api_bots import called, names_of
 from playtest_bots import NEVER_ARENA, bot_id
 
@@ -151,6 +152,27 @@ class Profiles:
         return {"kind": "practice", "history": history, "changes": [{k: x[k] for k in ("label", "at")} for x in r["changes"]], "record": tally.record(r, self._practice_who), "log": d["log"],
                 "recent": self._practice_games(r["recent"], b["id"])}, d
 
+    def _versions(self, kind, x, lg, practice, d, uid, operator):
+        """Its versions (version_notes.history()). Its author's own have "key", to write a note with."""
+        pr, g, silent = self.practice, self.league, kind == "bot" and x.get("account") in (self.bots.doc.get("unwritten") or {})
+        there = g.entrants()
+        if kind == "bot":
+            line = self.signup.line(x) if lg else None
+            rows = version_notes.history(x, pr if practice else None, self.pt.runner.modules, (g, next(w for w, e in there.items() if e["id"] == line["id"])) if line else None, line and {**there[line["id"]], **({"since": line["in"]["since"]} if line["account"] else {})}, silent=silent,
+                                         rates=pr.shows(x, uid, operator) or bool(lg), now=self._today(d))
+            writes = d["mine"] and not silent and not x.get("held")
+            return [v if writes else {k: y for k, y in v.items() if k != "key"} for v in rows]
+        i = (self.house.get(x) or {}).get("league", x)
+        who = next((w for w, e in there.items() if e["id"] == i), None) if g.counts or lg else None
+        if not who or not (lg or self.practice.lists(uid, operator)):
+            return []
+        return [{k: y for k, y in v.items() if k != "key"} for v in version_notes.history(league=(g, who), entry=there[who], notes=g.doc["notes"].get(i) or {}, now=self._today(d))]
+
+    @staticmethod
+    def _today(d):
+        r = d["rating"]
+        return [r["rating"], r["pm"]] if r and r.get("rating") is not None else None
+
     def _ours(self, who):
         """One of ours in practice games, from the other side's records."""
         x = self._pass()[2].get(who)
@@ -172,7 +194,7 @@ class Profiles:
             d = {**d, "league": None, "needs": None, "outlook": None, "past": []}
         there = g.entrants()
         who = next(w for w, e in there.items() if e["id"] == entry_id)
-        r = g.doc["bots"].get(who) or L.row(who)
+        r = g.facing(who, there[who])
         named = lambda w: {"name": g.title(w), **({"page": f"/bots/{self.home(there[w]['id'])}"} if w in there and there[w].get("page", True) else {})}
         recent = []
         for raw, x in zip(r["recent"], d["recent"]):
@@ -180,7 +202,8 @@ class Profiles:
             seat = lambda n: {**named(raw["seats"][n]["who"]), **{k: x["seats"][n][k] for k in ("co", "version")}}
             recent.append({**{k: x[k] for k in ("map", "at", "day", "limit", "fuel", "time", "failed", "unsigned")}, "how": None, "left": None, "forfeit": bool(x["forfeit"]), "late": x["late"].get(str(i + 1)),
                            "result": "drawn" if not x["winner"] else "won" if x["winner"] == i + 1 else "lost", "seat": i + 1, "me": seat(i), "them": seat(1 - i), "replay": g.href(raw)})
-        return {"kind": "league", "history": d["history"], "changes": d["changes"], "record": tally.record(r, named), "log": d["log"], "recent": recent}, d
+        rec = tally.record(r, named)
+        return {"kind": "league", "history": d["history"], "changes": d["changes"], "record": rec and {**rec, **({} if d["whole"] else {"versions": []})}, "recent": recent}, d
 
     # the page ---------------------------------------------------------------
     def find(self, name, uid, operator):
@@ -241,7 +264,7 @@ class Profiles:
                 d.update({k: h[k] for k in ("name", "author", "about", "source", "version")}, badges=self.practice.house_badges(h["variant"]), picture=self._house_picture(x), pick=h["pick"] if h["pick"] == P.FLAKBOT or self.pt.plays(h["variant"]) else None)
             row = next((r for r in self.practice.ratings(uid, operator)["rows"] if r["kind"] != "own" and r["name"] == h["name"]), None) if h and ranks else None
             if row:
-                d.update(rating={k: row.get(k) for k in ("rating", "pm", "games", "placement", "provisional", "league", "inactive")}, verified={"kind": row["kind"]})
+                d.update(rating={"games": None, **{k: row.get(k) for k in ("rating", "pm", "placement", "provisional", "league", "inactive")}}, verified={"kind": row["kind"]})        # its games there may not all be public
             if h and ranks and (e := self.practice.entry(h["variant"])):       # the ID that its Committed badge is about
                 d.update(commitment={"value": "sha256:" + (e.get("commitment") or e["sha256"]).removeprefix("sha256:")})
             key = h["name"].lower() if h else x
@@ -251,6 +274,9 @@ class Profiles:
                 d.update(rating={**self.practice._shown(lg["rating"], lg["pm"], lg["games"], lg["placement"]), "league": lg["league"], **{k: lg[k] for k in ("inactive", "needs", "back") if k in lg}}, version=lg["version"])
             d.update(verified={"kind": lg["kind"]}, badges=lg["badges"], source=d["source"] or lg["source"], name=d.get("name") or lg["name"], author=d.get("author") or lg["author"], off=lg["off"],
                      **{k: lg[k] for k in ("past", "sealed", "outlook", "alone")})
+        d["versions"] = self._versions(kind, x, lg, practice, d, uid, operator)
+        if any(v.get("unnumbered") for v in d["versions"]):
+            d["version"] = None
         parts = [p for p in (league, practice) if p and (p["record"] or p["recent"] or p["history"])]
         return {**d, "fixed": bool(d["rating"]) and kind == "house" and h["who"] == L.ANCHOR, "parts": parts, "playtests": self._pass()[1].get(key, []) if not d["hidden"] else []}
 

@@ -1,0 +1,275 @@
+"""What an author says changed in a version (server/version_notes.py): the box at /bots, the header, the bot's page and the operator's."""
+import json
+
+from test_ladder import pytestmark  # noqa: F401
+from test_modules import MOD, SHA, lab
+from test_my_bots import ADMIN
+from test_practice import ACCOUNT, L, rated
+from test_rated_modules import NAME, here
+import version_notes as V
+
+
+def test_words():
+    b = {"notes": {"v1|": {"text": "Mine.", "at": 1}, "v2|": {"text": None, "at": 1}}}
+    assert V.key({"label": "v1"}) == "v1|" and V.key({"label": None, "commitment": {"value": "sha256:ab"}}) == "|ab" and V.sealed(3) == "league:v3"
+    assert [V.shown(b, k, "Header.") for k in ("v1|", "v2|", "v3|")] == ["Mine.", None, "Header."] and V.shown(b, "v3|", "Header.", silent=True) is None
+    assert L.version_in({"Bot-Version": "1", "Bot-Version-Note": "x" * 300})[0]["note"] == "x" * 300 and L.version_in({"Bot-Version": "1", "Bot-Version-Note": "x" * 301})[1]
+
+
+def test_a_note_changes_no_version_and_no_result(tmp_path, monkeypatch):
+    async def test(w):
+        ann, bots = w.ids["ann-bot"], w.api.practice.bots
+        await w.ask()
+        def says(label, note=None):
+            w.P.said(w.P.bot(ann), {L.VERSION: label, **({L.NOTE: note} if note else {})}, True)
+        for label, note in (("v1", "From the header."), ("v1", None), ("v2", None)):
+            await w.go()        # its requests say nothing of a version
+            says(label, note)
+            await w.games("ww")
+        before = json.dumps(w.P.doc["bots"][ann], sort_keys=True)
+        log = lambda: {x["label"]: x["note"] for x in w.P.page("ann-bot")["log"]}
+        mine = lambda: V.versions(w.P.bot(ann), w.P, None, None)
+        assert log() == {"v1": "From the header.", "v2": None} and mine() == [{"version": "v2|", "label": "v2", "note": None}, {"version": "v1|", "label": "v1", "note": "From the header."}]
+        await bots.note("ann-bot", "v2|", " Builds\nless \u202e infantry. ", account=ACCOUNT)
+        await bots.note("ann-bot", "v1|", "Corrected.", account=ACCOUNT)
+        assert log() == {"v1": "Corrected.", "v2": "Builds less infantry."} and {v["label"]: v["note"] for v in w.P.page("ann-bot")["versions"]} == log()
+        assert json.dumps(w.P.doc["bots"][ann], sort_keys=True) == before
+        # Taken away, it stays away, whatever the header says; and an account that may not write shows nothing of it.
+        await bots.note("ann-bot", "v1|", None, by="operator")
+        says("v1", "From the header again.")
+        assert log()["v1"] is None
+        await bots.unwrite(True, "operator", "77")
+        says("v3", "Hello.")
+        assert V.versions(w.P.bot(ann), w.P, None, None, True)[0] == {"version": "v3|", "label": "v3", "note": None}
+        try:
+            await bots.note("ann-bot", "v2|", "No.", account=ACCOUNT)
+            assert False
+        except ValueError as e:
+            assert "turned off" in str(e)
+    rated(test, tmp_path, monkeypatch)
+
+
+def test_with_a_module_and_on_the_form(tmp_path):
+    async def test(w):
+        s, d, _ = await w.do("71", "add", module=MOD, note="x" * 301)
+        assert s == 400 and "301 characters" in d["error"] and (await w.mine("71"))["bots"] == []
+        s, d, _ = await w.do("71", "add", module=MOD, note="Its first one.")
+        k = f"v1|{SHA}"
+        assert s == 200 and d["max_note"] == 300 and d["bots"][0]["notes"] == [{"version": k, "label": "v1", "note": "Its first one."}]
+        s, d, _ = await w.do("71", "note", version=k, note="<b>Its</b> first.")
+        assert d["bots"][0]["notes"][0]["note"] == "<b>Its</b> first."
+        assert (await w.do("71", "note", version="v9|", note="x"))[0] == 404 and (await w.do("72", "note", version=k, note="x"))[0] == 404 and (await w.do("71", "note", version=k, note=["x"]))[0] == 400
+        # Without one, and when it can't be kept, the version is in all the same.
+        w.host.wasm += b"2"
+        async def no(*a, **kw):
+            raise RuntimeError("the store")
+        real, w.bots.note = w.bots.note, no
+        s, d, _ = await w.do("71", "version", module={**MOD, "tag": "v2"}, note="Two.")
+        w.bots.note = real
+        assert s == 200 and [(v["label"], v["note"]) for v in d["bots"][0]["notes"]] == [("v2", None)]       # v1 had not been checked yet
+        await w.do("71", "delete")
+        assert "notes" not in next(iter(w.bots.bots.values()))
+    lab(test, tmp_path)
+
+
+def test_on_the_page_of_one_that_runs_here(tmp_path, monkeypatch):
+    async def test(w):
+        await w.games("ww")
+        await w.runner.api_bots.note(NAME, f"v1|{SHA}", "Buys more Tanks.", account=ACCOUNT)
+        d = w.P.page(NAME)
+        assert d["versions"][0]["note"] == d["log"][0]["note"] == "Buys more Tanks."
+    here(test, tmp_path, monkeypatch)
+
+
+def test_the_operator_takes_one_away(tmp_path, monkeypatch):
+    import test_submitted_bots as sb
+    monkeypatch.setenv("OPERATOR_TWITCH_IDS", sb.ME)
+
+    async def test(w):
+        await w.do("71", "add", module=MOD, note="Rude.")
+        k, bot = f"v1|{SHA}", w.bots.named("my-bot")["id"]
+        assert (await sb.seen(w))["my-bot"]["notes"] == [{"version": k, "label": "v1", "note": "Rude."}]
+        assert (await sb.act(w, "71", "clear-note", bot, k))[0] == 404 and (await w.mine("71"))["bots"][0]["notes"][0]["note"] == "Rude."
+        assert (await sb.act(w, sb.ME, "clear-note", bot, k))[0] == 200
+        assert (await sb.seen(w))["my-bot"]["notes"] == [] and (await w.mine("71"))["bots"][0]["notes"][0]["note"] is None
+        # Its author can write another, until that is turned off for the account.
+        assert (await w.do("71", "note", version=k, note="Kind."))[0] == 200
+        await sb.act(w, sb.ME, "profile-off", bot)
+        s, d, _ = await w.do("71", "note", version=k, note="Rude.")
+        assert s == 403 and "notes" in d["error"]
+    lab(test, tmp_path)
+
+
+def test_the_history(tmp_path, monkeypatch):
+    async def test(w):
+        import test_profiles
+        ann, bots, D = w.ids["ann-bot"], w.api.practice.bots, 86400
+        p = test_profiles.made(w, w.P)
+        page = lambda uid=None: p.page("ann-bot", uid)["versions"]
+        row = lambda: w.P.doc["bots"][ann]
+        async def play(results, label):
+            for c in results:
+                await w.go()
+                w.P.said(w.P.bot(ann), {L.VERSION: label}, True)
+                await w.games(c)
+        assert page() == []
+        await w.ask()
+        await play("wl", "v1")
+        assert [(v["label"], v["current"], v["rating"], v["games"], v["kept"]) for v in page()] == [("v1", True, None, 2, True)]        # no rating yet
+        w.late[0] += D
+        await play("wwwlw", "v2")
+        w.late[0] += D
+        last = p.page("ann-bot")["rating"]
+        w.P.said(w.P.bot(ann), {L.VERSION: "v3"}, True)
+        v3, v2, v1 = page()
+        assert v3["current"] and (v3["rating"], v3["games"]) == (None, 0) and not v2["current"] and (v2["rating"], v2["games"]) == ([last["rating"], last["pm"]], 5) and (v1["rating"], v1["games"], v1["kept"]) == (None, 2, True)
+        assert v1["at"] < v2["at"] < v3["at"] and all("key" not in v for v in page()) and all("key" not in v for v in page("88")) and [v["key"] for v in page("77")] == ["v3|", "v2|", "v1|"]
+        # What an older record lacks comes from its rating history, or isn't there.
+        had = {k: row()["changes"][1].pop(k) for k in ("against", "end", "start", "rated")}
+        assert page()[1]["rating"] == v2["rating"] and page()[1]["games"] is None and page()[1]["kept"] is False
+        hist, row()["history"] = row()["history"], []
+        assert page()[1]["rating"] is None and page()[1]["kept"] is False
+        row()["changes"][1].update(had)
+        row()["history"] = hist
+        # With unrated games among them, a version has the number that was counted from its first game on.
+        row()["rated"]["games"] -= 1
+        assert page()[1]["games"] == 5
+        del row()["changes"][1]["rated"]
+        assert page()[1]["games"] is None and page()[1]["rating"] == v2["rating"]
+        row()["rated"]["games"] += 1
+        # A rating from when Greedy had another is on today's scale.
+        doc = json.loads(json.dumps({**w.P.doc, "greedy": L.FIXED + 700}))
+        assert V.played(L.rescale(doc)["bots"][ann])["v2|"]["rating"][0] == v2["rating"][0] - 700
+        # Notes: when one was written or changed, if not at the start.
+        await bots.note("ann-bot", "v3|", "New.", account=ACCOUNT)
+        assert page()[0]["note"] == "New." and "edited" not in page()[0] and "written" not in page()[0]
+        await bots.note("ann-bot", "v1|", "Old.", account=ACCOUNT)
+        assert page()[2]["note"] == "Old." and page()[2]["written"] == int(w.P.clock()) and "edited" not in page()[2]
+        w.late[0] += 2 * D
+        await bots.note("ann-bot", "v3|", "Newer.", account=ACCOUNT)
+        assert page()[0]["edited"] == int(w.P.clock()) and "written" not in page()[0]
+        await bots.note("ann-bot", "v3|", "", account=ACCOUNT)
+        assert page()[0]["note"] is None and "edited" not in page()[0]
+    rated(test, tmp_path, monkeypatch)
+
+
+def test_the_history_of_one_that_runs_here(tmp_path, monkeypatch):
+    async def test(w):
+        import test_profiles
+        p = test_profiles.made(w, w.P)
+        (v,) = p.page(NAME)["versions"]
+        assert (v["label"], v["id"], v["current"], v["release"], v["games"]) == ("v1", f"sha256:{SHA}", True, f"{MOD['repo']}/releases/tag/v1", 0)
+        await w.games("ww")
+        (v,) = p.page(NAME)["versions"]
+        assert v["games"] == 2 and v["release"]
+    here(test, tmp_path, monkeypatch)
+
+
+def test_ours_show_only_what_everyone_could_see(tmp_path):
+    import pytest
+    from test_signup import ranked
+    import test_profiles
+
+    async def test(w):
+        g, kept = w.g, {}
+        g.doc["season"] = L.month(g.clock())
+        e = {"id": "greedy", "title": "Greedy", "author": "Battle Lab", "kind": "open", "version": 1, "sha256": "a" * 64, "house": True, "note": "Private."}
+        g.doc["config"]["entrants"] = [e, {**e, "id": "jakeman", "title": "JakeMan", "sha256": "c" * 64}]
+        p = test_profiles.made(w, league=g, signup=w.s)
+        page = lambda: p.page("greedy")["versions"]
+
+        async def game(public):
+            g.doc["serial"] = n = g.doc.get("serial", 0) + 1
+            g.seen = lambda who: public
+            seats = [{"kind": "open", "co": "Max", "version": e["version"], "note": "Private.", "sha256": e["sha256"]}, {"kind": "open", "co": "Andy", "version": 1, "note": "Private.", "sha256": "c" * 64}]
+            q = {"id": n, "attempt": 1, "who": [L.ANCHOR, "jakeman"], "seats": seats, "map": {"name": "Field"}, "season": g.doc["season"], "round": 1}
+            g.doc["queue"][str(n)] = q
+            await g._rate(q, {"status": "played", "winner": 1, "day": 10})
+        # v1 and v2 played before anybody could see it, v3 is new.
+        for v in (1, 2):
+            e.update(version=v, sha256=str(v) * 64)
+            await game(False)
+        e.update(version=3, sha256="3" * 64)
+        d = p.page("greedy")
+        (v,) = d["versions"]
+        assert v["unnumbered"] and v["label"] is None and v["current"] and v["at"] is None and v["rating"] is None and v["games"] is None and not v["kept"] and v["note"] is None and d["version"] is None
+        for text in (json.dumps(d), json.dumps(g.page("greedy"))):
+            assert "Private" not in text and "1" * 64 not in text and "2" * 64 not in text and "v2" not in text
+        # Its first game is public: that is when it began, and its games are counted. The others stay unsaid.
+        await game(True)
+        (v,) = page()
+        assert v["at"] == g.doc["bots"][L.ANCHOR]["changes"][-1]["at"] and v["games"] == 1 and v["unnumbered"] and v["label"] is None
+        e.update(version=4, sha256="4" * 64)
+        four, three = page()
+        assert (four["id"][-3:], three["id"][-3:], four["games"], three["games"], three["current"]) == ("444", "333", None, 1, False)
+        # One that began out of sight, and then plays in sight: no date and no count.
+        await game(False)
+        await game(True)
+        four = page()[0]
+        assert four["at"] is None and four["games"] is None and not four["kept"]
+        assert not any(k in json.dumps(p.page("greedy")["versions"]) for k in ("key", "v3", "v4"))
+        # A note is one that was written for the page.
+        g.doc["notes"] = g.noted({"greedy": {"v3": "Third.", "v4": "Fourth."}})
+        assert [v["note"] for v in page()] == ["Fourth.", "Third."]
+        g.doc["notes"] = g.noted({"greedy": {"v4": ""}})
+        assert [v["note"] for v in page()] == [None, "Third."]
+        for bad in ([], {"nobody": {"v1": "x"}}, {"greedy": {"v9": "x"}}, {"greedy": {"v1": "x" * 301}}, {"greedy": {"v1": 5}}, {"greedy": "x"}):
+            with pytest.raises(ValueError):
+                g.noted(bad)
+        # With nothing out of sight, they have their numbers.
+        (v,) = p.page("jakeman")["versions"]
+        assert v["current"]
+        row = g.doc["bots"]["jakeman"]
+        row["changes"][0].pop("public")
+        assert p.page("jakeman")["versions"][0]["games"] is None
+        row["changes"] = []
+        (v,) = p.page("jakeman")["versions"]
+        assert v["label"] == "v1" and "unnumbered" not in v and v["games"] == 0
+    ranked(test, tmp_path, league="1")
+
+
+def test_the_chart_and_the_totals_of_ours_are_of_public_games(tmp_path):
+    from test_signup import ranked
+    import test_profiles
+
+    async def test(w):
+        g = w.g
+        g.doc["season"] = L.month(g.clock())
+        e = {"id": "jakeman", "title": "JakeMan", "author": "Somebody", "kind": "open", "version": 1, "sha256": "c" * 64, "house": True}
+        g.doc["config"]["entrants"] = [e, {**e, "id": "greedy", "title": "Greedy", "sha256": "a" * 64}]
+        p = test_profiles.made(w, league=g, signup=w.s)
+
+        async def game(public, winner=1, on="Field"):
+            g.doc["serial"] = n = g.doc.get("serial", 0) + 1
+            g.seen = lambda who: public
+            seats = [{"kind": "open", "co": "Max", "version": 1, "note": None, "sha256": "c" * 64}, {"kind": "open", "co": "Andy", "version": 1, "note": None, "sha256": "a" * 64}]
+            q = {"id": n, "attempt": 1, "who": ["jakeman", L.ANCHOR], "seats": seats, "map": {"name": on}, "season": g.doc["season"], "round": 1}
+            g.doc["queue"][str(n)] = q
+            await g._rate(q, {"status": "played", "winner": winner, "day": 10})
+        for _ in range(7):
+            await game(False, on="Secret")
+        row = g.doc["bots"]["jakeman"]
+        row["past"] = [{"season": "2026-11", "place": 1, "of": 2, "league": "A League"}]
+        # Nothing was public: no chart, no totals, no games, no season, and nothing that says so.
+        d, l = p.page("jakeman"), g.page("jakeman")
+        assert d["parts"] == [] and d["rating"]["games"] == 0 and d["rating"]["rating"] is not None and d["past"] == [] and "Secret" not in json.dumps([d, l])
+        assert (l["history"], l["changes"], l["opponents"], l["recent"], l["games"], l["placement"], l["past"]) == ([], [], [], [], 0, None, [])
+        for winner in (1, 1, 2):
+            await game(True, winner)
+        d, l = p.page("jakeman"), g.page("jakeman")
+        (part,), a = d["parts"], d["parts"][0]["record"]["all"]
+        assert (a["won"], a["lost"]) == (2, 1) and [m["name"] for m in a["by"]["map"]] == ["Field"] and a["by"]["opponent"][0]["won"] == 2 and part["record"]["since"] is None
+        assert [h[3] for h in part["history"]] == [1, 2, 3, 3] and len(part["recent"]) == 3 and d["rating"]["games"] == 3 and l["opponents"][0]["won"] == 2
+        assert part["history"][-1][1] == d["rating"]["rating"] and row["games"] == 10       # the rating itself is from all of them
+        assert "Secret" not in json.dumps([d, l]) and not any(x in json.dumps([d, l]) for x in ('"public"', '"count"'))
+        await game(False, on="Secret")
+        assert p.page("jakeman")["parts"][0]["record"]["all"]["won"] == 2
+        # A new season: the totals stay, the season's count starts again.
+        g.doc["season"] = "2099-01"
+        assert g.page("jakeman")["opponents"] == [] and p.page("jakeman")["parts"][0]["record"]["all"]["won"] == 2
+        await game(True)
+        assert g.page("jakeman")["opponents"][0]["won"] == 1 and p.page("jakeman")["parts"][0]["record"]["all"]["won"] == 3
+        # Somebody's own bot has its whole record.
+        g.doc["config"]["entrants"] = [x for x in g.doc["config"]["entrants"] if x["id"] != "jakeman"]
+        assert g.facing("jakeman", {**e, "house": False})["games"] == 12
+    ranked(test, tmp_path, league="1")

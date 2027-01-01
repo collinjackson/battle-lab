@@ -267,9 +267,9 @@ def test_version_headers():
     for bad in ("", " ", "a" * 41, "<b>", "v 1", "-x", "\u00e9"):
         v, wrong = L.version_in({"Bot-Version": bad})
         assert v is None and "up to 40" in wrong
-    for bad in ("x" * 201, "caf\u00e9", "a\x07b"):
+    for bad in ("x" * 301, "caf\u00e9", "a\x07b"):
         v, wrong = L.version_in({"Bot-Version": "1", "Bot-Version-Note": bad})
-        assert v == {"label": "1", "note": None} and "200" in wrong
+        assert v == {"label": "1", "note": None} and "300" in wrong
 
 
 # ---------- on a relay ----------

@@ -62,8 +62,7 @@ function results(d) {
     root.replaceChildren(...[filters.length ? el('div', { className: 'filters' }, ...filters) : '',
       ...(history.length > 1 ? [el('h3', { textContent: 'Rating' }), chart({ name: d.name, history, changes: part.changes })] : []),
       ...(part.record ? record(part.record, v, d.ours && part.kind === 'practice' ? 'Games against bots from home' : 'Record') : []),
-      ...(recent.length ? [el('h3', { textContent: 'Latest games' }), el('ul', { className: 'games' }, ...recent.map(gameItem))] : []),
-      ...(v ? [] : versionHistory(part.log))].filter(Boolean));
+      ...(recent.length ? [el('h3', { textContent: 'Latest games' }), el('ul', { className: 'games' }, ...recent.map(gameItem))] : [])].filter(Boolean));
     if (focus) [...root.querySelectorAll('.filters label')].find((x) => x.firstChild.textContent === focus)?.querySelector('select').focus();
   };
   draw();
@@ -91,12 +90,27 @@ function header(d) {
     d.alone ? el('p', { className: 'muted', textContent: `The nearest bot is ${d.alone} points away, so this one plays about 2 games a day.` }) : '',
     d.verified?.proven ? el('p', { textContent: `It runs on its author’s computer and picks its own moves: ${d.verified.proven.proven} of ${d.verified.proven.asked} random turns proven.` }) : d.own && !isVerified(d.badges) ? el('p', { className: 'muted', textContent: 'It runs on its author’s computer, so we can’t check who picks its moves.' }) : '',
     d.submitted && isVerified(d.badges) ? el('p', { className: 'muted', textContent: 'Battle Lab runs the file from its GitHub release. Nobody has compared it with the source.' }) : '',
-    d.commitment ? el('p', { className: 'muted' }, d.commitment.at ? `Committed on ${day(d.commitment.at)}: ` : 'Its code’s ID: ', codeId(d.commitment.value)) : '',
     d.pick || d.mine ? el('div', { className: 'row' }, d.pick ? link(`/maps/playtest?bot=${encodeURIComponent(d.pick)}`, 'Playtest', { className: 'btn go' }) : '', d.mine ? link('/bots', 'Edit profile', { className: 'btn' }) : '') : ''];
 }
 
+/** The same from a relay that doesn't send "versions" yet. */
+const before = (d) => {
+  const log = d.parts.find((p) => p.log?.length)?.log ?? [], id = d.commitment?.value ?? null;
+  if (!log.length) return id ? [{ label: d.version, at: d.commitment.at ?? null, id, kind: d.commitment.kind ?? 'sealed', current: true, rating: null, games: null, kept: false, note: null }] : [];
+  return log.map((v, i) => ({ label: v.label, at: v.at, id: v.commitment?.value ?? null, kind: v.commitment?.kind, current: !i, rating: v.end, games: null, kept: false, note: v.note }));
+};
+/** Its author's note on a version, kept by /bots's own route. */
+const save = (d) => async (v, note) => {
+  try {
+    const r = await fetch('/playtest/api/my-bots', { method: 'POST', cache: 'no-store', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ do: 'note', name: d.name, version: v.key, note }) });
+    if (!r.ok) return (await r.json().catch(() => ({}))).error || 'That didn’t work. Try again.';
+  } catch { return 'Battle Lab can’t be reached. Try again.'; }
+  await main(document.getElementById('bot'));
+  return '';
+};
+
 function page(d) {
-  return [...header(d), d.parts.length ? results(d) : '',
+  return [...header(d), ...versionHistory(d.versions ?? before(d), d.mine ? save(d) : null), d.parts.length ? results(d) : '',
     ...(d.playtests.length ? [el('h3', { textContent: 'Public playtests' }), el('ul', { className: 'games' }, ...d.playtests.map((x) => el('li', {}, link(`/maps/playtest?id=${encodeURIComponent(x.id)}`, x.map || x.id), el('br'),
       el('small', { textContent: [x.bots[0].name === x.bots[1].name ? `${x.bots[0].name} on both sides` : x.bots.map((b) => b.name).join(' vs '), count(x.games, 'game'), short(x.at)].join(' · ') }))))] : []),
     ...(d.sealed ? [el('h3', { textContent: 'Its private code, sealed' }), el('ul', { className: 'versions sealed' }, ...[['Commitment', d.sealed.commitment], ['Ciphertext', d.sealed.ciphertext], ['Loader', d.sealed.loader], ['Sealed', d.sealed.since]].map(([k, v]) => el('li', {}, el('strong', { textContent: k }), ' ', shortId(v) ? codeId(v, k.toLowerCase()) : String(v))))] : []),

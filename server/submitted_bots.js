@@ -46,7 +46,7 @@ async function act() {
   if (busy) return;
   busy = true;
   document.querySelectorAll('.ask button').forEach((b) => { b.disabled = true; });
-  const was = asking, d = await ask({ do: was.do, id: was.id, ...(TYPED[was.do] ? { to: was.to } : {}) });
+  const was = asking, d = await ask({ do: was.do, id: was.id, ...(TYPED[was.do] ? { to: was.to } : was.do === 'clear-note' ? { id: was.bot, to: was.id.slice(was.bot.length + 1) } : {}) });
   busy = false;
   if (d.error && TYPED[was.do]) { was.error = d.error; draw(); document.querySelector('.ask input').focus(); return; }     // what was typed stays
   $('err').textContent = d.error || '';
@@ -144,6 +144,8 @@ function card(b) {
     el('p', { className: 'src' }, ...(source ? ['Source: ', outside(source)] : [el('span', { className: 'muted', textContent: 'No source link' })])),
     el('p', {}, 'By ', by, b.contact ? ` · Contact: ${b.contact}` : ''),
     b.description ? el('p', { textContent: `Description: ${b.description}` }) : null,
+    ...(b.notes ?? []).flatMap((v) => [el('p', { textContent: `What changed in ${v.label || 'its version'}: ${v.note}` }),
+      b.deleted ? null : row(`${b.id} ${v.version}`, action(b, `${b.id} ${v.version}`, 'clear-note', 'Clear note', `Clear what ${b.name}’s author wrote about ${v.label || 'its version'}?`, `${b.name} ${v.label || ''}`.trim()))]),
     b.picture ? el('p', { textContent: `Picture: ${b.picture}` }) : null,
     b.was.length ? el('p', { className: 'small', textContent: `Earlier names: ${b.was.join(', ')}` }) : null,
     el('p', { className: 'small muted', textContent: [`Added ${day(b.created)}`, b.deleted ? `deleted ${day(b.deleted)}` : seen(b), `${count(b.today, 'game')} today, ${b.played} in all`].filter(Boolean).join(' · ') }),
@@ -160,7 +162,7 @@ function card(b) {
       b.description && !b.deleted ? action(b, b.id, 'clear-description', 'Clear description', `Clear ${b.name}’s description?`, b.name) : null,
       b.picture && !b.deleted ? action(b, b.id, 'clear-picture', 'Clear picture', `Clear ${b.name}’s picture?`, b.name) : null,
       !b.account ? null : b.unwritten ? action(b, b.id, 'profile-on', 'Allow descriptions and pictures', `Let ${b.owner} set descriptions and pictures again?`, b.name)
-        : action(b, b.id, 'profile-off', 'Stop descriptions and pictures', `Stop ${b.owner} from setting a description or picture, for all their bots? What they have now stays until you clear it.`, b.name),
+        : action(b, b.id, 'profile-off', 'Stop descriptions and pictures', `Stop ${b.owner} from setting a description, picture or version note, for all their bots? What they have now stays until you clear it.`, b.name),
       b.deleted ? null : action(b, b.id, 'rename', 'Rename', `Rename ${b.name}? Finished playtests keep the old name${b.account ? ', and only its author can use it again. Their bots page will say that Battle Lab renamed it' : ', and it stays reserved'}.`, b.name),
       !b.account ? null : b.blocked ? action(b, b.id, 'unblock', 'Unblock account', `Unblock ${b.owner}? Their bots stay off until they turn them on.`, b.name)
         : action(b, b.id, 'block', 'Block account', `Block ${b.owner}? All their bots go off, their API bots’ source links are hidden, and they can’t add or change any. Unblocking shows the links again.`, b.name, 'danger')));

@@ -66,6 +66,16 @@
   .versions, .games { list-style: none; padding: 0; margin: 0; }
   .versions li, .games li { padding: 8px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
   .versions p { margin: 2px 0; }
+  .versions .now { margin-left: 8px; color: var(--up); }
+  .versions small { color: var(--muted); }
+  .versions .link { background: none; border: 0; padding: 4px 0; margin-left: 10px; font: inherit; font-size: .9rem; color: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+  .versions .link[hidden] { display: none; }
+  .versions form { margin: 6px 0; max-width: 520px; }
+  .versions label { display: grid; gap: 4px; font-size: .9rem; font-weight: 600; }
+  .versions label small { font-weight: 400; }
+  .versions textarea { font: inherit; font-weight: 400; font-size: 16px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: inherit; resize: vertical; }
+  .versions .err { color: var(--down); }
+  .btn:disabled { opacity: .5; cursor: default; }
   .bot code { overflow-wrap: anywhere; }
   .games small { display: block; color: var(--muted); margin-top: 2px; }
   .games .replay { float: right; }

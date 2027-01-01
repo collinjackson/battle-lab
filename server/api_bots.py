@@ -20,7 +20,7 @@ Store playtest/api-bots.json, written only through _write():
                  "deleted" (when; the record stays, so that only its account can use the name again)}},
    "closed": true while nobody may add a bot at /bots,
    "blocked": {TWITCH ID: {"at", "by"}},
-   "unwritten": {TWITCH ID: {"at", "by"}} (accounts that may not set a description or picture any more),
+   "unwritten": {TWITCH ID: {"at", "by"}} (accounts that may not set a description, picture or note any more),
    "today": {"day", "new" (bots added at /bots), "accounts": {TWITCH ID: {"new", "keys", "changes", "renames", "profiles"}}}}
 A key is random, shown once when issued, and kept only as its hash. How a bot plays (maps, caps) is its
 entry in playtest_bots.Registry, under the same name; add() makes both.
@@ -46,6 +46,7 @@ from aiohttp import web
 
 import pictures
 import repos
+import version_notes
 from playtest_bots import NEVER_ARENA, bot_id
 
 NAME = "playtest/api-bots.json"
@@ -103,8 +104,8 @@ def contact_of(text):
     return s or None
 
 
-def description(text):
-    """An author's description as kept: one paragraph of plain text, None for an empty one; ValueError if it's too long. Control characters, those that turn
+def description(text, longest=DESCRIPTION_MAX, what="description"):
+    """An author's description, or other words, as kept: one paragraph of plain text, None for an empty one; ValueError if it's too long. Control characters, those that turn
     text around or can't be seen, and piles of accents are taken out."""
     s, out, marks = unicodedata.normalize("NFC", str(text or "")), [], 0
     for c in s:
@@ -117,8 +118,8 @@ def description(text):
         if marks <= 2:
             out.append(c)
     s = " ".join("".join(out).split())
-    if len(s) > DESCRIPTION_MAX:
-        raise ValueError(f"The description is {len(s)} characters long. Keep it to {DESCRIPTION_MAX}.")
+    if len(s) > longest:
+        raise ValueError(f"The {what} is {len(s)} characters long. Keep it to {longest}.")
     return s or None
 
 
@@ -303,9 +304,9 @@ class ApiBots:
             if a.get("renames", 0) >= RENAMES:
                 raise Refusal(429, f"You can rename {RENAMES} times a day. Try again after 00:00 UTC.")
             a["renames"] = a.get("renames", 0) + 1
+        if do in ("profile", "note") and uid in (doc.get("unwritten") or {}):
+            raise Refusal(403, f"Battle Lab turned off {'notes' if do == 'note' else 'descriptions and pictures'} for this account.")
         if do == "profile":
-            if uid in (doc.get("unwritten") or {}):
-                raise Refusal(403, "Battle Lab turned off descriptions and pictures for this account.")
             if a.get("profiles", 0) >= PROFILES:
                 raise Refusal(429, f"You can change profiles {PROFILES} times a day. Try again after 00:00 UTC.")
             a["profiles"] = a.get("profiles", 0) + 1
@@ -431,7 +432,7 @@ class ApiBots:
                     bot["hidden"] = do == "hide"
                 elif do == "delete":
                     bot.update(enabled=False, deleted=now)
-                    for k in ("ladder", "practice", "profile"):
+                    for k in ("ladder", "practice", "profile", "notes"):
                         bot.pop(k, None)
                 if not uid and do == "on":
                     bot.pop("held", None)
@@ -626,6 +627,24 @@ class ApiBots:
             except Exception as e:
                 self.log(f"bot api: source links: {type(e).__name__}: {str(e)[:120]}")
             await asyncio.sleep(LOOK_S)
+
+    async def note(self, name, version, text, by="owner", account=None):
+        """What changed in a version (server/version_notes.py); "" or None takes it away. version: its key(), one of the bot's: the caller checks. account: as change()'s."""
+        text, uid = description(text, version_notes.LONGEST, "note"), account and account["id"]
+        def work(doc, now):
+            b = next((b for b in doc["bots"].values() if b["name"] == bot_id(name) and not b.get("deleted")), None)
+            if not b or uid and b.get("account") != uid:
+                raise Refusal(404, f"no bot called {name}")
+            if uid and b.get("held"):
+                raise Refusal(403, f"Battle Lab turned {called(b)} off.")
+            if uid:
+                self._spend(doc, now, uid, "note")
+            notes = {k: v for k, v in (b.get("notes") or {}).items() if k != version}
+            b["notes"] = dict([*notes.items(), (version, {"text": text, "at": now, "first": ((b.get("notes") or {}).get(version) or {}).get("first") or text and now or None})][-version_notes.KEPT:])
+            b["log"] = [*b["log"], {"at": now, "by": by, "what": "note"}][-LOG:]
+        async with self.lock:
+            await self._write(work)
+        self.log(f"bot api: {name}: note by {by}{f' (account {uid})' if uid else ''}")
 
     async def unwrite(self, on, by, uid):
         """Stops an account from setting descriptions and pictures, or lets it again. What its bots have stays until it is cleared."""

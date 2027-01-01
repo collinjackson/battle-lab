@@ -84,14 +84,47 @@ function versions({ playing, last }) {
   return out;
 }
 
+// What changed in a version (server/version_notes.py): its author's own words, never needed.
+function noteField(value = '') {
+  const x = el('textarea', { name: 'note', className: 'words', rows: 3, value }), left = el('span', { className: 'muted' });
+  x.oninput = () => { const n = [...x.value.trim()].length; left.textContent = `${n} of ${D.max_note} characters`; x.setCustomValidity(n > D.max_note ? `Keep it to ${D.max_note} characters.` : ''); };
+  x.oninput();
+  return D.unwritten || !D.max_note ? '' : el('label', {}, 'What changed? (optional, public)', x, left);
+}
+const noteOf = (f) => (f.elements.note?.value.trim() ? { note: f.elements.note.value } : {});
+function setNote(f, value) { const x = f.elements.note; if (x) { x.value = value ?? ''; x.oninput(); } }
+const versionName = (v) => v.label || 'this version';
+function noteBox(b) {
+  const v = b.notes?.[0];
+  if (!v || D.unwritten || b.held) return null;
+  return el('div', {}, v.note ? el('p', {}, `What changed in ${versionName(v)}: “${v.note}”`) : null,
+    EDIT === b.name ? null : edit(b, v.note || b.notes.length > 1 ? 'Edit version notes' : `What changed in ${versionName(v)}?`, 'note'));
+}
+function noteForm(b) {
+  const no = el('button', { className: 'btn', type: 'button', textContent: 'Cancel' });
+  no.onclick = () => { EDIT = null; ERR.textContent = ''; draw(); };
+  const pick = el('select', { name: 'version' }, ...b.notes.map((v) => el('option', { value: v.version, textContent: v.label || 'Version not given' })));
+  const f = el('form', { className: 'f edit' }, b.notes.length > 1 ? el('label', {}, 'Version', pick) : '', noteField(b.notes[0].note ?? ''),
+    el('div', { className: 'row' }, el('button', { className: 'btn go', type: 'submit', textContent: 'Save' }), no));
+  pick.onchange = () => setNote(f, b.notes.find((v) => v.version === pick.value).note);
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const version = pick.value, note = f.elements.note.value;
+    if (await change({ do: 'note', name: b.name, version, note })) return;
+    const g = document.querySelector('form.edit');
+    if (g) { if (g.elements.version) g.elements.version.value = version; setNote(g, note); g.querySelector('.row').before(ERR); g.elements.note.focus(); }
+  };
+  return f;
+}
+
 function versionForm(b) {
   const no = el('button', { className: 'btn', type: 'button', textContent: 'Cancel' });
   no.onclick = () => { EDIT = null; ERR.textContent = ''; draw(); };
-  const f = el('form', { className: 'f edit' }, ...moduleFields(TRIED ?? b.module.last), b.practice?.rated ? before(b.practice) ?? '' : '', el('div', { className: 'row' }, el('button', { className: 'btn go', type: 'submit', textContent: 'Submit version' }), no));
+  const f = el('form', { className: 'f edit' }, ...moduleFields(TRIED ?? b.module.last), noteField(TRIED?.note), b.practice?.rated ? before(b.practice) ?? '' : '', el('div', { className: 'row' }, el('button', { className: 'btn go', type: 'submit', textContent: 'Submit version' }), no));
   f.onsubmit = async (e) => {
     e.preventDefault();
-    TRIED = moduleOf(f);
-    await change({ do: 'version', name: b.name, module: TRIED });
+    TRIED = { ...moduleOf(f), ...noteOf(f) };
+    await change({ do: 'version', name: b.name, module: moduleOf(f), ...noteOf(f) });
     if (EDIT) document.querySelector('form.edit .row')?.before(ERR);
   };
   return f;
@@ -119,6 +152,7 @@ function editForm(b) {
   if (WHICH === 'ranked') return rankedForm(b);
   if (WHICH === 'proof') return proofForm(b);
   if (WHICH === 'commit') return commitForm(b);
+  if (WHICH === 'note' && b.notes?.length) return noteForm(b);
   if (b.module && WHICH === 'version') return versionForm(b);
   const x = b.module ? null : sourceField(b.source ?? ''), c = contactField(b.contact ?? ''), no = el('button', { className: 'btn', type: 'button', textContent: 'Cancel' });
   no.onclick = () => { EDIT = null; draw(); };
@@ -261,13 +295,13 @@ function commitForm(b) {
   const f = el('form', { className: 'f edit' },
     el('p', {}, 'A commitment fixes which bot is playing without showing its code. Each game keeps the one it began with, and nobody can change that later. With one, you can prove later which bot played.'),
     el('p', {}, 'Paste what ', el('code', { textContent: 'zk-bot new' }), ` or the sealing tool prints. It’s public, and counts as a new version.${had ? ' Leave it empty to play without one.' : ''}`),
-    before(b.practice), c, el('div', { className: 'row' }, el('button', { className: 'btn go', type: 'submit', textContent: 'Commit' }), no));
+    before(b.practice), c, noteField(), el('div', { className: 'row' }, el('button', { className: 'btn go', type: 'submit', textContent: 'Commit' }), no));
   f.onsubmit = async (e) => {
     e.preventDefault();
-    const commitment = f.elements.commitment.value;
-    if (await change({ do: 'commit', name: b.name, commitment })) return;
+    const commitment = f.elements.commitment.value, note = noteOf(f);
+    if (await change({ do: 'commit', name: b.name, commitment, ...note })) return;
     const g = document.querySelector('form.edit');
-    if (g) { g.elements.commitment.value = commitment; g.querySelector('.row').before(ERR); g.elements.commitment.focus(); }
+    if (g) { setNote(g, note.note); g.elements.commitment.value = commitment; g.querySelector('.row').before(ERR); g.elements.commitment.focus(); }
   };
   return f;
 }
@@ -402,16 +436,16 @@ libaw-arena/sealed/author check my-folder --start "node bot.js"`)),
       el('li', {}, 'Seal it. PROJECT is your Google Cloud project’s ID:',
         code(`libaw-arena/sealed/author seal ${id} my-folder --start "node bot.js" --project PROJECT --operator ${D.signup.operator}`)),
       el('li', {}, 'Paste the two blocks it prints at the end.')),
-    el('label', {}, 'The two blocks', x),
+    el('label', {}, 'The two blocks', x), noteField(),
     el('p', { className: 'muted' }, `We play one private test game, and a bot that passes is entered. ${D.signup.per_day} tests a day. `, out(SEAL, 'How sealing works'), ' · ', out(HELP, 'Help on Discord'), '. If we seal it for you, we can see its code.'),
     !b.ranked.in && turnsOff(b, '') ? el('p', { textContent: turnsOff(b, 'Passing the test') }) : null,
     before(b.ranked), el('div', { className: 'row' }, el('button', { className: 'btn go', type: 'submit', textContent: 'Enter' }), no));
   f.onsubmit = async (e) => {
     e.preventDefault();
-    const blocks = x.value;
-    if (await change({ do: 'enter', name: b.name, blocks })) return;
+    const blocks = x.value, note = noteOf(f);
+    if (await change({ do: 'enter', name: b.name, blocks, ...note })) return;
     const g = document.querySelector('form.edit');      // refused: what was pasted stays
-    if (g) { g.elements.blocks.value = blocks; g.querySelector('.row').before(ERR); g.elements.blocks.focus(); }
+    if (g) { g.elements.blocks.value = blocks; setNote(g, note.note); g.querySelector('.row').before(ERR); g.elements.blocks.focus(); }
   };
   return f;
 }
@@ -426,6 +460,7 @@ function card(b) {
     profileLine(b),
     b.renamed ? el('p', { textContent: `Battle Lab renamed it from ${b.renamed.from} on ${when(b.renamed.at)}.` }) : null,
     ...(b.module ? versions(b.module) : []),
+    noteBox(b),
     b.source ? el('p', { className: 'src' }, el('a', { href: b.source, target: '_blank', rel: 'nofollow ugc noopener', title: b.source, textContent: 'Source ↗' })) : null,
     KEY?.name === b.name ? keyBox() : null,
     b.contact ? el('p', { className: 'muted', textContent: `We can reach you at: ${b.contact} (private)` }) : null,

@@ -64,6 +64,7 @@ import league_needs as N
 import league_rules as R
 import playtest as P
 import tally
+import version_notes
 
 OPEN = os.environ.get("LEAGUE", "0")
 TOKEN = os.environ.get("LEAGUE_TOKEN", "")
@@ -121,7 +122,7 @@ def clean_entrants(v):
             raise ValueError("entrants: {id, title, author, kind, version, note, source, commitment, sha256, house, off}")
         name = x.get("id")
         ok = lambda k, n: L.plain_text(x.get(k), n) == x.get(k)
-        if not (isinstance(name, str) and ID.fullmatch(name)) or not ok("title", 40) or not ok("author", 60) or x.get("note") is not None and not ok("note", 200):
+        if not (isinstance(name, str) and ID.fullmatch(name)) or not ok("title", 40) or not ok("author", 60) or x.get("note") is not None and not ok("note", version_notes.LONGEST):
             raise ValueError(f"entrants: {name}: an id in small letters, a title, an author, and plain ASCII")
         if any(playtest_bots.NEVER_ARENA.search(str(x.get(k) or "")) for k in ("id", "title", "author")):
             raise ValueError(f"entrants: {name} plays playtests only")
@@ -176,7 +177,7 @@ class League:
         self.hold = lambda: False       # whether the Arena shows something that ours wait for, as server/league_live.py knows it
         self.runner = {"at": clock(), "problem": None, "notes": []}     # what it last said
         self.doc = {"season": None, "leagues": [{"name": CONFIG["leagues"][0], "line": None}], "seasons": [], "config": dict(CONFIG), "bots": {}, "results": [], "serial": 0, "queue": {}, "games": [],
-                    "greedy": L.FIXED, "recent": [], "spent": None, "seat_s": [], "ends": [], "lost": {}, "paused": {},
+                    "greedy": L.FIXED, "recent": [], "spent": None, "seat_s": [], "ends": [], "lost": {}, "paused": {}, "notes": {},
                     "rehearsals": {"serial": 0, "day": None, "starts": 0, "queue": {}, "games": []}}
 
     @property
@@ -188,6 +189,24 @@ class League:
         if raw:
             d = L.tidy(L.rescale(json.loads(raw)), L.undrawn, self.log)
             self.doc = {**self.doc, **d, "config": {**CONFIG, **(d.get("config") or {})}}
+
+    def noted(self, given):
+        """"notes" of the operator's own entrants, with these in them: {ID: {"v2": what changed in it; "": nothing}}. Notes change no version and no result."""
+        there, now, out = {e["id"]: w for w, e in self.entrants().items() if e.get("house") or any(e is x for x in self.config["entrants"])}, int(self.clock()), {k: dict(v) for k, v in self.doc["notes"].items()}
+        if not isinstance(given, dict):
+            raise ValueError("notes: {ID: {VERSION: text}}")
+        for i, notes in given.items():
+            if i not in there or not isinstance(notes, dict):
+                raise ValueError(f"notes: {str(i)[:40]}: no entrant of ours")
+            e, r = self.entrants()[there[i]], self.doc["bots"].get(there[i]) or {"changes": []}
+            for v, text in notes.items():
+                if v not in {f"v{e['version']}", *(c["label"] for c in r["changes"])}:
+                    raise ValueError(f"notes: {i} has no version {str(v)[:20]}")
+                if text != "" and L.plain_text(text, version_notes.LONGEST) != text:
+                    raise ValueError(f"notes: {i}: up to {version_notes.LONGEST} plain ASCII characters on one line")
+                was = out.setdefault(i, {}).get(version_notes.sealed(v.removeprefix("v"))) or {}
+                out[i][version_notes.sealed(v.removeprefix("v"))] = {"text": text or None, "at": now, "first": was.get("first") or (now if text else None)}
+        return out
 
     async def _write(self, doc):
         await asyncio.get_running_loop().run_in_executor(None, self.pt.store.write, self.dir + ".json", json.dumps(doc, separators=(",", ":")))
@@ -789,6 +808,25 @@ class League:
         """[rating, ±] as shown, or None."""
         return list(L.shown(r)) if r["games"] >= L.PLACEMENT else None
 
+    @staticmethod
+    def _public(r, season):
+        """What a row has of the games that everyone could see, as they were played: for the pages of our own bots, which show no others. "played" and "against" are
+        the season's, as in the row."""
+        p = r.setdefault("public", {"games": 0, "history": [], "season": None, "seasons": []})
+        if p["season"] != season:
+            p.update(season=season, seasons=[*p["seasons"], season], played=0, against={})
+        return p
+
+    def facing(self, who, e):
+        """A bot's row as its page may show it. One of ours has only the games that everyone could see, and nothing that tells of others."""
+        r = self.doc["bots"].get(who) or L.row(who)
+        if not (e.get("house") or any(e is x for x in self.config["entrants"])):
+            return r
+        p = r.get("public") or {"games": 0, "history": [], "season": None, "seasons": []}
+        now = p["season"] is not None and p["season"] == self.doc["season"]
+        return {**{k: v for k, v in r.items() if k != "tally"}, **({"tally": p["tally"]} if "tally" in p else {}), "history": p["history"], "against": p["against"] if now else {}, "played": p["played"] if now else 0, "count": p["games"],
+                "recent": [g for g in r["recent"] if g.get("public")], "past": [x for x in r["past"] if x["season"] in p["seasons"]], "changes": [{**c, "at": c["public"]["at"]} for c in r["changes"] if c.get("public")]}
+
     async def _rate(self, g, d):
         """Counts a game. A draw is in the results, records and limits like any other, but moves no rating and counts toward nothing (ladder.py, Ratings)."""
         now, who, winner = int(self.clock()), g["who"], d["winner"]
@@ -820,10 +858,12 @@ class League:
             rows = {w: dict(r) for w, r in self.doc["bots"].items()}
             await asyncio.get_running_loop().run_in_executor(None, L.refit, rows, results)
             self.doc["results"] = [[a, b, x] for (a, b), x in results.items()]
+        public = self.seen(who)
         for i, r in enumerate(two):
             x, used, lost = g["seats"][i], ((d.get("time") or {}).get("used_ms") or {}).get(str(i + 1)), any((d.get(k) or {}).get("lost") for k in ("time", "fuel"))
-            tally.add(r, 1 if winner is None else 0 if winner == i + 1 else 2, now, f"v{x['version']}", opponent=who[1 - i], seat=i + 1, map=g["map"]["name"], co=x["co"], day=d.get("day"),
-                      lost="failed" if d["status"] == "forfeit" else "time" if lost else None, seconds=None if used is None else used / 1000)
+            for to in (r, self._public(r, g["season"])) if public else (r,):
+                tally.add(to, 1 if winner is None else 0 if winner == i + 1 else 2, now, f"v{x['version']}", opponent=who[1 - i], seat=i + 1, map=g["map"]["name"], co=x["co"], day=d.get("day"),
+                          lost="failed" if d["status"] == "forfeit" else "time" if lost else None, seconds=None if used is None else used / 1000)
             r["games"] += bool(winner)
             r["played"] += bool(winner)
         for w, x in rows.items():
@@ -831,18 +871,24 @@ class League:
             if w not in who:        # its own games move a bot once they're on its record, below
                 self._settled(w, moved=True)
         after = [self._now(self.doc["bots"][w]) for w in who]
-        game = {"id": g["id"], "attempt": g["attempt"], "season": g["season"], "map": g["map"]["name"], "at": now, "day": d.get("day"), "winner": winner, "forfeit": 3 - winner if d["status"] == "forfeit" else None,
+        game = {"id": g["id"], "attempt": g["attempt"], "season": g["season"], "map": g["map"]["name"], "at": now, "public": public, "day": d.get("day"), "winner": winner, "forfeit": 3 - winner if d["status"] == "forfeit" else None,
                 "round": g["round"], **self.sworn(g), "time": d.get("time"), "fuel": d.get("fuel"), "unsigned": d.get("unsigned") is True, "late": d.get("late") or {}, "failed": d.get("failed"), "rated": [a and b and [a[0], b[0]] for a, b in zip(before, after)], "seats": [{"who": w, "co": x["co"], "version": f"v{x['version']}", "kind": x["kind"]} for w, x in zip(who, g["seats"])]}
         for i, (w, r) in enumerate(zip(who, two)):
             x = g["seats"][i]
             L.line(r, who[1 - i], 1 if winner is None else 0 if winner == i + 1 else 2, before[i], self._now(r), x["kind"], now, {"value": x.get("commitment") or x.get("sha256"), "kind": x["kind"]})
-            r["against"].setdefault(who[1 - i], [0, 0, 0])[1 if winner is None else 0 if winner == i + 1 else 2] += 1
+            version_notes.mark(r, now, self._now(r), public, bool(winner))
+            for to in (r, self._public(r, g["season"])) if public else (r,):
+                to["against"].setdefault(who[1 - i], [0, 0, 0])[1 if winner is None else 0 if winner == i + 1 else 2] += 1
             v = L.Ladder._current(r)
             v["games"] += 1
             if winner:
                 v["season"][g["season"]] = v["season"].get(g["season"], 0) + 1
                 r["history"] = [*r["history"], L.Ladder._point(r, now)][-L.KEPT_HISTORY:]
             r["recent"] = [game, *r["recent"]][:L.KEPT_RECENT]
+            if public and winner:
+                p = self._public(r, g["season"])
+                p.update(games=p["games"] + 1, played=p["played"] + 1)
+                p["history"] = [*p["history"], [*L.Ladder._point(r, now)[:3], p["games"]]][-L.KEPT_HISTORY:]
             self._settled(w, played=bool(winner))
         at = [d["standing"].get(k) for k in "12"] if isinstance(d.get("standing"), dict) else [None]
         at = at if all(isinstance(x, list) and len(x) == 2 and all(type(n) is int for n in x) for x in at) else None
@@ -923,11 +969,19 @@ class League:
         """Whether it is in the league and has a page to link to."""
         return who in there and there[who].get("page", True)
 
+    def _seen(self, who, e):
+        """Its versions that everyone may know of (version_notes.in_league())."""
+        return version_notes.in_league(self.doc["bots"].get(who), e, bool(self.signup and (self.signup.doc["bots"].get(e["id"]) or {}).get("account")))
+
+    def _numbered(self, who, e, label):
+        """A version's label, if everyone may know it; else None."""
+        return label if e and any(v["label"] == label for v in self._seen(who, e).values()) else None
+
     def _game(self, g):
         there, end = self.entrants(), next((e for e in reversed(self.doc["ends"]) if e[0] == g["id"]), None)
         return {**{k: g[k] for k in ("id", "attempt", "map", "at", "day", "winner", "forfeit", "round")}, **self.sworn(g), "limit": {"props": end[5]} if end and end[3] else None,
                 "fuel": bool((g.get("fuel") or {}).get("lost")), "unsigned": g.get("unsigned", False), "late": g.get("late") or {}, "failed": g.get("failed"), "time": round(t["limit_ms"] / 60_000, 1) if (t := g.get("time")) and t["lost"] else None,
-                "seats": [{"id": self._id(x["who"]), "name": self.title(x["who"]), "gone": not self._paged(x["who"], there), **{k: x[k] for k in ("co", "version", "kind")}} for x in g["seats"]]}
+                "seats": [{"id": self._id(x["who"]), "name": self.title(x["who"]), "gone": not self._paged(x["who"], there), **{k: x[k] for k in ("co", "version", "kind")}, "version": self._numbered(x["who"], there.get(x["who"]), x["version"])} for x in g["seats"]]}
 
     def public(self):
         rows = sorted((self._line(w, e) for w, e in self.entrants().items() if not e.get("off") or (self.doc["bots"].get(w) or {}).get("played")), key=lambda x: (x["rating"] is None, -(x["rating"] or 0), x["name"]))
@@ -963,13 +1017,16 @@ class League:
         who, e = next(((w, e) for w, e in self.entrants().items() if e["id"] == name), (None, None))
         if not e:
             return None
-        r = self.doc["bots"].get(who) or L.row(who)
-        there = self.entrants()
-        return {**self._line(who, e), "season": self.doc["season"], "needs": N.next_step(self.doc["leagues"], r["league"], L.shown(r)[0], R.facts(r)) if r["placed"] and r["league"] else None, **({"back": N.BACK - r["away"]} if r.get("away") is not None else {}), "source": e.get("source"), "commitment": e.get("commitment"), "sealed": self.signup.public(e["id"]) if self.signup else None, "past": r["past"][::-1],
+        r, line = self.facing(who, e), self._line(who, e)
+        if r["played"] != line["games"]:
+            line.update(games=r["played"], placement=None)
+        there, shown = self.entrants(), self._seen(who, e)
+        whole = not any(v.get("unnumbered") for v in shown.values())       # else nothing tells that there are others
+        return {**line, **({} if whole else {"version": None}), "season": self.doc["season"], "needs": N.next_step(self.doc["leagues"], r["league"], L.shown(r)[0], R.facts(r)) if r["placed"] and r["league"] else None, **({"back": N.BACK - r["away"]} if r.get("away") is not None else {}), "source": e.get("source"), "commitment": e.get("commitment"), "sealed": self.signup.public(e["id"]) if self.signup else None, "past": r["past"][::-1],
                 "outlook": L.outlook(r, [x for x in self.doc["leagues"] if N.may(x["name"], R.facts(r))]) if r["placed"] and r["league"] else None, "alone": self.alone(who, r),
                 "opponents": [{"id": self._id(w), "name": self.title(w), "gone": not self._paged(w, there), "won": x[0], "drawn": x[1], "lost": x[2]} for w, x in sorted(r["against"].items(), key=lambda x: -sum(x[1]))],
-                "history": [*r["history"], L.Ladder._point(r, int(self.clock()))] if r["history"] and r["games"] >= L.PLACEMENT and who != GREEDY else [], "changes": [{k: x[k] for k in ("label", "at")} for x in r["changes"]], "log": L.lines(r, self.title),
-                "versions": [{k: v[k] for k in ("label", "note", "at", "games")} for v in sorted(r["versions"], key=lambda v: -v["at"])], "recent": [self._game(g) for g in r["recent"]]}
+                "history": [*r["history"], [*L.Ladder._point(r, int(self.clock()))[:3], r.get("count", r["games"])]] if r["history"] and r["games"] >= L.PLACEMENT and who != GREEDY else [], "changes": [{k: x[k] for k in ("label", "at")} for x in r["changes"]] if whole else [], "whole": whole,
+                "versions": [{k: v.get(k) for k in ("label", "at", "games")} for v in sorted(shown.values(), key=lambda v: -(v["from"] or self.clock()))], "recent": [self._game(g) for g in r["recent"]]}
 
     def past(self, season):
         """A season's final standings, or None. Blocking."""
@@ -1093,16 +1150,17 @@ def routes(app, league, worker_token=None, token=TOKEN):
                 ids = {w.removeprefix(L.OURS): w for w in league.doc["paused"]}
                 if not isinstance(back, list) or any(not isinstance(x, str) or x not in ids for x in back):
                     raise ValueError(f"resume: ids of paused bots: {sorted(ids)}")
+                notes = league.noted(body.pop("notes", {})) if isinstance(body, dict) else None
                 cfg = clean_config(body, league.config, league.pt.cos)
             except ValueError as e:
                 return answer({"error": str(e)}, 400)
             async with league.lock:
-                league.doc["config"] = cfg
+                league.doc["config"], league.doc["notes"] = cfg, notes
                 for x in back:      # it plays again, and its count begins anew
                     league.doc["paused"].pop(ids[x], None)
                     league.doc["lost"].pop(ids[x], None)
                 await league._write(league.doc)
-        return answer({"open": league.public_on, "trial": league.trial, "config": league.config, "queue": league.shut(league.doc["queue"]), "spent": league.doc["spent"], "health": league.health(), "runner": league.runner, "paused": league.doc["paused"], "lost": league.doc["lost"],
+        return answer({"open": league.public_on, "trial": league.trial, "config": league.config, "notes": league.doc["notes"], "queue": league.shut(league.doc["queue"]), "spent": league.doc["spent"], "health": league.health(), "runner": league.runner, "paused": league.doc["paused"], "lost": league.doc["lost"],
                        "rehearsals": {**league.doc["rehearsals"], "queue": league.shut(league.doc["rehearsals"]["queue"])}, "held": sorted(league.held()), "until_open": league.waits(), "limits": league.limits(), "ends": league.doc["ends"]})
 
     add = app.router.add_get

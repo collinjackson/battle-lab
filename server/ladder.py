@@ -44,6 +44,7 @@ import asyncio, hashlib, hmac, json, math, operator, os, random, re, secrets, st
 from aiohttp import web
 
 import playtest as P
+import version_notes
 
 OPEN = os.environ.get("LADDER", "0")     # "1": open; "trial": only the operator sees it (see Trial above); else off
 EVERY_S = 20
@@ -158,11 +159,12 @@ def rescale(doc):
         for x in (r, r.get("rated"), (r.get("rated") or {}).get("committed")):
             if x:
                 rating(x)
-        for p in r.get("history") or []:
+        for p in [*(r.get("history") or []), *((r.get("public") or {}).get("history") or [])]:
             at(p, 1)
         for c in r.get("changes") or []:
             at(c.get("start"), 0)
             at(c.get("end"), 0)
+            at((c.get("public") or {}).get("end"), 0)
         for g in r.get("recent") or []:
             game(g)
     for g in doc.get("games") or []:
@@ -490,8 +492,8 @@ def version_in(headers):
         return None, None
     if not LABEL.fullmatch(label.strip()):
         return None, f"{VERSION}: up to 40 letters, digits and . _ + / -, beginning with a letter or digit"
-    short = plain_text(note, 200)
-    return {"label": label.strip(), "note": short}, f"{NOTE}: up to 200 plain ASCII characters on one line" if note and note.strip() and not short else None
+    short = plain_text(note, version_notes.LONGEST)
+    return {"label": label.strip(), "note": short}, f"{NOTE}: up to {version_notes.LONGEST} plain ASCII characters on one line" if note and note.strip() and not short else None
 
 
 def commitment_in(text):
@@ -600,7 +602,7 @@ class Ladder:
         known = next((x for x in r["versions"] if v and same(x, v)), None)
         r["said"] = v and {**v, "at": known["at"] if known else old["at"] if old and same(old, v) else int(self.clock())}
         if known and v["note"]:
-            known["note"] = v["note"]
+            known.update(note=v["note"], **({"noted": int(self.clock())} if known["note"] not in (None, v["note"]) else {}))
         self.dirty = True
 
     def _committed(self, bot, headers, v, wrong):

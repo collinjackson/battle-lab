@@ -157,3 +157,12 @@ test('the owner sees that Battle Lab renamed their bot', { skip }, () => site(as
   await p.getByText(/^Battle Lab renamed it from robodevj-098 on Dec \d+, 2026\.$/).waitFor();
   assert.equal(await p.getByText('Battle Lab renamed it').count(), 1);
 }));
+
+test('a version’s note can be cleared', { skip }, () => site(async (browser, at) => {
+  const X = '<img src=x onerror=alert(1)>', w = await open(browser, at, PHONE, [bot('b1', 'Sami-Rush', { notes: [{ version: 'v2|abc', label: 'v2', note: X }, { version: '|', label: null, note: 'Old.' }] })]);
+  await w.p.getByText(`What changed in v2: ${X}`).waitFor(); assert.equal(await w.p.locator('img[src=x]').count(), 0);
+  await w.p.getByRole('button', { name: 'Clear note: Sami-Rush v2' }).click();
+  await w.p.locator('.ask').getByRole('button', { name: 'Clear note' }).click();
+  await w.p.locator('.ask').waitFor({ state: 'detached' });
+  assert.deepEqual(w.posts.at(-1), { do: 'clear-note', id: 'b1', to: 'v2|abc' }); assert.deepEqual(w.bad, []);
+}));

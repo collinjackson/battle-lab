@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { backText, moved, needsText, score, updatesText, updateText, warnText } from '../web/versions.js';
+import { backText, needsText, ratingText, updatesText, updateText, warnText } from '../web/versions.js';
 import { PHONE, WEB, shot, site, skip } from './playtest-browser.mjs';
 
 const T = 1798545600, D = 86400, WIDE = { viewport: { width: 1280, height: 900 } };
@@ -16,8 +16,9 @@ const BOT = { name: 'weekend-bot', author: 'saturday', source: null, on: true, s
     { label: 'v0.3.0', note: '<b>First</b> version', at: T - 20 * D, to: T - 20 * D, start: null, end: [1700, 180], won: 7, lost: 14, drawn: 1, unfinished: 0, how: 'sealed', commitment: null, against: [vs('FlakBot 53', 0, 9), vs('Greedy', 7, 5, 1)] }], };
 
 test('words', () => {
-  assert.deepEqual(BOT.log.map(score), ['33-33 (2 drawn, 2 unfinished)', '7-14 (1 drawn)']);
-  assert.deepEqual([...BOT.log, { ...BOT.log[0], end: null }].map(moved), ['Rating 1700 ±180 to 1812 ±120', 'Rating 1700 ±180', '']);
+  const v = { rating: [1771, 74], games: 51, kept: true };
+  assert.deepEqual([v, { ...v, games: 1 }, { ...v, rating: [800, 0] }, { ...v, games: null }, { ...v, rating: null, games: 2 }, { ...v, rating: null, games: null }, { ...v, rating: null, games: null, kept: false }, { ...v, games: 0 }].map(ratingText),
+    ['Rating 1771 ±74 after 51 rated games', 'Rating 1771 ±74 after 1 rated game', 'Rating 800 after 51 rated games', 'Rating 1771 ±74', 'No rating: 2 rated games', 'No rating', '', 'No rated games']);
 });
 
 async function open(browser, at, path, view, answer) {

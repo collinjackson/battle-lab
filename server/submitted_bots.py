@@ -7,6 +7,7 @@
                                         {"do": "rename", "id": a bot's, "to": its new name} |      (ApiBots.rename: the owner's checks, not their 3 a day)
                                         {"do": "rank-block" | "rank-unblock", "id": a bot's} |     (takes it out of ranked play, or lets it back in: server/signup.py)
                                         {"do": "clear-description" | "clear-picture" | "profile-off" | "profile-on", "id": a bot's} |     (profile-off: its account can't set new ones, for any of its bots)
+                                        {"do": "clear-note", "id": a bot's, "to": the version of one of its "notes"} |     (server/version_notes.py)
                                         {"do": "league-on" | "league-off", "id": a bot's} |         (lets a held bot into the league, or holds it)
                                         {"do": "withdraw" | "retry", "id": a version's}      -> the same as GET
 
@@ -22,13 +23,14 @@ from aiohttp import web
 
 import twitch_session
 import pictures
+import version_notes
 from api_bots import called, names_of
 from modules import OPERATOR
 from my_bots import state_of
 from playtest_bots import bot_id, read_capped
 
 HERE, AT = Path(__file__).resolve().parent, "/playtest/api/admin/bots"
-BOT_DO, VERSION_DO = ("on", "off", "hide", "show", "block", "unblock", "rename", "rank-block", "rank-unblock", "league-on", "league-off", "clear-description", "clear-picture", "profile-off", "profile-on"), ("withdraw", "retry")
+BOT_DO, VERSION_DO = ("on", "off", "hide", "show", "block", "unblock", "rename", "rank-block", "rank-unblock", "league-on", "league-off", "clear-description", "clear-picture", "clear-note", "profile-off", "profile-on"), ("withdraw", "retry")
 BODY = 1024
 PLAYTESTS = 5           # a bot's newest public playtests, linked
 HEADERS = {"Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow", "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer",
@@ -69,6 +71,7 @@ def routes(app, pt, reg, bots, api, session, modules, ids=None):
         playing = (modules.playing(b["name"], who or OPERATOR) or {}).get("id")
         return {"id": b["id"], "name": called(b), "was": list(b.get("was", ())), "owner": b.get("owner"), "account": bool(who), "module": bool(b.get("module")),
                 "source": b.get("source"), "contact": b.get("contact"), "description": (b.get("profile") or {}).get("description"), "picture": (pictures.shown((b.get("profile") or {}).get("picture"), reg.cos_all) or {}).get("label"),
+                "notes": [v for v in version_notes.versions(b, api.practice, modules, api.signup, who in (bots.doc.get("unwritten") or {}), api.league) if v["note"]],
                 "unwritten": who in (bots.doc.get("unwritten") or {}), "created": b["created"], "seen": api.seen.get(b["name"]), "state": state_of(b, api, modules),
                 "today": reg.used_today(b["name"]), "played": reg.doc["played"].get(b["name"], 0), "enabled": b["enabled"], "held": bool(b.get("held")),
                 "hidden": bool(b.get("hidden")), "blocked": who in (bots.doc.get("blocked") or {}), "deleted": b.get("deleted"), "key": bool(b.get("key")),
@@ -107,7 +110,7 @@ def routes(app, pt, reg, bots, api, session, modules, ids=None):
         except ValueError:
             b = None
         do, key = (b.get("do"), b.get("id")) if isinstance(b, dict) else (None, None)
-        if do not in (*BOT_DO, *VERSION_DO, "ask-proof") or not isinstance(key, str) or do in ("rename", "ask-proof") and not isinstance(b.get("to"), str):
+        if do not in (*BOT_DO, *VERSION_DO, "ask-proof") or not isinstance(key, str) or do in ("rename", "ask-proof", "clear-note") and not isinstance(b.get("to"), str):
             return answer({"error": "Bad request."}, 400)
         if do == "ask-proof":       # id: a game played with proofs; to: one of its turns
             if not proofs():
@@ -134,6 +137,8 @@ def routes(app, pt, reg, bots, api, session, modules, ids=None):
                 await bots.unwrite(do == "profile-off", u["login"], x["account"])
             elif do in ("clear-description", "clear-picture"):
                 await bots.change("profile", x["name"], u["login"], profile={do.removeprefix("clear-"): None})
+            elif do == "clear-note":
+                await bots.note(x["name"], b["to"], None, by=u["login"])
             elif do in ("league-on", "league-off"):
                 line = next((e for e in api.signup.admin() if e["bot"] == key), None) if api.signup else None
                 if not line:

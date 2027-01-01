@@ -512,6 +512,9 @@ class Signup:
     def _shown(s):
         return s and {k: s[k] for k in ("version", "verified", "launch", "at", "since", "state", "reason")}
 
+    def line(self, bot):
+        return self._line(self.doc, bot)
+
     def mine(self, bot):
         """This bot's entry, for its owner."""
         x = self._line(self.doc, bot)

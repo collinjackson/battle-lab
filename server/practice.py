@@ -51,6 +51,7 @@ import one_bot
 import pictures
 import playtest as P
 import tally
+import version_notes
 
 OPEN = os.environ.get("PRACTICE", "0")      # "1": open; "trial": only the operator sees it; else off
 PROVISIONAL = os.environ.get("PROVISIONAL", "0")    # "1": open; "trial": signup's testers and the operator; else off
@@ -247,6 +248,7 @@ class Practice(L.Ladder):
             said.pop("commitment", None)
             new = {**said, "commitment": c} if c else said if said["label"] else None
             if not L.same(new, r["said"]):
+                new = new and {**new, "note": None}     # the note was about the last version
                 r["said"] = new
             await self._save()
 
@@ -359,6 +361,7 @@ class Practice(L.Ladder):
                 if not r["changes"]:
                     self._version(r, r["said"], int(self.clock()))
                 L.line(r, other, i, before, self._now(r), self._how(bot_id), int(self.clock()))
+                version_notes.count_rated(r, i != 1)
                 self._tally(r, i, int(self.clock()), r["changes"][-1], opponent=other)
                 r["proven"] = [*r.get("proven", []), game_id][-1000:]
                 await self._save()
@@ -721,6 +724,7 @@ class Practice(L.Ladder):
         r["games"] += 1
         was, after = before, self._now(r)
         L.line(r, who[1 - i], kind, before, after, self._how(me), now, had=had)
+        version_notes.count_rated(r, rated and end != 1)
         r["recent"] = [{"id": rec["id"], "n": s["n"], "map": rec["map"]["name"], "at": now, "day": (s.get("stats") or {}).get("day") or s.get("live_day"), "winner": winner, "left": left, "how": "day limit" if (how := str((s.get("stats") or {}).get("reason") or "")).lower().startswith("day limit") else how or None, **({"rated": [after and was and [was[0], after[0]] if w == me else None for w in who]} if rated else {}),
                         "seats": [{"who": w, "co": rec["cos"][k], "version": (said.get(w) or {}).get("label")} for k, w in enumerate(who)]}, *r["recent"]][:L.KEPT_RECENT]
         self.log(f"practice: {rec['id']} game {s['n']}: {[self.name(w) for w in who]}, " + ("the bot left" if left else f"winner {winner}"))
@@ -772,13 +776,15 @@ class Practice(L.Ladder):
         said, versions = self.plays_as(b), list(r["versions"])
         if said and not any(L.same(v, said) for v in versions):
             versions.append({**said, "games": 0})
+        silent = b.get("account") in (self.bots.doc.get("unwritten") or {})
+        noted = lambda v: version_notes.shown(b, version_notes.key(v), v.get("note"), silent)
         order = {w: i for i, w in enumerate(self.ours()[::-1])}
         results = lambda v: [{"name": self.name(w), **dict(zip(("won", "drawn", "lost", "unfinished"), x))} for w, x in sorted((v.get("against") or {}).items(), key=lambda x: order.get(x[0], 99))]
         # The one it plays as now, or last played as, comes first.
         now = said or (r["changes"][-1] if r["changes"] else None)
         return {"name": self.name(b["id"]), "author": b.get("owner"), "source": b.get("source"), "on": self.joined(b), "state": self.state(b), "games": r["games"], **({"rating": x, **({"proven": p} if (p := self.badge(b)) else {})} if show and (x := self.rating(b)) else {}),
-                "versions": [{**{k: v[k] for k in ("label", "note", "at", "games")}, **({"commitment": v["commitment"]} if show and v.get("commitment") else {}), "against": results(v)} for v in sorted(versions, key=lambda v: (not L.same(v, now), -v["at"]))],
-                "log": [x if show else {**x, "start": None, "end": None, "commitment": None} for x in L.lines(r, self.name)],
+                "versions": [{**{k: v[k] for k in ("label", "at", "games")}, "note": noted(v), **({"commitment": v["commitment"]} if show and v.get("commitment") else {}), "against": results(v)} for v in sorted(versions, key=lambda v: (not L.same(v, now), -v["at"]))],
+                "log": [{**x, "note": noted(x), **({} if show else {"start": None, "end": None, "commitment": None})} for x in L.lines(r, self.name)],
                 "recent": [{**{k: g[k] for k in ("id", "n", "map", "at", "day", "winner", "left")}, "seats": [{"name": self.name(x["who"]), "co": x["co"], "version": x["version"], "ours": L.ours(x["who"])} for x in g["seats"]]} for g in r["recent"]]}
 
     def _author(self, b):

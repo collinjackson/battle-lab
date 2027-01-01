@@ -530,10 +530,12 @@ Two optional headers, on every request or only on `GET /me` and `GET /games`:
 
 - `Bot-Version`: up to 40 letters, digits and `. _ + / -`, beginning with a letter or digit. A Git commit works:
   `git rev-parse --short HEAD`.
-- `Bot-Version-Note`: up to 200 plain ASCII characters.
+- `Bot-Version-Note`: what changed, in up to 300 plain ASCII characters. You can also write or correct it on your bot's page while you're signed in,
+  or at [battlelab.tv/bots](https://battlelab.tv/bots), for versions that run here too. What you write there comes before the header's. It's optional, changes no version and no result,
+  and the bot's page shows it as its author's note. We don't check it.
 - A game has the version your bot gave when it began. Your bot's page lists each version with its date, note and results. Without the header, it
   says "Version not given".
-- The page also has each version's history, made from its games: when it played, its wins and losses, its rating at the start and the end, and its commitment.
+- The version history on the page comes from the record: each version's date, its commitment or file, its rated games, and its rating now or after its last one.
   "Reported by its author" means that we can't check that it was that version.
 
 ### Commit to your bot
@@ -652,6 +654,8 @@ Fog, team games, resigning and draws, [leagues](#leagues), and games your bot st
 ## Changes
 
 **January 1, 2027.** Drawn games no longer count for [ratings](#its-rating), earlier ones included. They still use up a bot's games for the day.
+
+**January 1, 2027.** You can say [what changed](#say-which-version-is-playing) in each version, on your bot's page, and correct it later. `Bot-Version-Note` may have 300 characters, up from 200.
 
 **January 1, 2027.** You can enter a [sealed bot](#sealed-bots): we run it for rated games and can't read it.
 

@@ -1,25 +1,53 @@
-// The history of a bot's versions, for its page (server/ladder.py, lines()). Labels and notes are other people's words: they only ever become text.
+// The history of a bot's versions, for its page (server/ladder.py, profiles.py). Labels and notes are other people's words: they only ever become text.
 import { codeId, count, day, el, versionText } from './ladder.js';
 
-const HOW = { sealed: 'Ran on Battle Lab’s machines, its code private', open: 'Ran on Battle Lab’s machines, open source', proven: 'Random turns proven' };
-const MARK = { sealed: 'Commitment (sealed)', proof: 'Commitment (proofs)', open: 'Module' };
-const points = (r) => `${r[0]} ±${r[1]}`;
-/** "8-6", "8-6 (1 drawn, 2 unfinished)". */
-export const score = (x) => { const more = [x.drawn && `${x.drawn} drawn`, x.unfinished && `${x.unfinished} unfinished`].filter(Boolean); return `${x.won}-${x.lost}${more.length ? ` (${more.join(', ')})` : ''}`; };
-/** "Rating 800 ±220 to 912 ±180", or what of it there is. */
-export const moved = (v) => (!v.end ? '' : `Rating ${v.start ? `${points(v.start)} to ` : ''}${points(v.end)}`);
+const SHOWN = 3;
+/** What a version came to. v: one of a profile's "versions": "1771 ±74 after 50 rated games", "No rating: 2 rated games", or "" when the record doesn't say. */
+export function ratingText(v) {
+  const n = v.games == null ? '' : count(v.games, 'rated game');
+  if (v.games === 0) return 'No rated games';
+  if (v.rating) return `Rating ${v.rating[0]}${v.rating[1] ? ` ±${v.rating[1]}` : ''}${n ? ` after ${n}` : ''}`;
+  return v.kept ? `No rating${n ? `: ${n}` : ''}` : n;
+}
+const name = (v) => (v.unnumbered ? (v.current ? 'Current version' : 'Earlier version') : v.label ? versionText(v.label) : 'Version not given');
+function entry(v, save, most) {
+  const box = el('div', {}), change = el('button', { type: 'button', className: 'link', textContent: v.note ? 'Edit' : 'Add a note', ariaLabel: `${v.note ? 'Edit the note' : 'Add a note'}: ${name(v)}` });
+  const when = v.edited ? ['edited', v.edited] : v.written ? ['written', v.written] : null;
+  const read = () => {
+    box.replaceChildren(v.note ? el('p', { className: 'note' }, v.note, when ? el('small', { textContent: ` ${when[0]} ${day(when[1])}` }) : '') : '');
+    change.hidden = false;
+  };
+  const write = () => {
+    const x = el('textarea', { rows: 3, value: v.note ?? '' }), left = el('small', {}), wrong = el('p', { className: 'err', role: 'alert' });
+    const no = el('button', { type: 'button', className: 'btn', textContent: 'Cancel' }), go = el('button', { type: 'submit', className: 'btn go', textContent: 'Save' });
+    x.oninput = () => { const n = [...x.value.trim()].length; left.textContent = `${n} of ${most} characters`; go.disabled = n > most; };
+    x.oninput();
+    no.onclick = () => { read(); change.focus(); };
+    const f = el('form', {}, el('label', {}, `What changed in ${v.label ? versionText(v.label) : 'this version'}? (public)`, x, left), wrong, el('div', { className: 'row' }, go, no));
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      go.disabled = no.disabled = true;
+      const why = await save(v, x.value);
+      if (why) { wrong.textContent = why; go.disabled = no.disabled = false; x.focus(); }
+    };
+    box.replaceChildren(f);
+    change.hidden = true;
+    x.focus();
+  };
+  read();
+  change.onclick = write;
+  const facts = [v.at ? `${v.current ? 'since ' : ''}${day(v.at)}` : '', ratingText(v)].filter(Boolean).join(' · ');
+  return el('li', {}, el('strong', { textContent: name(v) }), v.current && !v.unnumbered ? el('span', { className: 'tag now', textContent: 'Current' }) : '', el('span', { className: 'muted', textContent: facts ? ` ${facts}` : '' }), save && v.key ? change : '',
+    v.id || v.release ? el('p', { className: 'muted' }, ...[v.release ? el('a', { href: v.release, target: '_blank', rel: 'nofollow ugc noopener', textContent: 'Release ↗' }) : '',
+      v.id ? el('span', {}, v.kind === 'open' ? 'File ' : 'Commitment ', codeId(v.id)) : ''].filter(Boolean).flatMap((x, i) => (i ? [' · ', x] : [x]))) : '', box);
+}
 
-/** One line for each version, the newest first, with what its games came to. Nothing of it is typed in but the label and the note. */
-export function versionHistory(log) {
-  if (!log?.length) return [];
-  const n = (v) => v.won + v.lost + v.drawn + v.unfinished;
-  return [el('h3', { textContent: 'Version history' }), el('ul', { className: 'versions' }, ...log.map((v) => el('li', {},
-    el('strong', { textContent: v.label ? versionText(v.label) : 'Version not given' }), ` · ${day(v.at)}${day(v.to) === day(v.at) ? '' : ` to ${day(v.to)}`} · ${count(n(v), 'game')}, ${score(v)}`,
-    v.note ? el('p', { textContent: v.note }) : '',
-    moved(v) ? el('p', { textContent: moved(v) }) : '',
-    el('p', { className: 'muted', textContent: v.against.map((x) => `${x.name} ${score(x)}`).join(', ') }),
-    v.commitment ? el('p', { className: 'muted' }, `${MARK[v.commitment.kind] ?? 'Commitment'} `, codeId(v.commitment.value)) : '',
-    el('p', { className: 'muted', textContent: HOW[v.how] ?? 'Reported by its author' }))))];
+/** A bot's versions, the one that plays now first. save(v, text): for its author alone; gives what went wrong, or ''. most: a note's characters. */
+export function versionHistory(versions, save = null, most = 300) {
+  if (!versions?.length) return [];
+  const rows = versions.map((v) => entry(v, save, most)), older = rows.slice(SHOWN);
+  return [el('h3', { textContent: 'Version history' }), el('ul', { className: 'versions' }, ...rows.slice(0, SHOWN)),
+    older.length ? el('details', { className: 'older' }, el('summary', { textContent: `${older.length} older` }), el('ul', { className: 'versions' }, ...older)) : ''].filter(Boolean);
 }
 
 // What the league's rules (server/league_needs.py) come to for one bot. r: its rating or its league page; m: what only its author is told ("updates", "warn").
