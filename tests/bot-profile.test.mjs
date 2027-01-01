@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import test from 'node:test';
-import { endText, facts, historyOf, placingText, totals } from '../web/bot.js';
+import { covered, endText, facts, historyOf, placingText, totals } from '../web/bot.js';
 import { scale, sources } from '../web/bot-picture.js';
 import { PHONE, WEB, shot, site, skip } from './playtest-browser.mjs';
 
@@ -27,7 +27,7 @@ const PRACTICE = { kind: 'practice', history, changes: [{ label: 'v0.3.0', at: T
 const R = { rating: 1771, pm: 74, games: 92, placement: null, provisional: false, league: null, inactive: false, needs: null };
 const BOT = { ours: false, hidden: false, mine: false, own: true, name: 'weekend-bot', author: 'saturday', about: 'Plays Sami and captures early. <b>Loses</b> to Bombers, mostly: https://example.com', picture: TANK, source: 'https://github.com/example/weekend-bot', state: 'up', playing: true, verified: null, pick: 'weekend-bot',
   version: 'v0.4.1', commitment: null, rating: R, parts: [PRACTICE], playtests: [{ id: '00112233', map: 'Ridge Draft', at: T - 2 * D, games: 2, bots: [{ name: 'weekend-bot', page: '/bots/weekend-bot' }, { name: 'FlakBot 53', page: '/bots/flakbot-53' }] }] };
-const LEAGUE = { ...PRACTICE, kind: 'league', record: { all: { ...ALL, ...n(50, 30), lost_by: { failed: 1 } }, versions: [], since: T - 30 * D }, recent: [game(0, 'won', 'JakeMan', 'Celeste', { forfeit: true, failed: 'no_answer' })], log: [] };
+const LEAGUE = { ...PRACTICE, kind: 'league', record: { all: { ...ALL, ...n(50, 30), lost_by: { failed: 1 }, by: { opponent: [row('JakeMan', '/bots/jakeman', 30, 22), row('Greedy', '/bots/greedy', 20, 8)], seat: [row('1', null, 26, 14), row('2', null, 24, 16)], map: [row('Celeste', null, 50, 30)], co: [row('Sami', null, 50, 30)] } }, versions: [], since: T - 30 * D }, recent: [game(0, 'won', 'JakeMan', 'Celeste', { forfeit: true, failed: 'no_answer' })], log: [] };
 const COS = ['Andy', 'Jake', 'Jess', 'Max', 'Sami'], UNITS = ['Infantry', 'Mech', 'Recon', 'APC', 'Tank', 'Md.Tank', 'Neotank', 'Mega Tank', 'Artillery', 'Rocket', 'Anti-Air', 'Missile', 'Piperunner', 'B-Copter', 'T-Copter', 'Fighter', 'Bomber', 'Stealth', 'Black Bomb', 'Battleship', 'Carrier', 'Cruiser', 'Sub', 'Lander', 'Black Boat'];
 const CHOICES = { co: COS, unit: UNITS, building: ['HQ', 'City', 'Base', 'Airport', 'Port', 'Lab', 'Com Tower'], armies: { os: 'Orange Star', bm: 'Blue Moon', uw: 'Umber Wilds' },
   terrain: ['Plain', 'Mountain', 'Wood', 'Road', 'Bridge', 'River', 'Sea', 'Reef', 'Shoal', 'Pipe', 'Pipe Seam', 'Missile Silo', 'Teleport Tile'] };
@@ -41,6 +41,7 @@ test('words', () => {
   assert.equal(totals(ALL), '42 won, 46 lost, 2 drawn, 2 unfinished'); assert.equal(totals(n(1, 0)), '1 won, 0 lost');
   assert.deepEqual(facts(ALL), [['Average win', 'day 13.4'], ['Average turn', '2.6 s'], ['Lost on time', 3], ['Lost by going offline', 2]]); assert.deepEqual(facts({ lost_by: {} }), []);
   assert.deepEqual([placingText({ rating: null, placement: [3, 6] }), placingText(R)], ['3 of 6 games until it has a rating', '']);
+  assert.deepEqual([covered(by.map, 92), covered(by.map, 95), covered([row('x', null, 1, 0)], 1)], ['92 games', '92 of 95 games', '1 game']);
   assert.equal(historyOf(PRACTICE, V2).length + historyOf(PRACTICE, V1).length, 31);
 });
 

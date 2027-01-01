@@ -27,22 +27,24 @@ export function historyOf({ history, changes }, v) {
 }
 
 const named = (x) => (x.page ? link(x.page.split('/').map(encodeURIComponent).join('/'), x.name) : x.name);
-function group(title, first, rows, open) {
+/** "92 games", or "80 of 92 games" for a group that lacks some: a game played from home with proofs has no seat, map or CO on record. */
+export const covered = (rows, all) => { const n = rows.reduce((sum, x) => sum + games(x), 0); return n < all ? `${n} of ${count(all, 'game')}` : count(n, 'game'); };
+function group(all, title, first, rows, open) {
   if (!rows.length) return '';
   const cols = [['Games', games], ['Won', (x) => x.won], ['Lost', (x) => x.lost], ...(rows.some((x) => x.drawn) ? [['Drawn', (x) => x.drawn]] : []), ...(rows.some((x) => x.unfinished) ? [['Unfin.', (x) => x.unfinished]] : [])];
-  return el('details', { open }, el('summary', {}, title, el('small', { textContent: ` ${count(rows.reduce((sum, x) => sum + games(x), 0), 'game')}` })),
+  return el('details', { open }, el('summary', {}, title, el('small', { textContent: ` ${covered(rows, all)}` })),
     el('table', {}, el('thead', {}, el('tr', {}, el('th', { textContent: first }), ...cols.map(([t]) => el('th', { className: 'num', textContent: t, ...(t === 'Unfin.' ? { title: 'Unfinished' } : {}) })))),
       el('tbody', {}, ...rows.map((x) => el('tr', {}, el('td', { className: 'who' }, named(x)), ...cols.map(([, f]) => el('td', { className: 'num', textContent: f(x) })))))));
 }
 const versionName = (v) => (v.label ? versionText(v.label) : 'Version not given');
 
 function record(rec, v) {
-  const x = v ?? rec.all, f = facts(x);
+  const x = v ?? rec.all, f = facts(x), by = (...a) => group(games(x), ...a);
   return [el('h3', { textContent: 'Record' }), el('p', { textContent: `${count(games(x), 'game')}: ${totals(x)}` }),
     f.length ? el('dl', { className: 'facts' }, ...f.map(([k, t]) => el('div', {}, el('dt', { textContent: k }), el('dd', { textContent: t })))) : '',
     rec.since ? el('p', { className: 'muted', textContent: `Counted since ${day(rec.since)}.` }) : '',
-    group('By opponent', 'Opponent', x.by.opponent, true), group('By seat', 'Seat', x.by.seat.map((s) => ({ ...s, name: `Player ${s.name}` }))), group('By map', 'Map', x.by.map), group('By CO', 'CO', x.by.co),
-    !v && rec.versions.length > 1 ? group('By version', 'Version', rec.versions.map((y) => ({ ...y, name: versionName(y) }))) : ''];
+    by('By opponent', 'Opponent', x.by.opponent, true), by('By seat', 'Seat', x.by.seat.map((s) => ({ ...s, name: `Player ${s.name}` }))), by('By map', 'Map', x.by.map), by('By CO', 'CO', x.by.co),
+    !v && rec.versions.length > 1 ? by('By version', 'Version', rec.versions.map((y) => ({ ...y, name: versionName(y) }))) : ''];
 }
 
 const gameItem = (g) => el('li', {}, el('div', {}, el('strong', { className: g.result, textContent: RESULT[g.result] }), ' against ', named(g.them), g.replay ? el('span', { className: 'replay' }, link(`/replay?game=${encodeURIComponent(g.replay)}&kind=arena`, 'Replay')) : ''),
