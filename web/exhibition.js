@@ -3,6 +3,7 @@
 // seat panel (compact, by team, following the seat to move), the live commentary (each bot
 // turn's lines, in step with the board) and the bots' leaderboard.
 import { hooks, rated, ARMY, COS, esc, gold, codeOf, barBtn, RELAY, portrait } from './lab.js';
+import { pickResult } from './rated-core.js';
 import { portraitCache } from './seat-card.js';
 import { isDark } from './controls.js';
 import { commentary, linesFrom } from './commentary.js';
@@ -237,8 +238,14 @@ let betAway = false;
 // picked the Bet tab in this tab of the browser, keeps it. before: the pane to go back to.
 let before = null, beside = null;
 const choseBet = () => { try { return window.arenaHolds || /[?&]code=/.test(location.search) || sessionStorage.getItem('battle-lab-agent-code') || sessionStorage.getItem('battle-lab-tab:' + location.pathname) === 'xt-bet'; } catch { return false; } };
+/** The AI models' picks on the rated game, or nothing. */
+function picksHtml() {
+  const color = (n) => (window.arenaSeats?.teams ?? []).flatMap((t) => t.players).find((p) => p.username === n)?.army ?? 'var(--line)';
+  return !rated.picks.length ? '' : `<section class="xpicks" aria-label="AI models’ picks"><p class="meta">AI models’ picks, in play gold</p>${rated.picks.map((p) => `<div style="border-color:${esc(color(p.name))}"><p><b>${esc(p.label)}</b> <small>${esc(p.id)}</small>: ${p.gold} on <b>${esc(p.name)}</b>` +
+    `${p.result ? ` <b class="${p.result === 'right' ? 'up' : p.result === 'wrong' ? 'down' : ''}">${esc(pickResult(p))}</b>` : ''}</p>${p.reason ? `<p>${esc(p.reason)}</p>` : ''}${p.record ? `<small>${esc(p.record)} right before this game</small>` : ''}</div>`).join('')}</section>`;
+}
 function leagueDraw() {
-  const rows = rated.standings?.(25) ?? [], html = `<table class="xleague"><thead><tr><th>#</th><th>Bot</th><th class="num">Rating</th></tr></thead><tbody>${rows.map((r) => `<tr${r.on ? ' class="on"' : ''}><td>${r.place ?? ''}</td>` +
+  const rows = rated.standings?.(25) ?? [], html = `${picksHtml()}<table class="xleague"><thead><tr><th>#</th><th>Bot</th><th class="num">Rating</th></tr></thead><tbody>${rows.map((r) => `<tr${r.on ? ' class="on"' : ''}><td>${r.place ?? ''}</td>` +
     `<td class="who">${r.page ? `<a href="${esc(pageOf(r.page))}">${esc(r.name)}</a>` : esc(r.name)}${r.on ? ' <small>playing</small>' : ''}</td><td class="num">${esc(r.rating ?? '–')}${r.pm ? ` <small>±${esc(r.pm)}</small>` : ''}</td></tr>`).join('')}</tbody></table><p class="credit"><a href="/league">League</a></p>`;
   if (leagueDraw.had !== html) { leagueDraw.had = html; $('xleague').innerHTML = html; }
 }

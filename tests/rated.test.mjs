@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { boardOf, finished, listed, liveText, pick, replayOf, speedFor, standings, startAt } from '../web/rated-core.js';
+import { boardOf, finished, listed, liveText, modelPicks, pick, pickNumber, pickResult, replayOf, speedFor, standings, startAt } from '../web/rated-core.js';
 import { PHONE, WEB, shot, site, skip } from './playtest-browser.mjs';
 
 const row = (key, kind, rating, more = {}) => ({ key, name: key.toUpperCase(), page: `/bots/${key.toUpperCase()}`, kind, rating, pm: 80, provisional: false, ...more });
@@ -46,6 +46,18 @@ test('a game’s turns, address and place in the feed', () => {
   assert.deepEqual(standings(ROWS, ['C', 'NEW'], 2).map((r) => [r.place, r.name, r.on]), [[1, 'OUT', false], [2, 'B', false], [4, 'C', true], [null, 'NEW', true]]);
 });
 
+const SAID = (game, gold = 60) => [{ label: 'Sonnet 5.5', username: 'Claude', side: 'OUT', price: gold / 200, reason: 'Its rating is 500 higher' }, { label: 'Terra', username: 'GPT', side: 'B', price: 0.1, reason: 'From day 4: <b>more</b> units' }, { label: 'Helium', username: 'Gemini', side: 'OUT', price: 1, reason: '' }];
+const RECORDS = [{ label: 'Sonnet 5.5', username: 'Claude', side: '7 of 11', price: 0.64, reason: '+120' }, { label: 'Terra', username: 'GPT', side: 'x', price: 0, reason: '' }];
+test('the AI models’ picks on a game', () => {
+  assert.deepEqual(['record', 'league:ca9076945a7d92246ab4', 'home:82a221ce37-1'].map(pickNumber), ['95422934456', '90565547803', '98673791705']);        // as tests/test_rated_desk.py has them
+  const g = game('k', 'out', 'b'), of = (w) => modelPicks(SAID(), RECORDS, g, w);
+  assert.deepEqual(of().map((p) => [p.id, p.side, p.name, p.gold, p.record, p.result]), [['Claude', 1, 'OUT', 60, '7 of 11', ''], ['GPT', 2, 'B', 20, '', ''], ['Gemini', 1, 'OUT', 200, '', '']]);
+  assert.deepEqual(of(1).map(pickResult), ['Right, +60', 'Wrong, −20', 'Right, +200']);
+  assert.deepEqual(of(null).map(pickResult), Array(3).fill('Draw, stake back'));
+  assert.deepEqual(modelPicks(SAID(), null, game('k', 'a', 'c')), []);       // another game's
+  assert.deepEqual(modelPicks(null, null, g), []);
+});
+
 test('the site serves its files', () => {
   const sh = readFileSync(join(WEB, '../deploy/web.sh'), 'utf8'), app = readFileSync(join(WEB, '../server/app.py'), 'utf8');
   for (const f of ['rated.js', 'rated-core.js']) assert.ok(sh.includes(`$HERE/web/${f}`) && sh.includes(`|${f}|`) && app.includes(`"${f}"`), f);
@@ -65,7 +77,7 @@ const LIBAW = join(WEB, '../vendor/libaw'), no = skip || (!existsSync(join(LIBAW
 /** S: what the relay says now: {feed, games: {key: its replay}, me}. The page's clock stands still but for run() and until(), which let the page finish its
  * requests after each of its seconds: how fast the machine is changes nothing. */
 async function arena(browser, at, S, view, q = '') {
-  const c = await browser.newContext(view), p = await c.newPage(), bad = [], asked = [];
+  const c = await browser.newContext(view), p = await c.newPage(), bad = [], asked = [], picked = [];
   p.on('pageerror', (e) => { if (!/Failed to fetch/.test(e.message)) bad.push(e.message); });
   const T0 = Date.parse('2027-01-01T00:00:00Z'), open = new Set();
   await p.clock.install({ time: T0 });
@@ -80,6 +92,7 @@ async function arena(browser, at, S, view, q = '') {
     if (u === '/league/api/live.json' || u.startsWith('/playtest/api/p/')) asked.push([u, r.request().headers().cookie]);
     if (u === '/league/api/live.json') return json(S.feed);
     if (u.startsWith('/playtest/api/p/')) return json(S.games[u.split('/')[4]]);
+    if (u === '/stream-picks.json') { const n = new URL(r.request().url()).searchParams.get('game'); picked.push(n); return S.picks === undefined ? json(null) : json({ picks: n === pickNumber('record') ? S.records ?? [] : S.picks[n] ?? [] }); }
     if (u === '/exhibition.json') return json(HOUSE);
     if (u === '/market/v1/state') return json(S.market ?? MARKET);
     if (u === '/market/v1/me') return json({ account: { username: 'eve', gold: 900, betting_power: 900, positions: S.holds ? [{ outcome_id: 1, outcome_name: 'Fangbot', shares: 10, total_cost: 5 }] : [], open_orders: [] } });
@@ -100,7 +113,7 @@ async function arena(browser, at, S, view, q = '') {
     }
   };
   await settled();
-  return { p, c, bad, asked, run, until, seats: () => p.locator('#players').innerText(), text: (id) => p.locator(id).innerText() };
+  return { p, c, bad, asked, picked, run, until, seats: () => p.locator('#players').innerText(), text: (id) => p.locator(id).innerText() };
 }
 const live = (n) => ({ format: 'libaw-game', meta: { live: true }, turns: Array.from({ length: n }, (_, i) => board(i)) });
 const ended = (n) => ({ format: 'libaw-game', meta: {}, turns: [...live(n - 1).turns, board(n - 1, { over: { winners: ['1'], losers: ['2'], message: '' } })] });
@@ -151,6 +164,36 @@ test('from a rated game to its result, and to the Arena’s own game', { skip: n
     await until('#players', /Fangbot[^]*Moonbot/, 90);
     assert.equal(await p.locator('#rated-line').isVisible(), false);
     assert.equal(await p.getByRole('tab', { name: 'League' }).count(), 0);
+    assert.deepEqual(bad, []);
+    await p.context().close();
+  }
+}));
+
+test('the models’ picks beside a rated game, and who was right', { skip: no }, () => site(async (browser, at) => {
+  const desk = { viewport: { width: 1280, height: 900 } }, tv = { viewport: { width: 1280, height: 720 } };
+  for (const [size, view, q, box] of [['phone', PHONE, '', '.xpicks'], ['wide', desk, '', '.xpicks'], ['stream', tv, '?stream=1', '#sx-desk'], ['stream-phone', { viewport: { width: 1080, height: 1920 } }, '?stream=1&layout=vertical', '#sx-desk']]) {
+    const S = { feed: feed([game('r1', 'out', 'b')]), games: { r1: live(2) }, picks: {} }, { p, bad, picked, run, until, text } = await arena(browser, at, S, view, q);
+    await until(q ? '#sx-pt' : '#mmeta', /Live/);
+    assert.equal(await p.locator(box).isVisible(), false);       // none yet: no empty box
+    S.picks[pickNumber('r1')] = SAID(); S.records = RECORDS;
+    await until(box, /Helium/);
+    const first = await text(box);
+    assert.match(first, /AI models’ picks, in play gold[^]*Sonnet 5\.5[^]*60 on OUT[^]*Its rating is 500 higher[^]*Terra[^]*20 on B[^]*From day 4: <b>more<\/b> units[^]*200 on OUT/);
+    assert.match(first, /7 of 11 right/); assert.doesNotMatch(first, /Right|Wrong/);
+    if (q) assert.ok(await p.locator('#sx-pt').evaluate((e) => e.offsetHeight > 10) && await p.getByText('Add your bot').isVisible());
+    await shot(p, `arena-picks-${size}`);
+    assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    const n = picked.length;
+    await run(40); assert.equal(picked.length, n);       // all three are there: not asked for again
+    S.records = [{ ...RECORDS[0], side: '8 of 12' }];
+    S.games.r1 = ended(3); S.feed = feed([], [{ ...game('r1', 'out', 'b'), winner: 1 }]);
+    await until(box, /Right/);
+    const last = await text(box);
+    assert.match(last, /Right, \+60[^]*Wrong, −20[^]*Right, \+200/); assert.match(last, /7 of 11 right/);
+    await shot(p, `arena-picks-${size}-after`);
+    await until(q ? '#sx-seats' : '#players', /Fangbot/);
+    if (!q) assert.equal(await p.locator('.xpicks').isVisible(), false);
+    assert.doesNotMatch(await p.locator('body').innerText(), /AI models’ picks/);
     assert.deepEqual(bad, []);
     await p.context().close();
   }

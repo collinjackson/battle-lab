@@ -13,6 +13,7 @@ import { seatCard, statsLine, kGold, portraitCache } from './seat-card.js';
 import { streamMapLine } from './map-credit.js';
 import { sources } from './bot-picture.js';
 import { rated } from './lab.js';
+import { pickResult } from './rated-core.js';
 import { params as rotation, bgLive, bgUrl, switchedOff, RESULT_MS, tourneyLive, tourneyUrl, featuredUrl } from './stream-rotation.js';
 
 // The stream's kiosk view (?stream=1). Declared first: the polling below reads it at load.
@@ -687,9 +688,18 @@ function streamFit() {
 
 // League ratings, where the desk's standings are for the Arena's own games: the top, and the two playing (lit).
 function ratingsTable() {
-  const rows = rated.standings?.(8) ?? [];
+  const rows = rated.standings?.(rated.picks.length ? 4 : 8) ?? [];      // fewer beside the models' picks
   $('sx-stand').hidden = !rows.length;
   $('sx-stand').innerHTML = `<table><thead><tr><th>#</th><th>League</th><th class="num">Rating</th></tr></thead><tbody>${rows.map((r) => `<tr${r.on ? ' class="on"' : ''}><td>${r.place ?? ''}</td><td class="who">${esc(r.name)}</td><td class="num">${esc(r.rating ?? '–')}${r.pm ? ` <small>±${esc(r.pm)}</small>` : ''}</td></tr>`).join('')}</tbody></table>`;
+}
+
+// On a rated game, which has no market: the AI models' picks (web/rated.js), or nothing.
+function ratedPicks() {
+  const color = (n) => (window.arenaSeats?.teams ?? []).flatMap((t) => t.players).find((p) => p.username === n)?.army;
+  $('sx-desk').hidden = !rated.picks.length;
+  $('sx').classList.toggle('picks', !!rated.picks.length);
+  $('sx-desk').innerHTML = !rated.picks.length ? '' : '<p class="sx-h">AI models’ picks, in play gold</p>' + rated.picks.map((p) => `<div class="sx-card" style="border-color:${esc(color(p.name) ?? 'var(--line)')}"><div class="sx-who"><b>${esc(p.label)}</b><small>${esc(p.id)}${p.record ? ` · ${esc(p.record)} right` : ''}</small></div>` +
+    `<div class="sx-pick">${p.gold} on <b>${esc(p.name)}</b>${p.result ? ` · <b class="${p.result === 'right' ? 'up' : p.result === 'wrong' ? 'down' : ''}">${esc(pickResult(p))}</b>` : ''}</div>${p.reason ? `<div class="sx-note">“${esc(p.reason)}”</div>` : ''}</div>`).join('');
 }
 
 function streamDraw() {
@@ -746,7 +756,7 @@ function streamDraw() {
   }).join('');
   // Standings: gold and rank, profit over 24 h and 7 days.
   $('sx-stand').hidden = !seats.length;
-  if (window.arenaRated) ratingsTable();
+  if (window.arenaRated) { ratedPicks(); ratingsTable(); }
   if (seats.length) {
     const g = new Map((S.gold || []).map((e) => [e.user_id, e]));
     const pnl = (w, id) => S.profit?.[w]?.entries?.find((e) => e.user_id === id)?.pnl;

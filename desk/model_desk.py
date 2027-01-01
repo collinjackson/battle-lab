@@ -38,6 +38,9 @@ Battleground (AWBW Battleground's own market, real people playing on AWBW; kept 
                            NAME's real bets on Battleground's market (its public trades) in the stream's
                            chat, at most one line a minute, as far behind as the stream's view; with the
                            bettor's own reason when it posted one to the relay (POST /trade-notes).
+
+  --rated                  the seats also back a side on the rated League game that the Arena shows: no market,
+                           a daily limit of its own (desk/rated_desk.py)
 """
 import argparse
 import collections
@@ -350,12 +353,12 @@ def bg_briefing(state):
     return "\n".join(lines)
 
 
-def ask(api_key, model, system, user, schema=None):
+def ask(api_key, model, system, user, schema=None, max_tokens=3000):
     status, r = http("POST", OPENROUTER, {
         "model": model,
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
         "response_format": {"type": "json_schema", "json_schema": schema or SCHEMA},
-        "max_tokens": 3000,
+        "max_tokens": max_tokens,
         "reasoning": {"effort": "low"},
         "provider": {"data_collection": "deny", "require_parameters": True},
         "usage": {"include": True},
@@ -787,6 +790,7 @@ def main():
     ap.add_argument("--bg-report", metavar="NAME", help="post NAME's Battleground bets in chat while the stream shows Battleground")
     ap.add_argument("--bg-picks", action="store_true", help="the seats pick (no market) on the Battleground game the stream shows")
     ap.add_argument("--no-open", action="store_true", help="no median open: bet against the win model's price")
+    ap.add_argument("--rated", action="store_true", help="the seats back a side on the Arena's rated games too (no market)")
     a = ap.parse_args()
     open_bearer = admin_bearer(market_secret()) if a.live and not a.no_open else ""
     if a.live and not a.no_open:
@@ -795,6 +799,9 @@ def main():
     if not api_key:
         sys.exit("desk: no OpenRouter key (OPENROUTER_API_KEY or Keychain openrouter-api-key)")
     budget, done = Budget(), set()
+    if a.rated:
+        import rated_desk
+        rated_desk.start(sys.modules[__name__], api_key)
     # Chat order: a game's result always goes out before the next game's picks. unsettled holds the
     # picks of games whose result hasn't been posted (in the order they opened); waiting holds picks
     # placed but not yet posted, held until every earlier game's result is out (or HOLD_MAX passes).

@@ -57,3 +57,24 @@ export const liveText = (waiting, behind) => (!waiting ? 'Live' : behind < 60000
 
 /** Where a page starts: at the newest turn, or at the first if the game has just begun. */
 export const startAt = (turns) => (turns <= 6 ? 0 : turns - 1);
+
+/** What the relay calls a game's picks: number() of desk/rated_desk.py. 'record' has the models' records. */
+export function pickNumber(key) {
+  let h = 7;
+  for (const c of new TextEncoder().encode(String(key))) h = (h * 131 + c) % 9999999967;
+  return `9${String(h).padStart(10, '0')}`;
+}
+
+/** The AI models' picks on a game (/stream-picks.json): [{id, label, side: 1 or 2, name, gold, reason, record, result}]. Only what fits the game is taken.
+ * winner: undefined while the board isn't at the end; then 1, 2 or null, and result is "right", "wrong" or "draw". */
+export function modelPicks(picks, records, g, winner) {
+  const of = new Map((records ?? []).filter((r) => /^\d+ of [1-9]\d*$/.test(r.side)).map((r) => [r.username, r.side]));
+  return (picks ?? []).flatMap((p) => {
+    const side = g.seats.findIndex((s) => s.name === p.side) + 1, gold = Math.round(p.price * 200);
+    if (!side || !p.label || !(gold > 0)) return [];
+    return [{ id: p.username, label: p.label, side, name: p.side, gold, reason: p.reason || '', record: of.get(p.username) ?? '', result: winner === undefined ? '' : winner === null ? 'draw' : winner === side ? 'right' : 'wrong' }];
+  }).sort((a, b) => (a.id < b.id ? -1 : 1));
+}
+
+/** How a pick ended, in words. */
+export const pickResult = (p) => ({ right: `Right, +${p.gold}`, wrong: `Wrong, −${p.gold}`, draw: 'Draw, stake back' })[p.result] ?? '';

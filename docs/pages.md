@@ -222,6 +222,10 @@ The Arena (and `?stream=1`) shows one rated League game at a time (`web/rated.js
   If no turn comes for 6 minutes, the Arena's own game takes over. A result stays up for 20 seconds (32 on the stream).
 - **Bets:** none on rated games. The Arena's own game and its market go on underneath: the Bet tab says so and leads there, and who holds a bet on it stays with it.
   A rated game opens on a League tab, the ratings with the two players marked, in place of Commentary.
+- **The AI models' picks:** Claude, GPT and Gemini each back a side of the shown game with a stake of play gold and a one-line reason (`desk/rated_desk.py`, the model desk's `--rated`).
+  No market and no viewers' bets: the stakes are at even money, and nothing else uses that gold. One round a game, at its start, or from the board at that moment ("From day 7: ...").
+  The page shows them on the League tab and on the stream, then who was right once the board is at the end, and each model's record from before the game. They come through the
+  relay's `/stream-picks.json`. With no picks the page is as it is without them. The desk spends at most $0.50 a day on them.
 - **Off:** `?rated=0` in an address shows only the Arena's own games, the stream's too.
 
 ## Arena extras

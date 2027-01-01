@@ -1,12 +1,12 @@
 // The Arena shows one rated League game at a time, each finished turn at watching speed, and its own game when there is none (docs/pages.md, "Rated games on the Arena").
 // The game comes from the public League feed and its public replay; lab.js draws it. The Arena's own game and its market go on underneath.
 // ?game=KEY: that game, if it's being played. ?rated=0: only the Arena's own games.
-import { rated, showRated } from './lab.js';
-import { boardOf, finished, listed, liveText, pick, replayOf, speedFor, standings, startAt } from './rated-core.js';
+import { RELAY, rated, showRated } from './lab.js';
+import { boardOf, finished, listed, liveText, modelPicks, pick, pickNumber, replayOf, speedFor, standings, startAt } from './rated-core.js';
 
 const FEED = '/league/api/live.json', FEED_MS = 10000, GAME_MS = 8000, GAP_MS = 900, STALL_MS = 360000, STUCK_MS = 180000;
 const STREAM = document.documentElement.classList.contains('stream');
-const HOLD_MS = STREAM ? 32000 : 20000;     // a result stays up this long. On the stream, past the time it goes to Battleground (stream-rotation.js, RESULT_MS)
+const PICKS_MS = 15000, HOLD_MS = STREAM ? 32000 : 20000;     // a result stays up this long. On the stream, past the time it goes to Battleground (stream-rotation.js, RESULT_MS)
 const KEPT = 'battle-lab-rated', Q = new URLSearchParams(location.search), $ = (id) => document.getElementById(id);
 // g: the game in the feed; turns: its finished ones; at: the one on the board; came: when each came; own: the visitor chose the Arena's own game
 const R = { feed: null, g: null, turns: [], at: -1, came: [], idle: true, over: false, ending: false, moved: 0, news: 0, gone: 0, own: false, skip: new Set(), busy: false, timer: 0 };
@@ -28,8 +28,31 @@ function take(doc) {
   return R.turns.length > 0;
 }
 
+// The AI models' picks (desk/rated_desk.py): there may be none, and nothing waits for them. Their records are as the game began: this game's result isn't told before the board is there.
+const P = { key: null, picks: [], records: null, asked: 0 };
+async function askPicks() {
+  const g = R.g, now = Date.now();
+  if (!g) return;
+  if (P.key !== g.key) Object.assign(P, { key: g.key, picks: [], records: null, asked: 0 });
+  if (P.picks.length > 2 || R.over && !waiting() || now - P.asked < PICKS_MS) return;
+  P.asked = now;
+  const of = async (key) => { try { const d = await get(`${RELAY}/stream-picks.json?game=${pickNumber(key)}`); return Array.isArray(d?.picks) ? d.picks : null; } catch { return null; } };
+  const [picks, records] = await Promise.all([of(g.key), P.records?.length ? P.records : of('record')]);
+  if (P.key !== g.key) return;
+  P.picks = picks ?? P.picks; P.records = records;
+  label();
+}
+/** Who won, once the board is at the end: 1, 2 or null (a draw). undefined before, or while it isn't known. */
+function winner() {
+  if (!R.over || waiting() || !R.idle) return undefined;
+  const done = R.feed?.games.find((x) => x.key === R.g.key), t = R.turns.at(-1), won = t?.over?.winners;
+  if (done) return done.winner ?? null;
+  return won?.length === 1 ? Object.keys(t.names).sort((a, b) => a - b).indexOf(String(won[0])) + 1 || undefined : undefined;
+}
+
 function label() {
   if (!R.g) return;
+  rated.picks = P.key === R.g.key ? modelPicks(P.picks, P.records, R.g, winner()) : [];
   const n = waiting(), next = R.turns[R.at] && Object.keys(R.turns[R.at].names).sort((a, b) => a - b).findIndex((id) => id !== String(R.turns[R.at].player));
   rated.label = R.over && !n ? 'Game over' : liveText(n, Date.now() - (R.came[R.at] ?? 0));
   rated.wait = !R.over && !n && R.idle && Date.now() - R.moved > 15000 ? `waiting for ${R.g.seats[next]?.name}` : '';
@@ -61,6 +84,7 @@ async function start(g) {
   if (!take(doc) || R.over) { R.g = null; return false; }
   keep(g.key);
   give(startAt(R.turns.length));
+  void askPicks();
   return true;
 }
 
@@ -107,6 +131,7 @@ async function follow() {
   if (!waiting() && !R.over && quiet > STALL_MS) { const key = R.g.key; await leave(true); setTimeout(() => R.skip.delete(key), STALL_MS); return; }
   if (!R.idle && !document.hidden && quiet > STUCK_MS) return STREAM ? location.reload() : void leave(true);        // a board that stopped drawing
   label(); next();
+  void askPicks();
 }
 
 const once = (f) => async () => { if (R.busy || (document.hidden && !STREAM)) return; R.busy = true; try { await f(); } catch (e) { console.warn('rated game', e); } finally { R.busy = false; } };

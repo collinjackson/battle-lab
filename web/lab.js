@@ -74,7 +74,7 @@ function boardBackground() {
 let own = window.BATTLE_LAB_GAME ? String(window.BATTLE_LAB_GAME) : null;
 // A rated League game in the Arena's place (rated.js). on: its key, or null; label, wait: what the page says of it; standings(top): the ratings list; soFar(): the game up to the board, for the rewind.
 // While one is on, the relay's boards (the Arena's own game) are left alone, and the newest is asked for when it ends.
-export const rated = { on: null, label: '', wait: '', soFar: null, standings: null };
+export const rated = { on: null, label: '', wait: '', soFar: null, standings: null, picks: [] };
 export function showRated(doc) {
   const key = doc?.game ?? null, moved = key !== rated.on;
   if (!moved && !key) return;

@@ -816,6 +816,8 @@ a.person, a.person:visited { color: inherit; white-space: nowrap; }
 .rated-line { margin: 2px 0 6px; font-size: 13px; }
 .rated-line[hidden], html.rated #arena-link, html.rated .sx-line { display: none !important; }
 #xleague { overflow-y: auto; padding: 10px 12px; }
+.xpicks { display: grid; gap: 8px; margin-bottom: 12px; font-size: 13px; }
+.xpicks p { margin: 0; } .xpicks div { border-left: 3px solid var(--line); padding-left: 9px; overflow-wrap: anywhere; } .xpicks small { color: var(--muted); }
 .xleague { width: 100%; font-size: 13px; }
 .xleague small { color: var(--muted); }
 .xleague tr.on td { font-weight: 700; background: color-mix(in srgb, var(--accent) 12%, transparent); }
@@ -826,3 +828,4 @@ a.person, a.person:visited { color: inherit; white-space: nowrap; }
 .sx-stand tr.on td { font-weight: 700; color: var(--ink); }
 .sx-stand td small { color: var(--muted); font-weight: 400; }
 .sx-pt, .sx-join { flex: none; } .sx-join { margin: 2px; font-size: 16px; } .sx-join b { color: var(--accent); }
+html.stream.rated.vertical .sx.picks .sx-stand { display: none; }      /* the models' picks have its place */
