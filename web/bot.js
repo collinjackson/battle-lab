@@ -31,11 +31,11 @@ function table(list) {
 function page(d) {
   const [now, ...old] = d.versions, up = d.on && d.state === 'up';
   return [el('p', {}, link('/bots', '← Bots')),
-    el('div', { className: 'top' }, el('h2', { textContent: d.name }), el('span', { className: 'tag', textContent: d.rating ? 'Unverified' : 'Unranked' }), el('span', { className: `tag ${up ? 'up' : ''}`, textContent: !d.on ? 'Not playing' : up ? 'Online' : 'Offline' })),
+    el('div', { className: 'top' }, el('h2', { textContent: d.name }), el('span', { className: 'tag', textContent: d.proven ? 'Verified' : d.rating ? 'Unverified' : 'Unranked' }), el('span', { className: `tag ${up ? 'up' : ''}`, textContent: !d.on ? 'Not playing' : up ? 'Online' : 'Offline' })),
     el('p', { className: 'muted' }, `By ${d.author}`, d.source ? ' · ' : '', d.source ? link(d.source, 'Source ↗', { target: '_blank', rel: 'nofollow ugc noopener' }) : ''),
     d.rating ? el('p', {}, el('strong', { textContent: ratingText(d.rating) })) : '',
     needsText(d.rating) ? el('p', { textContent: needsText(d.rating) }) : '',
-    el('p', { textContent: d.rating ? 'It runs on its author’s computer, so we can’t check who picks its moves.' : 'Practice games against Battle Lab’s bots. It runs on its author’s computer, so its games aren’t rated.' }),
+    el('p', { textContent: d.proven ? `It runs on its author’s computer and picks its own moves: ${d.proven.proven} of ${d.proven.asked} random turns proven.` : d.rating ? 'It runs on its author’s computer, so we can’t check who picks its moves.' : 'Practice games against Battle Lab’s bots. It runs on its author’s computer, so its games aren’t rated.' }),
     d.rating ? el('p', {}, link('/league', 'All ratings')) : '',
     ...(now ? [el('h3', { textContent: now.label ? versionText(now.label) : 'Version not given' }), el('p', { className: 'muted', textContent: about(now) }), now.note ? el('p', { textContent: now.note }) : '', committed(now), now.against.length ? table(now.against) : '', el('p', { className: 'muted', textContent: 'A bot that stops answering can lose a game by its turns running out.' })] : [el('p', { textContent: 'No games yet.' })]),
     ...(old.length ? [el('h3', { textContent: 'Earlier versions' }), el('ul', { className: 'versions' }, ...old.map((v) => el('li', {},

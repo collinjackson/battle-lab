@@ -29,7 +29,7 @@ const games = (list) => el('ul', { className: 'games' }, ...list.map(gameItem));
 const table = (...bodies) => el('table', {}, el('thead', {}, el('tr', {}, el('th', { className: 'rank', textContent: '#' }), el('th', { textContent: 'Bot' }), el('th', { className: 'num', textContent: 'Rating' }), el('th', { className: 'num', textContent: 'Games' }))), ...bodies);
 
 /** What the check beside a verified bot says, or null. */
-export const verified = (r) => ({ open: 'Verified: this bot picks its own moves. Its code is open source.', sealed: 'Verified: this bot picks its own moves. Its code stays private.' }[r.kind] ?? null);
+export const verified = (r) => (r.proven ? `Verified: this bot picks its own moves. ${r.proven.proven} of ${r.proven.asked} random turns proven.` : { open: 'Verified: this bot picks its own moves. Its code is open source.', sealed: 'Verified: this bot picks its own moves. Its code stays private.' }[r.kind] ?? null);
 const check = (r) => (verified(r) ? el('span', { className: 'check', role: 'img', ariaLabel: verified(r), title: verified(r), textContent: '✓' }) : '');
 
 // all: everyone with a rating (server/practice.py, ratings()), to split by kind if that's ever needed; or null. d: the league, or null while it isn't open.

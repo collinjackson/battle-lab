@@ -26,7 +26,7 @@ asks for a commitment, only games played under one count. A lost check moves it 
 ratings() is the list of everyone: these bots ("kind": "own", on their authors' computers) and the league's ("sealed", "open").
 
 Store: playtest/practice.json {"config", "bots": {BOT ID: ladder.row(), its versions with "against": {OURS + variant: [won, drawn, lost, unfinished]}, "rated": {"r", "rd", "games", "stretches", "results", "anchors", "since", "league", "season", "played",
-"committed": {the same rating's fields, from the games under a commitment}}, "commitments": {VALUE: when we first had it}, "committed": the one set at /bots or null}, "sets", "recent"}.
+"proven": [the ids of its games with proofs], "committed": {the same rating's fields, from the games under a commitment}}, "commitments": {VALUE: when we first had it}, "committed": the one set at /bots or null}, "sets", "recent"}.
 Routes: GET /playtest/api/practice/NAME.json, /playtest/api/ratings.json (404 while they're off). Operator (bearer EXHIBITION_TOKEN): GET and POST /playtest/admin/practice, a partial config."""
 import asyncio, calendar, hmac, os, statistics, time
 
@@ -176,6 +176,29 @@ class Practice(L.Ladder):
         if self.bot(me):
             self._place(self.bot(me), x, played=True)
 
+    async def add_proven(self, bot_id, game_id, opponent, result, at):
+        """A settled game that the bot played from home with proofs (server/proof_games.py). opponent: ours, by its variant ("greedy"); result: "win", "draw" or
+        "loss". Counts for the bot's rating as its practice games do, once for each game_id. Whether it counts, or did already: not without its owner's word that
+        its rating is public."""
+        i, other = {"win": 0, "draw": 1, "loss": 2}[result], L.OURS + opponent
+        if other not in self.anchors():
+            raise ValueError(f"no bot of ours called {opponent}")
+        async with self.lock:
+            b = self.bot(bot_id)
+            if not self.rated(b) or at < b["practice"]["rated"]:
+                return False
+            r = self.row(bot_id)
+            if game_id not in r.get("proven", []):
+                self._count_rated(bot_id, other, i, False, committed=True)
+                r["proven"] = [*r.get("proven", []), game_id][-1000:]
+                await self._save()
+            return True
+
+    def badge(self, b):
+        """{"proven", "asked"}: its random turns, once they make it a verified bot; or None."""
+        f = getattr(self.api, "proven", None)
+        return f(b["id"]) if f else None
+
     def _add(self, x, me, other, i, version, now):
         results = {(a, b): n for a, b, n in x["results"]}
         pair = (L.stretch(me, x, results, version=version), other)
@@ -187,9 +210,8 @@ class Practice(L.Ladder):
     # leagues ---------------------------------------------------------------
     def checks(self, b, x):
         """The checks this bot has done (league_needs.py). A commitment: in force now, and for its placement games."""
-        badge = getattr(self.api, "proven", None)
         said = (self.doc["bots"].get(b["id"]) or {}).get("said") or {}
-        return N.checks(committed=bool(said.get("commitment")) and (x.get("committed") or {}).get("games", 0) >= L.PLACEMENT, proven=bool(badge and badge(b["id"])))
+        return N.checks(committed=bool(said.get("commitment")) and (x.get("committed") or {}).get("games", 0) >= L.PLACEMENT, proven=bool(self.badge(b)))
 
     @staticmethod
     def _for(x, name, done):
@@ -275,7 +297,7 @@ class Practice(L.Ladder):
         league, out = getattr(self.api, "league", None), []
         for b in self.bots.bots.values():
             if self.joined(b) and self.asked(b) and self.shows(b, uid, operator) and (self.seen(b) or self.rating_trial) and (x := self.rating(b)):
-                out.append({"kind": "own", "name": self.name(b["id"]), "author": b.get("owner"), "page": f"/bots/{self.name(b['id'])}", "league": x.pop("league", None), "version": ((self.doc["bots"].get(b["id"]) or {}).get("said") or {}).get("label"), **{k: v for k, v in x.items() if k != "needs"}})
+                out.append({"kind": "own", "name": self.name(b["id"]), "author": b.get("owner"), "page": f"/bots/{self.name(b['id'])}", "league": x.pop("league", None), "version": ((self.doc["bots"].get(b["id"]) or {}).get("said") or {}).get("label"), **{k: v for k, v in x.items() if k != "needs"}, **({"proven": p} if (p := self.badge(b)) else {})})
         if league and league.public_on:
             out += [{**{k: x[k] for k in ("kind", "name", "author", "league", "version")}, "page": f"/league/{x['id']}", "off": x["off"], **self._shown(x["rating"], x["pm"], x["games"], x["placement"])} for x in league.public()["rows"]]
         else:
@@ -352,7 +374,7 @@ class Practice(L.Ladder):
         results = lambda v: [{"name": self.name(w), **dict(zip(("won", "drawn", "lost", "unfinished"), x))} for w, x in sorted((v.get("against") or {}).items(), key=lambda x: order.get(x[0], 99))]
         # The one it plays as now, or last played as, comes first.
         now = said or (r["changes"][-1] if r["changes"] else None)
-        return {"name": self.name(b["id"]), "author": b.get("owner"), "source": b.get("source"), "on": self.joined(b), "state": self.api.state(b["name"]), "games": r["games"], **({"rating": x} if show and (x := self.rating(b)) else {}),
+        return {"name": self.name(b["id"]), "author": b.get("owner"), "source": b.get("source"), "on": self.joined(b), "state": self.api.state(b["name"]), "games": r["games"], **({"rating": x, **({"proven": p} if (p := self.badge(b)) else {})} if show and (x := self.rating(b)) else {}),
                 "versions": [{**{k: v[k] for k in ("label", "note", "at", "games")}, **({"commitment": v["commitment"]} if show and v.get("commitment") else {}), "against": results(v)} for v in sorted(versions, key=lambda v: (not L.same(v, now), -v["at"]))],
                 "recent": [{**{k: g[k] for k in ("id", "n", "map", "at", "day", "winner", "left")}, "seats": [{"name": self.name(x["who"]), "co": x["co"], "version": x["version"], "ours": L.ours(x["who"])} for x in g["seats"]]} for g in r["recent"]]}
 

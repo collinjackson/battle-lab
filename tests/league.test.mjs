@@ -37,6 +37,7 @@ test('words', () => {
   assert.equal(resultText({ ...GAMES[0], time: 60 }), 'Sami-Rush won: JakeMan ran out of time (60 minutes)');
   assert.equal(replayOf(GAMES[1]), '/replay?game=%2Fleague%2Fapi%2Fgame%2F40-2%2Freplay.json&kind=arena');
   assert.deepEqual(['own', 'open', 'sealed'].map((kind) => verified({ kind })), [null, 'Verified: this bot picks its own moves. Its code is open source.', 'Verified: this bot picks its own moves. Its code stays private.']);
+  assert.equal(verified({ kind: 'own', proven: { proven: 6, asked: 6 } }), 'Verified: this bot picks its own moves. 6 of 6 random turns proven.');
   assert.equal(placing(LIST.rows[1]), 'placement 2 of 6');
 });
 
