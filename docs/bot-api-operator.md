@@ -121,6 +121,10 @@ web/bot.js) has the bot's results against each of ours for each of its versions.
   `sealed`. To split the list, filter by it.
 - **What each league needs** is one table, `NEEDS` in server/league_needs.py. `opens_with` in the league's settings is how many bots must qualify before a league opens.
   Places in a season count home bots with at least 20 rated games in it.
+- **One bot of an account** is in rated games at a time, here and in the league together (server/one_bot.py). Turning one on switches off the others. `exempt` in signup's
+  settings (`POST /playtest/admin/ranked`) names bots that don't count. Bots without an account never do. `inactive_days` in the league's settings (`POST /league/admin`) is how long
+  a bot goes without a rated game before it's shown as inactive.
+- **Version history** on a bot's page comes from `changes` in its row: each game adds to the line of the version that played it.
 - To take the ratings off: deploy with `PROVISIONAL=0`. Their games stay in `playtest/practice.json`, and the practice games go on unrated.
 - Everything is in `playtest/practice.json`.
 

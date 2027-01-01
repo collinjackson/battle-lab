@@ -134,7 +134,7 @@ def test_what_an_owner_may_not_enter(tmp_path):
         why = lambda got: (got[0], got[1][:22])
         assert (await w.enter())[1] == "Version 1 is already in."
         assert (await w.enter(c="b"))[0] == 409                                     # another bot under the same number
-        assert (await w.enter("72", "theirs"))[1].startswith("Another bot was entered")       # the same commitment
+        assert (await w.enter("72", "theirs"))[1].startswith("Another bot has used")       # the same commitment
         a, b = blocks("theirs", c="b")
         c = blocks("theirs", c="b")[0]
         c["verified"]["ciphertext"] = hx("1")
@@ -527,4 +527,26 @@ def test_an_entry_whose_offer_was_lost_is_offered_again(tmp_path):
         w.late[0] += S.UNHEARD_S
         assert await w.s.entry() is None        # it has it
         assert await w.told(e, "entered") == 200
+    ranked(test, tmp_path)
+
+
+def test_one_bot_of_an_account_in_the_league(tmp_path):
+    async def test(w):
+        for name in ("my-bot", "second"):
+            await w.do("71", "add", name)
+        await w.passes()
+        await w.passes(name="second", c="b")
+        assert w.g.entrants()["my-bot"]["off"] and "off" not in w.g.entrants()["second"]
+        await w.do("71", "resume", "my-bot")
+        assert "off" not in w.g.entrants()["my-bot"] and w.g.entrants()["second"]["off"]
+        # A new version of the one that's paused leaves the other playing.
+        await w.passes(name="second", n=2, c="c")
+        assert "off" not in w.g.entrants()["my-bot"] and w.g.entrants()["second"]["off"]
+        await w.s.configure({"exempt": ["second"]})
+        await w.do("71", "resume", "second")
+        assert not [x for x in w.g.entrants().values() if x.get("off")]
+        # What a bot had before stays its own, also once it's out.
+        await w.do("71", "withdraw", "second")
+        await w.do("72", "add", "theirs")
+        assert (await w.enter("72", "theirs", c="b")) == (409, "Another bot has used that commitment or sealed file. Seal your own.")
     ranked(test, tmp_path)

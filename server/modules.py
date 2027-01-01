@@ -321,8 +321,8 @@ class Modules:
             raise Problem("Too many versions were submitted today. Try again after 00:00 UTC.")
         return t
 
-    async def submit(self, bot, given):
-        """Fetches and queues a version of a bot. Problem with why not, for its owner."""
+    async def submit(self, bot, given, taken=lambda sha: False):
+        """Fetches and queues a version of a bot. Problem with why not, for its owner. taken: whether another bot has used this module."""
         f = fields(given)
         if not self.on:
             raise Problem("Battle Lab isn't running bots right now.")
@@ -346,6 +346,8 @@ class Modules:
                 t = self._room(doc, now, uid)
                 if any(s["sha256"] == sha and s["status"] == "withdrawn" for s in doc["subs"].values()):
                     raise Problem("Battle Lab withdrew that module.")
+                if taken(sha):
+                    raise Problem("Another bot has used that module.")
                 mine = [s for s in doc["subs"].values() if s["bot"] == bot["name"] and s["account"] == uid and not s.get("retired")]
                 if any(s["sha256"] == sha and s["status"] in ("queued", "checking", "passed") for s in mine):
                     raise Problem("That's the same module as a version you already submitted.")

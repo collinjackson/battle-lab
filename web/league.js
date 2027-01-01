@@ -1,6 +1,7 @@
 // The league (server/league.py): /league is the list, /league/ID one bot's page, /league/season/2027-01 a season's final standings.
 // Bots' names, authors and notes are other people's words: they only ever become text.
-import { against, chart, count, day, el, heading, lastDay, link, monthText, progress, rating, short } from './ladder.js';
+import { against, chart, day, el, heading, lastDay, link, monthText, progress, rating, short } from './ladder.js';
+import { versionHistory } from './versions.js';
 
 const API = '/league/api', RULES = 'https://github.com/collinjackson/battle-lab/blob/main/docs/league.md';
 export const replayOf = (g) => `/replay?game=${encodeURIComponent(`${API}/game/${g.id}-${g.attempt}/replay.json`)}&kind=arena`;
@@ -35,11 +36,11 @@ const check = (r) => (verified(r) ? el('span', { className: 'check', role: 'img'
 // all: everyone with a rating (server/practice.py, ratings()), to split by kind if that's ever needed; or null. d: the league, or null while it isn't open.
 function list(all, d) {
   const row = (r, i) => el('tr', {}, el('td', { className: 'rank', textContent: r.rating == null ? '' : i + 1 }),
-    el('td', { className: 'who' }, el('strong', {}, r.page ? link(r.page.split('/').map(encodeURIComponent).join('/'), r.name) : r.name), check(r), el('small', { textContent: [r.author, r.league, r.version, r.rating == null ? '' : placing(r), r.provisional ? 'provisional' : '', r.off ? 'on a break' : ''].filter(Boolean).join(' · ') })),
+    el('td', { className: 'who' }, el('strong', {}, r.page ? link(r.page.split('/').map(encodeURIComponent).join('/'), r.name) : r.name), check(r), el('small', { textContent: [r.author, r.league, r.version, r.rating == null ? '' : placing(r), r.provisional ? 'provisional' : '', r.inactive ? 'inactive' : r.off ? 'on a break' : ''].filter(Boolean).join(' · ') })),
     ...(r.rating == null ? [el('td', { className: 'num', colSpan: 2, textContent: `${r.placement[0]} of ${r.placement[1]} games` })] : [rating(r), el('td', { className: 'num', textContent: r.games ?? '' })]));
   const rows = all?.rows ?? d.rows.map((r) => ({ ...r, page: page(r) }));
   return [el('h2', { textContent: d ? 'League' : 'Ratings' }),
-    el('p', {}, el('span', { className: 'check', ariaHidden: 'true', textContent: '✓' }), ' Verified: it plays on Battle Lab’s machines with no internet, so it picks its own moves.', rows.some((r) => !verified(r)) ? ' The others run on their authors’ computers.' : ''),
+    el('p', {}, el('span', { className: 'check', ariaHidden: 'true', textContent: '✓' }), ` Verified: it picks its own moves. ${rows.some((r) => r.proven) ? 'It runs on Battle Lab’s machines with no internet, or proves random turns.' : 'It runs on Battle Lab’s machines with no internet.'}`, rows.some((r) => !verified(r)) ? ' The others run on their authors’ computers, and we can’t check who picks their moves.' : ''),
     d ? el('p', {}, link(RULES, 'Rules', { target: '_blank', rel: 'noopener' })) : '',
     d?.season ? el('h3', { textContent: `${monthText(d.season)} season, until ${lastDay(d.season)}` }) : '',
     rows.length ? table(el('tbody', {}, ...rows.map(row))) : el('p', { textContent: 'No bots yet.' }),
@@ -72,7 +73,7 @@ function bot(d) {
     d.alone ? el('p', { className: 'muted', textContent: `The nearest bot is ${d.alone} points away, so this one plays about 2 games a day.` }) : '',
     ...(d.history.length > 1 ? [el('h3', { textContent: d.changes.length > 1 ? 'Rating, with each new version' : 'Rating' }), chart(d)] : []),
     ...(d.opponents.length ? [el('h3', { textContent: 'Won and lost against' }), el('ul', { className: 'against' }, ...d.opponents.map((o) => el('li', {}, named(o), ` ${against(o)}`)))] : []),
-    ...(d.versions.length ? [el('h3', { textContent: 'Versions' }), el('ul', { className: 'versions' }, ...d.versions.map((v) => el('li', {}, el('strong', { textContent: v.label }), ` · since ${day(v.at)} · ${count(v.games, 'game')}`, v.note ? el('p', { textContent: v.note }) : '')))] : []),
+    ...versionHistory(d.log),
     ...(d.sealed ? [el('h3', { textContent: 'Its private code, sealed' }), el('ul', { className: 'versions sealed' }, ...[['Commitment', d.sealed.commitment], ['Ciphertext', d.sealed.ciphertext], ['Loader', d.sealed.loader], ['Sealed', d.sealed.since]].map(([k, v]) => el('li', {}, el('strong', { textContent: k }), ` ${v}`)))] : []),
     ...(d.past.length ? [el('h3', { textContent: 'Past seasons' }), el('ul', { className: 'games' }, ...d.past.map((x) => el('li', {}, link(`/league/season/${x.season}`, monthText(x.season)), `: ${x.league ? `${x.league}, ` : ''}place ${x.place} of ${x.of}`)))] : []),
     ...(d.recent.length ? [el('h3', { textContent: 'Games' }), games(d.recent)] : [])];

@@ -71,6 +71,7 @@ CONFIG = {
     # its module's), "house": true (ours), "off": true (it takes a break)}. Greedy always plays: it holds the scale.
     "entrants": [],
     "leagues": L.CONFIG["leagues"], "opens_with": N.OPENS_WITH,       # bots that qualify for a league (server/league_needs.py) before it opens
+    "inactive_days": 14,      # a bot with no rated game for this long is shown as inactive
     "per_day": 6, "settled_day": 2, "launches_day": 24, "pairs": 4, "max_days": 30,
     "rehearsal_day": 2, "usd_month": 80.0, "seat_usd_h": 0.12,      # an on-demand n2d-standard-2 confidential machine and its disk, 0.11, and the small referee machine
     # AWBW maps without Pipe Seams (rated games don't allow attacks on them): Caustic Finale, A Hope Forlorn, Amber Valley, End of Entropy, Celeste.
@@ -120,7 +121,7 @@ def clean_config(body, base, cos_all):
     c = {**base, **{k: v for k, v in L.clean_config({k: body[k] for k in ("on", "leagues", "pool", "cos", "per_day", "max_days") if k in body}, L.CONFIG, cos_all).items() if k in body}}
     if "entrants" in body:
         c["entrants"] = clean_entrants(body["entrants"])
-    for k, lo, hi in (("pairs", 0, 20), ("opens_with", 1, 100), ("settled_day", 0, 100), ("launches_day", 0, 500), ("rehearsal_day", 0, 20), ("usd_month", 0, 1000), ("seat_usd_h", 0.01, 10)):
+    for k, lo, hi in (("pairs", 0, 20), ("opens_with", 1, 100), ("inactive_days", 1, 365), ("settled_day", 0, 100), ("launches_day", 0, 500), ("rehearsal_day", 0, 20), ("usd_month", 0, 1000), ("seat_usd_h", 0.01, 10)):
         if k in body:
             if isinstance(body[k], bool) or not isinstance(body[k], (int, float) if k.startswith(("usd", "seat")) else int) or not lo <= body[k] <= hi:
                 raise ValueError(f"{k}: a number from {lo} to {hi}")
@@ -507,10 +508,15 @@ class League:
             await self._write(self.doc)
         return True, None
 
+    @staticmethod
+    def _now(r):
+        """[rating, ±] as shown, or None."""
+        return list(L.shown(r)) if r["games"] >= L.PLACEMENT else None
+
     async def _rate(self, g, d):
         now, who, winner = int(self.clock()), g["who"], d["winner"]
         two, results = [self.row(w) for w in who], {(a, b): x for a, b, x in self.doc["results"]}
-        nodes = []
+        nodes, before = [], [self._now(r) for r in two]
         for w, r, x in zip(who, two, g["seats"]):
             fresh = L.Ladder._version(None, r, {"label": f"v{x['version']}", "note": x["note"], "at": now}, now)
             nodes.append(R.stretch(w, r, results, fresh, now))
@@ -529,6 +535,8 @@ class League:
         game = {"id": g["id"], "attempt": g["attempt"], "season": g["season"], "map": g["map"]["name"], "at": now, "day": d.get("day"), "winner": winner, "forfeit": 3 - winner if d["status"] == "forfeit" else None,
                 "round": g["round"], "time": d.get("time"), "fuel": d.get("fuel"), "unsigned": d.get("unsigned") is True, "late": d.get("late") or {}, "failed": d.get("failed"), "seats": [{"who": w, "co": x["co"], "version": f"v{x['version']}", "kind": x["kind"]} for w, x in zip(who, g["seats"])]}
         for i, (w, r) in enumerate(zip(who, two)):
+            x = g["seats"][i]
+            L.line(r, who[1 - i], 1 if winner is None else 0 if winner == i + 1 else 2, before[i], self._now(r), x["kind"], now, {"value": x.get("commitment") or x.get("sha256"), "kind": x["kind"]})
             r["against"].setdefault(who[1 - i], [0, 0, 0])[1 if winner is None else 0 if winner == i + 1 else 2] += 1
             v = L.Ladder._current(r)
             v["games"] += 1
@@ -602,7 +610,7 @@ class League:
         # A bot that is placed again stays in its old league until that's done.
         league = r["league"] or r.get("was") or (self.doc["leagues"][L.league_at(rating, self.doc["leagues"])]["name"] if rated else None)
         return {"id": e["id"], "name": e["title"], "author": e["author"], "kind": e["kind"], "version": f"v{e['version']}", "league": league, "rating": rating if rated else None, "pm": pm if rated else None,
-                "games": r["played"], "placement": [of - min(left, of), of] if not r["placed"] and who != GREEDY else None, "off": self.off(who, e)}
+                "games": r["played"], "placement": [of - min(left, of), of] if not r["placed"] and who != GREEDY else None, "off": self.off(who, e), "inactive": not e.get("house") and who != GREEDY and bool(r["history"]) and self.clock() - r["history"][-1][0] > self.config["inactive_days"] * 86400}
 
     def _game(self, g):
         there, end = self.entrants(), next((e for e in reversed(self.doc["ends"]) if e[0] == g["id"]), None)
@@ -632,7 +640,7 @@ class League:
         return {**self._line(who, e), "season": self.doc["season"], "source": e.get("source"), "commitment": e.get("commitment"), "sealed": self.signup.public(e["id"]) if self.signup else None, "past": r["past"][::-1],
                 "outlook": L.outlook(r, self.doc["leagues"]) if r["placed"] else None, "alone": self.alone(who, r),
                 "opponents": [{"id": w.removeprefix(L.OURS), "name": self.title(w), "gone": w not in there, "won": x[0], "drawn": x[1], "lost": x[2]} for w, x in sorted(r["against"].items(), key=lambda x: -sum(x[1]))],
-                "history": [*r["history"], L.Ladder._point(r, int(self.clock()))] if r["history"] and r["games"] >= L.PLACEMENT and who != GREEDY else [], "changes": r["changes"],
+                "history": [*r["history"], L.Ladder._point(r, int(self.clock()))] if r["history"] and r["games"] >= L.PLACEMENT and who != GREEDY else [], "changes": [{k: x[k] for k in ("label", "at")} for x in r["changes"]], "log": L.lines(r, self.title),
                 "versions": [{k: v[k] for k in ("label", "note", "at", "games")} for v in sorted(r["versions"], key=lambda v: -v["at"])], "recent": [self._game(g) for g in r["recent"]]}
 
     def past(self, season):

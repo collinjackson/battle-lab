@@ -9,6 +9,7 @@ from test_ladder import ADMIN, JAN, L, pytestmark, world  # noqa: F401
 import api_bots
 import bot_api
 import league_needs as N
+import one_bot
 import playtest as pt
 import practice as PR
 
@@ -190,7 +191,7 @@ ACCOUNT = {"id": "77", "login": "ann"}
 def rated(test, tmp_path, monkeypatch, provisional="1", testers=(), config=ALL):
     """ann-bot and ann-two are one account's, bob-bot another's; only ann-bot's owner asks for a rating."""
     async def go(w):
-        w.api.signup = SimpleNamespace(operators=frozenset(), config={"testers": list(testers)}, mine=lambda b: {"id": b["name"], "in": None})
+        w.api.signup = SimpleNamespace(operators=frozenset(), doc={"bots": {}}, config={"testers": list(testers), "exempt": []}, mine=lambda b: {"id": b["name"], "in": None})
         for name, uid in (("ann-bot", "77"), ("ann-two", "77"), ("bob-bot", "88")):
             rec, key = await w.change("add", name, None, account={"id": uid, "login": name.split("-")[0]})
             w.bots[name], w.ids[name] = Bot(w.http, w.root + bot_api.PREFIX, key), rec["id"]
@@ -306,8 +307,6 @@ def test_nobody_is_rated_without_asking(tmp_path, monkeypatch):
         assert w.row() is None
         await w.games("l")
         assert w.row()["games"] == 1 and w.P.doc["bots"][ann["id"]]["games"] == 5
-        with pytest.raises(api_bots.Refusal, match="ann-bot has your provisional rating"):
-            await w.ask("ann-two")
         with pytest.raises(api_bots.Refusal, match="Only bob-bot's owner"):
             await w.change("practice", "bob-bot", "operator", on=True, rated=True)
         assert "practice" not in w.P.bot(w.ids["bob-bot"])
@@ -323,7 +322,7 @@ def test_ours_have_their_league_ratings_once_placed(tmp_path, monkeypatch):
         await w.games("wlwlwl")
         old, games = dict(w.row()), w.row()["results"]
         rows = {"commanderwars-counterpoint": {"games": 6, "r": 2100.0, "rd": 90.0}, "search-ai": {"games": 5, "r": 900.0, "rd": 90.0}}
-        league = w.api.league = SimpleNamespace(public_on=True, doc={"bots": rows, "season": "2027-01", "leagues": [{"name": "C League", "line": None}]}, entrants=lambda: {"ann-bot": {"id": "ann-bot"}}, _line=lambda who, e: {"rating": league.at}, at=None, public=lambda: {"rows": []})
+        league = w.api.league = SimpleNamespace(config={"entrants": [], "inactive_days": 14}, public_on=True, doc={"bots": rows, "season": "2027-01", "leagues": [{"name": "C League", "line": None}]}, entrants=lambda: {"ann-bot": {"id": "ann-bot"}}, _line=lambda who, e: {"rating": league.at}, at=None, public=lambda: {"rows": []})
         now = w.P.anchors()
         assert now[L.OURS + "commanderwars-counterpoint"] == [2100.0, 90.0] and now[L.OURS + "search"] == [2005.0, 137.0] and now[GREEDY] == [1500.0, 0.0]
         await w.P.tick()
@@ -443,7 +442,7 @@ def test_a_home_bots_league(tmp_path, monkeypatch):
         ann, zk, badge = w.ids["ann-bot"], "ab" * 32, set()
         w.api.proven = lambda who: {"proven": 6, "asked": 6} if who in badge else None
         lines = [{"name": "A League", "line": 1700}, {"name": "B League", "line": 1600}, {"name": "C League", "line": None}]
-        w.api.league = SimpleNamespace(public_on=True, doc={"bots": {}, "season": "2027-01", "leagues": lines}, entrants=lambda: {}, public=lambda: {"rows": []})
+        w.api.league = SimpleNamespace(config={"entrants": [], "inactive_days": 14}, public_on=True, doc={"bots": {}, "season": "2027-01", "leagues": lines}, entrants=lambda: {}, public=lambda: {"rows": []})
         show = lambda: w.P.rating(w.P.bot(ann))
         await w.ask()
         await w.games("wwwwww")
@@ -504,4 +503,85 @@ def test_games_with_proofs(tmp_path, monkeypatch):
         assert all("proven" not in r for r in w.P.ratings()["rows"])
         w.api.proven = lambda who: {"proven": 6, "asked": 6} if who == ann else None
         assert [r.get("proven") for r in w.P.ratings()["rows"] if r["kind"] == "own"] == [{"proven": 6, "asked": 6}] and w.P.page("ann-bot")["proven"]["proven"] == 6
+    rated(test, tmp_path, monkeypatch)
+
+
+def test_one_bot_of_an_owner_in_rated_games(tmp_path, monkeypatch):
+    async def test(w):
+        bot = lambda name="ann-bot": w.P.bot(w.ids[name])
+        line = lambda: next((x for x in w.P.ratings()["rows"] if x["name"] == "ann-bot"), None)
+        paused = []
+
+        async def rest(ids, by):
+            paused.append(ids)
+        w.api.signup.rest = rest
+        await w.ask()
+        await w.games("wlwlwl")
+        await w.go()
+        job = await w.claim()       # a game it's playing when the other bot is turned on
+        rating = line()["rating"]
+        await w.ask("ann-two")
+        await one_bot.only(w.P.bots, bot("ann-two"))
+        assert paused == [[w.ids["ann-bot"]]] and not w.P.asked(bot()) and w.P.asked(bot("ann-two")) and w.P.idle(bot()) and bot()["practice"]["idle"] == int(w.P.clock())
+        assert line()["rating"] == rating and not line()["inactive"] and line()["league"] is None
+        await w.play(job, 1)
+        await w.P._settle()
+        assert w.row()["games"] == 7        # it counts
+        w.late[0] += 15 * 86400
+        assert line()["inactive"] and w.P.placed() == {}
+        await w.ask()
+        await one_bot.only(w.P.bots, bot())
+        assert w.P.asked(bot()) and not w.P.asked(bot("ann-two")) and line()["inactive"]        # until it has played again
+        w.api.signup.config["exempt"] = ["ann-two"]
+        await w.ask("ann-two")
+        await one_bot.only(w.P.bots, bot("ann-two"))
+        assert w.P.asked(bot()) and w.P.asked(bot("ann-two"))
+    rated(test, tmp_path, monkeypatch)
+
+
+def test_a_commitment_is_one_bots(tmp_path, monkeypatch):
+    async def test(w):
+        zk, bot = "ab" * 32, lambda name: w.P.bot(w.ids[name])
+        await w.ask()
+        await w.P.commit(bot("ann-bot"), zk)
+        await w.P.commit(bot("ann-bot"), "")
+        await w.P.commit(bot("ann-bot"), zk)        # its own, again
+        for text in (zk, "sha256:" + zk):
+            with pytest.raises(ValueError, match="^Another bot has used that commitment") as e:
+                await w.P.commit(bot("bob-bot"), text)
+            assert "ann" not in str(e.value)
+        w.P.said(bot("bob-bot"), {"Bot-Version": "v1", "Bot-Commitment": zk}, True)
+        assert "another bot has used" in w.P.told(bot("bob-bot"))["problem"] and "commitment" not in w.P.told(bot("bob-bot"))
+        await w.change("delete", "ann-bot", None, account=ACCOUNT)
+        assert one_bot.taken(w.P.bots, bot("bob-bot"), zk) and not one_bot.taken(w.P.bots, bot("ann-two"), zk)       # the account's own deleted bot
+    rated(test, tmp_path, monkeypatch)
+
+
+def test_the_history_of_versions(tmp_path, monkeypatch):
+    async def test(w):
+        bot, zk = lambda: w.P.bot(w.ids["ann-bot"]), "ab" * 32
+        say = lambda **h: w.P.said(bot(), {k.replace("_", "-"): v for k, v in h.items()}, True)
+        await w.ask()
+        for _ in range(3):
+            await w.go()        # its own calls here give no version
+            say(Bot_Version="v1", Bot_Version_Note="First.")
+            await w.games("wl")
+        first = list(L.shown(w.row()))
+        await w.go()
+        say(Bot_Version="v2", Bot_Commitment=zk)
+        await w.games("ww")
+        status, d = await w.get("/playtest/api/practice/ann-bot.json")
+        two, one = d["log"]
+        assert (one["label"], one["note"], one["won"], one["lost"], one["drawn"], one["unfinished"]) == ("v1", "First.", 3, 3, 0, 0) and one["start"] is None and one["end"] == first and one["commitment"] is None
+        assert (two["label"], two["won"], two["lost"]) == ("v2", 2, 0) and two["start"] == first and two["end"] == list(L.shown(w.row())) and two["commitment"]["value"] == zk and two["how"] is None
+        assert sum(x["won"] + x["lost"] for x in one["against"]) == 6
+        # A version that began before these were kept has all its results all the same.
+        r = w.P.doc["bots"][w.ids["ann-bot"]]
+        for k in ("against", "start", "end", "how", "to"):
+            del r["changes"][-1][k]
+        await w.go()
+        say(Bot_Version="v2", Bot_Commitment=zk)
+        await w.games("l")
+        two = (await w.get("/playtest/api/practice/ann-bot.json"))[1]["log"][0]
+        assert (two["label"], two["won"], two["lost"]) == ("v2", 2, 1)
     rated(test, tmp_path, monkeypatch)

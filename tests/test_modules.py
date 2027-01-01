@@ -224,10 +224,12 @@ def test_limits_and_the_bot_limit(tmp_path):
         assert s == 400 and "3 versions a day" in d["error"]
         # Key bots and hosted ones share the limit of 3.
         w.late[0] = 86400
+        w.host.wasm = WASM + b"9"
         assert (await w.do("71", "add", "two"))[0] == 200 and (await w.do("71", "add", "three", module=MOD))[0] == 200
         assert (await w.do("71", "add", "four", module=MOD))[0] == 409 and (await w.do("71", "add", "four"))[0] == 409
         assert (await w.do("71", "rotate", "three"))[0] == 409 and (await w.do("71", "version", "two", module=MOD))[0] == 404
         assert (await w.do("72", "version", "three", module=MOD))[0] == 404
+        assert (await w.do("73", "add", "six", module=MOD))[1]["notice"] == "Another bot has used that module."
         # Everyone's together.
         w.m.doc["today"]["all"] = md.PER_DAY
         assert "Too many versions" in (await w.do("72", "add", "five", module=MOD))[1]["notice"]
@@ -238,7 +240,7 @@ def test_limits_and_the_bot_limit(tmp_path):
         assert (await w.do("71", "version", "three", module=MOD))[0] == 403 and w.reg.get("three")["enabled"] is False
         # Without the sandbox's address none of this is offered.
         w.m.on = False
-        assert (await w.mine("71"))["modules"] is False and (await w.do("73", "add", "six", module=MOD))[0] == 400
+        assert (await w.mine("71"))["modules"] is False and (await w.do("73", "add", "seven", module=MOD))[0] == 400
     lab(test, tmp_path)
 
 

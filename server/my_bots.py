@@ -4,7 +4,7 @@ their keys, without asking anyone. The records and every limit are in server/api
   GET  /playtest/api/my-bots     {"user": {"login"} | null, "open", "max", "bots": [{"name", "hidden", "enabled", "held",
                                  "state" ("up", "down" or "off"), "key": {"hint", "issued"} | null, "source" (a link or null), "contact" (or null), "created", "renamed" ({"from", "at"}: Battle Lab gave it this name; or null)}]}
   POST /playtest/api/my-bots     {"do": "add", "name", "hidden", "source", "contact" (both optional)} | {"do": "details", "name"[, "source"][, "contact"]} ("": none) |
-                                 {"do": "rename", "name", "to"} | {"do": "games", "name", "games": 1 to 4} | {"do": "ladder" | "practice", "name", "on"} (server/ladder.py, server/practice.py; with practice, "rated": true asks for a provisional rating too) | {"do": "commit", "name", "commitment": "" for none} | {"do": "test", "name"} (its connection test, server/bot_tests.py; "test" of its "bots" entry follows it) | {"do": "rotate" | "hide" | "show" | "on" | "off" | "delete", "name"}
+                                 {"do": "rename", "name", "to"} | {"do": "games", "name", "games": 1 to 4} | {"do": "ladder" | "practice", "name", "on"} (server/ladder.py, server/practice.py; with practice, "rated": true asks for a provisional rating too, and takes the account's other bots out of rated games: server/one_bot.py) | {"do": "commit", "name", "commitment": "" for none} | {"do": "test", "name"} (its connection test, server/bot_tests.py; "test" of its "bots" entry follows it) | {"do": "rotate" | "hide" | "show" | "on" | "off" | "delete", "name"}
                                  {"do": "enter", "name", "blocks"} (ranked play, with the two blocks the seal command prints: server/signup.py) | {"do": "pause" | "resume" | "withdraw", "name"} (from ranked play) |
                                  {"do": "prove", "name"[, "commitment"]} (registers it, and makes a turn to prove: server/proof_signup.py) | {"do": "unprove", "name"} |
                                  a bot that runs here (server/modules.py): {"do": "add", ..., "module": {"repo", "tag", "file", "license"}} |
@@ -21,6 +21,7 @@ from collections import deque
 
 from aiohttp import web
 
+import one_bot
 import proofs
 import twitch_session
 from api_bots import BOTS, GAMES, Refusal, called, renamed_by_us
@@ -50,7 +51,7 @@ def routes(app, bots, api, session, modules=None, clock=time.monotonic, tests=No
     async def page(u, **more):
         mine = sorted(bots.of(u["id"]), key=lambda b: b["created"]) if u else []
         return answer({"user": {"login": u["login"]} if u else None, "open": not bots.doc.get("closed"), "max": BOTS, "max_games": GAMES, "modules": bool(modules and modules.on), "licenses": LICENSES if modules and modules.on else [], "ladder": api.ladder.limits() if api.ladder else None, "practice": api.practice.limits() if api.practice else None, "league": bool(api.league and api.league.public_on), "signup": api.signup.limits(u["id"]) if api.signup and u else None, "proofs": bool(api.proof_signup and u and api.proof_signup.open_to(u["id"])),
-                       "bots": [{"name": called(b), "hidden": bool(b.get("hidden")), "enabled": b["enabled"], "held": bool(b.get("held")), "state": state_of(b, api, modules), **({"module": modules.shown(b)} if b.get("module") and modules else {}),
+                       "bots": [{"name": called(b), **({"exempt": True} if api.signup and b["name"] in api.signup.config["exempt"] else {}), "hidden": bool(b.get("hidden")), "enabled": b["enabled"], "held": bool(b.get("held")), "state": state_of(b, api, modules), **({"module": modules.shown(b)} if b.get("module") and modules else {}),
                                  "key": {"hint": b["key"]["hint"], "issued": b["key"]["issued"]} if b["key"] else None, "test": await tests.shown(b) if tests and b["key"] else None, "games": ((bots.reg.get(b["name"]) or {}).get("caps") or {}).get("at_once", 1), "source": b.get("source"), "contact": b.get("contact"), "created": b["created"], "renamed": renamed_by_us(b), "ladder": api.ladder.mine(b) if api.ladder else None, "practice": api.practice.mine(b) if api.practice else None, "ranked": api.signup.mine(b) if api.signup else None, "proof": api.proof_signup.mine(b) if api.proof_signup else None} for b in mine], **more})
 
     def too_many(uid):
@@ -162,6 +163,8 @@ def routes(app, bots, api, session, modules=None, clock=time.monotonic, tests=No
                 await bots.rename(b["name"], b.get("to", ""), None, account=u)
                 return await page(u)
             _, key = await bots.change(b["do"], b["name"], None, hidden=b.get("hidden", False), account=u, source=b.get("source"), contact=b.get("contact"), games=b.get("games"), on=b.get("on"), rated=rated, hidden_ok=rated and api.practice.rating_trial)
+            if rated and b["do"] == "practice" and b.get("on") is True:
+                await one_bot.only(bots, own(u, b["name"]))
         except (Refusal, CantTest) as e:
             return answer({"error": str(e)}, e.status)
         except ValueError as e:
@@ -194,7 +197,7 @@ def routes(app, bots, api, session, modules=None, clock=time.monotonic, tests=No
         except ValueError as e:
             return answer({"error": str(e)}, 400)
         try:
-            await modules.submit(bot, given)
+            await modules.submit(bot, given, lambda sha: one_bot.taken(bots, bot, sha))
         except Problem as e:
             return await page(u, notice=str(e)) if b["do"] == "add" else answer({"error": str(e)}, 400)
         except Exception as e:

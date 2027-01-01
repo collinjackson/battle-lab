@@ -13,7 +13,7 @@ Store playtest/api-bots.json, written only through _write():
                  "held": "bot" | "account" (Battle Lab turned it off, or blocked its account: its owner can't turn it on),
                  "games" (how many it plays at once, 1 to GAMES: its owner's choice; none: its registry entry's caps),
                  "ladder": {"on"} (its owner's switch for the unverified ladder, server/ladder.py; none: off),
-                 "practice": {"on", "rated": when its owner accepted that a provisional rating is public, or none} (the same for practice games, server/practice.py),
+                 "practice": {"on", "rated": when its owner accepted that a provisional rating is public, or none, "idle": when such a bot was turned off} (the same for practice games, server/practice.py),
                  "was" (its names before; like a deleted bot's, only its account can use them again),
                  "deleted" (when; the record stays, so that only its account can use the name again)}},
    "closed": true while nobody may add a bot at /bots,
@@ -56,7 +56,7 @@ OURS = ("flakbot", "juggermaster", "creedfish", "commanderwars", "jakeman", "bat
 # Not a word of it (the parts between dashes) either.
 WORDS = ("mod", "mods", "staff", "support", "system", "referee")
 # Not the whole name: ids and words this site uses.
-TAKEN = ("outside", "outside2", "bot", "bots", "arena", "awbw", "house")
+TAKEN = ("outside", "outside2", "bot", "bots", "guide", "arena", "awbw", "house")
 # Slurs, as hashes (_mark) so that this file doesn't list them: anywhere in a name, and as a whole word of it.
 SLURS = {"3ebcfa75dd9f", "4b8016e08fe0", "4f2d95f94548", "78abe5c86391", "86e04cc9d808", "876e618065ac", "9e39b011aec7", "a6e4c37c97ef",
          "adfee3ca039d", "c88f0c9032f7", "d59a89288387", "df2b5cb49d85", "e4e74d69bee1", "f8d35cba1f7d"}
@@ -283,8 +283,8 @@ class ApiBots:
     async def change(self, do, name, by, owner=None, caps=None, rules=None, hidden=False, account=None, source=None, contact=None, module=False, games=None, on=None, rated=False, hidden_ok=False):
         """(record, the new key or None). ValueError with what's wrong. account: {"id", "login"} of the signed-in
         owner asking (server/my_bots.py), who may change only their own; None: the operator, who may change any. module: with
-        "add", a bot that runs on Battle Lab (server/modules.py), which has no key. rated: with "practice", on: a provisional rating too, for one bot of an
-        owner at a time; only its owner can ask for that. hidden_ok: even for a hidden bot (server/practice.py's trial)."""
+        "add", a bot that runs on Battle Lab (server/modules.py), which has no key. rated: with "practice", on: a provisional rating too;
+        only its owner can ask for that (one_bot.only() turns their others off). hidden_ok: even for a hidden bot (server/practice.py's trial)."""
         if do not in DO:
             raise ValueError("do: " + ", ".join(DO))
         if do == "games" and (isinstance(games, bool) or not isinstance(games, int) or not 1 <= games <= GAMES):
@@ -367,10 +367,8 @@ class ApiBots:
                     rate = do == "practice" and on and rated
                     if rate and not uid and bot.get("account"):
                         raise Refusal(403, f"Only {nm}'s owner can turn its rating on.")
-                    other = rate and uid and next((b for b in bots.values() if b is not bot and b.get("account") == uid and not b.get("deleted") and (b.get("practice") or {}).get("on") and b["practice"].get("rated")), None)
-                    if other:
-                        raise Refusal(409, f"{called(other)} has your provisional rating. Turn off its practice games first.")
-                    bot[do] = {"on": on, **({"rated": now} if rate else {})}
+                    had = (bot.get(do) or {}).get("rated")
+                    bot[do] = {"on": on, **({"rated": now} if rate else {"rated": had, "idle": now} if had and not on else {})}
                 if do in ("on", "off"):
                     bot["enabled"] = do == "on"
                 elif do in ("hide", "show"):
@@ -392,6 +390,16 @@ class ApiBots:
                 self._enter(b)
         self.log(f"bot api: {name}: {do} by {by}{f' (account {uid})' if uid else ''}")
         return bot, key
+
+    async def rest(self, ids):
+        """Takes bots out of rated practice games: their owner turned on another (server/one_bot.py)."""
+        def work(doc, now):
+            for b in (doc["bots"][i] for i in ids if i in doc["bots"]):
+                if (p := b.get("practice") or {}).get("on") and p.get("rated"):
+                    b["practice"] = {"on": False, "rated": p["rated"], "idle": now}
+                    b["log"] = [*b["log"], {"at": now, "by": "owner", "what": "rated games off: another bot's are on"}][-LOG:]
+        async with self.lock:
+            await self._write(work)
 
     @staticmethod
     def _may_have(bots, name, uid, others, *own):

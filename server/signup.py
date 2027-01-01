@@ -33,6 +33,7 @@ from aiohttp import web
 
 import ladder as L
 import league
+import one_bot
 import playtest as P
 from api_bots import Refusal, called, names_of
 from playtest_bots import NEVER_ARENA
@@ -46,8 +47,9 @@ ASKED = 20                  # submissions a day by an account, taken or not
 # The loaders a bot may be sealed for (libaw-arena's sealed/LOADERS). Not the first one: it signs no times, and a sealed bot has a time limit.
 LOADERS = ("sha256:94e37e9c3e618765af3788af04c234af1bf66306b56bb8ff4e1ca04823f0889b",       # v2
            "sha256:9885e5fa970a68452ba32bdb259a8e6d7c752be4e4369cb59d615ec3f831f185")       # v3
-# operator: the account sealing needs. testers: Twitch ids. per_owner, per_day: tests a day. allow: commitments that may sit in the operator's own project.
-CONFIG = {"operator": None, "testers": [], "per_owner": 3, "per_day": 8, "allow": []}
+# operator: the account sealing needs. testers: Twitch ids. per_owner, per_day: tests a day. allow: commitments that may sit in the operator's own project. exempt: names of bots
+# that may be in rated games beside another of their account (server/one_bot.py).
+CONFIG = {"operator": None, "testers": [], "per_owner": 3, "per_day": 8, "allow": [], "exempt": []}
 SEALED_NAME = re.compile(r"(?!gcp-)[a-z][a-z0-9-]{1,18}[a-z0-9]")              # libaw-arena sealed/kit: checkName
 HASH, PROJECT = re.compile(r"sha256:[0-9a-f]{64}"), r"[a-z][a-z0-9-]{4,28}[a-z0-9]"
 ACCOUNT = re.compile(rf"[a-z0-9-]{{6,30}}@({PROJECT})\.iam\.gserviceaccount\.com")
@@ -323,6 +325,8 @@ class Signup:
             code, why, name = await self._write(work)
         if name:
             self.log(f"ranked signup: {name}: {same[1]}{' ' + d['code'] if status == 'failed' else ''}")
+            if status == "entered" and not (x := self.doc["bots"][name])["off"] and (b := self._in(x)):
+                await one_bot.only(self.bots, b)
             if status != "testing" and (d.get("launches") or d.get("seconds")):
                 await self._paid(d.get("launches", 0), d.get("seconds", 0))
         return code, why
@@ -375,12 +379,12 @@ class Signup:
             if x["next"] and x["next"]["state"] in ("checking", "testing"):
                 raise Refusal(409, "Its last version is being tested. Wait for the result.")
             n, verified, launch = sealed_blocks(text, name, now, ours=ours[1], allow=doc["config"]["allow"])
-            taken = Refusal(409, "Another bot was entered with that sealed bot.")
-            if any(str(e.get("commitment") or "").removeprefix("sha256:") == verified["commitment"].removeprefix("sha256:") for e in theirs.values()):
+            taken = Refusal(409, "Another bot has used that commitment or sealed file. Seal your own.")
+            if one_bot.taken(self.bots, bot, verified["commitment"], verified["ciphertext"]):
                 raise taken
             for y in doc["bots"].values():
                 for s in (y["in"], y["next"]) if y is not x else ():
-                    if s and (any(s["verified"][k] == verified[k] for k in ("commitment", "ciphertext")) or s["launch"] and any(s["launch"][k] == launch[k] for k in launch)):
+                    if s and (s["launch"] and any(s["launch"][k] == launch[k] for k in launch)):
                         raise taken
             now_in = x["in"]
             same = now_in and now_in["version"] == n and now_in["verified"]["commitment"] == verified["commitment"]      # the same bot for another loader
@@ -391,6 +395,7 @@ class Signup:
             if spent:
                 raise Refusal(429, f"{doc['config']['per_owner']} tests a day. Paste both blocks again after 00:00 UTC.")
             doc["serial"] += 1
+            x["used"] = sorted({*x.get("used", ()), *(s["verified"][k] for s in (x["in"], x["next"]) if s for k in ("commitment", "ciphertext")), verified["commitment"], verified["ciphertext"]})
             x["next"] = {"id": str(doc["serial"]), "version": n, "verified": verified, "launch": launch, "at": now, "state": "received", "attempt": 1, "since": now, "code": None, "reason": None}
             if held:
                 x.update(held=True, ask=ask)
@@ -421,6 +426,20 @@ class Signup:
         async with self.lock:
             await self._write(work)
         self.log(f"ranked signup: {bot['name']}: {do} by {by}")
+        if do == "resume":
+            await one_bot.only(self.bots, bot, by)
+
+    async def rest(self, ids, by="owner"):
+        """Pauses these bots: their owner turned on another (server/one_bot.py). Games under way are finished."""
+        there = lambda doc: [x for x in doc["bots"].values() if x["bot"] in ids and x["in"] and not x["off"]]
+
+        def work(doc, now):
+            for x in there(doc):
+                x["off"] = True
+                x["log"] = [*x["log"], {"at": now, "by": by, "what": "paused: another bot of its owner's is on"}][-LOG:]
+        if there(self.doc):
+            async with self.lock:
+                await self._write(work)
 
     def under_way(self):
         """How many tests have been handed out and aren't over."""
@@ -506,9 +525,9 @@ class Signup:
     async def configure(self, c):
         texts = lambda k, pattern, n: isinstance(c[k], list) and len(c[k]) <= n and all(isinstance(x, str) and re.fullmatch(pattern, x) for x in c[k])
         if not c or set(c) - set(CONFIG) or c.get("operator") is not None and not (isinstance(c["operator"], str) and ACCOUNT.fullmatch(c["operator"])) \
-                or "testers" in c and not texts("testers", r"[0-9]{1,20}", 50) or "allow" in c and not texts("allow", HASH.pattern, 50) \
+                or "testers" in c and not texts("testers", r"[0-9]{1,20}", 50) or "allow" in c and not texts("allow", HASH.pattern, 50) or "exempt" in c and not texts("exempt", r"[a-z0-9][a-z0-9-]{1,30}", 50) \
                 or any(k in c and not (type(c[k]) is int and 0 <= c[k] <= 50) for k in ("per_owner", "per_day")):
-            raise ValueError("some of: operator (a service account or null), testers (Twitch ids), allow (commitments), per_owner and per_day (0 to 50)")
+            raise ValueError("some of: operator (a service account or null), testers (Twitch ids), allow (commitments), exempt (bots' names), per_owner and per_day (0 to 50)")
         async with self.lock:
             await self._write(lambda doc, now: doc["config"].update(c))
 

@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { gameText, needsText, ratingText, record } from '../web/bot.js';
+import { gameText, needsText, ratingText } from '../web/bot.js';
+import { moved, score } from '../web/versions.js';
 import { PHONE, WEB, shot, site, skip } from './playtest-browser.mjs';
 
 const T = 1798545600, D = 86400, WIDE = { viewport: { width: 1280, height: 900 } };
@@ -14,12 +15,14 @@ const game = (n, map, more) => ({ id: '0123456789', n, map, at: T - n * 3600, da
 const BOT = { name: 'weekend-bot', author: 'saturday', source: null, on: true, state: 'up', games: 92,
   versions: [{ label: 'v0.4.1', note: 'Buys Anti-Air when it sees a Bomber.', at: T - 4 * D, games: 70, against: [vs('FlakBot 53', 1, 11), vs('Counterpoint', 5, 8, 1), vs('JakeMan', 8, 6, 0, 2), vs('Commander Wars Normal', 7, 6, 1), vs('Greedy', 12, 2)] },
     { label: 'v0.3.0', note: '<b>First</b> version', at: T - 20 * D, games: 22, against: [vs('FlakBot 53', 0, 9), vs('Greedy', 7, 5, 1)] }],
+  log: [{ label: 'v0.4.1', note: 'Buys Anti-Air when it sees a Bomber.', at: T - 4 * D, to: T, start: [1700, 180], end: [1812, 120], won: 33, lost: 33, drawn: 2, unfinished: 2, how: null, commitment: { value: 'ab'.repeat(32), kind: 'proof', at: T }, against: [vs('FlakBot 53', 1, 11), vs('Greedy', 12, 2)] },
+    { label: 'v0.3.0', note: '<b>First</b> version', at: T - 20 * D, to: T - 20 * D, start: null, end: [1700, 180], won: 7, lost: 14, drawn: 1, unfinished: 0, how: 'sealed', commitment: null, against: [vs('FlakBot 53', 0, 9), vs('Greedy', 7, 5, 1)] }],
   recent: [game(1, 'Caustic Finale'), game(0, 'Amber Valley', { winner: null, day: 20 }), game(1, 'Celeste', { winner: null, day: null, left: true })] };
 
 test('words', () => {
   assert.deepEqual(BOT.recent.map(gameText), ['weekend-bot won on day 14', 'draw on day 20', 'not finished, weekend-bot left']);
-  assert.equal(record(BOT.versions[1].against), 'FlakBot 53 0-9, Greedy 7-5 (1 drawn)');
-  assert.equal(record([vs('Greedy', 0, 0, 0, 1)]), '');
+  assert.deepEqual(BOT.log.map(score), ['33-33 (2 drawn, 2 unfinished)', '7-14 (1 drawn)']);
+  assert.deepEqual([...BOT.log, { ...BOT.log[0], end: null }].map(moved), ['Rating 1700 ±180 to 1812 ±120', 'Rating 1700 ±180', '']);
 });
 
 async function open(browser, at, path, view, answer) {
@@ -39,7 +42,8 @@ test('a bot’s results', { skip }, () => site(async (browser, at) => {
     assert.deepEqual(await p.locator('tbody tr').allInnerTexts().then((x) => x.map((t) => t.split(/\s*\t\s*/).join('|'))), ['FlakBot 53|1|11|0|0', 'Counterpoint|5|8|1|0', 'JakeMan|8|6|0|2', 'Commander Wars Normal|7|6|1|0', 'Greedy|12|2|0|0']);
     assert.equal(await p.getByText('<b>First</b> version').count(), 1);
     assert.equal(await p.locator('.games a').count(), 2);       // a game that wasn't finished has no replay
-    assert.doesNotMatch(await p.locator('#bot').innerText(), /rating|league|seal|discord/i);
+    assert.match(await p.locator('#bot').innerText(), /Dec \d+, 2026 · 22 games, 7-14 \(1 drawn\)[^]*Rating 1700 ±180[^]*its code private/);
+    assert.equal(await p.getByText('Reported by its author').count(), 1);
     await fits(p); await shot(p, `practice-bot-${size}`);
     assert.deepEqual(bad, []);
   }
@@ -86,7 +90,7 @@ test('the rating', { skip }, () => site(async (browser, at) => {
   const up = await open(browser, at, '/bots/weekend-bot', PHONE, () => ({ ...BOT, rating: A }));
   await up.p.getByText('Get verified to enter A League.').waitFor();
   await fits(up.p); await shot(up.p, 'rating-needs');
-  // The switch says that the rating is public, and asks for it; a second bot of the owner's plays unrated.
+  // The switch says that the rating is public, and asks for it; turning on a second bot of the owner's says that it turns off the first.
   const P0 = { rated: false, rating: null, verified: null, hidden_ok: false, on: false, today: 0, games: 0, version: 'v1' };
   const mine = (...ps) => ({ user: { login: 'saturday' }, open: true, max: 3, max_games: 4, modules: false, licenses: [], ladder: null, practice: { per_day: 12 },
     bots: ps.map((practice, i) => ({ name: ['weekend-bot', 'other-bot'][i], hidden: false, enabled: true, held: false, state: 'up', key: { hint: 'x7Qa', issued: T }, source: null, contact: null, games: 2, renamed: null, test: null, ladder: null, practice })) });
@@ -95,13 +99,13 @@ test('the rating', { skip }, () => site(async (browser, at) => {
   const { p, bad } = await open(browser, at, '/bots', PHONE, (q) => { if (q.method() === 'POST') { posts.push(q.postDataJSON()); now = mine({ ...P0, on: true, rated: true, rating: R(null, null, 3, [3, 6]), games: 3 }, P0); } return now; });
   await p.getByText('Its results and rating are public. It runs on your computer, so we can’t check who picks its moves, and it isn’t verified.').waitFor();
   await fits(p); await shot(p, 'rating-off');
-  await p.getByLabel('Practice games').click();
+  await p.getByLabel('Rated games').click();
   await p.getByText('3 of 6 games until it has a rating').waitFor();
-  await p.getByText('weekend-bot has your rating, so these games aren’t rated.').waitFor();
+  await p.getByText('You can have one bot in rated games at a time. Turning this on turns off weekend-bot’s once the game it’s playing ends. weekend-bot keeps its rating.').waitFor();
   assert.deepEqual(posts, [{ do: 'practice', name: 'weekend-bot', on: true, rated: true }]);
-  await p.getByLabel('Practice games').last().click();
+  await p.getByLabel('Rated games').last().click();
   await p.waitForTimeout(200);
-  assert.deepEqual(posts[1], { do: 'practice', name: 'other-bot', on: true });
+  assert.deepEqual(posts[1], { do: 'practice', name: 'other-bot', on: true, rated: true });
   await fits(p); await shot(p, 'rating-on');
   // One that already played before there were ratings: nothing is turned on for it.
   now = mine({ ...P0, on: true, games: 40 });

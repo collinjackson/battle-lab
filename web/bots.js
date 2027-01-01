@@ -184,28 +184,32 @@ function ladderBox(b) {
     l.on || l.games ? el('p', {}, el('a', { href: `/ladder/${encodeURIComponent(b.name)}`, textContent: 'Its ladder page' })) : null);
 }
 
+// An account has one bot in rated games at a time (server/one_bot.py): the other one that is in them now, and what turning this one on does to it.
+const inGames = (b) => (b.exempt ? null : D.bots.find((x) => x.name !== b.name && !x.exempt && (x.practice?.rated || (x.ranked?.in && !x.ranked.off && !x.ranked.blocked && !x.ranked.held))));
+const turnsOff = (b, when) => { const x = inGames(b); return x ? `You can have one bot in rated games at a time. ${when} turns off ${x.name}’s once the game it’s playing ends. ${x.name} keeps its rating.` : ''; };
+
 // Practice games (server/practice.py): the switch, and the rating they give. Not there while they're closed.
 function practiceBox(b) {
   const L = D.practice, l = b.practice;
   if (!L || !l) return null;
-  const rates = l.rated != null && !l.verified, other = rates && !l.rated && D.bots.find((x) => x !== b && x.practice?.rated), shut = b.hidden && !l.hidden_ok;
-  const turn = (on) => change({ do: 'practice', name: b.name, on, ...(on && rates && !other ? { rated: true } : {}) });
+  const rates = l.rated != null && !l.verified, asks = rates && !l.rated, shut = b.hidden && !l.hidden_ok;
+  const turn = (on) => change({ do: 'practice', name: b.name, on, ...(on && rates ? { rated: true } : {}) });
   const x = el('input', { type: 'checkbox', checked: l.on, disabled: shut && !l.on });
   x.onchange = async () => { if (!await turn(x.checked)) x.checked = !x.checked; };
   const r = l.rating, rating = !r ? '' : r.placement ? `${r.placement[0]} of ${r.placement[1]} games until it has a rating` : `Rating ${r.rating} ±${r.pm}${r.provisional ? ', provisional' : ''}${r.league ? `, ${r.league}` : ''}`;
   const today = [`${l.today} of ${L.per_day} games today`, !l.version ? 'version not given' : /^v\d/.test(l.version) ? l.version : `version ${l.version}`].join(' · ');
   const means = 'Its results and rating are public. It runs on your computer, so we can’t check who picks its moves, and it isn’t verified.';
-  const off = other ? `Up to ${L.per_day} games a day against Battle Lab’s bots while it’s online. Its results are public. ${other.name} has your rating, so these games aren’t rated.`
-    : rates ? `Up to ${L.per_day} rated games a day against Battle Lab’s bots while it’s online. ${means}` : `Up to ${L.per_day} unranked games a day against Battle Lab’s bots while it’s online. Its results are public.`;
+  const off = rates ? `Up to ${L.per_day} rated games a day against Battle Lab’s bots while it’s online. ${means}` : `Up to ${L.per_day} unranked games a day against Battle Lab’s bots while it’s online. Its results are public.`;
   const get = el('button', { className: 'btn', type: 'button', textContent: 'Get a rating' });
   get.setAttribute('aria-label', `Get a rating: ${b.name}`);
   get.onclick = () => turn(true);
   const c = l.commitment;
-  return el('div', { className: 'ladder practice' }, el('label', { className: 'opt' }, x, 'Practice games'),
+  return el('div', { className: 'ladder practice' }, el('label', { className: 'opt' }, x, rates && (l.rated || !l.on) ? 'Rated games' : 'Practice games'),
     rating && !shut ? el('p', {}, el('strong', { textContent: rating })) : null,
     r?.needs && !shut ? el('p', { textContent: `${r.needs.step} to enter ${r.needs.league}.` }) : null,
-    el('p', { className: 'muted', textContent: shut ? 'A hidden bot can’t play practice games: its results are public.' : l.on ? today : off }),
-    l.on && rates && !l.rated && !other && !shut ? el('div', {}, el('p', { className: 'muted', textContent: `Its games can count for a rating. ${means}` }), get) : null,
+    el('p', { className: 'muted', textContent: shut ? 'List it first: its games and results are public.' : l.on ? today : off }),
+    asks && !shut && turnsOff(b, '') ? el('p', { textContent: turnsOff(b, l.on ? 'Getting a rating for this one' : 'Turning this on') }) : null,
+    l.on && asks && !shut ? el('div', {}, el('p', { className: 'muted', textContent: `Its games can count for a rating. ${means}` }), get) : null,
     l.on || l.games ? el('p', {}, el('a', { href: `/bots/${encodeURIComponent(b.name)}`, textContent: 'Its results' }), ...(l.rated ? [' · ', el('a', { href: '/league', textContent: 'All ratings' })] : [])) : null,
     l.on && rates && c ? el('p', {}, `Committed on ${when(c.at)}: `, el('code', { textContent: c.value })) : null,
     l.on && rates && !shut && EDIT !== b.name ? edit(b, c ? 'New commitment' : 'Commit to this version', 'commit') : null);
@@ -239,7 +243,7 @@ function proofBox(b) {
   const act = (text, body, sure, cls = '') => { const y = el('button', { className: `btn ${cls}`, type: 'button', textContent: text }); y.setAttribute('aria-label', `${text}: ${b.name}`); y.onclick = () => change({ name: b.name, ...body }, sure); return y; };
   const file = el('input', { type: 'file', name: 'proof' }), on = D.proofs && !b.held && !b.hidden;
   file.onchange = () => file.files[0] && send(b, file.files[0]);
-  return el('div', { className: 'ladder proof' }, el('p', {}, el('strong', { textContent: 'Proofs' })),
+  return el('div', { className: 'way proof' }, el('p', {}, el('strong', { textContent: 'Prove its turns' })),
     x.in ? el('p', {}, 'Entered. Commitment ', el('code', { textContent: x.in.commitment })) : null,
     x.in || n ? el('p', { className: 'muted', textContent: 'Rated games for bots with proofs aren’t open yet.' }) : null,
     n ? el('p', { role: 'status' }, `${n.why ? `${n.why} ` : ''}${n.over ? 'The time for its turn is over.' : `Proof due by ${new Date(n.expires * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}, for commitment `}`, n.over ? '' : el('code', { textContent: n.commitment })) : null,
@@ -248,7 +252,7 @@ function proofBox(b) {
       el('li', {}, 'Play it without a proof first. This also estimates the time a proof takes:', code('target/release/zk-bot try BOT.wasm turn.json')),
       el('li', {}, 'Prove it:', code('target/release/zk-bot prove BOT.wasm turn.json turn.proof')),
       el('li', {}, el('label', {}, 'Upload turn.proof ', file)))] : []),
-    !x.in && !n ? el('p', { className: 'muted', textContent: b.hidden ? 'List it first.' : 'Your bot stays on your computer, and you prove that it plays a turn legally. Rated games for bots with proofs aren’t open yet.' }) : null,
+    !x.in && !n ? el('p', { className: 'muted', textContent: b.hidden ? 'List it first.' : 'Your bot stays on your computer, and you prove turns that it played. Rated games for bots with proofs aren’t open yet.' }) : null,
     el('div', { className: 'row' },
       n && on ? act('Get a new turn', { do: 'prove' }) : null,
       on && EDIT !== b.name ? edit(b, x.in || n ? 'New commitment' : 'Enter with proofs', 'proof') : null,
@@ -303,24 +307,30 @@ function waiting(w) {
   const from = w.from ? `Its test can start from 00:00 UTC on ${new Date(`${w.from}T00:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'long', day: 'numeric' })}` : 'Its test starts once we raise the limit';
   return `received. ${why}. ${w.ahead ? `${before}. ` : ''}${from}`;
 }
+// The two ways to be verified: it runs here, or it proves its turns.
+function verifyBox(b) {
+  const ways = [rankedBox(b), proofBox(b)].filter(Boolean);
+  return ways.length ? el('div', { className: 'ladder verify' }, el('p', {}, el('strong', { textContent: b.ranked?.in && !b.ranked.blocked ? 'Verified' : 'Get verified' })), ...ways) : null;
+}
 function rankedBox(b) {
   const r = b.ranked;
   if (b.module || !r || !(D.signup || r.in || r.next || r.blocked)) return null;
   const act = (text, body, sure, cls = '') => { const x = el('button', { className: `btn ${cls}`, type: 'button', textContent: text }); x.setAttribute('aria-label', `${text}: ${b.name}`); x.onclick = () => change({ name: b.name, ...body }, sure); return x; };
   const n = r.next, any = r.in || n;
   const places = (s) => (s?.launch ? el('details', {}, el('summary', { textContent: `Where version ${s.version} is` }), el('p', { textContent: 'The records of its games show this too. It doesn’t let anyone read the bot.' }), ...Object.values(s.launch).map((v) => el('p', { className: 'muted', textContent: v }))) : null);
-  return el('div', { className: 'ladder ranked' }, el('p', {}, el('strong', { textContent: 'Ranked play' })),
-    r.blocked ? el('p', {}, 'Battle Lab took it out of ranked play. ', el('a', { href: HELP, target: '_blank', rel: 'noopener', textContent: 'Ask on Discord' })) : null,
+  return el('div', { className: 'way ranked' }, el('p', {}, el('strong', { textContent: 'Run on our machines' })),
+    r.blocked ? el('p', {}, 'Battle Lab took it out of the league. ', el('a', { href: HELP, target: '_blank', rel: 'noopener', textContent: 'Ask on Discord' })) : null,
     r.in && !r.blocked ? el('p', { textContent: `Version ${r.in.version}: ${b.hidden ? 'not playing while the bot is hidden' : r.off ? 'paused' : 'entered'}.` }) : null,
     r.page ? el('p', {}, el('a', { href: `/league/${encodeURIComponent(r.id)}`, textContent: 'Its league page' })) : null,
     n && !r.blocked ? el('p', { role: 'status', textContent: n.state === 'failed' ? `Version ${n.version} failed. ${n.reason}` : `Version ${n.version}: ${r.waits ? waiting(r.waits) : STEP[n.state]}.` }) : null,
     !any && r.withdrawn && !r.blocked ? el('p', { textContent: `Version ${r.withdrawn}: withdrawn. Seal a new version to come back.` }) : null,
     places(r.in), places(n),
-    !any && !r.blocked && (b.hidden || !r.withdrawn) ? el('p', { className: 'muted', textContent: b.hidden ? 'List it first: ranked games and ratings are public.' : 'To get verified, your bot runs on Battle Lab’s machines. You seal it first, so we can’t read it.' }) : null,
+    r.in && r.off && !r.blocked && turnsOff(b, '') ? el('p', { textContent: turnsOff(b, 'Resuming this one') }) : null,
+    !any && !r.blocked && (b.hidden || !r.withdrawn) ? el('p', { className: 'muted', textContent: b.hidden ? 'List it first: its games and rating are public.' : 'Your bot plays on Battle Lab’s machines with no internet. You seal it first, so we can’t read it.' }) : null,
     el('div', { className: 'row' },
-      !D.signup || r.blocked || b.held || b.hidden || EDIT === b.name || ['checking', 'testing'].includes(n?.state) ? null : edit(b, any || r.withdrawn ? 'Enter a version' : 'Get verified', 'ranked'),
+      !D.signup || r.blocked || b.held || b.hidden || EDIT === b.name || ['checking', 'testing'].includes(n?.state) ? null : edit(b, any || r.withdrawn ? 'Enter a version' : 'Seal it', 'ranked'),
       r.in && !r.blocked ? act(r.off ? 'Resume' : 'Pause', { do: r.off ? 'resume' : 'pause' }) : null,
-      any ? act('Withdraw', { do: 'withdraw' }, `Withdraw ${b.name} from ranked play? Its results stay public. ${r.in ? 'To come back, it needs a new version.' : ''}`.trim(), 'danger') : null));
+      any ? act('Withdraw', { do: 'withdraw' }, `Withdraw ${b.name} from the league? Its results stay public. ${r.in ? 'To come back, it needs a new version.' : ''}`.trim(), 'danger') : null));
 }
 
 function rankedForm(b) {
@@ -339,6 +349,7 @@ libaw-arena/sealed/author check my-folder --start "node bot.js"`)),
       el('li', {}, 'Paste the two blocks it prints at the end.')),
     el('label', {}, 'The two blocks', x),
     el('p', { className: 'muted' }, `We play one private test game, and a bot that passes is entered. ${D.signup.per_day} tests a day. `, out(SEAL, 'How sealing works'), ' · ', out(HELP, 'Help on Discord'), '. If we seal it for you, we can see its code.'),
+    !b.ranked.in && turnsOff(b, '') ? el('p', { textContent: turnsOff(b, 'Passing the test') }) : null,
     el('div', { className: 'row' }, el('button', { className: 'btn go', type: 'submit', textContent: 'Enter' }), no));
   f.onsubmit = async (e) => {
     e.preventDefault();
@@ -364,8 +375,7 @@ function card(b) {
     b.module || !b.key ? null : gamesField(b),
     ladderBox(b),
     practiceBox(b),
-    rankedBox(b),
-    proofBox(b),
+    verifyBox(b),
     b.module ? null : testBox(b),
     EDIT === b.name ? editForm(b) : null,
     el('div', { className: 'row' },

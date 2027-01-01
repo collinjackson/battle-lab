@@ -386,6 +386,26 @@ def same(a, b):
     return bool(a) == bool(b) and (not a or (a["label"], (a.get("commitment") or {}).get("value")) == (b["label"], (b.get("commitment") or {}).get("value")))
 
 
+def line(r, other, i, before, after, how, at, mark=None, had=None):
+    """Adds a game to the history of the bot's versions: each of "changes" has what came of its games. Call after _version(). i: 0 won, 1 drawn, 2 lost, 3 left.
+    before, after: [rating, ±] as shown, or None; how: what shows that it picks its own moves ("open", "sealed", "proven"), or None: only its author says so;
+    mark: {"value", "kind"}, which program it was; had: what the version had against each before this game, for one that began before these were kept."""
+    x = r["changes"][-1]
+    if "against" not in x:      # its first game, or its first since these are kept
+        once = sum(same(x, y) for y in r["changes"]) == 1
+        x.update(note=next((v.get("note") for v in r["versions"] if same(v, x)), None), start=before, against=had if had and once else {})
+    n = x["against"].setdefault(other, [0, 0, 0, 0])
+    n[i] += 1
+    x.update(end=after, how=how, to=at, **({"mark": mark} if mark else {}))
+
+
+def lines(r, name):
+    """That history for a page, the newest version first. name: what a bot is called."""
+    return [{"label": x["label"], "note": next((v["note"] for v in r["versions"] if same(v, x)), x.get("note")), "at": x["at"], "to": x["to"], "start": x["start"], "end": x["end"], "how": x["how"], "commitment": x.get("commitment") or x.get("mark"),
+             **dict(zip(("won", "drawn", "lost", "unfinished"), map(sum, zip(*x["against"].values())))),
+             "against": [{"name": name(w), **dict(zip(("won", "drawn", "lost", "unfinished"), n))} for w, n in x["against"].items()]} for x in r["changes"][::-1] if x.get("against")]
+
+
 def digest(v):
     return hashlib.sha256(json.dumps(v, sort_keys=True, separators=(",", ":")).encode()).hexdigest()[:20]
 
@@ -932,7 +952,7 @@ class Ladder:
         return {**self._line(who), "season": self.doc["season"], "past": r["past"][::-1], "outlook": None if ours(who) else outlook(r, self.doc["leagues"]), "on": bool(ours(who) or self.joined(b)), "source": b.get("source") if b else None,
                 "opponents": [{**self._who(w), "won": x[0], "drawn": x[1], "lost": x[2]} for w, x in sorted(r["against"].items(), key=lambda x: -sum(x[1]))],
                 # It ends with the rating now, which others' games move too.
-                "history": [] if not ours(who) and not r["placed"] else [*r["history"], self._point(r, int(self.clock()))], "changes": r["changes"], "versions": sorted(versions, key=lambda v: -v["at"]), "recent": [self._game(g) for g in r["recent"]]}
+                "history": [] if not ours(who) and not r["placed"] else [*r["history"], self._point(r, int(self.clock()))], "changes": [{k: x[k] for k in ("label", "at")} for x in r["changes"]], "versions": sorted(versions, key=lambda v: -v["at"]), "recent": [self._game(g) for g in r["recent"]]}
 
     def limits(self):
         """For /bots, or None while the ladder isn't open."""

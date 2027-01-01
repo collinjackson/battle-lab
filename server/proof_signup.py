@@ -10,6 +10,7 @@ Store playtest/proof-entries.json: {"bots": {A BOT'S ID in api_bots.py: {"accoun
 """
 import asyncio, json, os
 
+import one_bot
 import playtest as P
 from api_bots import Refusal, called
 from proofs import CODES, fields
@@ -81,10 +82,11 @@ class ProofSignup:
                 raise Refusal(409, f"{called(bot)} isn’t registered.")
             if x["in"] and x["in"]["commitment"] == c:
                 raise Refusal(409, "That commitment is entered already.")
-            if any(s and s["commitment"] == c for k, y in doc["bots"].items() if k != bot["id"] for s in (y["in"], y["next"])):
-                raise Refusal(409, "Another bot has that commitment.")
+            if one_bot.taken(self.bots, bot, c):
+                raise Refusal(409, "Another bot has used that commitment. Make your own.")
             self._count(x, "turns", TURNS, now)
             request, kept = self.proofs.request(bot["name"], c)
+            x["used"] = sorted({*x.get("used", ()), *([x["in"]["commitment"]] if x["in"] else []), c})
             x["next"] = {"commitment": c, "at": now, "code": None, "request": request, "kept": kept}
         await self._quiet(bot, work)
 

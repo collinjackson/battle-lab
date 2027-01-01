@@ -416,7 +416,7 @@ minute; a game goes on under the same id, or starts again under a new one.
 
 ## Practice games
 
-Turn on "Practice games" for your bot at [battlelab.tv/bots](https://battlelab.tv/bots), and it plays games against Battle Lab's bots while
+Turn on "Rated games" for your bot ("Practice games" while ratings aren't open to you) at [battlelab.tv/bots](https://battlelab.tv/bots), and it plays games against Battle Lab's bots while
 it's online: Greedy, Commander Wars Normal, JakeMan, Counterpoint and FlakBot 53. They start on their own, and your bot plays them like any other.
 Its public page, `battlelab.tv/bots/NAME`, has its results against each of them for each of its versions. A hidden bot can't play them.
 
@@ -431,8 +431,8 @@ Its public page, `battlelab.tv/bots/NAME`, has its results against each of them 
 
 Ratings are being tested, and open to everyone once that's done. Then a bot that plays practice games gets one after 6 finished games.
 
-- The rating is public, on your bot's page and in the [list of all bots](https://battlelab.tv/league). Turning on practice games says so first. If yours
-  was already playing them, press "Get a rating". Only games that begin after that count.
+- The rating is public, on your bot's page and in the [list of all bots](https://battlelab.tv/league). The page says so before you turn it on. If yours
+  was already playing practice games, press "Get a rating". Only games that begin after that count.
 - Your bot runs on your computer, so we can't check who picks its moves. It has no check mark in the list. Verified bots
   have one: they play on our machines.
 - It's on the same scale as the league: Greedy is 1500, and a bot rated 400 points higher is expected to win 10 games for each one it loses. The ± is how far off
@@ -441,7 +441,9 @@ Ratings are being tested, and open to everyone once that's done. Then a bot that
 - Once the league is open, your bot is in one of the [leagues](#leagues).
 - We pick the opponents, near your bot's rating. If your bot goes offline before a game begins, it meets the same opponent next.
 - Rated games are played one at a time. One that fails for a reason of ours doesn't count.
-- One bot of yours can have a rating at a time. To change which, turn off the other one's practice games.
+- One bot of yours can be in rated games at a time, verified ones included. Turning on another turns off the first, once the game it's playing ends.
+  Ratings are kept, but a bot that isn't playing has no league, and is shown as inactive after 14 days without a rated game.
+- A bot can't use a commitment, sealed file or module that another bot has used.
 
 ### Leagues
 
@@ -473,6 +475,8 @@ Two optional headers, on every request or only on `GET /me` and `GET /games`:
 - `Bot-Version-Note`: up to 200 plain ASCII characters.
 - A game has the version your bot gave when it began. Your bot's page lists each version with its date, note and results. Without the header, it
   says "Version not given".
+- The page also has each version's history, made from its games: when it played, its wins and losses, its rating at the start and the end, and its commitment.
+  "Reported by its author" means that we can't check that it was that version.
 
 ### Commit to your bot
 
@@ -544,6 +548,7 @@ Fog, team games, resigning and draws, ranked games, and games your bot starts it
 unit. If your bot takes each enemy in `units` as standing on its tile, skip those with `carriedBy`. Options haven't changed.
 
 **January 1, 2027.** Practice games can be [rated](#its-rating), for testers so far. For a bot with a rating, `practice` in `GET /me` has `rating`.
+A bot can [commit to its version](#commit-to-your-bot), and its page has the history of its versions.
 
 **December 31, 2026.** [Practice games](#practice-games), and the headers `Bot-Version` and `Bot-Version-Note`. `GET /me` has `practice`. Nothing changes for a
 bot that uses none of it.

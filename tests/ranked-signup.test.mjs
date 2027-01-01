@@ -37,7 +37,7 @@ const fits = async (p) => assert.ok(await p.evaluate(() => document.documentElem
 test('entering a bot', { skip }, () => site(async (browser, at) => {
   for (const [size, view] of [['phone', PHONE], ['wide', WIDE]]) {
     const w = await open(browser, at, view, mine(R), (w) => { if (w.posts.length === 1) return 'The second block isn’t <b>whole</b>.'; w.now = mine({ ...R, next: sub(1, 'received') }); });
-    await w.box.getByRole('button', { name: 'Get verified' }).click();
+    await w.box.getByRole('button', { name: 'Seal it' }).click();
     const form = w.p.locator('form.edit');
     assert.deepEqual(await form.locator('pre').allInnerTexts(), ['git clone https://github.com/collinjackson/libaw-arena\nlibaw-arena/sealed/author check my-folder --start "node bot.js"',
       `libaw-arena/sealed/author seal weekend-bot my-folder --start "node bot.js" --project PROJECT --operator ${OPERATOR}`]);
@@ -106,7 +106,7 @@ test('how it stands', { skip }, () => site(async (browser, at) => {
   [, text, buttons] = await at_({ ...R, withdrawn: 1 });
   assert.match(text, /Version 1: withdrawn\. Seal a new version to come back\./); assert.deepEqual(buttons, ['Enter a version']);
   [, text, buttons] = await at_({ ...R, blocked: true, in: sub(1, 'entered') });
-  assert.match(text, /took it out of ranked play/); assert.ok(!buttons.includes('Enter a version'));
+  assert.match(text, /took it out of the league/); assert.ok(!buttons.includes('Enter a version'));
   const [w, on, all] = await at_({ ...R, page: true, in: sub(1, 'entered'), next: sub(2, 'checking') });
   assert.match(on, /Version 1: entered\.[^]*league page[^]*Version 2: being checked/); assert.deepEqual(all, ['Pause', 'Withdraw']);
   await w.box.getByText('Where version 1 is').click();
