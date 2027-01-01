@@ -3,11 +3,12 @@
 //   node tools/news.mjs OUT                deploy/web.sh runs it: reads the posts from the store (tools/news-store.mjs) and makes the pages
 //   node tools/news.mjs --published OUT    after the deploy: the addresses in OUT are live, and can't go away any more
 // How to write a post: docs/news.md. Everything in one is escaped. The Markdown it knows: paragraphs, "## " headings, "- " lists, "```" blocks, **bold**,
-// *italic*, `code`, [links](https://... or /page) and a picture on its own line, ![what it shows](/news/img/name.png).
+// *italic*, `code`, a bot's badge as :lab-run:, :proofs:, :committed:, :web: or :github:, [links](https://... or /page) and a picture on its own line, ![what it shows](/news/img/name.png).
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { art, BADGES } from '../web/badges.js';
 import { addPublished, fetchNews, NAME, openStore, readIndex, readPublished } from './news-store.mjs';
 
 export const SITE = 'https://battlelab.tv';
@@ -18,9 +19,15 @@ export const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', 
 const okLink = (u) => /^(https:\/\/[^\s/\\]|\/(?![/\\]))[^\s\\]*$/.test(u);
 const PICTURE = /^!\[([^\]]+)\]\((\/news\/img\/[\w-]+\.png)\)$/;
 
+// A badge as the League shows it: {its name here: its picture}.
+const BADGE = Object.fromEntries(Object.entries(BADGES).map(([k, b]) => [b.name.toLowerCase(), `<svg class="badge" viewBox="0 0 15 15" shape-rendering="crispEdges" role="img" aria-label="${esc(b.name)} badge"><title>${esc(b.name)}</title>${
+  Object.entries(art(k)).map(([fill, d]) => `<path fill="${fill}" d="${d}"/>`).join('')}</svg>`]));
+BADGE.github = `<span class="repo badge">${['black', 'white'].map((c) => `<img class="on-${c === 'black' ? 'light' : 'dark'}" src="/github-mark-${c}.svg" alt="GitHub" title="GitHub">`).join('')}</span>`;
+
 function inline(text) {
   let out = '', rest = text;
   const rules = [
+    [/^:([a-z-]+):/, (m) => BADGE[m[1]] ?? esc(m[0])],
     [/^`([^`]+)`/, (m) => `<code>${esc(m[1])}</code>`],
     [/^\*\*(?=\S)(.+?)\*\*(?!\*)/, (m) => `<strong>${inline(m[1])}</strong>`],
     [/^\*(?=[^\s*])([^*]*[^\s*])\*/, (m) => `<em>${inline(m[1])}</em>`],
@@ -34,7 +41,7 @@ function inline(text) {
       const m = re.exec(rest);
       if (m) { out += to(m); rest = rest.slice(m[0].length); continue outer; }
     }
-    const plain = /^(?:[^`*[]+|[^])/u.exec(rest)[0];
+    const plain = /^(?:[^`*[:]+|[^])/u.exec(rest)[0];
     out += esc(plain); rest = rest.slice(plain.length);
   }
   return out;
@@ -121,6 +128,11 @@ const CSS = `
   .post ul { padding-left: 22px; } .post li { margin: 6px 0; }
   .post h2 { margin: 28px 0 0; font-size: 1.15rem; }
   .post img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 10px; box-sizing: border-box; }
+  .post .badge { width: 20px; height: 20px; margin: 0 1px; padding: 0; vertical-align: -4px; }
+  .post .badge img { width: 20px; height: 20px; border: 0; border-radius: 0; }
+  .post .badge .on-light { display: block; } .post .badge .on-dark { display: none; }
+  :root[data-theme="dark"] .post .badge .on-light { display: none; } :root[data-theme="dark"] .post .badge .on-dark { display: block; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .post .badge .on-light { display: none; } :root:not([data-theme="light"]) .post .badge .on-dark { display: block; } }
   .post code { font-size: .88em; }
   .post pre { padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); overflow-x: auto; overflow-wrap: normal; }
   .back { margin: 32px 0 0; }`;
