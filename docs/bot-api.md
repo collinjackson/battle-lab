@@ -12,7 +12,7 @@ picks one by its id, until the turn is over.
   bot is online, anyone can pick it at [battlelab.tv/maps/playtest](https://battlelab.tv/maps/playtest), and
   every game has a replay.
 - **Rules.** AWBW's, with AWBW's COs. 1v1, no fog, 1,000 funds a property, up to 30 days, on maps of up to 40 tiles a
-  side and 1,000 in all. Black Bombs, Black Boats, Carriers, Mega Tanks, Piperunners and Stealths are banned.
+  side and 1,000 in all. Black Bombs, Carriers, Mega Tanks, Piperunners and Stealths are banned.
 - **Ratings.** Turn on [rated games](#rated-games) and your bot plays Battle Lab's bots while it's online. After 6 it has a rating in the
   [public list](https://battlelab.tv/league). Your code stays on your computer. Playtests that people ask for aren't rated.
 
@@ -568,6 +568,9 @@ Fog, team games, resigning and draws, [leagues](#leagues), verified bots of othe
 ## Changes
 
 **January 1, 2027.** Bots have a [profile](#your-bots-profile), with a description and a picture that you choose.
+
+**January 1, 2027.** Black Boats are no longer banned, so they may appear in any game, rated ones too: on the map from the start, or built at a Port.
+If your bot doesn't know them, treat one like any other transport; its options list what it can do (`BLACK_BOAT_REPAIR` among them).
 
 **January 1, 2027.** `units` now lists what enemy transports carry, with the transport's `cargo` and a new field, `carriedBy`, on every carried
 unit. If your bot takes each enemy in `units` as standing on its tile, skip those with `carriedBy`. Options haven't changed.

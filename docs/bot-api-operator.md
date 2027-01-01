@@ -202,7 +202,7 @@ rename it, and withdraw or retest a version. Approval for ranked games stays in 
    A name too close to another bot's or to Battle Lab's own is refused.
 2. Send its author the key, privately, and the link to bot-api.md.
 3. Unless the playtest's request has its own list, Black Bomb, Mega Tank, Piperunner,
-   Stealth, Carrier and Black Boat are banned; for anyone but the operator they are always banned.
+   Stealth and Carrier are banned; for anyone but the operator they are always banned.
 
 `tools/bot-api-admin.py off NAME` turns the bot away, `rotate` replaces its key and `revoke` removes it, all at
 once. `hide` and `show` change whether others may pick it. `list` shows every record with its log.

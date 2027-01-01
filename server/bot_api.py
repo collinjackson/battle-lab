@@ -16,7 +16,7 @@ from aiohttp import web
 PREFIX = "/playtest/api/bot/v1"
 TURN_S = float(os.environ.get("PLAYTEST_SESSION_TURN_S", "300"))     # the worker waits 330 s for one answer: keep this under it
 # What a playtest with a session bot bans unless its request says otherwise.
-BANS = ("Black Bomb", "Mega Tank", "Piperunner", "Stealth", "Carrier", "Black Boat")
+BANS = ("Black Bomb", "Mega Tank", "Piperunner", "Stealth", "Carrier")
 ONLINE_S = 90
 GONE_S = 330            # a bot in a game that has asked nothing for this long is gone, and the game ends
 GONE = "went offline"
