@@ -2,10 +2,10 @@
 // Our own pixel art: 15x15 with the corners cut, an 11x11 glyph in the middle. "#" is white, "o" a light.
 import { el } from './ladder.js';
 
-const GREEN = ['#1f9d57', '#0f5132', '#55cf8b'];        // fill, edge, top. Hosted and Proofs share it: either one makes a bot verified
+const GREEN = ['#1f9d57', '#0f5132', '#55cf8b'];        // fill, edge, top. Lab-run and Proofs share it: either one makes a bot verified
 export const BADGES = {
-  hosted: { name: 'Hosted', text: 'Battle Lab runs it. Counts as verified.', colors: GREEN, glyph: [
-    '...........', '.#########.', '.#......o#.', '.#########.', '...........', '.#########.', '.#......o#.', '.#########.', '...........', '...........', '...........'] },
+  hosted: { name: 'Lab-run', text: 'Runs on Battle Lab’s machines. Counts as verified.', colors: GREEN, glyph: [       // the dish of our icon (web/favicon.svg)
+    '...........', '..#....oo..', '..##...oo..', '..###.#....', '..####.....', '...####....', '....####...', '....##.##..', '....##.....', '...####....', '.########..'] },
   proofs: { name: 'Proofs', text: 'Proves its turns. Counts as verified.', colors: GREEN, glyph: [
     '...........', '...........', '..#########', '.##########', '.#..##..##.', '....##..##.', '....##..##.', '...##...##.', '...##...##.', '..##....###', '...........'] },
   committed: { name: 'Committed', text: 'Its code’s ID was published before its games.', colors: ['#3f7fd0', '#1d3f73', '#86b5ee'], glyph: [

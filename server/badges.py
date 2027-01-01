@@ -1,6 +1,6 @@
 """The badges a bot can have, each from something this server holds. None ranks above another, and a bot can have several. What they look like and say: web/badges.js.
 
-  hosted      its games run on our machines
+  hosted      its games run on our machines (shown as "Lab-run")
   proofs      it proves its random turns, and still does (Practice.badge)
   committed   the ID of its code (a hash) was published before its games
   open        it has a public repository on GitHub listed: an author's link once GitHub said so (repos.py), and ours. Nobody compared that code to the bot

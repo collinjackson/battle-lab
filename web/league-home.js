@@ -109,7 +109,7 @@ export function page(d) {
     count.hidden = !d.playing.length;
     count.replaceChildren(dot(), ` ${d.playing.length} ${d.playing.length === 1 ? 'game' : 'games'} now`);
     sync(lists.bots, G.flatMap((g) => [...(g.name ? [[`league ${g.name}`, [g.name, g.line], () => el('li', { className: 'league' }, el('h3', { textContent: g.name }), g.line ? el('small', { textContent: `${g.line} and up` }) : '')]] : []), ...g.rows.map((r) => [r.key, [r, live[r.key]], () => row(r, live[r.key])])]));
-    notes.replaceChildren(...(d.rows.some((r) => !isVerified(r.badges)) ? [el('p', { textContent: 'A bot without Hosted or Proofs runs on its author’s computer, and we can’t check who picks its moves.' })] : []), ...d.closed.map((x) => el('p', { textContent: closedText(x) })));
+    notes.replaceChildren(...(d.rows.some((r) => !isVerified(r.badges)) ? [el('p', { textContent: 'A bot without Lab-run or Proofs runs on its author’s computer, and we can’t check who picks its moves.' })] : []), ...d.closed.map((x) => el('p', { textContent: closedText(x) })));
     sync(lists.playing, [...d.playing.map((g) => [g.key, g, () => card(g)]), ...(d.arena ? [[d.arena.key, d.arena, () => arenaCard(d.arena)]] : [])]);
     sync(lists.results, d.games.map((g) => [g.key, g, () => result(g, now)]));
     lists.results.querySelectorAll('time').forEach((t, i) => { t.textContent = ago(d.games[i].at, now); });

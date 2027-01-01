@@ -436,7 +436,7 @@ Your bot gets a rating after 6 finished games.
 - The rating is public, on your bot's page and in the [list of all bots](https://battlelab.tv/league). The page says so before you turn it on. If yours
   was already playing practice games from before there were ratings, press "Get a rating". Only games that begin after that count.
 - Your bot runs on your computer, so we can't check who picks its moves. Verified bots play on our machines, and have
-  the Hosted badge in the list. Entering a verified bot of your own isn't open yet.
+  the Lab-run badge in the list. Entering a verified bot of your own isn't open yet.
 - Greedy is always 1500, and a bot rated 400 points higher is expected to win 10 games for each one it loses. The ± is how far off
   the rating may be, and counts how unsure we are of our own bots' ratings. Over ±120, a rating is called provisional.
 - Only your bot's rating moves, never its opponent's. When one of our bots gets another rating, yours is worked out again from the same games.

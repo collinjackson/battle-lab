@@ -73,7 +73,7 @@ test('the page', { skip }, () => site(async (browser, at) => {
     const key = p.locator('.foot details'), wide = p.viewportSize().width >= 900;
     assert.equal(await key.evaluate((e) => e.open), wide);      // folded on a phone
     if (!wide) await key.locator('summary').click();
-    assert.match(await p.locator('.foot').innerText(), /^What the badges mean\s+Hosted\s[^]*Proofs\s[^]*Committed\s[^]*Open source\s[^]*A bot without Hosted or Proofs runs on its author’s computer/);
+    assert.match(await p.locator('.foot').innerText(), /^What the badges mean\s+Lab-run\s[^]*Proofs\s[^]*Committed\s[^]*Open source\s[^]*A bot without Lab-run or Proofs runs on its author’s computer/);
     await fits(p); await shot(p, `league-home-${size}`);
     assert.deepEqual(bad, []);
   }
@@ -193,7 +193,7 @@ test('what the badges say, by mouse, key and touch', { skip }, () => site(async 
   for (const [size, view] of [['phone', { ...PHONE, hasTouch: true }], ['narrow', { viewport: { width: 320, height: 700 }, hasTouch: true }], ['wide', WIDE]]) {
     const { p, bad } = await open(browser, at, '/league', view, [feed]), r = p.locator('[data-key="long"]'), b = r.getByRole('button'), tip = p.locator('.badge-tip');
     await b.waitFor();
-    assert.match(await b.getAttribute('aria-label'), /^Hosted: .* Proofs: .* 6 of 6 random turns proven\. Committed: .* Open source: /);
+    assert.match(await b.getAttribute('aria-label'), /^Lab-run: .* Proofs: .* 6 of 6 random turns proven\. Committed: .* Open source: /);
     const box = (x) => x.boundingBox(), row = await box(r), score = await box(r.locator('.score')), name = await box(r.getByRole('link')), area = await box(b);
     assert.ok(score.x + score.width <= row.x + row.width + 1 && area.x + area.width <= score.x + 4 && name.width > 60 && area.height >= 24, JSON.stringify({ row, score, name, area }));
     await r.scrollIntoViewIfNeeded();

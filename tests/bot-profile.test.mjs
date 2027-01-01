@@ -94,7 +94,7 @@ test('league and practice games, and bots with little to show', { skip }, () => 
   await p.getByText('80 games: 50 won, 30 lost').waitFor();
   const text = await p.locator('#bot').innerText();
   assert.match(text, /B League\s+league\s+1771 ±74\s+rating/); assert.match(text, /A League: 8 more rated games, then get verified\./); assert.match(text, /JakeMan stopped answering, day 14/); assert.match(text, /Counted since/); assert.match(text, /place 2 of 9/); assert.doesNotMatch(text, /can’t check/);
-  assert.equal(await p.getByRole('button', { name: /^Hosted: .*Committed: / }).count(), 1); assert.equal(await p.getByRole('link', { name: 'Edit profile' }).getAttribute('href'), '/bots');
+  assert.equal(await p.getByRole('button', { name: /^Lab-run: .*Committed: / }).count(), 1); assert.equal(await p.getByRole('link', { name: 'Edit profile' }).getAttribute('href'), '/bots');
   await p.waitForTimeout(150); await fits(p); await full(p, 'profile-league');
   await p.getByRole('combobox', { name: 'Games' }).selectOption('1');
   await p.getByText('92 games: 42 won').waitFor(); await fits(p);
