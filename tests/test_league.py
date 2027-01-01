@@ -230,7 +230,7 @@ def test_money(tmp_path):
         await g.tick()
         assert len(g.doc["queue"]) == 6
         await w.win("ann")
-        assert g.doc["spent"]["usd"] == pytest.approx(4 * 660 / 3600 * 0.11, abs=1e-5)
+        assert g.doc["spent"]["usd"] == pytest.approx(4 * 660 / 3600 * 0.12, abs=1e-5)
         g.doc["queue"] = {}
         # January 10: 22 days left, $1.00 a day. What is left of a day isn't lost: it is shared by the days that follow.
         g.config["usd_month"] = 22.0
@@ -263,7 +263,7 @@ def test_a_runner_that_is_never_heard_of_again(tmp_path):
             jobs.append(job)
         w.late[0] += G.CLAIM_S + 1
         await w.g.tick()
-        assert (await w.claim())["attempt"] == 2 and w.g.doc["spent"]["usd"] == pytest.approx(4 * 0.33)
+        assert (await w.claim())["attempt"] == 2 and w.g.doc["spent"]["usd"] == pytest.approx(4 * 0.36)
     world(test, tmp_path)
 
 

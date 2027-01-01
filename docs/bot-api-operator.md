@@ -125,7 +125,7 @@ arena's runner plays the games. Off until the relay has `LEAGUE=1`; `LEAGUE=tria
 - `GET` and `POST /league/admin` (bearer `EXHIBITION_TOKEN`) read and change its settings (`CONFIG`), part by part. `entrants` is the list of bots: keep it
   in step with libaw-arena's `bots.json`. `usd_month` (80) is what sealed seats may cost in a month, by the minutes the runner reports.
   Each day's share is what is left divided by the days that are left. A sealed game starts only if the share holds even if it and every machine that is running last their
-  full 3 hours (33 cents each). Money that a day doesn't use goes to the days that follow. A share under about $1, so `usd_month` under about 31, stops sealed games.
+  full 3 hours (36 cents each at `seat_usd_h` 0.12, which includes the small referee machine). Money that a day doesn't use goes to the days that follow. A share under about $1.08, so `usd_month` under about 34, stops sealed games.
 - `launches_day` (24) is how many sealed seats may start in a day, games played again included: raise it as sealed bots join, 6 for each. Once a bot's ± is 60 or
   less it starts `settled_day` (2) games a day instead of `per_day` (6), but others may still pick it.
 - **A new version**: raise the entrant's `version`. It plays 6 placement games again, at most once in 7 days. **Sealed again for a new loader**: change
@@ -144,7 +144,7 @@ server/signup.py: an owner enters a sealed bot in the league at /bots, and the a
 - `GET` and `POST /playtest/admin/ranked` (bearer `EXHIBITION_TOKEN`) read and change its settings: `operator` (the service account that owners let their key out to; without it the
   form isn't shown), `testers` (Twitch ids), `per_owner` and `per_day` (tests a day), `allow` (commitments that may sit in the operator's own Google project).
 - League games and rehearsals leave room for every entry test the day may still have: two starts each, and the money for the next
-  test at its longest (66 cents) or for all of them at what they usually cost, whichever is more. While an entry waits, its owner sees why at /bots, and the first day its test can start. So
+  test at its longest (72 cents) or for all of them at what they usually cost, whichever is more. While an entry waits, its owner sees why at /bots, and the first day its test can start. So
   `launches_day` has to be well over twice the signup's `per_day`, or few games are played.
 - The same address enters a bot the operator added: `{"do": "enter", "name", "blocks", "about": {"note", "source"}}`; `pause`, `resume` and `withdraw` too.
 - With `"held": true` the bot stays out of the league once it has passed: no page, list, schedule or matchmaking has it. `{"rehearse": ID}` to `/league/admin` plays it two unrated

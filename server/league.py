@@ -71,7 +71,7 @@ CONFIG = {
     "entrants": [],
     "leagues": L.CONFIG["leagues"],
     "per_day": 6, "settled_day": 2, "launches_day": 24, "pairs": 4, "max_days": 30,
-    "rehearsal_day": 2, "usd_month": 80.0, "seat_usd_h": 0.11,      # an on-demand n2d-standard-2 confidential machine and its disk
+    "rehearsal_day": 2, "usd_month": 80.0, "seat_usd_h": 0.12,      # an on-demand n2d-standard-2 confidential machine and its disk, 0.11, and the small referee machine
     # AWBW maps without Pipe Seams (rated games don't allow attacks on them): Caustic Finale, A Hope Forlorn, Amber Valley, End of Entropy, Celeste.
     "pool": [36927, 77060, 61748, 82950, 80184], "cos": L.CONFIG["cos"],
 }

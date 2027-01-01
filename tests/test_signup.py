@@ -67,7 +67,7 @@ def test_the_whole_way(tmp_path):
         assert (await w.enter(n=2, c="b"))[0] == 409      # one test at a time
         for _ in range(2):      # said twice, paid once
             assert await w.told(e, "entered", launches=1, seconds=3600) == 200
-        assert w.g.spent()["usd"] == pytest.approx(.11) and w.g.spent()["launches"] == 1
+        assert w.g.spent()["usd"] == pytest.approx(.12) and w.g.spent()["launches"] == 1
         r = await w.ranked()
         assert r["in"]["version"] == 1 and not r["next"]
         x = w.g.entrants()["my-bot"]
@@ -186,7 +186,7 @@ def test_failures_and_silence(tmp_path):
         w.late[0] += S.SILENT_S + 1      # the runner died
         assert await w.s.entry() is None
         assert "on our side" in (await w.ranked())["next"]["reason"] and w.s.doc["tests"]["owners"]["71"] == 1
-        assert w.g.spent()["usd"] == pytest.approx(.11 * 3 + .11 / 60, abs=1e-5)
+        assert w.g.spent()["usd"] == pytest.approx(.12 * 3 + .12 / 60, abs=1e-5)
     ranked(test, tmp_path)
 
 
@@ -244,7 +244,7 @@ def test_why_a_test_waits_and_until_when(tmp_path):
         left = round(g.config["usd_month"] / g.share())
         g.doc["spent"]["usd"] = g.config["usd_month"] - (left - 3) * top
         got, n = (await w.ranked("72", "two"))["waits"], g.test_from()
-        assert left > 4 and n == 3 and g.share(n) >= top > g.share(n - 1) and got == {"why": "budget", "ahead": 0, "from": day(n)}
+        assert left > 4 and n == 3 and g.share(n) >= top - 1e-9 > g.share(n - 1) and got == {"why": "budget", "ahead": 0, "from": day(n)}
         g.doc["spent"].update(usd=0.0, launches=g.config["launches_day"])
         assert (await w.ranked("72", "two"))["waits"] == {"why": "budget", "ahead": 0, "from": day(1)}
     ranked(test, tmp_path, per_owner=2, per_day=2)
