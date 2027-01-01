@@ -322,11 +322,14 @@ class Signup:
                 or status != "testing" and (not num(d.get("seconds", 0), 6 * 3600) or type(d.get("launches", 0)) is not int or not 0 <= d.get("launches", 0) <= 2) \
                 or status == "failed" and d.get("code") not in tuple(CODES) or status == "entered" and not isinstance(d.get("commitment"), str):
             return 400, "an outcome"
+        dropped = []        # whose test it was, when its bot was withdrawn meanwhile: paid for all the same
         same = [d["attempt"], "retry" if status == "failed" and d["code"] == "ours" else status]
 
         def work(doc, now):
             x, s = next(((x, s) for x in doc["bots"].values() for s in (x["next"], x["in"]) if s and s["id"] == d["id"]), (None, None))
             if not x:
+                if status != "testing" and (gone := (doc.get("dropped") or {}).pop(d["id"], None)):
+                    dropped.append(gone["account"])
                 return 409, "no such entry", None
             if s.get("told") == same:
                 return 200, None, None
@@ -349,6 +352,8 @@ class Signup:
             return 200, None, x["id"]
         async with self.lock:
             code, why, name = await self._write(work)
+        if dropped and (d.get("launches") or d.get("seconds")):
+            await self._paid(d.get("launches", 0), d.get("seconds", 0), dropped[0])
         if name:
             self.log(f"ranked signup: {name}: {same[1]}{' ' + d['code'] if status == 'failed' else ''}")
             if status == "entered" and not (x := self.doc["bots"][name])["off"] and (b := self._in(x)):
@@ -454,6 +459,8 @@ class Signup:
             if not x or not (x["in"] or x["next"]):
                 raise Refusal(409, f"{called(bot)} isn’t entered.")
             if do == "withdraw":
+                if x["next"] and x["next"]["state"] in ("checking", "testing"):
+                    doc["dropped"] = dict([*(doc.get("dropped") or {}).items(), (x["next"]["id"], {"account": x["account"], "at": now})][-50:])
                 x.update({"in": None, "next": None, "off": False})
             else:
                 x["off"] = do == "pause"

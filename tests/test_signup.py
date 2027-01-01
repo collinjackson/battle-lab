@@ -304,6 +304,19 @@ def test_a_restart_keeps_the_games_that_wait(tmp_path, monkeypatch):
     ranked(test, tmp_path)
 
 
+def test_a_test_is_paid_for_though_its_bot_was_withdrawn_meanwhile(tmp_path):
+    async def test(w):
+        await w.do("71", "add", login="ann")
+        await w.enter()
+        e = await w.s.entry()
+        await w.told(e, "testing")
+        await w.do("71", "withdraw")
+        for _ in range(2):      # said twice, paid once
+            assert await w.told(e, "entered", launches=1, seconds=3600) == 409
+        assert w.g.spent()["usd"] == pytest.approx(.12) and w.g.spent()["launches"] == 1 and not w.g.entrants()
+    ranked(test, tmp_path)
+
+
 def test_a_withdrawn_version_is_still_told(tmp_path):
     async def test(w):
         await w.do("71", "add")
