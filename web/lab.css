@@ -382,6 +382,7 @@ button.verified::before { content: "✓"; }
    shows its name, so all of them fit one row on a phone. */
 #panes .tabs, #xpanes .tabs { flex-wrap: nowrap; overflow: hidden; }
 #panes .tabs [role=tab], #xpanes .tabs [role=tab] { display: inline-flex; align-items: center; gap: 6px; padding: 7px 10px; flex: none; white-space: nowrap; }
+#panes .tabs [role=tab][hidden], #xpanes .tabs [role=tab][hidden] { display: none; }
 #panes .tabs [role=tab]::before, #xpanes .tabs [role=tab]::before { content: ""; width: 18px; height: 18px; flex: none; background: currentColor;
   -webkit-mask: var(--ico) center / contain no-repeat; mask: var(--ico) center / contain no-repeat; }
 #panes .tabs [role=tab][aria-selected="false"], #xpanes .tabs [role=tab][aria-selected="false"] { font-size: 0; gap: 0; }
