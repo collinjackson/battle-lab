@@ -213,9 +213,9 @@
       if (p === cur) { syncTitle(); try { history.replaceState(history.state, '', win.location.href); } catch {} }   // it reloaded itself
       win.__labHost = shellApi;
       win.addEventListener('DOMContentLoaded', () => win.requestAnimationFrame(() => show(p)));
-      // Its links and location changes come here (a reload, a download, a form post stay in the frame).
+      // Its links and location changes come here (a reload, a download, a form post stay in the frame, and so does its own history.replaceState: it would load again, write its address again…).
       win.navigation.addEventListener('navigate', (e) => {
-        if (!e.cancelable || e.hashChange || e.downloadRequest != null || e.formData || e.navigationType === 'reload' || e.navigationType === 'traverse') return;
+        if (!e.cancelable || e.hashChange || e.destination.sameDocument || e.downloadRequest != null || e.formData || e.navigationType === 'reload' || e.navigationType === 'traverse') return;
         e.preventDefault();
         go(e.destination.url, { replace: e.navigationType === 'replace' });
       });
