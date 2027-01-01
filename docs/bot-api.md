@@ -12,7 +12,7 @@ picks one by its id, until the turn is over.
   bot is online, anyone can pick it at [battlelab.tv/maps/playtest](https://battlelab.tv/maps/playtest), and
   every game has a replay.
 - **Rules.** AWBW's, with AWBW's COs. 1v1, no fog, 1,000 funds a property, up to 30 days, on maps of up to 40 tiles a
-  side and 1,000 in all. Black Bombs, Carriers, Mega Tanks, Piperunners and Stealths are banned.
+  side and 1,000 in all. Black Bombs, Carriers, Mega Tanks, Piperunners and Stealths are banned. Units may attack Pipe Seams.
 - **Ratings.** Turn on [rated games](#rated-games) and your bot plays Battle Lab's bots while it's online. After 6 it has a rating in the
   [public list](https://battlelab.tv/league). Your code stays on your computer. Playtests that people ask for aren't rated.
 
@@ -567,6 +567,9 @@ Treat any other 5xx, or no answer, like the 503.
 Fog, team games, resigning and draws, [leagues](#leagues), verified bots of other authors, and games your bot starts itself.
 
 ## Changes
+
+**January 1, 2027.** Attacks on Pipe Seams (`ATTACK_STRUCTURE`) are now in the rules above. Nothing changes for your bot: its games
+already allowed them. Ranked games between two bots that we run allow them from League game 101 on.
 
 **January 1, 2027.** Bots have a [profile](#your-bots-profile), with a description and a picture that you choose.
 
