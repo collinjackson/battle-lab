@@ -127,6 +127,7 @@ import arena_schedule  # noqa: E402
 import idle_playtests  # noqa: E402
 import ladder  # noqa: E402
 import league  # noqa: E402
+import league_live  # noqa: E402
 import practice  # noqa: E402
 import profiles  # noqa: E402
 import proof_games  # noqa: E402
@@ -2260,6 +2261,10 @@ def make_app(store=None, background=True):
     app["league"].others = app["practice"].placed
     app["league"].signup = app["playtest_runner"].api.signup = app["signup"]
     signup.routes(app, app["signup"], worker_token=EXHIBITION_TOKEN)
+    # The League page's feed (server/league_live.py): who is playing now, results, waiting games. Pictures: bots' profiles, once there are any.
+    app["league_live"] = league_live.Live(app["playtest"], app["league"], app["practice"], LIBAW_WEB, picture=lambda name: app["profiles"].picture(name) if "profiles" in app else None,
+                                            arena=lambda: (app["hub"].exhibition, app["hub"].exhibition_at))
+    league_live.routes(app, app["league_live"], worker_token=EXHIBITION_TOKEN, session=session)
     # Bots that prove their turns (server/proof_signup.py): off without PROOF_SIGNUP=1. They play no rated games.
     app["proof_signup"] = app["playtest_runner"].api.proof_signup = proof_signup.ProofSignup(app["playtest"].store, app["playtest_runner"].api_bots, proofs.Proofs(log=log), app["signup"], log=log)
     app["proof_signup"].load()
@@ -2326,6 +2331,7 @@ def make_app(store=None, background=True):
     app.router.add_get("/map-playtest.js", page_file("map-playtest.js"))
     app.router.add_get("/bots", page_file("bots.html"))     # Your bots: keys for the bot API (server/my_bots.py)
     app.router.add_get("/bots.js", page_file("bots.js"))
+    app.router.add_get("/bots/new", page_file("bots.html"))
     app.router.add_get("/bots/{name}", page_file("bot.html"))   # one bot's profile (server/profiles.py)
     app.router.add_get("/bot.js", page_file("bot.js"))
     app.router.add_get("/versions.js", page_file("versions.js"))
@@ -2335,8 +2341,8 @@ def make_app(store=None, background=True):
     app.router.add_get("/ladder.js", page_file("ladder.js"))
     for path in ("/league", "/league/{id}", "/league/season/{season}"):
         app.router.add_get(path, page_file("league.html"))
-    app.router.add_get("/league.js", page_file("league.js"))
-    app.router.add_get("/badges.js", page_file("badges.js"))
+    for f in ("league.js", "league-home.js", "board-picture.js", "badges.js"):
+        app.router.add_get("/" + f, page_file(f))
     # Win-chance models (server/predict.py, /predict, unlisted): the nightly scoring's results, and uploads
     # by Twitch sign-in, open when playtest requests are (the same sign-in).
     app["predict"] = predict.Predict(app["hub"].store, log=log)

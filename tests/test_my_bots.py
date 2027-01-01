@@ -465,7 +465,7 @@ def test_the_page():
     assert not re.search(r"\son[a-z]+=", page) and "innerHTML" not in script and "Storage" not in script and "console" not in script
     assert "ull request" not in page + script and all("nofollow ugc noopener" in f for f in (script, (WEB / "map-playtest.js").read_text()))
     vercel = (WEB.parent / "deploy/web.sh").read_text()
-    assert "web/bots.html" in vercel and '"/(bots|bots.html)"' in vercel
+    assert "web/bots.html" in vercel and '"/(bots|bots.html|bots/new)"' in vercel
 
 
 def test_a_name_keeps_its_capitals_and_is_one_name_in_any_case(tmp_path):

@@ -12,11 +12,7 @@ const row = (id, name, author, kind, version, league, rating, pm, games, placeme
 const seat = (id, name, co, version, gone = false) => ({ id, name, co, version, kind: 'sealed', gone });
 const GAMES = [{ id: 41, attempt: 1, map: 'Caustic Finale', at: T - 3600, day: 17, winner: 2, forfeit: null, round: 5, seats: [seat('jakeman', 'JakeMan', 'Max', 'v2'), seat('sami-rush', 'Sami-Rush', 'Andy', 'v2')] },
   { id: 40, attempt: 2, map: 'Amber Valley', at: T - 9000, day: null, winner: 1, forfeit: 2, round: 4, seats: [seat('sami-rush', 'Sami-Rush', 'Jess', 'v2'), seat('old-bot', 'Old Bot', 'Sami', 'v1', true)] }];
-const LIST = { season: '2027-03', seasons: ['2027-02'], leagues: [{ name: B, line: 1640 }, { name: C, line: null }], placement: 6, active: 20, per_day: 6, games: [{ ...GAMES[0], id: 43, day: 30, limit: { props: [19, 26] } }, ...GAMES],
-  next: [{ id: 42, map: 'Celeste', round: 9, seats: [{ name: 'Greedy', co: 'Max' }, { name: 'Counterpoint', co: 'Jess' }] }],
-  rows: [row('search-ai', 'FlakBot 53', 'Battle Lab', 'sealed', 'v1', B, 1934, 58, 118), row('bramble', 'Bramble', '<i>juniper</i>', 'sealed', 'v3', B, 1602, 160, 104, [2, 6]), row('sami-rush', 'Sami-Rush', 'pixelpusher', 'sealed', 'v2', C, 1571, 64, 78),
-    row('greedy', 'Greedy', 'Battle Lab', 'open', 'v1', C, 1500, 0, 122), row('slow-poke', 'Slow Poke', 'turtle_time', 'open', 'v1', null, null, null, 2, [2, 6])] };
-const SEASON = { season: '2027-02', ended: T, active: 20, leagues: LIST.leagues, rows: [{ id: 'bramble', name: 'Bramble', author: 'juniper', gone: false, place: 1, league: C, next: B, moved: 'up', rating: 1700, pm: 60, games: 90, versions: [{ label: 'v2', games: 90 }] },
+const SEASON = { season: '2027-02', ended: T, active: 20, leagues: [{ name: B, line: 1640 }, { name: C, line: null }], rows: [{ id: 'bramble', name: 'Bramble', author: 'juniper', gone: false, place: 1, league: C, next: B, moved: 'up', rating: 1700, pm: 60, games: 90, versions: [{ label: 'v2', games: 90 }] },
   { id: 'old-bot', name: 'Old Bot', author: 'x', gone: true, place: null, league: C, next: null, moved: null, rating: 1400, pm: 200, games: 4, versions: [] }] };
 
 test('words', () => {
@@ -31,7 +27,7 @@ test('words', () => {
   assert.equal(resultText({ ...GAMES[0], fuel: true }), 'Sami-Rush won: JakeMan ran out of fuel');
   assert.equal(resultText({ ...GAMES[0], time: 60 }), 'Sami-Rush won: JakeMan ran out of time (60 minutes)');
   assert.equal(replayOf(GAMES[1]), '/replay?game=%2Fleague%2Fapi%2Fgame%2F40-2%2Freplay.json&kind=arena');
-  assert.equal(placing(LIST.rows[1]), 'placement 2 of 6');
+  assert.equal(placing(row('x', 'X', 'x', 'open', 'v1', C, 1602, 160, 104, [2, 6])), 'placement 2 of 6');
 });
 
 async function open(browser, at, path, view, answer) {
@@ -45,12 +41,11 @@ async function open(browser, at, path, view, answer) {
 const fits = async (p) => assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the page is wider than the screen');
 
 test('the pages', { skip }, () => site(async (browser, at) => {
-  const all = { '/league/api/league.json': LIST, '/league/api/season/2027-02.json': SEASON };
+  const all = { '/league/api/season/2027-02.json': SEASON };
   for (const [size, view] of [['phone', PHONE], ['wide', WIDE]]) {
-    for (const [path, name, text] of [['/league', 'list', '<i>juniper</i> · B League · v3 · placement 2 of 6'], ['/league/season/2027-02', 'season', '▲ up to B League']]) {
+    for (const [path, name, text] of [['/league/season/2027-02', 'season', '▲ up to B League']]) {
       const { p, bad } = await open(browser, at, path, view, all);
       await p.getByText(text).waitFor();
-      if (name === 'list') await p.getByText('Sami-Rush won on properties at the day limit (26-19)').waitFor();
       assert.equal(await p.getByRole('link', { name: 'Old Bot' }).count(), 0);
       await fits(p); await shot(p, `league-${name}-${size}`);
       assert.deepEqual(bad, []);
@@ -62,28 +57,4 @@ test('the pages', { skip }, () => site(async (browser, at) => {
 test('a bot’s page is its profile', { skip }, () => site(async (browser, at) => {
   const { p } = await open(browser, at, '/league/sami-rush', PHONE, {});
   await p.waitForURL(`${at}/bots/sami-rush`);
-}));
-
-// One list of everyone (server/practice.py, ratings()), before the league is open and after.
-test('verified bots and others in one list', { skip }, () => site(async (browser, at) => {
-  const x = (kind, name, page, league, rating, pm, games, placement = null) => ({ kind, name, author: 'someone', page, league, version: null, badges: { own: [], open: ['hosted', 'open'], sealed: ['hosted'] }[kind], rating, pm, games, placement, provisional: rating != null && pm > 120 });
-  const rows = [x('sealed', 'FlakBot 53', null, null, 2005, 274, null), x('own', 'weekend-bot', '/bots/weekend-bot', null, 1812, 236, 8), x('open', 'Greedy', null, null, 1500, 0, null), x('own', '<b>new</b>', '/bots/new', null, null, null, 3, [3, 6])];
-  for (const [size, view] of [['phone', PHONE], ['wide', WIDE]]) {
-    const { p, bad } = await open(browser, at, '/league', view, { '/playtest/api/ratings.json': { placement: 6, rows } });
-    await p.getByText('3 of 6 games').waitFor();
-    assert.deepEqual(await p.locator('tbody tr').evaluateAll((l) => l.map((r) => [r.querySelector('strong').textContent.trim(), r.querySelectorAll('.badges svg').length, r.innerText.includes('provisional')])),
-      [['FlakBot 53', 1, true], ['weekend-bot', 0, true], ['Greedy', 2, false], ['<b>new</b>', 0, false]]);
-    assert.equal(await p.getByRole('button', { name: /^Hosted: Battle Lab runs it/ }).count(), 2);
-    assert.equal(await p.getByRole('link', { name: 'weekend-bot' }).getAttribute('href'), '/bots/weekend-bot');
-    assert.doesNotMatch(await p.locator('#league').innerText(), /sealed|season/i);
-    assert.ok(await p.evaluate(() => document.querySelector('#league table').getBoundingClientRect().bottom <= document.querySelector('#league .badge-key').getBoundingClientRect().top), 'the key comes after the list');
-    await fits(p); await shot(p, `ratings-${size}`);
-    assert.deepEqual(bad, []);
-  }
-  const long = [{ ...x('own', 'the-longest-bot-name-20', '/bots/x', null, 1812, 236, 8), badges: ['hosted', 'proofs', 'committed', 'open', 'web'] }, { ...rows[2], badges: ['hosted', 'open', 'web'] }, { ...rows[1], badges: ['open'] }];
-  const five = (await open(browser, at, '/league', { ...PHONE, viewport: { width: 320, height: 640 } }, { '/playtest/api/ratings.json': { placement: 6, rows: long } })).p;
-  await five.getByRole('link', { name: 'the-longest-bot-name-20' }).waitFor(); await fits(five); await shot(five, 'ratings-five-badges');
-  const { p } = await open(browser, at, '/league', WIDE, { '/league/api/league.json': LIST, '/playtest/api/ratings.json': { placement: 6, rows: [x('sealed', 'Bramble', '/league/bramble', B, 1900, 60, 90), ...rows.slice(1)] } });
-  await p.getByText('someone · B League').waitFor();
-  await p.getByText('March 2027 season').waitFor();
 }));

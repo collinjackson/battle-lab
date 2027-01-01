@@ -36,6 +36,69 @@
   .against li { overflow-wrap: anywhere; min-width: 0; }
   .versions p { margin: 2px 0; }
   .games small { color: var(--muted); }
+
+  /* The home page (league-home.js): the list stays on screen on a wide window, and comes first on a phone. */
+  main.ladder:has(> .home) { max-width: 1240px; }
+  .home { --on: #1f9d4d; display: grid; gap: 14px 28px; grid-template-columns: minmax(0, 1fr); }
+  .home .head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+  .home .when { margin: 2px 0 0; }
+  .home .acts { display: flex; gap: 8px; }
+  .home h3 { margin: 0; font-size: 1rem; }
+  .home ul, .home ol { list-style: none; margin: 0; padding: 0; }
+  .home small { display: block; color: var(--muted); font-size: .8rem; }
+  .btn { display: inline-flex; align-items: center; min-height: 40px; padding: 6px 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: inherit; font-weight: 600; text-decoration: none; }
+  .btn.go, .btn.go:visited { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+  .btn[hidden] { display: none; }
+  .home .board-list { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 4px 14px 10px; min-width: 0; }
+  .home .live { display: inline-flex; align-items: center; gap: 6px; color: var(--up); font-size: .85rem; font-weight: 650; text-decoration: none; overflow-wrap: anywhere; }
+  .home a.live:hover { text-decoration: underline; }
+  .home .live[hidden] { display: none; }
+  .home .count { padding: 8px 0 0; }
+  .home i.on { flex: none; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--on); box-shadow: 0 0 0 3px color-mix(in srgb, var(--on) 30%, transparent); animation: on 2s ease-in-out infinite; }
+  @keyframes on { 50% { box-shadow: 0 0 0 1px color-mix(in srgb, var(--on) 30%, transparent); } }
+  .home .league { display: flex; align-items: baseline; gap: 10px; padding: 14px 0 4px; border-bottom: 1px solid var(--line); }
+  .home .bot { display: grid; grid-template-columns: 20px 48px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .home .bot:last-child { border-bottom: 0; }
+  .home .place { color: var(--muted); font-variant-numeric: tabular-nums; text-align: right; }
+  .home .who { overflow-wrap: anywhere; line-height: 1.3; }
+  .home .who .live { display: flex; margin-top: 2px; }
+  .home .score { text-align: right; line-height: 1.3; font-variant-numeric: tabular-nums; }
+  .home .score b { font-size: 1.1rem; }
+  .home .fixed { color: var(--muted); font-weight: 400; cursor: help; }
+  .home .pm { color: var(--muted); font-size: .85rem; }
+  .home .foot { margin: 10px 0 0; font-size: .8rem; }
+  .home .foot > p { margin: 8px 0 0; } .home .badge-key { margin: 0; }
+  .home .side { display: grid; gap: 24px; align-content: start; min-width: 0; }
+  .home .matches { display: grid; gap: 10px; margin-top: 8px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); }
+  .home .match { position: relative; display: flex; gap: 14px; padding: 12px; }
+  .home .match:hover { border-color: var(--muted); }
+  .home .cover { position: absolute; inset: 0; border-radius: 12px; }
+  .home .cover:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .home .board { flex: none; width: 128px; height: 128px; }
+  .home .board > * { display: block; width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; }
+  .home .board.art > * { image-rendering: auto; }
+  .home .sides { display: grid; gap: 6px; align-content: space-between; min-width: 0; flex: 1; }
+  .home .seat { padding: 0; display: flex; gap: 10px; align-items: center; min-width: 0; line-height: 1.25; }
+  .home .seat .bot-pic { --box: 40px !important; }
+  .home .seat div { min-width: 0; overflow-wrap: anywhere; }
+  .home .sides p { margin: 0; font-size: .85rem; }
+  .home .result { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 16px; padding: 9px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+  .home .change { display: flex; flex-wrap: wrap; gap: 0 14px; color: var(--muted); font-size: .85rem; font-variant-numeric: tabular-nums; }
+  .home .change .up { color: var(--up); } .home .change .down { color: var(--down); }
+  .home .next li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 16px; padding: 7px 0; border-bottom: 1px solid var(--line); }
+  .home .links { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 0; }
+  .home .past { margin: 0; } .home .past:empty { display: none; }
+  @media (min-width: 900px) {
+    .home { grid-template-columns: minmax(380px, 480px) minmax(0, 1fr); align-items: start; }
+    .home .head { grid-column: 1 / -1; }
+    .home .count { display: none; }
+    .home .board-list { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow-y: auto; }
+    @media (min-height: 640px) { .home .board-list { display: flex; flex-direction: column; } .home .bots { overflow-y: auto; min-height: 0; } }     /* the badges' key stays in sight */
+    .home .result { flex-wrap: nowrap; } .home .change { display: grid; flex: none; text-align: right; }
+  }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme=light]) .home { --on: #3ddc84; } }
+  :root[data-theme=dark] .home { --on: #3ddc84; }
+  @media (prefers-reduced-motion: reduce) { .home i.on { animation: none; } }
 </style>
 </head>
 <body data-page="league">

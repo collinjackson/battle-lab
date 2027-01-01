@@ -6,8 +6,11 @@
 // data-current names the page's link (the ids below without "nav-"); replay.js may set
 // aria-current itself later (the replay page is Arena, Battleground or Spectate by its query).
 (function () {
-  const SECTIONS = [
+  // League is in the menu only for who may see it (the relay says so, asked once a tab); Bots is there for everyone else. What was said last is used until the answer comes.
+  const MAY = 'battle-lab-league', may = () => { try { return sessionStorage.getItem(MAY); } catch { return null; } };
+  const sections = (league) => [
     ['Watch', [
+      ...(league ? [['league', '/league', 'League', 'Every bot by rating, and the games they are playing']] : []),
       ['arena', '/arena', 'Arena', 'Bot games played off AWBW, live'],
       ['bg', '/battleground', 'Battleground', "AWBW Battleground's stream game"],
       ['spectate', '/spectate', 'Spectate', 'Replay any AWBW game, finished or live'],
@@ -15,7 +18,7 @@
     ['Build', [
       ['editor', '/editor', 'Maps', 'Make AWBW maps'],
       ['playtest', '/maps/playtest', 'Playtest', 'Bots try out a map'],
-      ['bots', '/bots', 'Bots', 'Add your own bot, and manage its keys and games'],
+      ...(league ? [] : [['bots', '/bots', 'Bots', 'Add your own bot, and manage its keys and games']]),
     ]],
     ['Data', [
       ['stats', '/stats', 'Stats', 'The AWBW replay archive in numbers'],
@@ -29,26 +32,36 @@
   const cur = nav.dataset.current || '';
   const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
   const menuIcon = '<svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 4.5h14M2 9h14M2 13.5h14" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"/></svg>';
-  let html = '<button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav-panel">' + menuIcon +
-    '<span class="nav-toggle-text">Menu</span></button><div class="nav-panel" id="site-nav-panel">';
-  for (const [name, links] of SECTIONS) {
-    const hid = 'nav-h-' + name.toLowerCase();
-    html += '<div class="nav-sec" role="group" aria-labelledby="' + hid + '"><span class="nav-h" id="' + hid + '">' + esc(name) + '</span>';
-    for (const [id, href, label, title, badge] of links)
-      html += '<a href="' + href + '" id="nav-' + id + '" title="' + esc(title) + '"' + (id === cur ? ' aria-current="page"' : '') + '>' + esc(label) +
-        (badge ? ' <span class="nav-badge">' + esc(badge) + '</span>' : '') + '</a>';
-    html += '</div>';
-  }
-  nav.innerHTML = html + '</div>';
+  const links = (league) => {
+    let html = '';
+    for (const [name, links] of sections(league)) {
+      const hid = 'nav-h-' + name.toLowerCase();
+      html += '<div class="nav-sec" role="group" aria-labelledby="' + hid + '"><span class="nav-h" id="' + hid + '">' + esc(name) + '</span>';
+      for (const [id, href, label, title, badge] of links)
+        html += '<a href="' + href + '" id="nav-' + id + '" title="' + esc(title) + '"' + (id === cur ? ' aria-current="page"' : '') + '>' + esc(label) +
+          (badge ? ' <span class="nav-badge">' + esc(badge) + '</span>' : '') + '</a>';
+      html += '</div>';
+    }
+    return html;
+  };
+  let league = may() === '1';
+  nav.innerHTML = '<button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav-panel">' + menuIcon +
+    '<span class="nav-toggle-text">Menu</span></button><div class="nav-panel" id="site-nav-panel">' + links(league) + '</div>';
 
   const btn = nav.querySelector('.nav-toggle'), text = btn.querySelector('.nav-toggle-text'), panel = nav.querySelector('.nav-panel');
   // The button names the page you're on (it's the only place a phone shows it); "Menu" for a page not in the list.
   const label = () => {
-    const a = nav.querySelector('a[aria-current="page"]');
+    const a = nav.querySelector('a[aria-current="page"]') || (cur === 'bots' && nav.querySelector('#nav-league'));   // /bots belongs to League once that is in the menu
     text.textContent = a ? a.textContent : 'Menu';
     btn.setAttribute('aria-label', a ? 'Menu (' + a.textContent + ')' : 'Menu');
   };
   label();
+  if (may() == null) fetch('/league/api/open.json').then((r) => {
+    if (!r.ok && r.status !== 404) return;
+    try { sessionStorage.setItem(MAY, r.ok ? '1' : '0'); } catch {}
+    if (r.ok === league) return;
+    league = r.ok; panel.innerHTML = links(league); label();
+  }, () => {});
   new MutationObserver(label).observe(panel, { subtree: true, attributes: true, attributeFilter: ['aria-current'] });
   const set = open => {
     btn.setAttribute('aria-expanded', String(open));

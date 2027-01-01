@@ -31,6 +31,7 @@ async function change(body, sure) {
   $('app').before(ERR);
   ERR.textContent = d.error || '';
   if (d.signedOut) D = { ...D, user: null };
+  if (!d.error && NEW && body.do === 'add') { NEW = false; history.replaceState(null, '', '/bots'); }
   if (!d.error) { D = d; KEY = d.key ? { name: body.name, key: d.key } : null; delete D.key; EDIT = null; SAVED = body.source ? body.name : null; ERR.textContent = d.notice || ''; if (d.notice) { EDIT = body.name; WHICH = 'version'; TRIED = body.module; } delete D.notice; }
   draw();
   if (KEY) document.querySelector('.key')?.scrollIntoView({ block: 'nearest' });
@@ -487,10 +488,11 @@ function account() {
 }
 
 let CARDS = new Map();   // by name: the card on the page
+let NEW = location.pathname === '/bots/new';   // the add form alone, until a bot is added
 function draw() {
-  CARDS = new Map(D.user ? D.bots.map((b) => [b.name, card(b)]) : []);
-  $('app').replaceChildren(...(D.user ? [account(), ...CARDS.values(), addForm()]
-    : [el('p', {}, el('a', { className: 'btn go', href: '/auth/twitch/start?back=%2Fbots', textContent: 'Sign in with Twitch' }))]));
+  CARDS = new Map(D.user && !NEW ? D.bots.map((b) => [b.name, card(b)]) : []);
+  $('app').replaceChildren(...(D.user ? [account(), ...CARDS.values(), addForm(), ...(NEW && D.bots.length ? [el('p', {}, el('a', { href: '/bots', textContent: 'Your bots' }))] : [])]
+    : [el('p', {}, el('a', { className: 'btn go', href: `/auth/twitch/start?back=${NEW ? '%2Fbots%2Fnew' : '%2Fbots'}`, textContent: 'Sign in with Twitch' }))]));
   follow();
 }
 
@@ -502,7 +504,7 @@ function refresh(d) {
   d.bots.forEach((b, i) => {
     if (JSON.stringify(b) === JSON.stringify(was.bots[i])) return;
     const now = card(b);
-    CARDS.get(b.name).replaceWith(now);
+    CARDS.get(b.name)?.replaceWith(now);
     CARDS.set(b.name, now);
   });
   follow();

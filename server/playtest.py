@@ -1037,6 +1037,7 @@ class Playtests:
         self.ladder = self.practice = None      # server/ladder.py's Ladder, server/practice.py's Practice (optional)
         self.runner = None      # playtest_bots.HostedRunner: outside seats in games a worker plays (outside_act)
         # Closed while another relay may be writing the records (hold, reopen, close).
+        self.on_turn = None     # (record, game, its newest turn) of a game being played, in a worker thread (server/league_live.py)
         self.opened = asyncio.Event()
         self.opened.set()
         self._reopening = False
@@ -2637,6 +2638,8 @@ class Playtests:
             await loop.run_in_executor(None, self.store.write_bytes, f"playtest/g/{pid}-{n}.json.gz", no_train_doc(rec, without_strikes(data)))
             if s["state"] != "claimed" or s.get("at") != claim:
                 return False, "no such game being played"       # stopped meanwhile
+            if self.on_turn:
+                await loop.run_in_executor(None, self.on_turn, rec, n, turns[-1])
             new = s.get("live_day") != day or s.get("live_odds") != odds or s.get("cuts", []) != cuts
             s.update(live_day=day, live_odds=odds, cuts=cuts)
         # The page reads the record in memory; a new relay learns the day from the game's next progress.

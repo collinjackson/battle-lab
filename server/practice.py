@@ -494,8 +494,9 @@ class Practice(L.Ladder):
         v["games"] += 1
         self._tally_game(r, rec, s, me, kind, now)
         r["games"] += 1
-        L.line(r, who[1 - i], kind, before, self._now(r), self._how(me), now, had=had)
-        r["recent"] = [{"id": rec["id"], "n": s["n"], "map": rec["map"]["name"], "at": now, "day": (s.get("stats") or {}).get("day") or s.get("live_day"), "winner": winner, "left": left, "how": "day limit" if (how := str((s.get("stats") or {}).get("reason") or "")).lower().startswith("day limit") else how or None,
+        was, after = before, self._now(r)
+        L.line(r, who[1 - i], kind, before, after, self._how(me), now, had=had)
+        r["recent"] = [{"id": rec["id"], "n": s["n"], "map": rec["map"]["name"], "at": now, "day": (s.get("stats") or {}).get("day") or s.get("live_day"), "winner": winner, "left": left, "how": "day limit" if (how := str((s.get("stats") or {}).get("reason") or "")).lower().startswith("day limit") else how or None, **({"rated": [after and was and [was[0], after[0]] if w == me else None for w in who]} if rated else {}),
                         "seats": [{"who": w, "co": rec["cos"][k], "version": (said.get(w) or {}).get("label")} for k, w in enumerate(who)]}, *r["recent"]][:L.KEPT_RECENT]
         self.log(f"practice: {rec['id']} game {s['n']}: {[self.name(w) for w in who]}, " + ("the bot left" if left else f"winner {winner}"))
 

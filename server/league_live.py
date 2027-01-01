@@ -1,0 +1,254 @@
+"""The League page's feed: everyone with a rating, who is playing now, the latest results with what they did to the ratings, and the games waiting, in one answer.
+
+  GET /league/api/live.json   {"at", "season", "seasons", "leagues", "closed", "rows", "playing", "arena", "games", "next", "mine"}
+  GET /league/api/open.json   {"open": true} for who may see the League page (web/nav.js puts it in the menu then)
+Both are 404 for everyone else: may().
+
+It shows what the league's list (server/league.py, public()) and the ratings' (server/practice.py, ratings()) show this viewer, and a game only if both of its bots are in
+that list. So a hidden or held bot, a rehearsal, a league on trial or a playtest that somebody asked for is never in it: playtests aren't even looked at, only practice
+sets that count for a rating.
+
+One answer for everyone who may see the same, made at most every FRESH_S. In a ratings trial that is each tester, who sees their own bots.
+
+The Arena's own game, while it plays one, is a card among them: two bots, each of a kind that ARENA names, and never a playtest on its stream. It counts for no rating here.
+
+Boards are in the feed twice: as PNGs of a pixel a tile (server/previews.py), and as a scene that web/board-picture.js draws in AWBW's art. A league game's comes from its runner (League.progress()), a practice game's from its worker
+(Playtests.on_turn). Until the first one it is the map as the game starts on it."""
+import asyncio, base64, hmac, json, time
+from pathlib import Path
+
+from aiohttp import web
+
+import ladder as L
+import league_needs as N
+import playtest as P
+import practice as PR
+import previews
+
+FRESH_S, GAMES, NEXT = 5, 12, 8
+ARENA_OLD_S = 600       # the Arena's board is no game being played once it is this old
+ARENA = {("house", None), ("open", None), ("hosted", "search-ai")}      # (bot, registry) of a seat on the Arena's boards: who may be named here. Anyone else, and there is no card
+
+# What the Arena calls the bots that the League has too ("engine" of a seat on its boards), and their names here
+KINDS = {"search AI": P.FLAKBOTS[P.FLAKBOT]["name"], "learned AI": P.FLAKBOTS[P.FLAKBOT13]["name"],
+         **{k: P.HOUSE_BOTS[v]["label"] for k, v in (("greedy AI", "greedy"), ("JakeMan \u00b7 DefendPeace port", "jakeman"), ("Commander Wars AI \u00b7 port", "commanderwars-normal"), ("Counterpoint \u00b7 CW port", "commanderwars-counterpoint"))}}
+
+
+def kind_of(seat):
+    """The bot behind a seat of the Arena's, by its name in the League."""
+    return KINDS["search AI"] if (seat.get("bot"), seat.get("registry")) == ("hosted", "search-ai") else KINDS.get(seat.get("engine"), seat.get("engine"))
+
+
+def scene(turn):
+    """A turn's board for web/board-picture.js."""
+    s, code = turn["start"], lambda n: (turn.get("countries") or {}).get(str(n))
+    w, t = int(s["width"]), list(s["terrain"])
+    for x, y, b in s.get("buildings") or []:
+        t[y * w + x] = b.get("terrain", t[y * w + x])
+    return {"turn": turn.get("turn"), "w": w, "h": int(s["height"]), "t": t, "o": [[y * w + x, code(b["owner"])] for x, y, b in s.get("buildings") or [] if b.get("owner") is not None and code(b["owner"])],
+            "u": [[u["y"] * w + u["x"], code(u["owner"]), u["kind"]] for u in (s.get("units") or {}).values() if u.get("carried_by") is None and code(u["owner"])]}
+
+
+class Live:
+    def __init__(self, pt, league, practice, libaw_web, picture=lambda name: None, clock=time.time, arena=lambda: (None, 0)):
+        self.pt, self.league, self.practice, self.picture, self.clock = pt, league, practice, picture, clock
+        self.arena = arena      # () -> (the newest board on the Arena's stream, when it came)
+        self.arena_drawn = (None, None)
+        self.libaw_web, self.letters = Path(libaw_web), None
+        self.turns = {}         # {(playtest, n) or "ID-ATTEMPT": (the PNG, the scene) of its newest turn}
+        self.maps = {}          # {(map, version): the same of its start}
+        self.made = {}          # {viewer: (when, {mine: bytes})}
+        self.lock = asyncio.Lock()
+        league.on_turn = lambda key, turn: self.saw(key, turn)
+        pt.on_turn = lambda rec, n, turn: self.saw((rec["id"], n), turn) if (rec.get("ladder") or {}).get("rated") else None
+
+    # who ------------------------------------------------------------------
+    def rates(self, uid, operator=False):
+        """As /playtest/api/ratings.json."""
+        p = self.practice
+        return bool(p.rating_on and (p.public_on and not p.rating_trial or operator or p.rates(uid)))
+
+    def may(self, uid, operator=False):
+        return self.league.public_on or self.rates(uid, operator)
+
+    # boards ---------------------------------------------------------------
+    def _letters(self):
+        if self.letters is None:
+            self.names = json.loads((self.libaw_web / "web/assets/terrain-map.json").read_text())
+            self.letters = previews.letters(self.names)
+        return self.letters
+
+    def _drawn(self, turn):
+        return previews.png(previews.preview_of(turn, self._letters())), scene(turn)
+
+    def saw(self, key, turn):
+        """A game's newest turn. Blocking, a few ms."""
+        try:
+            self.turns[key] = self._drawn(turn)
+        except Exception as e:      # a game is never lost over its picture
+            self.pt.log(f"league: no board of {key}: {type(e).__name__}: {str(e)[:80]}")
+
+    def start(self, m):
+        """Draws a map as a game starts on it, once. m: {"id", "v"}. Blocking."""
+        key = (m.get("id"), m.get("v"))
+        if key not in self.maps:
+            doc, _ = self.pt.kept_map(key[0])
+            try:
+                letters, field = self._letters(), doc["Terrain Map"]
+                armies, w, h = {a["country"]: a["code"] for a in self.pt.map_check(doc)["armies"]}, len(field), len(field[0])
+                owned = lambda t: next((c for country, c in armies.items() if str((self.names.get(str(t)) or {}).get("name")).startswith(country)), None)
+                own = [[y * w + x, c] for x in range(w) for y in range(h) if (c := owned(field[x][y]))]
+                self.maps[key] = previews.png({"w": w, "h": h, "t": "".join(letters.get(str(field[x][y]), "x") for y in range(h) for x in range(w)), "b": own, "u": []}), \
+                    {"turn": 0, "w": w, "h": h, "t": [field[x][y] for y in range(h) for x in range(w)], "o": own, "u": []}
+            except Exception as e:
+                self.pt.log(f"league: no picture of map {key[0]}: {type(e).__name__}: {str(e)[:80]}")
+                self.maps[key] = None
+
+    # the feed -------------------------------------------------------------
+    def rows(self, uid, operator):
+        """(the rows, {a bot's id in the league: its row}, {its id in the practice games: its row}) that this viewer may see."""
+        lg, pr = self.league, self.practice
+        public = {x["id"]: x for x in lg.public()["rows"]} if lg.public_on else {}
+        if self.rates(uid, operator):
+            rows = pr.ratings(uid, operator)["rows"]
+        else:
+            rows = [{**{k: x[k] for k in ("kind", "badges", "name", "author", "league", "version", "off", "inactive")}, "page": f"/bots/{i}", **pr._shown(x["rating"], x["pm"], x["games"], x["placement"])} for i, x in public.items()]
+        out, in_league, at_home = [], {}, {}
+        own = {pr.name(b["id"]): b["id"] for b in pr.bots.bots.values() if not b.get("deleted") and (pr.asked(b) or pr.idle(b))}
+        ours = {pr.name(w): w for w in pr.ours()}
+        for x in rows:
+            i = None if x["kind"] == "own" else next((i for i, y in public.items() if x["page"] and x["page"].rsplit("/", 1)[-1] == i and y["name"] == x["name"]), None)
+            r = {**{k: x.get(k) for k in ("name", "author", "page", "kind", "badges", "league", "rating", "pm", "games", "placement", "provisional")}, "off": bool(x.get("off")), "inactive": bool(x.get("inactive")),
+                 **({"proven": x["proven"]} if x.get("proven") else {}), "key": f"league:{i}" if i else f"{'own' if x['kind'] == 'own' else 'ours'}:{x['name']}",
+                 "picture": self.picture(x["page"].rsplit("/", 1)[-1]) if x["page"] else None}
+            who = own.get(x["name"]) if x["kind"] == "own" else ours.get(x["name"])
+            if i == "greedy" or who == L.ANCHOR:
+                r["fixed"] = True       # the scale is measured from it: its rating never moves
+            if i:
+                in_league[i] = r
+                who = next((w for w in ours.values() if PR.LEAGUE_ID.get(v := w.removeprefix(L.OURS), v) == i), None)
+            if who:
+                at_home[who] = r
+            out.append(r)
+        return out, in_league, at_home
+
+    @staticmethod
+    def _seat(r, co, change=None):
+        """change: [the rating before, and after] a game, or None."""
+        return {**{k: r[k] for k in ("key", "name", "page", "picture", "rating")}, "co": co, **({"before": change[0], "after": change[1]} if change else {})}
+
+    @staticmethod
+    def _as_sent(drawn):
+        return {"board": drawn and "data:image/png;base64," + base64.b64encode(drawn[0]).decode(), "scene": drawn and drawn[1]}
+
+    def _board(self, key, m):
+        return self._as_sent(self.turns.get(key) or self.maps.get((m.get("id"), m.get("v"))))
+
+    def arena_game(self):
+        """The Arena's card, or None."""
+        b, at = self.arena()
+        ex = (b or {}).get("exhibition") or {}
+        seats = ex.get("seats") or {}
+        if not b or b.get("none") or b.get("over") or self.clock() - at > ARENA_OLD_S or "playtest" in ex or len(seats) != 2 or not all((s.get("bot"), s.get("registry")) in ARENA for s in seats.values()):
+            return None
+        try:
+            key = (b["game"], b["turn"])
+            if self.arena_drawn[0] != key:
+                self.arena_drawn = key, self._drawn(b)
+            cos = {str(p["id"]): p.get("co") for p in b["start"]["players"]}
+            return {"key": f"arena:{b['game']}", "map": ex.get("map"), "day": b["day"], "href": "/arena", "seats": [{"name": s["name"], "engine": kind_of(s), "co": cos.get(k)} for k, s in sorted(seats.items())], **self._as_sent(self.arena_drawn[1])}
+        except Exception as e:      # the League is shown without it
+            self.pt.log(f"league: no card of the Arena: {type(e).__name__}: {str(e)[:80]}")
+            return None
+
+    def doc(self, uid=None, operator=False):
+        """What this viewer may see. feed() has the maps drawn first."""
+        lg, pr = self.league, self.practice
+        rows, leagued, home = self.rows(uid, operator)
+        playing, games, waiting = [], [], []
+        if lg.public_on:
+            bare = lambda w: w.removeprefix(L.OURS)
+            for g in sorted(lg.doc["queue"].values(), key=lambda g: g["id"]):
+                two = [leagued.get(bare(w)) for w in g["who"]]
+                if not all(two):
+                    continue
+                key = f"{g['id']}-{g['attempt']}"
+                x = {"key": "league:" + key, "map": g["map"]["name"], "seats": [self._seat(r, s["co"]) for r, s in zip(two, g["seats"])]}
+                if g["state"] != "claimed":
+                    waiting.append(x)
+                    continue
+                day = lg.days.get(key)
+                playing.append({**x, "day": day, **self._board(key, g["map"]), "href": f"/replay?game=%2Fleague%2Fapi%2Fgame%2F{key}%2Freplay.json&kind=arena" if day else None})
+            for g in lg.doc["games"][:GAMES]:
+                two = [leagued.get(bare(s["who"])) for s in g["seats"]]
+                if all(two):
+                    games.append({**lg._game(g), "key": f"league:{g['id']}", "href": f"/replay?game=%2Fleague%2Fapi%2Fgame%2F{g['id']}-{g['attempt']}%2Freplay.json&kind=arena",
+                                  "seats": [self._seat(r, s["co"], c) for r, s, c in zip(two, g["seats"], g.get("rated") or [None, None])]})
+        if self.rates(uid, operator):
+            for pid in pr.doc["sets"]:
+                rec = self.pt.recs.get(pid)
+                if not rec or not rec["ladder"].get("rated"):
+                    continue
+                for s in rec["slots"]:
+                    two = [home.get(w) for w in pr.seats(rec, s["n"])]
+                    if s["state"] not in ("pending", "claimed") or not all(two):
+                        continue
+                    x = {"key": f"home:{pid}-{s['n']}", "map": rec["map"]["name"], "seats": [self._seat(r, co) for r, co in zip(two, rec["cos"])]}
+                    if s["state"] == "pending":
+                        waiting.append(x)
+                        continue
+                    day = s.get("live_day")
+                    playing.append({**x, "day": day, **self._board((pid, s["n"]), rec["map"]), "href": f"/replay?game=%2Fplaytest%2Fapi%2Fp%2F{pid}%2Fgame%2F{s['n']}.json&kind=arena" if day else None})
+            for who, r in pr.doc["bots"].items():
+                if who not in home:
+                    continue
+                for g in r["recent"]:
+                    two = [home.get(s["who"]) for s in g["seats"]]
+                    if g.get("rated") and all(two):
+                        games.append({"key": f"home:{g['id']}-{g['n']}", "map": g["map"], "at": g["at"], "day": g["day"], "winner": g["winner"], "forfeit": 3 - g["winner"] if g["left"] and g["winner"] else None, "failed": "left" if g["left"] else None, "late": {},
+                                      "href": f"/replay?game=%2Fplaytest%2Fapi%2Fp%2F{g['id']}%2Fgame%2F{g['n']}.json&kind=arena", "seats": [self._seat(x, s["co"], c) for x, s, c in zip(two, g["seats"], g["rated"])]})
+        now = {key for key, _ in self.under_way()}
+        self.turns = {k: v for k, v in self.turns.items() if k in now}
+        names = {x["name"] for x in lg.doc["leagues"]}
+        return {"at": int(self.clock()), "season": lg.doc["season"] if lg.public_on else None, "seasons": lg.doc["seasons"][::-1] if lg.public_on else [], "leagues": lg.doc["leagues"] if lg.public_on else [],
+                "closed": [{"name": x, "bots": lg.config["opens_with"], "need": (N.TABLE.get(x) or {}).get("check", "every_game")} for x in lg.config["leagues"] if x not in names] if lg.public_on else [],
+                "rows": rows, "playing": playing, "arena": self.arena_game(), "games": sorted(games, key=lambda g: -g["at"])[:GAMES], "next": waiting[:NEXT]}
+
+    def under_way(self):
+        """[(key, map)] of the games being played, whoever may see them: one viewer's feed doesn't drop another's boards."""
+        return [*((f"{g['id']}-{g['attempt']}", g["map"]) for g in self.league.doc["queue"].values() if g["state"] == "claimed"),
+                *(((pid, s["n"]), rec["map"]) for pid in self.practice.doc["sets"] if (rec := self.pt.recs.get(pid)) for s in rec["slots"] if s["state"] == "claimed")]
+
+    async def feed(self, uid=None, operator=False):
+        """The answer for this viewer, as JSON."""
+        who = "operator" if operator else f"u{uid}" if uid and self.practice.rating_trial and self.practice.rates(uid) else "all"       # only in a trial does it matter who asks
+        async with self.lock:
+            had = self.made.get(who)
+            if not had or not 0 <= self.clock() - had[0] < FRESH_S:
+                await self.practice.bots.all()
+                for key, m in self.under_way():
+                    if key not in self.turns and (m.get("id"), m.get("v")) not in self.maps:
+                        await asyncio.get_running_loop().run_in_executor(None, self.start, m)
+                d = self.doc(uid, operator)
+                had = (self.clock(), {mine: json.dumps({**d, "mine": mine}, separators=(",", ":")).encode() for mine in (False, True)})
+                self.made = {**{k: v for k, v in self.made.items() if 0 <= self.clock() - v[0] < FRESH_S}, who: had}
+        return had[1][bool(uid and self.practice.bots.of(uid))]
+
+
+def routes(app, live, worker_token=None, session=lambda r: None):
+    def viewer(r):
+        return (session(r) or {}).get("id"), bool(worker_token) and hmac.compare_digest(r.headers.get("Authorization", "").encode(), f"Bearer {worker_token}".encode())
+
+    def answer(body, status=200):
+        out = web.Response(body=body, status=status, content_type="application/json", headers={"Cache-Control": "no-store"})       # testers' answers differ: kept nowhere on the way
+        out.enable_compression()
+        return out
+
+    async def feed(r):
+        return answer(await live.feed(*viewer(r))) if live.may(*viewer(r)) else answer(b'{"error":"not open"}', 404)
+
+    async def may(r):
+        return answer(b'{"open":true}') if live.may(*viewer(r)) else answer(b'{"error":"not open"}', 404)
+
+    app.router.add_get("/league/api/live.json", feed)
+    app.router.add_get("/league/api/open.json", may)
