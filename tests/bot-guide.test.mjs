@@ -21,7 +21,7 @@ test('every heading has GitHub’s anchor', () => {
     const n = seen[s] ?? 0; seen[s] = n + 1;
     return n ? `${s}-${n}` : s;
   });
-  assert.ok(want.includes('practice-games'));
+  assert.ok(want.includes('rated-games'));
   assert.deepEqual([...main.matchAll(/<h\d id="([^"]*)">/g)].map((m) => m[1]), want);
 });
 
@@ -59,8 +59,8 @@ test('it fits the screen', { skip }, () => site(async (browser, at) => {
     await p.goto(`${at}/bots/guide`);
     assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the page is wider than the screen');
     await shot(p, `bot-guide-${size}`);
-    await p.goto(`${at}/bots/guide#practice-games`);
-    assert.ok(await p.locator('#practice-games').evaluate((e) => e.getBoundingClientRect().top < innerHeight && e.getBoundingClientRect().bottom > 0));
+    await p.goto(`${at}/bots/guide#rated-games`);
+    assert.ok(await p.locator('#rated-games').evaluate((e) => e.getBoundingClientRect().top < innerHeight && e.getBoundingClientRect().bottom > 0));
     await shot(p, `bot-guide-${size}-practice`);
     assert.deepEqual(bad, []);
   }

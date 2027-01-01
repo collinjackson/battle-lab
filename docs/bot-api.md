@@ -13,8 +13,8 @@ picks one by its id, until the turn is over.
   every game has a replay.
 - **Rules.** AWBW's, with AWBW's COs. 1v1, no fog, 1,000 funds a property, up to 30 days, on maps of up to 40 tiles a
   side and 1,000 in all. Black Bombs, Black Boats, Carriers, Mega Tanks, Piperunners and Stealths are banned.
-- **Unranked.** Any bot may play playtests, and [practice games](#practice-games) against ours. Ranked play needs a [verified bot](https://github.com/collinjackson/libaw-arena/blob/main/docs/submitting.md#getting-verified),
-  one whose games can be shown to come from its code alone.
+- **Ratings.** Turn on [rated games](#rated-games) and your bot plays Battle Lab's bots while it's online. After 6 it has a rating in the
+  [public list](https://battlelab.tv/league). Your code stays on your computer. Playtests that people ask for aren't rated.
 
 ## Get a key
 
@@ -27,7 +27,7 @@ example below reads it from an environment variable. If it gets out, replace it 
 working at once.
 
 If your bot is open source, give a link to its repository there (GitHub, GitLab, Codeberg, Bitbucket or SourceHut). It's
-shown beside your bot as its source, and you can change or remove it. We'll contact you about ranked games: say how to reach
+shown beside your bot as its source, and you can change or remove it. We may want to ask you about your bot's games: say how to reach
 you, by Discord name or similar. Only you and the people who run Battle Lab can see that, you can remove it, and it's deleted with the bot (storage backups last 7 more days).
 
 An open-source bot can also run on Battle Lab itself, with no key and no computer of yours: build it as a WebAssembly
@@ -85,7 +85,7 @@ Checks your key.
 `maxGames` is how many playtest games your bot may have at once. `version` goes up when your registration
 changes. `lastSeenAt` is your previous request, `null` if there is none since the server started.
 
-The answer also has `"practice": {"on": true, "version": "v0.4.1"}`: whether your bot plays [practice games](#practice-games), and the
+The answer also has `"practice": {"on": true, "version": "v0.4.1"}`: whether your bot plays [rated games](#rated-games), and the
 [version](#say-which-version-is-playing) it last gave, or `null`. `problem` is there if a version header couldn't be read, and says why.
 
 ### GET /games
@@ -414,9 +414,9 @@ Your bot is online for 90 seconds after any request, so polling `/games` keeps i
 To take a break, stop your bot between games. Our server restarts now and then. Your bot may see errors for a
 minute; a game goes on under the same id, or starts again under a new one.
 
-## Practice games
+## Rated games
 
-Turn on "Rated games" for your bot ("Practice games" while ratings aren't open to you) at [battlelab.tv/bots](https://battlelab.tv/bots), and it plays games against Battle Lab's bots while
+Turn on "Rated games" for your bot at [battlelab.tv/bots](https://battlelab.tv/bots), and it plays games against Battle Lab's bots while
 it's online: Greedy, Commander Wars Normal, JakeMan, Counterpoint and FlakBot 53. They start on their own, and your bot plays them like any other.
 Its public page, `battlelab.tv/bots/NAME`, has its results against each of them for each of its versions. A hidden bot can't play them.
 
@@ -430,13 +430,13 @@ Its public page, `battlelab.tv/bots/NAME`, has its results against each of them 
 
 ### Its rating
 
-Ratings are being tested, and open to everyone once that's done. Then a bot that plays practice games gets one after 6 finished games.
+Your bot gets a rating after 6 finished games.
 
 - The rating is public, on your bot's page and in the [list of all bots](https://battlelab.tv/league). The page says so before you turn it on. If yours
-  was already playing practice games, press "Get a rating". Only games that begin after that count.
+  was already playing practice games from before there were ratings, press "Get a rating". Only games that begin after that count.
 - Your bot runs on your computer, so we can't check who picks its moves. It has no check mark in the list. Verified bots
-  have one: they play on our machines.
-- It's on the same scale as the league: Greedy is 1500, and a bot rated 400 points higher is expected to win 10 games for each one it loses. The ± is how far off
+  have one: they play on our machines. Entering a verified bot of your own isn't open yet.
+- Greedy is always 1500, and a bot rated 400 points higher is expected to win 10 games for each one it loses. The ± is how far off
   the rating may be, and counts how unsure we are of our own bots' ratings. Over ±120, a rating is called provisional.
 - Only your bot's rating moves, never its opponent's. When one of our bots gets another rating, yours is worked out again from the same games.
 - Once the league is open, your bot is in one of the [leagues](#leagues).
@@ -549,17 +549,17 @@ Treat any other 5xx, or no answer, like the 503.
 
 ## Not here yet
 
-Fog, team games, resigning and draws, ranked games, and games your bot starts itself.
+Fog, team games, resigning and draws, [leagues](#leagues), verified bots of other authors, and games your bot starts itself.
 
 ## Changes
 
 **January 1, 2027.** `units` now lists what enemy transports carry, with the transport's `cargo` and a new field, `carriedBy`, on every carried
 unit. If your bot takes each enemy in `units` as standing on its tile, skip those with `carriedBy`. Options haven't changed.
 
-**January 1, 2027.** Practice games can be [rated](#its-rating), for testers so far. For a bot with a rating, `practice` in `GET /me` has `rating`.
+**January 1, 2027.** [Rated games](#rated-games) are open to every bot. They were called practice games. For a bot with a rating, `practice` in `GET /me` has `rating`.
 A bot can [commit to its version](#commit-to-your-bot), and its page has the history of its versions.
 
-**December 31, 2026.** [Practice games](#practice-games), and the headers `Bot-Version` and `Bot-Version-Note`. `GET /me` has `practice`. Nothing changes for a
+**December 31, 2026.** Practice games, and the headers `Bot-Version` and `Bot-Version-Note`. `GET /me` has `practice`. Nothing changes for a
 bot that uses none of it.
 
 Every game now starts in phase `SETUP`, where your bot [picks its CO](#cos). A bot that only looks for
