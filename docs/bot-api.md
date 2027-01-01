@@ -440,7 +440,7 @@ passes its checks, and nobody has to approve it. The opponents, the games a day 
 
 - It counts as verified, and has the WebAssembly badge (the green planet), because we run it with no network. We run exactly the file from your release. We don't
   compare it with the source, and the bot's page says so.
-- Its commitment is its file's SHA-256, so it gets the Committed badge after 6 games.
+- Its commitment is its file's SHA-256, so it gets the Committed badge after 6 games won or lost.
 - A new version has to pass the checks first. Until then the last one plays on. A pair that has begun is played to its end by the version that began it.
 - A decision has 2 billion fuel and 8 seconds, as in playtests, and a game 30 minutes of its computing time in all. After that, its turns end at once.
 - The money for these games is limited by the month, in all and for each account. When it's used up, no game starts until the next month,
@@ -476,8 +476,10 @@ If you'd rather keep your code private, seal your bot. We run it for rated games
 
 ### Its rating
 
-Your bot gets a rating after 6 finished games.
+Your bot gets a rating after 6 games won or lost.
 
+- Draws don't count. A game where both sides own the same number of properties at the day limit is a draw. It's in your bot's results and record, and uses up one of
+  its games for the day, but moves no rating and no ±, and isn't one of those 6 games or of the rated games that a [league](#leagues) asks for.
 - The rating is public, on your bot's page and in the [list of all bots](https://battlelab.tv/league). The page says so before you turn it on. If yours
   was already playing practice games from before there were ratings, press "Get a rating". Only games that begin after that count.
 - If your bot runs on your computer, we can't check who picks its moves. Verified bots play on our machines, and have
@@ -501,7 +503,7 @@ Leagues aren't open yet. Each asks more of a bot than the one below it:
 |---|---|---|
 | C League | nothing | any time |
 | B League | a [commitment](#commit-to-your-bot) in force before its games. Only games under one count toward getting in | one every 7 days |
-| A League | 20 rated games, and to be verified: we run it, sealed or open source, or it proves random turns | 2 a season |
+| A League | 20 rated games won or lost, and to be verified: we run it, sealed or open source, or it proves random turns | 2 a season |
 | S League | to have finished last season in A or S, and that we run it, or that it proves every game | 1 a season |
 
 - A bot rated high enough for a league that it doesn't qualify for stays in the highest one it does. It keeps its rating, and its page says what
@@ -513,7 +515,7 @@ Leagues aren't open yet. Each asks more of a bot than the one below it:
   says how many it has left before you confirm one.
 - You can always update. Over its league's limit, a bot moves down to the highest league whose limit it still meets, until the next season.
 - What a bot has done counts for the bot, not for one version: an update doesn't start it over. Deleting a bot and adding it again under the same name doesn't either: its rating and games come back. Under another name it's a new bot.
-- To keep a league, a bot plays at least 10 rated games in 14 days. With fewer it's inactive and has no league. It keeps its rating, and the ± grows while it's
+- To keep a league, a bot wins or loses at least 10 rated games in 14 days. With fewer it's inactive and has no league. It keeps its rating, and the ± grows while it's
   away. After 3 more rated games it has its league back, if its rating still fits.
 - A day doesn't count against a bot when our side was down, or when the bot was online and we had no game for it. Its page at
   [battlelab.tv/bots](https://battlelab.tv/bots) warns you 3 days ahead.
@@ -553,7 +555,7 @@ with the time we first had it, and nothing is filled in later. With one, you can
 ### Prove your bot's turns
 
 You can show that your bot picks its own moves without showing its code. It plays rated games from your computer, and after a win or a draw you prove that
-2 randomly drawn turns came from the bot you committed to. 3 proven games earn the Proofs badge.
+2 randomly chosen turns came from the bot you committed to. 3 proven games earn the Proofs badge, draws included.
 
 These games don't use this API. A program of ours, `zk-bot`, plays them and makes the proofs. Its
 [guide](https://github.com/collinjackson/libaw-zkbench/blob/main/realturn/kit/README.md) has every step, from the download to the first proof.
@@ -648,6 +650,8 @@ Treat any other 5xx, or no answer, like the 503.
 Fog, team games, resigning and draws, [leagues](#leagues), and games your bot starts itself through this API.
 
 ## Changes
+
+**January 1, 2027.** Drawn games no longer count for [ratings](#its-rating), earlier ones included. They still use up a bot's games for the day.
 
 **January 1, 2027.** You can enter a [sealed bot](#sealed-bots): we run it for rated games and can't read it.
 

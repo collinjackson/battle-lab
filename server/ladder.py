@@ -16,7 +16,8 @@ for. A set is a pair on one map and two COs, the bots swapping seats. What a gam
   - anything of ours that failed (Cloud Run, our bot, a relay): played again, playtest.TRIES in all, then void. A void game counts for
     nobody, and the pair's other game stays rated.
 
-Ratings: the Arena ratings' method and scale (Bradley-Terry over every game so far, 400 points: 10 to 1), Greedy fixed at FIXED. A
+Ratings: the Arena ratings' method and scale (Bradley-Terry over every game won or lost so far, 400 points: 10 to 1), Greedy fixed at FIXED.
+A draw is in the results and the record, and uses up the day's games, but counts for nothing else: no rating or ±, no placement game, no league's minimum (undrawn()). A
 bot's games are cut into stretches (stretch()): what it did as its last version, or long ago, says less about it now. So a new version
 keeps its bot's rating with more uncertainty, and its first games move it further.
 
@@ -34,7 +35,7 @@ bot's answers to positions it had before are compared (hashes). An answer that c
 answer twice is noted on the bot's page. Only bots whose connection test showed that they use botSeed, and only labeled versions.
 
 Store: playtest/ladder.json {"season": "2026-12", "leagues": [{"name", "line" (None: the lowest)}] from the top, "seasons": those over, "config", "bots": {BOT ID or OURS + variant: row()}, "sets": {PLAYTEST ID: {"a", "b", "at", "counted", "quiet"}},
-"results": [[node, node, [won, drawn, lost]]] (fit()), "games": the latest, "recent": map ids, "greedy": its rating when this was written (rescale())}; playtest/ladder/season-2026-12.json {"season", "ended", "leagues", "standings", "rows", "results"}; playtest/ladder/BOT ID.json: the answers of the game a version is compared with.
+"results": [[node, node, [won, 0, lost]]] (fit()), "games": the latest, "recent": map ids, "greedy": its rating when this was written (rescale())}; playtest/ladder/season-2026-12.json {"season", "ended", "leagues", "standings", "rows", "results"}; playtest/ladder/BOT ID.json: the answers of the game a version is compared with.
 
 Routes: GET /playtest/api/ladder.json, /playtest/api/ladder/NAME.json, /playtest/api/ladder/season/2026-12.json (404 while it's off).
 Operator (bearer EXHIBITION_TOKEN): GET and POST /playtest/admin/ladder, a partial config (CONFIG's keys)."""
@@ -175,13 +176,76 @@ def rescale(doc):
     return doc
 
 
+def undrawn(doc):
+    """Takes the draws out of a stored file's ratings, from when they counted for half (until January 2027, or while an older relay ran). The results have them apart,
+    so the ratings come out as if they had never counted; only what is kept game by game (the chart, a past game's "rated") stays as it was shown then. Returns a new
+    file, or the same one when it has none: doing it again changes nothing, so it needs no mark and no saving of its own."""
+    if not any(n[1] for _, _, n in doc.get("results") or []):
+        return doc
+    doc = json.loads(json.dumps(doc))
+    rows, results = doc["bots"], undraw([s for r in doc["bots"].values() for s in r["stretches"]], doc["results"])
+    had = []
+    for r in rows.values():
+        n = min(r["played"] - sum(won + lost for won, _, lost in r["against"].values()), sum(drawn for _, drawn, _ in r["against"].values()))
+        if n > 0:
+            had.append(r)
+            r["played"] -= n
+            r["games"] -= n
+            if r["placed"] and r["played"] < r["need"]:
+                r.update(placed=False, league=None)
+            undraw_history(r)
+    for g in doc.get("games") or []:
+        undraw_game(g)
+    refit(rows, {(a, b): x for a, b, x in results})
+    for r in had:
+        if r["changes"] and r["changes"][-1].get("end"):
+            r["changes"][-1]["end"] = list(shown(r)) if r["games"] >= PLACEMENT else None
+    return {**doc, "results": results}
+
+
+def tidy(doc, how, log):
+    """how(doc), or the file as it is if that fails: then its draws still say nothing in the ratings (fit()), and the next start tries again."""
+    try:
+        return how(doc)
+    except Exception as e:
+        log(f"ratings: past draws stay as they are: {type(e).__name__}: {str(e)[:200]}")
+        return doc
+
+
+def undraw(stretches, results):
+    """The results without their draws, which come off the stretches they were counted in."""
+    at = {s["node"]: s for s in stretches}
+    for a, b, (_, drawn, _) in results:
+        for s in (at[n] for n in (a, b) if n in at):
+            s["games"] = max(0, round(s["games"] - drawn, 4))
+    return [[a, b, [won, 0, lost]] for a, b, (won, _, lost) in results if won or lost]
+
+
+def undraw_game(g):
+    if g["winner"] is None and g.get("rated"):
+        g["rated"] = [two and [two[0], two[0]] for two in g["rated"]]
+
+
+def undraw_history(r):
+    """Takes the drawn ones of the bot's latest games out of its chart."""
+    gone = {g["at"] for g in r["recent"] if g["winner"] is None}
+    out, n = [], 0
+    for p in r["history"]:
+        n += p[0] in gone
+        if p[0] not in gone:
+            out.append([*p[:3], p[3] - n])
+    r["history"] = out
+    for g in r["recent"]:
+        undraw_game(g)
+
+
 Q = math.log(10) / 400
 
 
 def fit(first, links, results, start=None):
     """The likeliest ratings given every result, and how sure they are: {node: (rating, standard error)}. A node is a bot over a stretch
     of its games. first: {node: (rating, spread)}, what is known of it without games (spread 0: fixed); links: [(node, node after it,
-    how far they may be apart)]; results: {(node, node): [won, drawn, lost]}; start: ratings to begin the search from."""
+    how far they may be apart)]; results: {(node, node): [won, drawn, lost]}, whose draws say nothing here; start: ratings to begin the search from."""
     r = {n: (start or {}).get(n, m) if sd else m for n, (m, sd) in first.items()}
     for a, b, _ in links:
         r[b] = (start or {}).get(b, r[a])
@@ -203,9 +267,9 @@ def fit(first, links, results, start=None):
                 h[at[n]][at[n]] += 1 / sd ** 2
         for a, b, sd in links:
             pull(b, a, (r[a] - r[b]) / sd ** 2, 1 / sd ** 2)
-        for (a, b), (won, drawn, lost) in results.items():
-            p, n = 1 / (1 + 10 ** ((r[b] - r[a]) / 400)), won + drawn + lost
-            pull(a, b, Q * (won + drawn / 2 - n * p), Q * Q * n * p * (1 - p))
+        for (a, b), (won, _, lost) in results.items():
+            p, n = 1 / (1 + 10 ** ((r[b] - r[a]) / 400)), won + lost
+            pull(a, b, Q * (won - n * p), Q * Q * n * p * (1 - p))
         low = _cholesky(h)
         step = _back(low, _forward(low, slope))
         for n, d in zip(free, step):
@@ -247,8 +311,8 @@ def _back(low, b):
 
 
 def row(who, start=FIXED):
-    """A bot with no games. start: what it may be worth. games: all of them; played: this season's, as are "against" and "stretches"; need: how
-    many of those until it is placed."""
+    """A bot with no games. start: what it may be worth. games: all that were won or lost; played: this season's of them; need: how many of those until it is placed;
+    "against" (with draws) and "stretches" are this season's too; "fresh": a new version has only drawn so far, so its first game that counts is still to come."""
     rd = 0.0 if who == ANCHOR else OURS_RD if ours(who) else START_RD
     return {"r": float(start), "rd": rd, "start": [start, rd], "league": None, "need": PLACEMENT, "placed": False, "past": [], "games": 0, "played": 0, "against": {}, "stretches": [],
             "history": [], "changes": [], "versions": [], "recent": [], "said": None, "day": None, "today": 0, "met": [], "check": None}
@@ -270,6 +334,14 @@ def stretch(who, r, results, version=False, count=1):
                 results[to] = [a + b for a, b in zip(results.get(to, (0, 0, 0)), won)]
     old[-1]["games"] = round(old[-1]["games"] + count, 4)
     return old[-1]["node"]
+
+
+def first(r, version, winner):
+    """Whether this game is the first of a new version that counts. version: whether it is the version's first; a draw leaves that to the next game."""
+    version = r.pop("fresh", False) or version
+    if version and not winner:
+        r["fresh"] = True
+    return bool(version and winner)
 
 
 def refit(rows, results):
@@ -490,7 +562,7 @@ class Ladder:
     def load(self):
         raw = self.pt.store.read(self.dir + ".json") if self.on else None     # a file that can't be read raises: it is never written over
         if raw:
-            d = rescale(json.loads(raw))
+            d = tidy(rescale(json.loads(raw)), undrawn, self.log)
             self.doc = {**self.doc, **d, "config": {**CONFIG, **(d.get("config") or {})}}
 
     async def _save(self):
@@ -839,21 +911,22 @@ class Ladder:
         score = 0.5 if winner is None else 1.0 if winner == 1 else 0.0
         two = [self.row(w) for w in who]
         results = {(a, b): x for a, b, x in self.doc["results"]}
-        nodes = tuple(stretch(w, r, results, version=not ours(w) and self._version(r, said.get(w), now)) for w, r in zip(who, two))
-        pair, i = (nodes, 0 if winner == 1 else 1 if winner is None else 2) if nodes[0] < nodes[1] else (nodes[::-1], 2 if winner == 1 else 1 if winner is None else 0)
-        results.setdefault(pair, [0, 0, 0])
-        results[pair] = [x + (k == i) for k, x in enumerate(results[pair])]
-        self.doc["results"] = [[a, b, x] for (a, b), x in results.items()]
-        rows = {w: dict(r) for w, r in self.doc["bots"].items()}
-        await asyncio.get_running_loop().run_in_executor(None, refit, rows, results)
-        for r in two:
-            r["games"] += 1
-            r["played"] += 1
-        for w, x in rows.items():       # a game moves others' ratings too, and may take them up
-            r = self.doc["bots"][w]
-            r.update(r=x["r"], rd=x["rd"])
-            if not ours(w):
-                place(r, self.doc["leagues"])
+        new_ = [first(r, not ours(w) and self._version(r, said.get(w), now), winner) for w, r in zip(who, two)]
+        if winner:
+            nodes = tuple(stretch(w, r, results, version=v) for w, r, v in zip(who, two, new_))
+            pair, i = (nodes, 0 if winner == 1 else 2) if nodes[0] < nodes[1] else (nodes[::-1], 2 if winner == 1 else 0)
+            results[pair] = [x + (k == i) for k, x in enumerate(results.get(pair, (0, 0, 0)))]
+            self.doc["results"] = [[a, b, x] for (a, b), x in results.items()]
+            rows = {w: dict(r) for w, r in self.doc["bots"].items()}
+            await asyncio.get_running_loop().run_in_executor(None, refit, rows, results)
+            for r in two:
+                r["games"] += 1
+                r["played"] += 1
+            for w, x in rows.items():       # a game moves others' ratings too, and may take them up
+                r = self.doc["bots"][w]
+                r.update(r=x["r"], rd=x["rd"])
+                if not ours(w):
+                    place(r, self.doc["leagues"])
         game = {"season": rec["ladder"]["season"], "id": rec["id"], "n": s["n"], "map": rec["map"]["name"], "at": now, "day": (s.get("stats") or {}).get("day") or s.get("live_day"), "winner": winner,
                 "forfeit": None if gone is None else gone + 1,
                 "seats": [{"who": w, "co": rec["cos"][i], "version": (said.get(w) or {}).get("label")} for i, w in enumerate(who)]}
@@ -863,8 +936,10 @@ class Ladder:
             if not ours(w):
                 v, season = self._current(r), rec["ladder"]["season"]
                 v["games"] += 1
-                v["season"][season] = v["season"].get(season, 0) + 1
-            r["history"] = [*r["history"], self._point(r, now)][-KEPT_HISTORY:]
+                if winner:
+                    v["season"][season] = v["season"].get(season, 0) + 1
+            if winner:
+                r["history"] = [*r["history"], self._point(r, now)][-KEPT_HISTORY:]
             r["recent"] = [game, *r["recent"]][:KEPT_RECENT]
         self.doc["games"] = [game, *self.doc["games"]][:KEPT_GAMES]
         self.log(f"ladder: {rec['id']} game {s['n']}: {[self.name(w) for w in who]}, winner {winner}" + (" (the other went offline)" if gone is not None else ""))

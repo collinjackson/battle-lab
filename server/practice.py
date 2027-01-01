@@ -89,7 +89,24 @@ class Practice(L.Ladder):
 
     def load(self):
         super().load()
+        self.doc = L.tidy(self.doc, self._undrawn, self.log)
         self.doc["config"] = {**CONFIG, **{k: v for k, v in self.config.items() if k in (*KEYS, "pictures")}, "quiet_every": 0}
+
+    @staticmethod
+    def _undrawn(doc):
+        """ladder.undrawn() for the ratings here. They are worked out again at the next look (_moved())."""
+        had = lambda r: any(n[1] for x in filter(None, (r.get("rated"), (r.get("rated") or {}).get("committed"))) for _, _, n in x["results"])
+        if not any(map(had, doc["bots"].values())):
+            return doc
+        doc = json.loads(json.dumps(doc))
+        for r in filter(had, doc["bots"].values()):
+            x, drawn = r["rated"], {g["at"] for g in r["recent"] if g["winner"] is None and g.get("rated")}
+            for y in filter(None, (x, x.get("committed"))):
+                y["games"] -= sum(n[1] for _, _, n in y["results"])
+                y.update(results=L.undraw(y["stretches"], y["results"]), times=[t for t in y.get("times", []) if t not in drawn], anchors=None)
+            x["played"] = max(0, x.get("played", 0) - len(drawn))
+            L.undraw_history(r)
+        return doc
 
     def heard(self, *a):
         pass        # no version is compared with itself here
@@ -295,15 +312,25 @@ class Practice(L.Ladder):
                     self._place(self.bot(who), x)
 
     def _count_rated(self, me, other, i, version, committed=False, update=False):
-        """A game against `other`. i: 0 won, 1 drawn, 2 lost; version: whether it's the first of a new one; committed: whether it had a commitment; update: whether the
+        """A game against `other`, which counts unless it was a draw (ladder.py, Ratings). i: 0 won, 1 drawn, 2 lost; version: whether it's the first of a new one; committed: whether it had a commitment; update: whether the
         version has another commitment than the last, which counts as an update and is placed again (at most once in league_rules.AGAIN_EVERY_S)."""
+        if i == 1:
+            if x := self.row(me).get("rated"):
+                if update:
+                    x["updates"] = [*x.get("updates", []), int(self.clock())]
+                if update or version and not x.get("fresh"):
+                    x["fresh"] = "update" if update else "version"
+                if update and self.bot(me):
+                    self._place(self.bot(me), x)
+            return
         now = self.anchors()
         fresh = lambda: {"r": 0.0, "rd": L.START_RD, "games": 0, "stretches": [], "results": [], "anchors": now}
         x = self.row(me).setdefault("rated", {**fresh(), "since": int(self.clock())})
-        again = False
+        again, at, late = False, int(self.clock()), x.pop("fresh", None)        # late: the version began with draws
+        version = version or bool(late)
         if update:
-            at = int(self.clock())
             x["updates"] = [*x.get("updates", []), at]
+        if update or late == "update":
             if x["games"] >= L.PLACEMENT and at - x.get("replaced", -R.AGAIN_EVERY_S) >= R.AGAIN_EVERY_S:
                 again = True
                 x.update(again=x["games"] + L.PLACEMENT, replaced=at)

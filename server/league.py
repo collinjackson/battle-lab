@@ -186,7 +186,7 @@ class League:
     def load(self):
         raw = self.pt.store.read(self.dir + ".json") if self.on else None      # a file that can't be read raises: it is never written over
         if raw:
-            d = L.rescale(json.loads(raw))
+            d = L.tidy(L.rescale(json.loads(raw)), L.undrawn, self.log)
             self.doc = {**self.doc, **d, "config": {**CONFIG, **(d.get("config") or {})}}
 
     async def _write(self, doc):
@@ -790,6 +790,7 @@ class League:
         return list(L.shown(r)) if r["games"] >= L.PLACEMENT else None
 
     async def _rate(self, g, d):
+        """Counts a game. A draw is in the results, records and limits like any other, but moves no rating and counts toward nothing (ladder.py, Ratings)."""
         now, who, winner = int(self.clock()), g["who"], d["winner"]
         two, results = [self.row(w) for w in who], {(a, b): x for a, b, x in self.doc["results"]}
         nodes, before, versions = [], [self._now(r) for r in two], [{"label": f"v{x['version']}", "note": x["note"], "at": now} for x in g["seats"]]
@@ -800,26 +801,31 @@ class League:
                 if not r["changes"] or not L.same(r["changes"][-1], v):
                     for k in [k for k in pairs if w in k.split(" ")]:
                         del pairs[k]
-            count = R.weight(pairs, who, g["at"], now)
+            count = R.weight(pairs, who, g["at"], now) if winner else 0
         for w, r, v in zip(who, two, versions):
             fresh, away = L.Ladder._version(None, r, v, now), now - r["history"][-1][0] if r["history"] else 0
             if fresh:
                 r["updates"] = [*r.get("updates", []), now]
+            fresh = L.first(r, fresh, winner)
+            if not winner:
+                continue
             nodes.append(R.stretch(w, r, results, fresh, now, count))
             if away > self.config["inactive_days"] * 86400 and len(r["stretches"]) > 1:
                 r["stretches"][-1]["spread"] = max(r["stretches"][-1]["spread"], N.spread(away / 86400))
-        i = 1 if winner is None else 0 if winner == 1 else 2
-        pair, i = (tuple(nodes), i) if nodes[0] < nodes[1] else (tuple(nodes[::-1]), 2 - i)
-        results[pair] = [round(x + count * (k == i), 4) for k, x in enumerate(results.get(pair, (0, 0, 0)))]
-        rows = {w: dict(r) for w, r in self.doc["bots"].items()}
-        await asyncio.get_running_loop().run_in_executor(None, L.refit, rows, results)
-        self.doc["results"] = [[a, b, x] for (a, b), x in results.items()]
+        rows = {}
+        if winner:
+            i = 0 if winner == 1 else 2
+            pair, i = (tuple(nodes), i) if nodes[0] < nodes[1] else (tuple(nodes[::-1]), 2 - i)
+            results[pair] = [round(x + count * (k == i), 4) for k, x in enumerate(results.get(pair, (0, 0, 0)))]
+            rows = {w: dict(r) for w, r in self.doc["bots"].items()}
+            await asyncio.get_running_loop().run_in_executor(None, L.refit, rows, results)
+            self.doc["results"] = [[a, b, x] for (a, b), x in results.items()]
         for i, r in enumerate(two):
             x, used, lost = g["seats"][i], ((d.get("time") or {}).get("used_ms") or {}).get(str(i + 1)), any((d.get(k) or {}).get("lost") for k in ("time", "fuel"))
             tally.add(r, 1 if winner is None else 0 if winner == i + 1 else 2, now, f"v{x['version']}", opponent=who[1 - i], seat=i + 1, map=g["map"]["name"], co=x["co"], day=d.get("day"),
                       lost="failed" if d["status"] == "forfeit" else "time" if lost else None, seconds=None if used is None else used / 1000)
-            r["games"] += 1
-            r["played"] += 1
+            r["games"] += bool(winner)
+            r["played"] += bool(winner)
         for w, x in rows.items():
             self.doc["bots"][w].update(r=x["r"], rd=x["rd"])
             if w not in who:        # its own games move a bot once they're on its record, below
@@ -833,10 +839,11 @@ class League:
             r["against"].setdefault(who[1 - i], [0, 0, 0])[1 if winner is None else 0 if winner == i + 1 else 2] += 1
             v = L.Ladder._current(r)
             v["games"] += 1
-            v["season"][g["season"]] = v["season"].get(g["season"], 0) + 1
-            r["history"] = [*r["history"], L.Ladder._point(r, now)][-L.KEPT_HISTORY:]
+            if winner:
+                v["season"][g["season"]] = v["season"].get(g["season"], 0) + 1
+                r["history"] = [*r["history"], L.Ladder._point(r, now)][-L.KEPT_HISTORY:]
             r["recent"] = [game, *r["recent"]][:L.KEPT_RECENT]
-            self._settled(w, played=True)
+            self._settled(w, played=bool(winner))
         at = [d["standing"].get(k) for k in "12"] if isinstance(d.get("standing"), dict) else [None]
         at = at if all(isinstance(x, list) and len(x) == 2 and all(type(n) is int for n in x) for x in at) else None
         self.doc["ends"] = [*self.doc["ends"], [g["id"], g["season"], d.get("day"), d.get("limit") is True, winner, *([[x[i] for x in at] for i in (0, 1)] if at else [None, None])]][-KEPT_ENDS:]
@@ -947,7 +954,7 @@ class League:
         """A bot that was deleted and made again: a new bot, though its old games stay in the others' ratings."""
         async with self.lock:
             r = self.doc["bots"].get(who)
-            if r and r["games"]:
+            if r and (r["games"] or r["recent"]):
                 new = {**L.row(who), "past": r["past"], "stretches": [*r["stretches"], {"node": f"{who}#{int(r['stretches'][-1]['node'].rsplit('#', 1)[1]) + 1}", "games": 0, "spread": L.START_RD}] if r["stretches"] else []}
                 self.doc["bots"][who] = {**new, "start": r["start"]}
                 await self._write(self.doc)

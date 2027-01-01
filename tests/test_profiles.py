@@ -227,8 +227,8 @@ def test_practice_games_and_their_rating(tmp_path, monkeypatch):
         (part,) = d["parts"]
         r = part["record"]
         assert part["kind"] == "practice" and [r["all"][k] for k in tally.RESULTS] == [4, 1, 3, 0] and r["all"]["win_day"] == 9 and sum(x["won"] + x["drawn"] + x["lost"] for x in r["all"]["by"]["seat"]) == 8
-        assert sum(x["won"] for v in r["versions"] for x in v["by"]["co"]) == 4 and {v["label"] for v in r["versions"]} == {"v1", "v2"} and d["rating"]["games"] == 8
-        assert len(rows()["history"]) == 3 and part["history"][-1][1:] == [d["rating"]["rating"], d["rating"]["pm"], 8] and all(x["page"].startswith("/bots/") for x in r["all"]["by"]["opponent"])
+        assert sum(x["won"] for v in r["versions"] for x in v["by"]["co"]) == 4 and {v["label"] for v in r["versions"]} == {"v1", "v2"} and d["rating"]["games"] == 7
+        assert len(rows()["history"]) == 2 and part["history"][-1][1:] == [d["rating"]["rating"], d["rating"]["pm"], 7] and all(x["page"].startswith("/bots/") for x in r["all"]["by"]["opponent"])
         g = part["recent"][0]
         assert g["result"] == "lost" and g["me"]["name"] == "ann-bot" and g["them"]["page"] and g["replay"].startswith("/playtest/api/p/") and ann not in json.dumps(d)
         # The other side of them, for ours.

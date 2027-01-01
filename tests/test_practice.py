@@ -225,7 +225,7 @@ def test_a_rating_from_practice_games(tmp_path, monkeypatch):
         await w.games("wwlw")
         d = (await w.get("/playtest/api/practice/ann-bot.json"))[1]
         assert d["rating"] == {"rating": None, "pm": None, "games": 4, "placement": [4, 6], "provisional": False}
-        await w.games("dl")
+        await w.games("dlw")
         d = (await w.get("/playtest/api/practice/ann-bot.json"))[1]["rating"]
         assert d["placement"] is None and 800 < d["rating"] < 1600 and d["pm"] > 200 and d["provisional"] and d["games"] == 6
         assert w.P.mine(w.P.bot(ann))["rating"] == d and (await w.bots["ann-bot"].ok("GET", "/me"))["practice"]["rating"] == d
@@ -593,7 +593,7 @@ def test_games_with_proofs(tmp_path, monkeypatch):
             await w.change("practice", "ann-bot", None, on=on, rated=on, account=ACCOUNT)
             assert await w.P.add_proven(ann, "g3", "search", "draw")
         x = w.row()
-        assert x["games"] == x["committed"]["games"] == 3 and {b: n for _, b, n in x["results"]} == {GREEDY: [1, 0, 0], L.OURS + "jakeman": [0, 0, 1], L.OURS + "search": [0, 1, 0]}
+        assert x["games"] == x["committed"]["games"] == 2 and {b: n for _, b, n in x["results"]} == {GREEDY: [1, 0, 0], L.OURS + "jakeman": [0, 0, 1]}      # the draw is proven, and not rated
         assert w.P.anchors() == before and set(w.P.doc["bots"]) == {ann}
         with pytest.raises(ValueError):
             await w.P.add_proven(ann, "g4", "nobody", "win")
