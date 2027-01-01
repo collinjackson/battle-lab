@@ -703,7 +703,7 @@ html.bgstream .sx-cta { flex: none; margin-top: auto; }
 .sx.fit6 .sx-card { display: flex; gap: 8px; align-items: baseline; white-space: nowrap; }
 .sx.fit6 .sx-who { flex: none; } .sx.fit6 .sx-who small { display: none; }
 .sx.fit6 .sx-pick { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.sx.fit7 .sx-stand { display: none !important; }
+.sx.fit7 :is(.sx-stand, .sx-join) { display: none !important; }
 
 /* "Bet before it starts" points at the bet buttons. */
 @keyframes mk-flash { 0%, 100% { box-shadow: 0 0 0 0 transparent; } 30% { box-shadow: 0 0 0 4px var(--accent, #f5b400); } }
@@ -824,4 +824,4 @@ a.person, a.person:visited { color: inherit; white-space: nowrap; }
 .seat .name a { color: inherit; }
 .sx-stand tr.on td { font-weight: 700; color: var(--ink); }
 .sx-stand td small { color: var(--muted); font-weight: 400; }
-.sx-join { margin: 10px 0 2px; font-size: 16px; } .sx-join b { color: var(--accent); }
+.sx-join { margin: 2px; font-size: 16px; } .sx-join b { color: var(--accent); }
