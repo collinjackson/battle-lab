@@ -8,9 +8,11 @@ part of a version: writing or correcting one changes no version and no result. O
 it was taken away. Its simple markdown is kept as typed, and web/markdown.js shows it. Everything else in the history comes from the record of the games, and a part that the record lacks is left out.
 
 A version in the league is shown only while it is the one that plays, or once it has played a rated game that everyone could see (mark()). What is shown of it then
-comes from those games alone. Nothing says that there are others. The notes of the operator's own entrants are those in the league's file, "notes"
+comes from those games alone. Nothing says that there are others. The notes and names of the operator's own entrants are those in the league's file, "notes" and "names"
 (server/league.py); the "note" of an entry is never shown.
 """
+import re
+
 from one_bot import bare
 
 KEPT, LONGEST, NAME, DAY = 200, 300, 30, 86400     # notes of a bot; characters of a note and of a name
@@ -19,6 +21,12 @@ KEPT, LONGEST, NAME, DAY = 200, 300, 30, 86400     # notes of a bot; characters 
 def key(v):
     """A version's name for its notes. v: {"label"[, "commitment": {"value"}]}."""
     return f"{v.get('label') or ''}|{bare((v.get('commitment') or {}).get('value') or '')}"
+
+
+def fits(which, value):
+    """Whether this is that ID: whole, or its first and last 5 digits with dots between them, as pages have it."""
+    a, b = bare(which).lower(), bare(value).lower()
+    return bool(b) and (a == b or bool(m := re.fullmatch(r"([0-9a-f]{5})(?:…|\.{2,3})([0-9a-f]{5})", a)) and b.startswith(m[1]) and b.endswith(m[2]))
 
 
 def submitted(s):
@@ -109,12 +117,13 @@ def count_rated(r, rated):
         c["rated"] += 1
 
 
-def history(bot=None, practice=None, modules=None, league=None, entry=None, notes=None, silent=False, rates=True, now=None):
+def history(bot=None, practice=None, modules=None, league=None, entry=None, words=None, silent=False, rates=True, now=None):
     """[{"key", "name", "label" (the one it came with), "at", "id", "kind", "current", "source", "rating", "games", "note"...}], the newest first. bot: an author's, or None; practice: it has
-    practice games that the viewer may see; league: (the league, who) if it is shown there; entry: one of ours as the operator entered it; notes: of an entrant of the
-    operator's; rates: whether the viewer may see ratings; now: [rating, ±] of the bot today."""
+    practice games that the viewer may see; league: (the league, who) if it is shown there; entry: one of ours as the operator entered it; words: {"notes", "names"} of an entrant
+    of the operator's; rates: whether the viewer may see ratings; now: [rating, ±] of the bot today."""
     import ladder as L
-    out, kept = {}, notes if notes is not None else (bot or {}).get("notes") or {}
+    words = words or bot or {}
+    out, kept = {}, words.get("notes") or {}
 
     def add(found, current):
         for k, x in found.items():
@@ -142,7 +151,7 @@ def history(bot=None, practice=None, modules=None, league=None, entry=None, note
         n = x.get("games", 0)
         rating = None if n == 0 or x.get("silent") else now if x["current"] and now else x.get("rating")
         label = None if k.startswith("league:") else x["label"]        # the league's numbers are its own
-        rows.append({"key": k, "name": called(bot or {}, k, label), "label": label, "at": x["at"], "id": x["id"] and ("sha256:" + bare(x["id"]) if x.get("kind") in ("sealed", "open") else x["id"]), "kind": x.get("kind"), "current": x["current"],
+        rows.append({"key": k, "name": called(words, k, label), "label": label, "at": x["at"], "id": x["id"] and ("sha256:" + bare(x["id"]) if x.get("kind") in ("sealed", "open") else x["id"]), "kind": x.get("kind"), "current": x["current"],
                      **({"source": x["source"]} if x.get("source") else {}),
                      **({"rating": list(rating) if rating else None, "games": n, "kept": x["kept"]} if rates else {}), **written(shown({"notes": kept}, k, own), x["at"], kept.get(k), own, x.get("noted"))})
     return rows

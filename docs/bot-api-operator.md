@@ -172,8 +172,10 @@ league opens; the operator's view says so (`until_open`). Places, seasons, signu
   less it starts `settled_day` (2) games a day instead of `per_day` (6), but others may still pick it.
 - **A new version**: raise the entrant's `version`. It plays 6 placement games again, at most once in 7 days. **Sealed again for a new loader**: change
   only its `commitment`. Nothing changes for the bot, and nobody can check that it is the same program: that is its author's word.
-- **Notes on our own versions**: `{"notes": {"greedy": {"v1": "What changed."}}}` to `POST /league/admin`, for the current version or an older one. An empty text takes
-  the note away. Notes change no version and no result, and are public. An entry's own `note` isn't shown anywhere. The page shows a version of ours only if it is the
+- **Names and notes of our own versions**: `{"versions": {"greedy": {"78388…a1ef4": {"name": "First one", "note": "What changed."}}}}` to `POST /league/admin`, one of the two or
+  both. A version goes by its commitment or SHA-256, whole or shortened like that (`...` works too), or by our number for it (`v1`). `GET /league/admin` lists them under
+  `versions`. The rules are those for an author: a name of up to 30 characters that no other version of the bot has, and a note of up to 300 with simple Markdown. An empty
+  text takes it away. `{"notes": {"greedy": {"v1": "What changed."}}}` still works. Names and notes change no version and no result, and are public. An entry's own `note` isn't shown anywhere. The page shows a version of ours only if it is the
   current one or has played a rated game that everyone could see, and it goes by its ID: our version numbers aren't shown. Its rating
   chart, totals and latest games there are of those games alone; the rating is from all.
 - A bot takes a break with `"off": true`. Removing it from the list also removes its page; its games stay in the ratings of others.

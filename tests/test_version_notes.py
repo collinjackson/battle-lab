@@ -220,13 +220,22 @@ def test_ours_show_only_what_everyone_could_see(tmp_path):
         assert four["at"] is None and four["games"] is None and not four["kept"]
         assert not any(k in json.dumps(p.page("greedy")["versions"]) for k in ("key", "v3", "v4", "league:"))
         # A note is one that was written for the page.
-        g.doc["notes"] = g.noted({"greedy": {"v3": "Third.", "v4": "Fourth."}})
-        assert [v["note"] for v in page()] == ["Fourth.", "Third."]
-        g.doc["notes"] = g.noted({"greedy": {"v4": ""}})
+        def say(versions):
+            g.doc["notes"], g.doc["names"] = g.noted({"greedy": versions})
+        say({"v3": {"note": "Third."}, "4" * 64: {"note": "**Fourth.**\n- a list"}})
+        assert [v["note"] for v in page()] == ["**Fourth.**\n- a list", "Third."]
+        say({"v4": {"note": ""}})
         assert [v["note"] for v in page()] == [None, "Third."]
-        for bad in ([], {"nobody": {"v1": "x"}}, {"greedy": {"v9": "x"}}, {"greedy": {"v1": "x" * 301}}, {"greedy": {"v1": 5}}, {"greedy": "x"}):
+        for bad in ([], {"nobody": {"v1": "x"}}, {"greedy": {"v9": {"note": "x"}}}, {"greedy": {"v1": {"note": "x" * 301}}}, {"greedy": {"v1": {"note": 5}}}, {"greedy": {"v1": "x"}}, {"greedy": "x"},
+                    {"greedy": {"v1": {}}}, {"greedy": {"v1": {"title": "x"}}}, {"greedy": {"v1": {"name": "x" * 31}}}, {"greedy": {"v3": {"name": "Same"}, "v4": {"name": "same"}}}, {"greedy": {"44444": {"name": "x"}}}):
             with pytest.raises(ValueError):
                 g.noted(bad)
+        # So is a name, by its ID, short or whole. One that no page lists can have both, and no page tells.
+        say({"33333…33333": {"name": "Third one"}, "sha256:" + "4" * 64: {"name": "Fast start"}, "11111...11111": {"name": "Hidden one", "note": "Hidden."}})
+        assert [(v["name"], v["note"]) for v in page()] == [("Fast start", None), ("Third one", "Third.")] and "Hidden" not in json.dumps([p.page("greedy"), g.page("greedy")])
+        assert [(v["version"], v["id"][0], v["name"]) for v in g.ours()["greedy"]] == [("v4", "4", "Fast start"), ("v3", "3", "Third one"), ("v2", "2", None), ("v1", "1", "Hidden one")]
+        say({"v4": {"name": ""}, "v3": {"name": "Fast start"}})
+        assert [v["name"] for v in page()] == [None, "Fast start"]
         (v,) = p.page("jakeman")["versions"]
         assert v["current"]
         row = g.doc["bots"]["jakeman"]
@@ -348,3 +357,74 @@ def test_the_same_tag_with_another_file_is_another_version(tmp_path, monkeypatch
         v = p.page(NAME)["versions"][1]
         assert (v["name"], v["label"]) == (None, "v1") and json.dumps(next(iter(mods.doc["subs"].values())), sort_keys=True) == first
     here(test, tmp_path, monkeypatch)
+
+
+def test_slurs_are_refused_as_in_a_description(tmp_path, monkeypatch):
+    import api_bots
+    monkeypatch.setattr(api_bots, "SLURS", {api_bots._mark(api_bots.skeleton("badword"))})
+
+    async def test(w):
+        for note in ("It's a badword.", "- **bad**word", "B4dWord"):
+            s, d, _ = await w.do("71", "add", module=MOD, note=note)
+            assert (s, d["error"]) == (400, "Write the note in other words."), note
+        assert (await w.mine("71"))["bots"] == []
+        await w.do("71", "add", module=MOD)
+        k = f"v1|{SHA}"
+        s, d, _ = await w.do("71", "note", version=k, note="Fine.", title="Badword 2")
+        assert (s, d["error"]) == (400, "Write the name in other words.")
+        v = (await w.mine("71"))["bots"][0]["notes"][0]
+        assert (v["name"], v["note"]) == ("v1", None)
+    lab(test, tmp_path)
+
+
+def test_a_version_from_before_licenses_were_read_still_shows(tmp_path, monkeypatch):
+    import test_submitted_bots as sb
+    monkeypatch.setenv("OPERATOR_TWITCH_IDS", sb.ME)
+
+    def old(mods):
+        for s in mods.doc["subs"].values():
+            assert s.pop("found", None) and s["commit"] and s["license"]
+
+    async def page(w):
+        import test_profiles
+        old(w.m)
+        (v,) = test_profiles.made(w, w.P).page(NAME)["versions"]
+        assert (v["name"], v["id"], v["source"]) == ("v1", f"sha256:{SHA}", f"{MOD['repo']}/tree/{'a' * 40}")
+    here(page, tmp_path / "page", monkeypatch)
+
+    async def lists(w):
+        await w.do("71", "add", module=MOD)
+        old(w.m if hasattr(w, "m") else w.runner.modules)
+        b = (await w.mine("71"))["bots"][0]
+        assert b["notes"][0]["name"] == "v1" and b["module"]["last"]["license"] == "MIT"
+        v = (await sb.seen(w))["my-bot"]["versions"][0]
+        assert (v["tag"], v["license"], v["found"]) == ("v1", "MIT", None)
+    lab(lists, tmp_path / "lists")
+
+
+def test_the_operator_names_our_versions(tmp_path):
+    from aiohttp import web
+    from aiohttp.test_utils import TestClient, TestServer
+    from test_signup import G, ranked
+
+    async def test(w):
+        e = {"id": "greedy", "title": "Greedy", "author": "Battle Lab", "kind": "open", "version": 1, "sha256": "7" * 59 + "a1ef4", "house": True}
+        w.g.doc["config"]["entrants"] = [e]
+        app = web.Application()
+        G.routes(app, w.g, worker_token=ADMIN)
+        async with TestClient(TestServer(app), headers={"Authorization": f"Bearer {ADMIN}"}) as c:
+            async def post(body):
+                async with c.post("/league/admin", json=body) as r:
+                    return r.status, await r.json()
+            s, d = await post({"versions": {"greedy": {"77777…a1ef4": {"name": "First one", "note": "Buys **Infantry**."}}}})
+            assert s == 200 and d["versions"] == {"greedy": [{"version": "v1", "id": e["sha256"], "at": None, "name": "First one", "note": "Buys **Infantry**."}]} and d["config"]["entrants"] == [e]
+            s, d = await post({"notes": {"greedy": {"v1": "As before."}}})
+            assert s == 200 and [(v["name"], v["note"]) for v in d["versions"]["greedy"]] == [("First one", "As before.")]
+            for bad in ({"notes": {"greedy": "x"}}, {"notes": []}, {"notes": {"greedy": {"v1": "x"}}, "versions": {"greedy": {"v1": {"name": "x"}}}}, {"versions": {"greedy": {"v2": {"name": "x"}}}}):
+                s, d = await post(bad)
+                assert s == 400 and d["error"], bad
+            async with c.get("/league/admin") as r:
+                assert (await r.json())["versions"]["greedy"][0]["name"] == "First one"
+        kept = json.loads(w.p.store.read(w.g.dir + ".json"))
+        assert kept["names"] == {"greedy": {"league:v1": "First one"}} and kept["notes"]["greedy"]["league:v1"]["text"] == "As before."
+    ranked(test, tmp_path, league="1")

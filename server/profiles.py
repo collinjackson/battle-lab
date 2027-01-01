@@ -165,7 +165,7 @@ class Profiles:
         who = next((w for w, e in there.items() if e["id"] == i), None) if g.counts or lg else None
         if not who or not (lg or self.practice.lists(uid, operator)):
             return [], False
-        return version_notes.history(league=(g, who), entry=there[who], notes=g.doc["notes"].get(i) or {}, now=self._today(d)), False
+        return version_notes.history(league=(g, who), entry=there[who], words={k: g.doc[k].get(i) or {} for k in ("notes", "names")}, now=self._today(d)), False
 
     @staticmethod
     def _point(part, rows):

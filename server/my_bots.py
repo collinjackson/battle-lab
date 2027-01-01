@@ -27,7 +27,7 @@ import proofs
 import repos
 import twitch_session
 import version_notes
-from api_bots import BOTS, DESCRIPTION_MAX, GAMES, Refusal, called, description, renamed_by_us
+from api_bots import BOTS, DESCRIPTION_MAX, GAMES, Refusal, called, renamed_by_us, version_note
 from bot_tests import CantTest
 from modules import LICENSES, Problem, fields
 from playtest_bots import bot_id, read_capped
@@ -141,7 +141,7 @@ def routes(app, bots, api, session, modules=None, clock=time.monotonic, tests=No
         if not isinstance(b, dict) or b.get("do") not in OWNER or not isinstance(b.get("name"), str) or not isinstance(b.get("hidden", False), bool) or not all(isinstance(b.get(k, ""), str) for k in ("source", "contact", "to", "blocks", "commitment", "description", "version", "note", "title")):
             return answer({"error": "Bad request."}, 400)
         try:
-            note = description(b.get("note"), version_notes.LONGEST, "note", lines=True)
+            note = version_note(b.get("note"))
         except ValueError as e:
             return answer({"error": str(e)}, 400)
         m, rated = b.get("module"), b.get("rated") is True
@@ -246,7 +246,7 @@ def routes(app, bots, api, session, modules=None, clock=time.monotonic, tests=No
             return answer({"error": str(e)}, 400)
         try:
             sub = await modules.submit(bot, given, lambda sha: one_bot.taken(bots, bot, sha, claims=False), got)
-            await tell(u, b["name"], version_notes.submitted(sub), description(b.get("note"), version_notes.LONGEST, "note", lines=True))
+            await tell(u, b["name"], version_notes.submitted(sub), version_note(b.get("note")))
         except Problem as e:
             return await page(u, notice=str(e)) if b["do"] == "add" else answer({"error": str(e)}, 400)
         except Exception as e:

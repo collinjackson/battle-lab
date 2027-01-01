@@ -163,6 +163,26 @@ def name_taken(name, others):
     return f"{name} is too close to another bot's name" if any(o and skeleton(o) == s for o in others) else None
 
 
+def _polite(text, what):
+    """That text, unless a word of it is one that a description can't have either. Markdown's marks in a word don't hide it."""
+    if any(rude(w) for t in {text or "", re.sub(r"[\\*_`]", "", text or "")} for w in re.findall(r"[^\W_]+", t)):
+        raise Refusal(400, f"Write the {what} in other words.")
+    return text
+
+
+def version_note(text):
+    """What an author says changed in a version, as kept, or None."""
+    return _polite(description(text, version_notes.LONGEST, "note", lines=True), "note")
+
+
+def version_name(text, taken, bot):
+    """What an author calls a version of a bot, as kept, or None. taken: the names of its others."""
+    to = _polite(description(text, version_notes.NAME, "name"), "name")
+    if to and any(to.casefold() == x.casefold() for x in taken if x):
+        raise Refusal(409, f"Another version of {bot} is called {to}.")
+    return to
+
+
 def called(bot):
     """A bot's name as its owner typed it."""
     return bot.get("label") or bot["name"]
@@ -635,7 +655,7 @@ class ApiBots:
     async def note(self, name, version, text, by="owner", account=None, title=None, seen=None):
         """What changed in a version, and what it's called (server/version_notes.py); "" or None takes the note away, and title "" the name. title None: the name stays.
         version: its key(), one of the bot's: the caller checks. account: as change()'s. seen(bot): its versions, as version_notes.versions(), to change only what is new."""
-        text, uid = description(text, version_notes.LONGEST, "note", lines=True), account and account["id"]
+        text, uid = version_note(text), account and account["id"]
         def work(doc, now):
             b = next((b for b in doc["bots"].values() if b["name"] == bot_id(name) and not b.get("deleted")), None)
             if not b or uid and b.get("account") != uid:
@@ -648,9 +668,7 @@ class ApiBots:
             v = next((v for v in there if v["version"] == version), None)
             to = " ".join(str(title or "").split())
             if title is not None and (not seen or to != (v and v["name"] or "")):       # as it was, it may be longer, or another release's tag too
-                to = description(to, version_notes.NAME, "name")
-                if to and any(to.casefold() == str(x["name"]).casefold() for x in there if x["name"] and x["version"] != version):
-                    raise Refusal(409, f"Another version of {called(b)} is called {to}.")
+                to = version_name(to, [x["name"] for x in there if x["version"] != version], called(b))
                 b["names"] = dict([*((k, x) for k, x in (b.get("names") or {}).items() if k != version), (version, to)][-version_notes.KEPT:])
             b["log"] = [*b["log"], {"at": now, "by": by, "what": "note"}][-LOG:]
             if v and text == v["note"]:

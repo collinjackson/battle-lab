@@ -65,6 +65,7 @@ import league_rules as R
 import playtest as P
 import tally
 import version_notes
+from api_bots import version_name, version_note
 
 OPEN = os.environ.get("LEAGUE", "0")
 TOKEN = os.environ.get("LEAGUE_TOKEN", "")
@@ -177,7 +178,7 @@ class League:
         self.hold = lambda: False       # whether the Arena shows something that ours wait for, as server/league_live.py knows it
         self.runner = {"at": clock(), "problem": None, "notes": []}     # what it last said
         self.doc = {"season": None, "leagues": [{"name": CONFIG["leagues"][0], "line": None}], "seasons": [], "config": dict(CONFIG), "bots": {}, "results": [], "serial": 0, "queue": {}, "games": [],
-                    "greedy": L.FIXED, "recent": [], "spent": None, "seat_s": [], "ends": [], "lost": {}, "paused": {}, "notes": {},
+                    "greedy": L.FIXED, "recent": [], "spent": None, "seat_s": [], "ends": [], "lost": {}, "paused": {}, "notes": {}, "names": {},
                     "rehearsals": {"serial": 0, "day": None, "starts": 0, "queue": {}, "games": []}}
 
     @property
@@ -190,23 +191,45 @@ class League:
             d = L.tidy(L.rescale(json.loads(raw)), L.undrawn, self.log)
             self.doc = {**self.doc, **d, "config": {**CONFIG, **(d.get("config") or {})}}
 
-    def noted(self, given):
-        """"notes" of the operator's own entrants, with these in them: {ID: {"v2": what changed in it; "": nothing}}. Notes change no version and no result."""
-        there, now, out = {e["id"]: w for w, e in self.entrants().items() if e.get("house") or any(e is x for x in self.config["entrants"])}, int(self.clock()), {k: dict(v) for k, v in self.doc["notes"].items()}
-        if not isinstance(given, dict):
-            raise ValueError("notes: {ID: {VERSION: text}}")
-        for i, notes in given.items():
-            if i not in there or not isinstance(notes, dict):
-                raise ValueError(f"notes: {str(i)[:40]}: no entrant of ours")
-            e, r = self.entrants()[there[i]], self.doc["bots"].get(there[i]) or {"changes": []}
-            for v, text in notes.items():
-                if v not in {f"v{e['version']}", *(c["label"] for c in r["changes"])}:
-                    raise ValueError(f"notes: {i} has no version {str(v)[:20]}")
-                if text != "" and L.plain_text(text, version_notes.LONGEST) != text:
-                    raise ValueError(f"notes: {i}: up to {version_notes.LONGEST} plain ASCII characters on one line")
-                was = out.setdefault(i, {}).get(version_notes.sealed(v.removeprefix("v"))) or {}
-                out[i][version_notes.sealed(v.removeprefix("v"))] = {"text": text or None, "at": now, "first": was.get("first") or (now if text else None)}
+    def ours(self):
+        """{ID: [{"version": "v2", "id": its commitment or SHA-256, "at": its first rated game, "name", "note"}]} of the operator's own entrants, the newest first: for the
+        operator alone, so with those that no page lists."""
+        out, key = {}, lambda v: version_notes.sealed(v.removeprefix("v"))
+        for w, e in self.entrants().items():
+            if e.get("house") or any(e is x for x in self.config["entrants"]):
+                rows = {c["label"]: {"id": (c.get("mark") or {}).get("value"), "at": c["at"]} for c in (self.doc["bots"].get(w) or {"changes": []})["changes"]}
+                now = f"v{e['version']}"
+                rows[now] = {"at": None, **rows.get(now, {}), "id": e.get("commitment") or e.get("sha256")}
+                notes, names = self.doc["notes"].get(e["id"]) or {}, self.doc["names"].get(e["id"]) or {}
+                out[e["id"]] = [{"version": v, **x, "name": names.get(key(v)), "note": (notes.get(key(v)) or {}).get("text")} for v, x in sorted(rows.items(), key=lambda x: -int(x[0].removeprefix("v")))]
         return out
+
+    def noted(self, given):
+        """("notes", "names") of the operator's own entrants, with these in them: {ID: {VERSION: {"name", "note"}}}, either or both, "" for none. VERSION: its commitment or SHA-256,
+        whole or as a page shortens it, or the league's number ("v2"). The checks are an author's (api_bots.py). They change no version and no result."""
+        there, now, notes, names = self.ours(), int(self.clock()), {k: dict(v) for k, v in self.doc["notes"].items()}, {k: dict(v) for k, v in self.doc["names"].items()}
+        if not isinstance(given, dict):
+            raise ValueError("versions: {ID: {VERSION: {name, note}}}")
+        for i, versions in given.items():
+            if i not in there or not isinstance(versions, dict):
+                raise ValueError(f"versions: {str(i)[:40]}: no entrant of ours")
+            for which, x in versions.items():
+                if not isinstance(x, dict) or not x or set(x) - {"name", "note"} or not all(isinstance(t, str) for t in x.values()):
+                    raise ValueError(f"versions: {i}: {{name, note}}, both texts")
+                found = [v["version"] for v in there[i] if which == v["version"] or version_notes.fits(which, v["id"])]
+                if len(found) != 1:
+                    raise ValueError(f"versions: {i} has {'more than one' if found else 'no'} version {which[:80]}")
+                k = version_notes.sealed(found[0].removeprefix("v"))
+                if "name" in x:
+                    mine = names.setdefault(i, {})
+                    mine.pop(k, None)
+                    if name := version_name(x["name"], mine.values(), i):
+                        mine[k] = name
+                if "note" in x:
+                    text, was = version_note(x["note"]), notes.setdefault(i, {}).get(k) or {}
+                    if text != was.get("text"):
+                        notes[i][k] = {"text": text, "at": now, "first": was.get("first") or (now if text else None)}
+        return notes, names
 
     async def _write(self, doc):
         await asyncio.get_running_loop().run_in_executor(None, self.pt.store.write, self.dir + ".json", json.dumps(doc, separators=(",", ":")))
@@ -1150,17 +1173,23 @@ def routes(app, league, worker_token=None, token=TOKEN):
                 ids = {w.removeprefix(L.OURS): w for w in league.doc["paused"]}
                 if not isinstance(back, list) or any(not isinstance(x, str) or x not in ids for x in back):
                     raise ValueError(f"resume: ids of paused bots: {sorted(ids)}")
-                notes = league.noted(body.pop("notes", {})) if isinstance(body, dict) else None
+                given = body.pop("versions", {}) if isinstance(body, dict) else {}
+                if isinstance(body, dict) and "notes" in body:       # as it was before versions had names: {ID: {VERSION: text}}
+                    old = body.pop("notes")
+                    if given or not isinstance(old, dict) or not all(isinstance(v, dict) for v in old.values()):
+                        raise ValueError("notes: {ID: {VERSION: text}}, and no versions beside it")
+                    given = {i: {v: {"note": t} for v, t in x.items()} for i, x in old.items()}
+                notes, names = league.noted(given)
                 cfg = clean_config(body, league.config, league.pt.cos)
             except ValueError as e:
                 return answer({"error": str(e)}, 400)
             async with league.lock:
-                league.doc["config"], league.doc["notes"] = cfg, notes
+                league.doc["config"], league.doc["notes"], league.doc["names"] = cfg, notes, names
                 for x in back:      # it plays again, and its count begins anew
                     league.doc["paused"].pop(ids[x], None)
                     league.doc["lost"].pop(ids[x], None)
                 await league._write(league.doc)
-        return answer({"open": league.public_on, "trial": league.trial, "config": league.config, "notes": league.doc["notes"], "queue": league.shut(league.doc["queue"]), "spent": league.doc["spent"], "health": league.health(), "runner": league.runner, "paused": league.doc["paused"], "lost": league.doc["lost"],
+        return answer({"open": league.public_on, "trial": league.trial, "config": league.config, "versions": league.ours(), "queue": league.shut(league.doc["queue"]), "spent": league.doc["spent"], "health": league.health(), "runner": league.runner, "paused": league.doc["paused"], "lost": league.doc["lost"],
                        "rehearsals": {**league.doc["rehearsals"], "queue": league.shut(league.doc["rehearsals"]["queue"])}, "held": sorted(league.held()), "until_open": league.waits(), "limits": league.limits(), "ends": league.doc["ends"]})
 
     add = app.router.add_get
