@@ -106,6 +106,7 @@ class Table:
     def __init__(self, game, bot, proc):
         self.game, self.bot, self.proc = game, bot, proc
         self.ask, self.turn, self.turn_ends, self.moves, self.saved = None, None, None, [], 0
+        self.head = {}      # the referee's first line, but for the moves
         self.lock = asyncio.Lock()
 
 
@@ -216,8 +217,7 @@ class ProofGames:
             await self._file(game, f)
         if game in self.tables:     # another request was faster
             return self.tables[game]
-        proc = await asyncio.create_subprocess_exec(self.bin, "play", self.opponent, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, limit=32 << 20,
-                                                    env={"PATH": "/usr/bin:/bin"})
+        proc = await self._referee()
         if game in self.tables:
             proc.kill()
             return self.tables[game]
@@ -227,19 +227,41 @@ class ProofGames:
         t.saved = len(t.moves)
         dice, draw_ = seed(bytes.fromhex(f["secret"]), f["randomness"], g["round"], game)
         async with t.lock:
-            await self._hear(t, g, {"game": game, "seed": dice, "draw": draw_, "moves": t.moves, "seats": {
+            t.head = {"game": game, "seed": dice, "draw": draw_, "seats": {
                 g["seat"]: {"kind": "proofs", "name": g["name"], "commitment": g["commitment"], "program": g["program"]},
-                other: {"kind": "open", "name": OPPONENT[1], "sha256": hashlib.sha256(Path(self.opponent).read_bytes()).hexdigest()}}})
+                other: {"kind": "open", "name": OPPONENT[1], "sha256": hashlib.sha256(Path(self.opponent).read_bytes()).hexdigest()}}}
+            await self._hear(t, g, {**t.head, "moves": t.moves})
         return t
+
+    async def _referee(self):
+        return await asyncio.create_subprocess_exec(self.bin, "play", self.opponent, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, limit=32 << 20,
+                                                    env={"PATH": "/usr/bin:/bin"})
+
+    async def _say(self, t, line):
+        t.proc.stdin.write(json.dumps(line).encode() + b"\n")
+        await t.proc.stdin.drain()
+        return json.loads(await asyncio.wait_for(t.proc.stdout.readline(), 60))
+
+    async def _again(self, t):
+        """The referee stopped at the seat's last answer: a new one plays the game so far, and if it stops there too, once more with no action in
+        that answer's place."""
+        for action in (t.moves[-1], None):
+            if t.proc.returncode is None:
+                t.proc.kill()
+            t.moves[-1], t.proc = action, await self._referee()
+            try:
+                return await self._say(t, {**t.head, "moves": t.moves})
+            except Exception as e:
+                self.log(f"proof games: {t.game}: the referee failed again: {type(e).__name__}")
 
     async def _hear(self, t, g, line):
         """Sends the referee a line and takes its next: a question for the seat, or the record. In t.lock."""
         try:
-            t.proc.stdin.write(json.dumps(line).encode() + b"\n")
-            await t.proc.stdin.drain()
-            said = json.loads(await asyncio.wait_for(t.proc.stdout.readline(), 60))
-        except Exception as e:      # our failure: the game counts for nobody
+            said = await self._say(t, line)
+        except Exception as e:
             self.log(f"proof games: {t.game}: the referee failed: {type(e).__name__}")
+            said = await self._again(t) if "action" in line else None
+        if not said:        # our failure: the game counts for nobody
             return await self._void(t, g)
         if "record" in said:
             return await self._ended(t, g, said["record"])

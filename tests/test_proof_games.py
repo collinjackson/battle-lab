@@ -456,6 +456,46 @@ def test_a_relay_that_doesnt_lead_changes_nothing(tmp_path):
     world(test, tmp_path, ready=lambda: False)
 
 
+@pytest.mark.parametrize("bad", ['1e999', 'NaN', '"\\ud800"', "[" * 200 + "]" * 200, "1" + "0" * 400, "[[3, 8], [3, 9], [3, 8]]"])
+def test_an_answer_the_referee_cant_take_counts_as_no_action(tmp_path, bad):
+    """An answer that the referee can't take counts as no action, and the game goes on."""
+    fake = tmp_path / "referee"
+    fake.write_text((REFEREE % sys.executable).replace("json.loads(input())", "strict(input())").replace("import json, sys\n", """import json, sys
+def strict(x):
+    if "ud8" in x or "[[[[[[[[[" in x or "0" * 400 in x or "[3, 9]" in x:
+        sys.exit(1)
+    return json.loads(x, parse_constant=lambda c: sys.exit(1))
+""", 1))
+    fake.chmod(0o755)
+
+    async def test(w):
+        await w.call("POST", "game")
+        w.now += 10
+        d = (await w.call("GET", "seat"))[1]
+        for n in range(3):
+            raw = f'{{"game": "{d["game"]}", "n": {n}, "action": {{"type": "x", "end": "loss", "more": {bad if n == 1 else 0}}}}}'
+            s, d = await w.call("POST", "seat", raw=raw.encode(), kind="application/json")
+            assert s == 200 and d["state"] == ("over" if n == 2 else "playing") and (n == 2 or d["n"] == n + 1), d
+            if n == 1:
+                assert [m and m["type"] for m in w.g.tables[d["game"]].moves] == ["x", None]
+        assert d["result"] == "loss" and [x[-1] for x in w.rated] == ["loss"]
+    world(test, tmp_path, referee=fake)
+
+
+def test_a_referee_that_stops_once_goes_on_with_the_answer(tmp_path):
+    fake = tmp_path / "referee"
+    fake.write_text((REFEREE % sys.executable).replace("        lost = x", f"""        if n == 1 and not __import__("os").path.exists({str(tmp_path / "once")!r}):
+            open({str(tmp_path / "once")!r}, "w")
+            sys.exit(1)
+        lost = x"""))
+    fake.chmod(0o755)
+
+    async def test(w):
+        await w.play()
+        assert (tmp_path / "once").exists() and w.g.doc["games"]
+    world(test, tmp_path, referee=fake)
+
+
 @pytest.mark.skipif("PROOF_REFEREE" not in os.environ, reason="needs the built referee and a module")
 def test_whole_games_with_the_real_referee(tmp_path):
     """Answers that are legal, illegal and none, against the real referee: whatever a seat sends, each of its turns stays provable."""
