@@ -132,6 +132,8 @@ function card(b) {
     el('div', { className: 'top' }, head, fresh(b) && tag('New', 'new'), tag(state, state === 'Online' ? 'up' : b.held ? 'bad' : ''), tag(b.module ? 'WebAssembly' : 'API'), b.hidden && tag('Hidden'), b.blocked && tag('Account blocked', 'bad')),
     el('p', { className: 'src' }, ...(source ? ['Source: ', outside(source)] : [el('span', { className: 'muted', textContent: 'No source link' })])),
     el('p', {}, 'By ', by, b.contact ? ` · Contact: ${b.contact}` : ''),
+    b.description ? el('p', { textContent: `Description: ${b.description}` }) : null,
+    b.picture ? el('p', { textContent: `Picture: ${b.picture}` }) : null,
     b.was.length ? el('p', { className: 'small', textContent: `Earlier names: ${b.was.join(', ')}` }) : null,
     el('p', { className: 'small muted', textContent: [`Added ${day(b.created)}`, b.deleted ? `deleted ${day(b.deleted)}` : seen(b), `${count(b.today, 'game')} today, ${b.played} in all`].filter(Boolean).join(' · ') }),
     b.playtests.length ? el('p', { className: 'small' }, 'Public playtests: ', ...b.playtests.flatMap((p, i) => [i ? ', ' : '', el('a', { href: `/maps/playtest?id=${encodeURIComponent(p.id)}`, textContent: p.map || p.id })])) : null,
@@ -143,6 +145,10 @@ function card(b) {
       ...(b.ranked?.in && !b.ranked.blocked ? [atOnce(b, 'league-on', 'Let into the league', b.ranked.held), atOnce(b, 'league-off', 'Hold out of the league', !b.ranked.held)] : []),
       !b.ranked ? null : b.ranked.blocked ? action(b, b.id, 'rank-unblock', 'Allow ranked play', `Let ${b.name} back into ranked play?`, b.name)
         : action(b, b.id, 'rank-block', 'Block from ranked play', `Take ${b.name} out of ranked play? A game it’s playing is finished. Its author can’t enter it again.`, b.name, 'danger'),
+      b.description && !b.deleted ? action(b, b.id, 'clear-description', 'Clear description', `Clear ${b.name}’s description?`, b.name) : null,
+      b.picture && !b.deleted ? action(b, b.id, 'clear-picture', 'Clear picture', `Clear ${b.name}’s picture?`, b.name) : null,
+      !b.account ? null : b.unwritten ? action(b, b.id, 'profile-on', 'Allow descriptions and pictures', `Let ${b.owner} set descriptions and pictures again?`, b.name)
+        : action(b, b.id, 'profile-off', 'Stop descriptions and pictures', `Stop ${b.owner} from setting a description or picture, for all their bots? What they have now stays until you clear it.`, b.name),
       b.deleted ? null : action(b, b.id, 'rename', 'Rename', `Rename ${b.name}? Finished playtests keep the old name${b.account ? ', and only its author can use it again. Their bots page will say that Battle Lab renamed it' : ', and it stays reserved'}.`, b.name),
       !b.account ? null : b.blocked ? action(b, b.id, 'unblock', 'Unblock account', `Unblock ${b.owner}? Their bots stay off until they turn them on.`, b.name)
         : action(b, b.id, 'block', 'Block account', `Block ${b.owner}? All their bots go off, their API bots’ source links are hidden, and they can’t add or change any. Unblocking shows the links again.`, b.name, 'danger')));

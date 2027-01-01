@@ -117,18 +117,6 @@ test('how it stands', { skip }, () => site(async (browser, at) => {
   assert.match(w.said, /it needs a new version/); assert.deepEqual(w.posts, [{ do: 'withdraw', name: 'weekend-bot' }]);
 }));
 
-test('the public block on its league page', { skip }, () => site(async (browser, at) => {
-  const c = await browser.newContext(PHONE), p = await c.newPage(), bad = [];
-  p.on('pageerror', (e) => bad.push(e.message));
-  await p.route((u) => /^\/league\/[^.]+$/.test(u.pathname), (r) => r.fulfill({ body: readFileSync(join(WEB, 'league.html'), 'utf8'), contentType: 'text/html' }));
-  await p.route('**/league/api/**', (r) => r.fulfill({ json: { id: 'weekend-bot', name: 'weekend-bot', author: 'saturday', kind: 'sealed', version: 'v1', league: null, rating: null, pm: null, games: 0, placement: [0, 6], off: false, season: '2027-01', source: null, commitment: hx('a'),
-    sealed: { commitment: hx('a'), ciphertext: hx('b'), loader: hx('c'), since: '2026-12-28' }, past: [], outlook: null, opponents: [], history: [], changes: [], versions: [], recent: [] } }));
-  await p.goto(`${at}/league/weekend-bot`);
-  await p.getByText(hx('b')).waitFor();
-  await fits(p); await shot(p, 'ranked-league-page');
-  assert.deepEqual(bad, []);
-}));
-
 test('the operator’s card', { skip }, () => site(async (browser, at) => {
   const server = (f) => readFileSync(join(WEB, '../server', f), 'utf8'), AT = '/playtest/api/admin/bots', posts = [];
   const c = await browser.newContext(PHONE), p = await c.newPage(), bad = [];

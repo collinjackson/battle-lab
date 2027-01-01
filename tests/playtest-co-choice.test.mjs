@@ -87,3 +87,22 @@ test('a playtest shows the COs that were played', { skip }, () => site(async (br
   assert.match(await p.locator('.players-head').innerText(), /Bot's choice: Tier 2/);
   await shot(p, 'co-played');
 }));
+
+test('a link from a bot’s page picks it', { skip }, () => site(async (browser, at) => {
+  const ctx = await browser.newContext(PHONE), p = await ctx.newPage();
+  let user = null;
+  await p.route((u) => u.origin !== at, (r) => r.abort());
+  await p.route('**/playtest/api/**', (r) => {
+    const api = new URL(r.request().url()).pathname.replace('/playtest/api/', '');
+    if (api === 'me') return r.fulfill({ json: { signin_ready: true, user, left_today: 8, daily: 8, waiting: 0, cap: 60, cos: COS, games: [2], funds: [1000], units: [], default_bans: [], default_lab: [], two_outside: true } });
+    return r.fulfill({ json: api === 'bots' ? { bots: [bot('example-bot'), bot('second-bot')] } : {} });
+  });
+  const picked = p.locator('#players select[name=bot]');
+  const at_ = async (path) => { await p.goto(`${at}/maps/playtest${path}`); await p.waitForTimeout(300); };
+  await at_('?bot=second-bot');       // signed out: kept until they're back from Twitch
+  user = { login: 'someone' };
+  await at_(''); assert.equal(await picked.inputValue(), 'second-bot');
+  await at_(''); assert.equal(await picked.inputValue(), 'flakbot');      // once
+  await at_('?bot=example-bot'); assert.equal(await picked.inputValue(), 'example-bot');
+  await at_('?bot=nobody'); assert.equal(await picked.inputValue(), 'flakbot');
+}));

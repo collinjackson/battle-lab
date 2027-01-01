@@ -128,6 +128,7 @@ import idle_playtests  # noqa: E402
 import ladder  # noqa: E402
 import league  # noqa: E402
 import practice  # noqa: E402
+import profiles  # noqa: E402
 import proof_signup  # noqa: E402
 import proofs  # noqa: E402
 import signup  # noqa: E402
@@ -2261,6 +2262,10 @@ def make_app(store=None, background=True):
     app["proof_signup"] = app["playtest_runner"].api.proof_signup = proof_signup.ProofSignup(app["playtest"].store, app["playtest_runner"].api_bots, proofs.Proofs(log=log), app["signup"], log=log)
     app["proof_signup"].load()
 
+    # Bots' public pages (server/profiles.py): /bots/NAME.
+    app["profiles"] = profiles.Profiles(app["playtest"], ptb, app["practice"], app["league"], app["signup"])
+    profiles.routes(app, app["profiles"], worker_token=EXHIBITION_TOKEN, session=session)
+
     async def start_league(app):
         if app["league"].on:
             app["leader"].job("league", once_open(app["league"].loop))
@@ -2305,8 +2310,10 @@ def make_app(store=None, background=True):
     app.router.add_get("/map-playtest.js", page_file("map-playtest.js"))
     app.router.add_get("/bots", page_file("bots.html"))     # Your bots: keys for the bot API (server/my_bots.py)
     app.router.add_get("/bots.js", page_file("bots.js"))
-    app.router.add_get("/bots/{name}", page_file("bot.html"))   # one bot's practice results (server/practice.py)
+    app.router.add_get("/bots/{name}", page_file("bot.html"))   # one bot's profile (server/profiles.py)
     app.router.add_get("/bot.js", page_file("bot.js"))
+    app.router.add_get("/versions.js", page_file("versions.js"))
+    app.router.add_get("/bot-picture.js", page_file("bot-picture.js"))
     for path in ("/ladder", "/ladder/{name}", "/ladder/season/{season}"):
         app.router.add_get(path, page_file("ladder.html"))
     app.router.add_get("/ladder.js", page_file("ladder.js"))

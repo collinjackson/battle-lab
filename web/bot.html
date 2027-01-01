@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Battle Lab · Bot</title>
-<meta name="description" content="A bot's practice games against Battle Lab's bots.">
+<meta name="description" content="A bot's rating, record and latest games.">
 <meta name="robots" content="noindex, nofollow">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/lab.css">
@@ -19,14 +19,59 @@
   .bot .top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
   .tag { font-size: .75rem; font-weight: 700; border-radius: 999px; padding: 1px 8px; color: var(--muted); border: 1px solid var(--line); white-space: nowrap; }
   .tag.up { color: var(--up); }
+  .check { color: var(--up); font-weight: 700; margin-left: 6px; cursor: help; }
+  .head { display: flex; align-items: center; gap: 14px; margin: 10px 0; }
+  .head .id { min-width: 0; }
+  .head p { margin: 4px 0 0; overflow-wrap: anywhere; }
+  .bot .about { overflow-wrap: anywhere; }
+  .bot .row { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
+  .btn { display: inline-flex; align-items: center; min-height: 40px; box-sizing: border-box; padding: 6px 16px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: inherit; font-weight: 600; text-decoration: none; }
+  .btn.go { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+  .filters { display: flex; flex-wrap: wrap; gap: 10px 16px; margin-top: 24px; }
+  .filters label { display: grid; gap: 4px; font-size: .85rem; font-weight: 600; min-width: 0; }
+  .filters select { font: inherit; font-weight: 400; font-size: 16px; min-height: 40px; padding: 6px 9px; max-width: 100%; border: 1px solid var(--line); border-radius: 8px; background-color: var(--panel); color: inherit; }
+  .facts { display: flex; flex-wrap: wrap; gap: 6px 24px; margin: 10px 0; }
+  .facts div { display: flex; gap: 6px; }
+  .facts dt { color: var(--muted); }
+  .facts dd { margin: 0; font-weight: 600; }
+  .bot details { border-bottom: 1px solid var(--line); }
+  .bot summary { padding: 11px 0; font-weight: 600; cursor: pointer; }
+  .bot summary small { color: var(--muted); font-weight: 400; margin-left: 4px; }
+  .bot details table { margin-bottom: 12px; }
+  .bot details tr:last-child td { border-bottom: 0; }
+  .bot th { position: static; background: none; }
   .bot td { vertical-align: top; }
-  .bot th.num, .bot td.num { text-align: right; white-space: nowrap; }
+  .bot th.num, .bot td.num { text-align: right; white-space: nowrap; padding-left: 8px; }
   .bot td.who { overflow-wrap: anywhere; white-space: normal; }
+  .progress { margin: 10px 0; max-width: 420px; }
+  .progress p { margin: 4px 0 0; }
+  .bar { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--accent); }
+  .figures { display: flex; flex-wrap: wrap; gap: 6px 28px; margin: 14px 0; }
+  .figures div { display: grid; min-width: 0; }
+  .figures b { font-size: 1.5rem; line-height: 1.2; font-weight: 650; overflow-wrap: anywhere; }
+  .figures b small { font-size: .9rem; font-weight: 400; color: var(--muted); }
+  .figures span { color: var(--muted); font-size: .85rem; }
+  .chart { position: relative; margin-top: 6px; }
+  .chart svg { display: block; width: 100%; height: auto; touch-action: pan-y; }
+  .chart text { font-size: 11px; fill: var(--muted); font-variant-numeric: tabular-nums; }
+  .chart text.v { fill: var(--ink); }
+  .chart .grid { stroke: var(--line); }
+  .chart .change { stroke: var(--muted); }
+  .chart .band { fill: var(--accent); opacity: .12; }
+  .chart .line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+  .chart .end { fill: var(--accent); stroke: var(--bg); stroke-width: 2; }
+  .chart .hair { stroke: var(--ink); opacity: .5; }
+  .tip { position: absolute; top: 0; pointer-events: none; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; font-size: .8rem; white-space: nowrap; }
+  .tip b { display: block; }
   .versions, .games { list-style: none; padding: 0; margin: 0; }
   .versions li, .games li { padding: 8px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
   .versions p { margin: 2px 0; }
-  .ladder code { overflow-wrap: anywhere; }
-  .games small { color: var(--muted); }
+  .bot code { overflow-wrap: anywhere; }
+  .games small { display: block; color: var(--muted); margin-top: 2px; }
+  .games .replay { float: right; }
+  .games .won { color: var(--up); }
+  .games .lost { color: var(--down); }
 </style>
 </head>
 <body data-page="bots">

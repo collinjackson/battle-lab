@@ -54,6 +54,7 @@ import ladder as L
 import league_needs as N
 import league_rules as R
 import playtest as P
+import tally
 
 OPEN = os.environ.get("LEAGUE", "0")
 TOKEN = os.environ.get("LEAGUE_TOKEN", "")
@@ -548,7 +549,10 @@ class League:
         rows = {w: dict(r) for w, r in self.doc["bots"].items()}
         await asyncio.get_running_loop().run_in_executor(None, L.refit, rows, results)
         self.doc["results"] = [[a, b, x] for (a, b), x in results.items()]
-        for r in two:
+        for i, r in enumerate(two):
+            x, used, lost = g["seats"][i], ((d.get("time") or {}).get("used_ms") or {}).get(str(i + 1)), any((d.get(k) or {}).get("lost") for k in ("time", "fuel"))
+            tally.add(r, 1 if winner is None else 0 if winner == i + 1 else 2, now, f"v{x['version']}", opponent=who[1 - i], seat=i + 1, map=g["map"]["name"], co=x["co"], day=d.get("day"),
+                      lost="failed" if d["status"] == "forfeit" else "time" if lost else None, seconds=None if used is None else used / 1000)
             r["games"] += 1
             r["played"] += 1
         for w, x in rows.items():
@@ -623,8 +627,12 @@ class League:
         return "stopped" if self.runner["problem"] else "silent" if self.clock() - self.runner["at"] > SILENT_S else "paused" if self.doc["paused"] else "behind" if self.runner["notes"] else "ok"
 
     # what people see ------------------------------------------------------
+    def _id(self, who):
+        """Its id, or None for a bot that may not be shown any more."""
+        return None if self.signup and who not in self.entrants() and self.signup.unlisted(who) else who.removeprefix(L.OURS)
+
     def title(self, who):
-        return (self.entrants().get(who) or {}).get("title") or who.removeprefix(L.OURS)
+        return (self.entrants().get(who) or {}).get("title") or (self.signup and self.signup.unlisted(who)) or who.removeprefix(L.OURS)
 
     def _line(self, who, e):
         r = self.doc["bots"].get(who) or L.row(who)
@@ -641,7 +649,7 @@ class League:
         there, end = self.entrants(), next((e for e in reversed(self.doc["ends"]) if e[0] == g["id"]), None)
         return {**{k: g[k] for k in ("id", "attempt", "map", "at", "day", "winner", "forfeit", "round")}, "limit": {"props": end[5]} if end and end[3] else None,
                 "fuel": bool((g.get("fuel") or {}).get("lost")), "unsigned": g.get("unsigned", False), "late": g.get("late") or {}, "failed": g.get("failed"), "time": round(t["limit_ms"] / 60_000, 1) if (t := g.get("time")) and t["lost"] else None,
-                "seats": [{"id": x["who"].removeprefix(L.OURS), "name": self.title(x["who"]), "gone": x["who"] not in there, **{k: x[k] for k in ("co", "version", "kind")}} for x in g["seats"]]}
+                "seats": [{"id": self._id(x["who"]), "name": self.title(x["who"]), "gone": x["who"] not in there, **{k: x[k] for k in ("co", "version", "kind")}} for x in g["seats"]]}
 
     def public(self):
         rows = sorted((self._line(w, e) for w, e in self.entrants().items() if not e.get("off") or (self.doc["bots"].get(w) or {}).get("played")), key=lambda x: (x["rating"] is None, -(x["rating"] or 0), x["name"]))
@@ -681,7 +689,7 @@ class League:
         there = self.entrants()
         return {**self._line(who, e), "season": self.doc["season"], "needs": N.next_step(self.doc["leagues"], r["league"], L.shown(r)[0], R.facts(r)) if r["placed"] and r["league"] else None, **({"back": N.BACK - r["away"]} if r.get("away") is not None else {}), "source": e.get("source"), "commitment": e.get("commitment"), "sealed": self.signup.public(e["id"]) if self.signup else None, "past": r["past"][::-1],
                 "outlook": L.outlook(r, [x for x in self.doc["leagues"] if N.may(x["name"], R.facts(r))]) if r["placed"] and r["league"] else None, "alone": self.alone(who, r),
-                "opponents": [{"id": w.removeprefix(L.OURS), "name": self.title(w), "gone": w not in there, "won": x[0], "drawn": x[1], "lost": x[2]} for w, x in sorted(r["against"].items(), key=lambda x: -sum(x[1]))],
+                "opponents": [{"id": self._id(w), "name": self.title(w), "gone": w not in there, "won": x[0], "drawn": x[1], "lost": x[2]} for w, x in sorted(r["against"].items(), key=lambda x: -sum(x[1]))],
                 "history": [*r["history"], L.Ladder._point(r, int(self.clock()))] if r["history"] and r["games"] >= L.PLACEMENT and who != GREEDY else [], "changes": [{k: x[k] for k in ("label", "at")} for x in r["changes"]], "log": L.lines(r, self.title),
                 "versions": [{k: v[k] for k in ("label", "note", "at", "games")} for v in sorted(r["versions"], key=lambda v: -v["at"])], "recent": [self._game(g) for g in r["recent"]]}
 
@@ -690,7 +698,7 @@ class League:
         if season not in self.doc["seasons"]:
             return None
         d, there = json.loads(self.pt.store.read(f"{self.dir}/season-{season}.json")), self.entrants()
-        return {"season": season, "ended": d["ended"], "leagues": d["leagues"], "active": L.ACTIVE, "rows": [{**{k: v for k, v in x.items() if k != "who"}, "id": x["who"].removeprefix(L.OURS), "gone": x["who"] not in there} for x in d["standings"]]}
+        return {"season": season, "ended": d["ended"], "leagues": d["leagues"], "active": L.ACTIVE, "rows": [{**{k: v for k, v in x.items() if k != "who"}, "id": self._id(x["who"]), **({} if self._id(x["who"]) else {"name": self.title(x["who"]), "author": None}), "gone": x["who"] not in there} for x in d["standings"]]}
 
 
 def routes(app, league, worker_token=None, token=TOKEN):

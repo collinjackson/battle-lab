@@ -51,7 +51,7 @@ test('what it shows, on a phone and a desktop', { skip }, () => site(async (brow
     assert.equal(await w.p.locator('.chips').innerText().then((t) => t.replace(/\s+/g, ' ')), 'All 5 New 2 Source link 2 WebAssembly 1 Ranked play 0');
     assert.match(await w.card('Sami-Rush').innerText(), /Online[^]*Source: github.com\/example\/sami-rush[^]*Contact: pixel#1234[^]*Earlier names: robo-98[^]*last seen 1 min ago · 6 games today, 41 in all[^]*Caustic Finale, Amber Valley/);
     assert.match(await w.card('tank-rush').innerText(), /Couldn’t be tested[^]*isn’t answering[^]*Passed its test\s*Waiting for approval/);
-    assert.equal(await w.card('spam-bot').getByRole('button').allInnerTexts().then(String), 'Hide it,Rename,Unblock account');
+    assert.equal(await w.card('spam-bot').getByRole('button').allInnerTexts().then(String), 'Hide it,Stop descriptions and pictures,Rename,Unblock account');
     assert.equal(await w.card('house-pet').getByRole('button').allInnerTexts().then(String), 'Turn off,Hide it,Rename');
     for (const a of await w.p.locator('.bot a[href^="https:"]').all()) assert.equal(await a.getAttribute('rel'), 'noopener noreferrer nofollow');
     assert.ok(await w.p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'nothing sticks out');

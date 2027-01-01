@@ -1,0 +1,163 @@
+// A bot's profile (web/bot.js), its picture and the picker (web/bot-picture.js), and the form on /bots. The page tests need a browser (playtest-browser.mjs); the relay is stubbed,
+// every bot but Battle Lab's and the open-source ones is made up, and no picture is asked of AWBW: ART, a folder of its files, stands in for it, or no picture loads.
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { basename, join } from 'node:path';
+import test from 'node:test';
+import { endText, facts, historyOf, needsText, placingText, totals } from '../web/bot.js';
+import { scale, sources } from '../web/bot-picture.js';
+import { PHONE, WEB, shot, site, skip } from './playtest-browser.mjs';
+
+const T = 1798545600, D = 86400, WIDE = { viewport: { width: 1280, height: 900 } }, DARK = { colorScheme: 'dark' }, LIGHT = { colorScheme: 'light' };
+const n = (won, lost, drawn = 0, unfinished = 0) => ({ won, lost, drawn, unfinished });
+const row = (name, page, ...x) => ({ name, ...(page ? { page } : {}), ...n(...x) });
+const TANK = { kind: 'unit', name: 'Tank', army: 'os', label: 'Orange Star Tank' }, CO = { kind: 'co', name: 'Sami', label: 'Sami' };
+const by = { opponent: [row('FlakBot 53', '/bots/flakbot-53', 1, 20), row('Counterpoint', '/bots/counterpoint', 8, 13, 1), row('JakeMan', '/bots/jakeman', 12, 9, 0, 2), row('Greedy', '/bots/greedy', 19, 3, 1), row('An unlisted bot', null, 2, 1)],
+  seat: [row('1', null, 24, 20, 1, 1), row('2', null, 18, 26, 1, 1)], map: [row('Caustic Finale', null, 22, 24, 1, 2), row('Amber Valley', null, 20, 22, 1)], co: [row('Sami', null, 30, 20, 2, 2), row('Max', null, 12, 26)] };
+const ALL = { ...n(42, 46, 2, 2), by, win_day: 13.4, turn_s: 2.6, lost_by: { time: 3, left: 2 } };
+const version = (label, at, to, x) => ({ label, at, to, by, lost_by: {}, ...x });
+const V2 = version('v0.4.1', T - 9 * D, T, { ...n(28, 22, 1), win_day: 12.1, turn_s: 2.1 }), V1 = version('v0.3.0', T - 24 * D, T - 9 * D - 3600, { ...n(14, 24, 1, 2), by: { ...by, map: [] } });
+const history = Array.from({ length: 30 }, (_, i) => [T - 24 * D + i * 0.8 * D, Math.round(1560 + 210 * (1 - Math.exp(-i / 9)) + 32 * Math.sin(i * 1.3)), Math.round(190 - i * 4), 6 + i * 3]);
+const game = (i, result, name, map, more) => ({ map, at: T - i * 5400, day: 14, how: null, result, left: null, seat: 1, me: { name: 'weekend-bot', co: 'Sami', version: i < 3 ? 'v0.4.1' : 'v0.3.0' }, them: { name, page: `/bots/${name.toLowerCase().replace(' ', '-')}`, co: 'Max', version: null },
+  replay: `/playtest/api/p/0123456789/game/${i}.json`, ...more });
+const RECENT = [game(1, 'won', 'Greedy', 'Caustic Finale', { how: 'HQ captured' }), game(2, 'lost', 'FlakBot 53', 'Amber Valley', { day: 30, how: 'day limit' }), game(3, 'unfinished', 'JakeMan', 'Celeste', { day: null, replay: null, left: { by: 'me' } })];
+const PRACTICE = { kind: 'practice', history, changes: [{ label: 'v0.3.0', at: T - 24 * D }, { label: 'v0.4.1', at: T - 9 * D }], record: { all: ALL, versions: [V2, V1], since: null }, recent: RECENT,
+  log: [{ label: 'v0.4.1', note: 'Buys Anti-Air when it sees a Bomber.', at: T - 9 * D, to: T, start: [1700, 120], end: [1771, 74], ...n(28, 22, 1), how: null, commitment: null, against: [] }] };
+const R = { rating: 1771, pm: 74, games: 92, placement: null, provisional: false, league: null, inactive: false, needs: null };
+const BOT = { ours: false, hidden: false, mine: false, own: true, name: 'weekend-bot', author: 'saturday', about: 'Plays Sami and captures early. <b>Loses</b> to Bombers, mostly: https://example.com', picture: TANK, source: 'https://github.com/example/weekend-bot', state: 'up', playing: true, verified: null, pick: 'weekend-bot',
+  version: 'v0.4.1', commitment: null, rating: R, parts: [PRACTICE], playtests: [{ id: '00112233', map: 'Ridge Draft', at: T - 2 * D, games: 2, bots: [{ name: 'weekend-bot', page: '/bots/weekend-bot' }, { name: 'FlakBot 53', page: '/bots/flakbot-53' }] }] };
+const LEAGUE = { ...PRACTICE, kind: 'league', record: { all: { ...ALL, ...n(50, 30), lost_by: { failed: 1 } }, versions: [], since: T - 30 * D }, recent: [game(0, 'won', 'JakeMan', 'Celeste', { forfeit: true, failed: 'no_answer' })], log: [] };
+const COS = ['Andy', 'Jake', 'Jess', 'Max', 'Sami'], UNITS = ['Infantry', 'Mech', 'Recon', 'APC', 'Tank', 'Md.Tank', 'Neotank', 'Mega Tank', 'Artillery', 'Rocket', 'Anti-Air', 'Missile', 'Piperunner', 'B-Copter', 'T-Copter', 'Fighter', 'Bomber', 'Stealth', 'Black Bomb', 'Battleship', 'Carrier', 'Cruiser', 'Sub', 'Lander', 'Black Boat'];
+const CHOICES = { co: COS, unit: UNITS, building: ['HQ', 'City', 'Base', 'Airport', 'Port', 'Lab', 'Com Tower'], armies: { os: 'Orange Star', bm: 'Blue Moon', uw: 'Umber Wilds' },
+  terrain: ['Plain', 'Mountain', 'Wood', 'Road', 'Bridge', 'River', 'Sea', 'Reef', 'Shoal', 'Pipe', 'Pipe Seam', 'Missile Silo', 'Teleport Tile'] };
+
+test('words', () => {
+  assert.deepEqual(RECENT.map(endText), ['HQ captured, day 14', 'day limit, day 30', 'weekend-bot left']);
+  const g = (more) => endText({ ...RECENT[1], how: null, ...more });
+  assert.deepEqual([g({ limit: { props: [19, 26] } }), g({ limit: { props: [19, 26] }, seat: 2, result: 'won' }), g({ limit: { props: null }, result: 'drawn' }), g({ time: 60 }), g({ fuel: true, late: 2 }), g({ forfeit: true, unsigned: true, day: null })],
+    ['on properties at the day limit (19-26), day 30', 'on properties at the day limit (26-19), day 30', 'same number of properties at the day limit, day 30', 'weekend-bot ran out of time (60 minutes), day 30',
+      'weekend-bot ran out of fuel, day 30, no answer on 2 of its turns', 'weekend-bot failed (Battle Lab’s word: its loader signed no proof)']);
+  assert.equal(totals(ALL), '42 won, 46 lost, 2 drawn, 2 unfinished'); assert.equal(totals(n(1, 0)), '1 won, 0 lost');
+  assert.deepEqual(facts(ALL), [['Average win', 'day 13.4'], ['Average turn', '2.6 s'], ['Lost on time', 3], ['Lost by going offline', 2]]); assert.deepEqual(facts({ lost_by: {} }), []);
+  assert.deepEqual([placingText({ rating: null, placement: [3, 6] }), placingText(R), needsText({ needs: { step: 'Get verified', league: 'A League' } }), needsText(R)], ['3 of 6 games until it has a rating', '', 'Get verified to enter A League.', '']);
+  assert.equal(historyOf(PRACTICE, V2).length + historyOf(PRACTICE, V1).length, 30);
+});
+
+test('pictures', () => {
+  const at = 'https://awbw.amarriner.com/terrain/';
+  assert.deepEqual([CO, TANK, { kind: 'unit', name: 'Mega Tank', army: 'uw', label: 'Umber Wilds Mega Tank' }, { kind: 'building', name: 'Com Tower', army: 'os', label: 'Orange Star Com Tower' }, { kind: 'terrain', name: 'Pipe Seam', label: 'Pipe Seam' }, { kind: 'terrain', name: 'Missile Silo', label: 'Missile Silo' }].map(sources),
+    [[`${at}co-portraits/aw2/sami.png`, `${at}co-portraits/ds/sami.png`], [`${at}aw2/ostank.gif`], [`${at}aw2/uwmegatank.gif`], [`${at}aw2/orangestarcomtower.gif`], [`${at}aw2/hpipeseam.gif`], [`${at}aw2/missilesilo.gif`]]);
+  // [width, height] in 48 and in 96 pixels: a portrait fills the box, a tile leaves a border, and nothing is cut.
+  const sizes = [[48, 48], [16, 16], [13, 13], [16, 31], [16, 25], [16, 21]];
+  assert.deepEqual(sizes.map(([w, h]) => [scale(w, h, 48), scale(w, h, 96)]), [[1, 2], [2, 5], [2, 5], [1, 3], [1, 3], [2, 4]]);
+  for (const [w, h] of sizes) for (const box of [48, 96]) assert.ok(w * scale(w, h, box) <= box && h * scale(w, h, box) <= box);
+});
+
+async function open(browser, at, path, view, answer, art = true) {
+  const c = await browser.newContext(view), p = await c.newPage(), bad = [], asked = [];
+  p.on('pageerror', (e) => bad.push(e.message));
+  await p.route('https://awbw.amarriner.com/**', (r) => { const f = join(process.env.ART ?? '/nonexistent', basename(new URL(r.request().url()).pathname)); asked.push(basename(f)); return art && existsSync(f) ? r.fulfill({ body: readFileSync(f), contentType: f.endsWith('png') ? 'image/png' : 'image/gif' }) : r.fulfill({ status: 404, body: '' }); });
+  await p.route((u) => /^\/bots(\/[^.]*)?$/.test(u.pathname), (r) => r.fulfill({ body: readFileSync(join(WEB, new URL(r.request().url()).pathname === '/bots' ? 'bots.html' : 'bot.html'), 'utf8'), contentType: 'text/html' }));
+  await p.route('**/playtest/api/**', (r) => { const a = answer(r.request()); return a ? r.fulfill({ status: a.error ? 400 : 200, json: a }) : r.fulfill({ status: 404, json: {} }); });
+  await p.goto(at + path);
+  return { p, bad, asked };
+}
+const fits = async (p) => assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the page is wider than the screen');
+const full = (p, name) => process.env.SHOTS && p.screenshot({ path: join(process.env.SHOTS, `${name}.png`), fullPage: true });
+
+test('a profile', { skip }, () => site(async (browser, at) => {
+  for (const [size, view] of [['phone-light', { ...PHONE, ...LIGHT }], ['phone-dark', { ...PHONE, ...DARK }], ['wide-light', { ...WIDE, ...LIGHT }], ['wide-dark', { ...WIDE, ...DARK }]]) {
+    const { p, bad } = await open(browser, at, '/bots/weekend-bot', view, (q) => (q.url().endsWith('/profile/weekend-bot.json') ? BOT : null));
+    await p.getByRole('heading', { name: 'weekend-bot' }).waitFor();
+    const text = await p.locator('#bot').innerText();
+    assert.match(text, /By saturday · v0\.4\.1 · Source/); assert.ok(text.includes(BOT.about)); assert.match(text, /1771 ±74\s+rating/); assert.match(text, /92 games: 42 won, 46 lost, 2 drawn, 2 unfinished/);
+    assert.equal(await p.locator('.about a, .about b').count(), 0);      // what the author writes stays text
+    assert.equal(await p.getByRole('link', { name: 'Play it' }).getAttribute('href'), '/maps/playtest?bot=weekend-bot'); assert.equal(await p.getByRole('link', { name: 'Edit profile' }).count(), 0);
+    assert.equal(await p.getByRole('img', { name: 'Orange Star Tank' }).count(), 1);
+    assert.deepEqual(await p.locator('summary').allInnerTexts(), ['By opponent 92 games', 'By seat 92 games', 'By map 92 games', 'By CO 92 games', 'By version 92 games']);
+    assert.equal(await p.getByRole('link', { name: 'Replay' }).count(), 2);       // an unfinished game has none
+    assert.equal(await p.locator('.chart .change').count() > 0, true);
+    await p.waitForTimeout(150); await fits(p); await full(p, `profile-${size}`);
+    await p.getByLabel('Version').selectOption('2');
+    assert.match(await p.locator('#bot').innerText(), /41 games: 14 won, 24 lost, 1 drawn, 2 unfinished/); assert.equal(await p.locator('.games .won').count(), 0);
+    assert.equal(await p.getByText('By map').count(), 0); assert.equal(await p.evaluate(() => document.activeElement.tagName), 'SELECT');
+    for (const s of await p.locator('summary').all()) await s.click();
+    await fits(p); assert.deepEqual(bad, []);
+  }
+}));
+
+test('league and practice games, and bots with little to show', { skip }, () => site(async (browser, at) => {
+  const both = { ...BOT, own: false, picture: CO, verified: { kind: 'sealed' }, rating: { ...R, league: 'B League' }, parts: [LEAGUE, PRACTICE], mine: true, sealed: { commitment: 'sha256:1', ciphertext: 'sha256:2', loader: 'sha256:3', since: '2026-12-28' }, past: [{ season: '2026-12', place: 2, of: 9, league: 'B League' }] };
+  const { p, bad } = await open(browser, at, '/bots/weekend-bot', PHONE, () => both);
+  await p.getByText('80 games: 50 won, 30 lost').waitFor();
+  const text = await p.locator('#bot').innerText();
+  assert.match(text, /B League\s+league\s+1771 ±74\s+rating/); assert.match(text, /JakeMan stopped answering, day 14/); assert.match(text, /Counted since/); assert.match(text, /place 2 of 9/); assert.doesNotMatch(text, /can’t check/);
+  assert.equal(await p.getByRole('img', { name: /^Verified/ }).count(), 1); assert.equal(await p.getByRole('link', { name: 'Edit profile' }).getAttribute('href'), '/bots');
+  await p.waitForTimeout(150); await fits(p); await full(p, 'profile-league');
+  await p.getByLabel('Games').selectOption('1');
+  await p.getByText('92 games: 42 won').waitFor(); await fits(p);
+  const empty = { ...BOT, about: null, picture: null, source: null, state: 'down', pick: null, version: null, rating: null, parts: [], playtests: [] };
+  const e = await open(browser, at, '/bots/weekend-bot', PHONE, () => empty);
+  await e.p.getByText('Offline').waitFor();
+  assert.equal(await e.p.locator('#bot h3, #bot table, #bot .figures, #bot .row').count(), 0); assert.equal(await e.p.locator('.bot-pic').innerText(), 'W');
+  await shot(e.p, 'profile-empty');
+  const greedy = await open(browser, at, '/bots/greedy', PHONE, () => ({ ...empty, ours: true, own: false, name: 'Greedy', rating: { ...R, rating: 1500, pm: 0 }, fixed: true }));
+  await greedy.p.getByText('This rating never changes: every other rating is measured from it.').waitFor(); assert.match(await greedy.p.locator('.figures').innerText(), /^1500\s+rating$/);
+  const broken = await open(browser, at, '/bots/weekend-bot', PHONE, () => BOT, false);       // AWBW has no such file: the plain default
+  await broken.p.waitForTimeout(200); assert.equal(await broken.p.locator('.bot-pic').innerText(), 'W');
+  const none = await open(browser, at, '/bots/nobody', PHONE, () => null);
+  await none.p.getByText('No such bot').waitFor();
+  assert.deepEqual([...bad, ...e.bad, ...broken.bad, ...none.bad], []);
+}));
+
+test('the form on /bots', { skip }, () => site(async (browser, at) => {
+  const posts = [], mine = (more, out) => ({ user: { login: 'saturday' }, open: true, max: 3, max_games: 4, max_description: 280, unwritten: false, modules: false, licenses: [], ladder: null, practice: null,
+    bots: [{ name: 'weekend-bot', hidden: false, enabled: true, held: false, state: 'up', key: { hint: 'x7Qa', issued: T }, source: null, contact: null, description: null, picture: null, games: 2, renamed: null, test: null, ladder: null, practice: null, ...more }], ...out });
+  let now = mine();
+  for (const [size, view] of [['phone', { ...PHONE, ...LIGHT }], ['wide', { ...WIDE, ...DARK }]]) {
+    now = mine(); posts.length = 0;
+    const { p, bad, asked } = await open(browser, at, '/bots', view, (q) => {
+      if (q.url().endsWith('/pictures')) return CHOICES;
+      if (q.method() === 'POST') { const b = q.postDataJSON(); posts.push(b); if (b.description === 'refused') return { error: 'Write the description in other words.' }; now = mine({ description: b.description || null, picture: b.picture && { ...b.picture, label: 'Orange Star Tank' } }); }
+      return now;
+    });
+    await p.getByRole('button', { name: 'Edit profile: weekend-bot' }).click();
+    assert.deepEqual(asked, []);        // no picture is loaded before the picker is opened
+    await p.getByLabel('Description').fill('x'.repeat(281)); await p.getByText('281 of 280 characters').waitFor(); assert.ok(await p.getByRole('button', { name: 'Save' }).isDisabled());
+    await p.getByRole('button', { name: 'Choose a picture' }).click();
+    await p.getByRole('button', { name: 'Sami', exact: true }).click();
+    assert.equal(asked.length > 0 && asked.every((f) => f.endsWith('.png')), true);      // only the COs so far
+    await p.waitForTimeout(150); await fits(p); await full(p, `picker-cos-${size}`);
+    await p.getByRole('button', { name: 'Terrain', exact: true }).click(); await p.waitForTimeout(150); await full(p, `picker-terrain-${size}`);
+    await p.getByRole('button', { name: 'Buildings', exact: true }).click(); await p.getByLabel('Army').selectOption('bm');
+    await p.getByRole('button', { name: 'Blue Moon HQ' }).waitFor();
+    await p.getByRole('button', { name: 'Units', exact: true }).click(); assert.equal(await p.getByLabel('Army').inputValue(), 'bm');
+    await p.getByLabel('Army').selectOption('os'); await p.getByRole('button', { name: 'Orange Star Tank' }).click();
+    assert.equal(await p.getByRole('button', { name: 'Orange Star Tank' }).getAttribute('aria-pressed'), 'true');
+    await p.waitForTimeout(150); await fits(p); await full(p, `picker-units-${size}`);
+    await p.getByLabel('Description').fill('refused'); await p.getByRole('button', { name: 'Save' }).click();
+    await p.getByText('Write the description in other words.').waitFor(); assert.equal(await p.getByLabel('Description').inputValue(), 'refused');
+    await p.getByLabel('Description').fill('Plays Sami.'); await p.getByRole('button', { name: 'Save' }).click();
+    await p.getByText('Plays Sami.').waitFor();
+    assert.deepEqual(posts.at(-1), { do: 'profile', name: 'weekend-bot', description: 'Plays Sami.', picture: { kind: 'unit', name: 'Tank', army: 'os' } });
+    assert.equal(await p.getByRole('link', { name: 'Profile page' }).getAttribute('href'), '/bots/weekend-bot');
+    await p.waitForTimeout(150); await fits(p); await full(p, `bots-card-${size}`);
+    await p.getByRole('button', { name: 'Edit profile: weekend-bot' }).click(); await p.getByRole('button', { name: 'No picture' }).click(); await p.getByRole('button', { name: 'Save' }).click();
+    await p.waitForTimeout(150); assert.equal(posts.at(-1).picture, null); assert.deepEqual(bad, []);
+  }
+  now = mine({}, { unwritten: true });
+  const off = await open(browser, at, '/bots', PHONE, () => now);
+  await off.p.getByText('Battle Lab turned off descriptions and pictures for this account.').waitFor(); assert.equal(await off.p.getByRole('button', { name: /^Edit profile/ }).count(), 0);
+}));
+
+test('every kind of picture beside a portrait', { skip: skip || (!process.env.ART && 'set ART') }, () => site(async (browser, at) => {
+  const { p } = await open(browser, at, '/bots/weekend-bot', { ...WIDE, ...LIGHT }, () => BOT), c = (kind, name, label = name, army) => ({ kind, name, label, army });
+  const all = [CO, c('co', 'Max'), TANK, c('unit', 'Md.Tank', 'Umber Wilds Md.Tank', 'uw'), c('unit', 'Infantry', 'Orange Star Infantry', 'os'), c('unit', 'Battleship', 'Orange Star Battleship', 'os'), c('building', 'HQ', 'Orange Star HQ', 'os'), c('building', 'Com Tower', 'Orange Star Com Tower', 'os'), c('building', 'City', 'Orange Star City', 'os'),
+    c('terrain', 'Mountain'), c('terrain', 'Sea'), c('terrain', 'Missile Silo'), c('terrain', 'Pipe Seam'), c('co', 'Nobody'), null];
+  await p.evaluate(async (list) => { const { pictureBox } = await import('/bot-picture.js'); document.querySelector('#bot').replaceChildren(...[96, 48].flatMap((s) => { const d = document.createElement('p'); d.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px'; d.append(...list.map((x) => pictureBox(x, 'weekend-bot', s))); return d; })); }, all);
+  await p.waitForTimeout(300);
+  const drawn = await p.locator('.bot-pic img').evaluateAll((l) => l.map((i) => [i.width / i.naturalWidth, i.getBoundingClientRect(), i.parentElement.getBoundingClientRect()]));
+  assert.equal(drawn.length, 26);
+  for (const [k, a, b] of drawn) { assert.ok(Number.isInteger(k)); assert.ok(a.left >= b.left && a.right <= b.right && a.top >= b.top && a.bottom <= b.bottom); }
+  await shot(p, 'pictures');
+}));

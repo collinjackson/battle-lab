@@ -773,3 +773,12 @@ html.stream.vertical .sx-line p { margin: 2px 0 0; font-size: 15px; line-height:
 .site-foot a:hover { color: var(--ink); }
 html.stream .site-foot { display: none !important; }
 body:has(> .site-foot) { height: auto; min-height: 100%; }   /* so a page taller than the window pushes the footer down instead of sliding under it */
+/* A bot's picture (bot-picture.js): AWBW's art at a whole number of times its size, on a plain tile. */
+.bot-pic { display: inline-grid; place-items: center; flex: none; width: var(--box); height: var(--box); overflow: hidden; border-radius: 8px; background: var(--chip); color: var(--muted); font-size: calc(var(--box) * .45); font-weight: 700; line-height: 1; vertical-align: middle; }
+.bot-pic img { display: block; max-width: none; image-rendering: pixelated; }
+.pic-now { display: flex; align-items: center; gap: 10px; }
+.pic-panel { display: grid; gap: 10px; margin-top: 10px; }
+.pic-panel[hidden] { display: none; }
+.pic-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); gap: 6px; max-height: 300px; overflow-y: auto; padding: 3px; }
+.pic-grid button { display: grid; place-items: center; padding: 3px; border: 1px solid var(--line); border-radius: 10px; background: none; cursor: pointer; }
+.pic-pick button[aria-pressed=true] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }

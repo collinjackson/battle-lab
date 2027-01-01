@@ -5,7 +5,6 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { lateText, placing, replayOf, resultText, verified } from '../web/league.js';
-import { BOT as OLD } from './ladder-fixture.mjs';
 import { PHONE, WEB, shot, site, skip } from './playtest-browser.mjs';
 
 const T = 1798545600, D = 86400, WIDE = { viewport: { width: 1280, height: 900 } }, B = 'B League', C = 'C League';
@@ -17,10 +16,6 @@ const LIST = { season: '2027-03', seasons: ['2027-02'], leagues: [{ name: B, lin
   next: [{ id: 42, map: 'Celeste', round: 9, seats: [{ name: 'Greedy', co: 'Max' }, { name: 'Counterpoint', co: 'Jess' }] }],
   rows: [row('search-ai', 'FlakBot 53', 'Battle Lab', 'sealed', 'v1', B, 1934, 58, 118), row('bramble', 'Bramble', '<i>juniper</i>', 'sealed', 'v3', B, 1602, 160, 104, [2, 6]), row('sami-rush', 'Sami-Rush', 'pixelpusher', 'sealed', 'v2', C, 1571, 64, 78),
     row('greedy', 'Greedy', 'Battle Lab', 'open', 'v1', C, 1500, 0, 122), row('slow-poke', 'Slow Poke', 'turtle_time', 'open', 'v1', null, null, null, 2, [2, 6])] };
-const BOT = { ...row('sami-rush', 'Sami-Rush', 'pixelpusher', 'sealed', 'v2', C, 1571, 64, 78), season: '2027-03', source: null, commitment: 'x', past: [{ season: '2027-02', place: 6, of: 12, league: C }],
-  outlook: { line: null, next: { name: B, line: 1640, at: 1704 }, track: null }, opponents: [{ id: 'jakeman', name: 'JakeMan', gone: false, won: 13, drawn: 1, lost: 11 }, { id: 'old-bot', name: 'Old Bot', gone: true, won: 6, drawn: 0, lost: 2 }],
-  history: OLD.history.map(([a, r, pm, n]) => [a, r - 170, pm, n]), changes: [{ label: 'v1', at: T - 26 * D }, { label: 'v2', at: T - 10 * D }],
-  versions: [{ label: 'v2', note: 'Buys Anti-Air when it sees a Bomber.', at: T - 10 * D, games: 30 }, { label: 'v1', note: null, at: T - 26 * D, games: 48 }], recent: GAMES };
 const SEASON = { season: '2027-02', ended: T, active: 20, leagues: LIST.leagues, rows: [{ id: 'bramble', name: 'Bramble', author: 'juniper', gone: false, place: 1, league: C, next: B, moved: 'up', rating: 1700, pm: 60, games: 90, versions: [{ label: 'v2', games: 90 }] },
   { id: 'old-bot', name: 'Old Bot', author: 'x', gone: true, place: null, league: C, next: null, moved: null, rating: 1400, pm: 200, games: 4, versions: [] }] };
 
@@ -52,9 +47,9 @@ async function open(browser, at, path, view, answer) {
 const fits = async (p) => assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the page is wider than the screen');
 
 test('the pages', { skip }, () => site(async (browser, at) => {
-  const all = { '/league/api/league.json': LIST, '/league/api/bot/sami-rush.json': BOT, '/league/api/season/2027-02.json': SEASON };
+  const all = { '/league/api/league.json': LIST, '/league/api/season/2027-02.json': SEASON };
   for (const [size, view] of [['phone', PHONE], ['wide', WIDE]]) {
-    for (const [path, name, text] of [['/league', 'list', '<i>juniper</i> · B League · v3 · placement 2 of 6'], ['/league/sami-rush', 'bot', 'B League at 1704'], ['/league/season/2027-02', 'season', '▲ up to B League']]) {
+    for (const [path, name, text] of [['/league', 'list', '<i>juniper</i> · B League · v3 · placement 2 of 6'], ['/league/season/2027-02', 'season', '▲ up to B League']]) {
       const { p, bad } = await open(browser, at, path, view, all);
       await p.getByText(text).waitFor();
       if (name === 'list') await p.getByText('Sami-Rush won on properties at the day limit (26-19)').waitFor();
@@ -63,7 +58,12 @@ test('the pages', { skip }, () => site(async (browser, at) => {
       assert.deepEqual(bad, []);
     }
   }
-  for (const [path, text] of [['/league', 'The league isn’t open.'], ['/league/x', 'No bot by that name is in the league.']]) await (await open(browser, at, path, PHONE, {})).p.getByText(text).waitFor();
+  for (const [path, text] of [['/league', 'The league isn’t open.']]) await (await open(browser, at, path, PHONE, {})).p.getByText(text).waitFor();
+}));
+
+test('a bot’s page is its profile', { skip }, () => site(async (browser, at) => {
+  const { p } = await open(browser, at, '/league/sami-rush', PHONE, {});
+  await p.waitForURL(`${at}/bots/sami-rush`);
 }));
 
 // One list of everyone (server/practice.py, ratings()), before the league is open and after.

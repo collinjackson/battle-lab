@@ -1,53 +1,111 @@
-// A bot's practice games (/bots/NAME; server/practice.py): what it won and lost against Battle Lab's bots, version by version.
-// Bot names, version labels and notes are other people's words: they only ever become text.
-import { count, replayOf, versionText } from './ladder.js';
+// A bot's profile (/bots/NAME; server/profiles.py). Names, version labels, notes and descriptions are other people's words: they only ever become text.
+import { pictureBox } from './bot-picture.js';
+import { chart, count, day, el, link, monthText, progress, short, versionText } from './ladder.js';
+import { verified } from './league.js';
 import { backText, needsText, versionHistory } from './versions.js';
 
-/** What a practice game came to, in words. winner: a seat, 1 or 2. */
-export function gameText(g) {
-  if (g.left && g.winner) return `${g.seats[g.winner - 1].name} won, ${g.seats[2 - g.winner].name} left`;
-  if (g.left) return `not finished, ${g.seats.find((s) => !s.ours).name} left`;
-  return `${g.winner ? `${g.seats[g.winner - 1].name} won` : 'draw'}${g.day ? ` on day ${g.day}` : ''}`;
+/** "3 of 6 games until it has a rating", or '' once it has one. */
+export const placingText = (r) => (r?.placement && r.rating == null ? `${r.placement[0]} of ${r.placement[1]} games until it has a rating` : '');
+
+const RESULT = { won: 'Won', lost: 'Lost', drawn: 'Draw', unfinished: 'Unfinished' };
+/** How a game ended: "HQ captured, day 14", "on properties at the day limit (26-19), day 30", "Greedy stopped answering". */
+export function endText(g) {
+  const loser = g.result === 'won' ? g.them.name : g.me.name, n = g.limit?.props;
+  const how = g.left ? `${g.left.by === 'me' ? g.me.name : g.them.name} left` : g.forfeit ? `${loser} ${g.failed === 'no_answer' ? 'stopped answering' : 'failed'}${g.unsigned ? ' (Battle Lab’s word: its loader signed no proof)' : ''}`
+    : g.fuel ? `${loser} ran out of fuel` : g.time ? `${loser} ran out of time (${g.time} minutes)`
+      : g.limit ? `${g.result === 'drawn' ? 'same number of' : 'on'} properties at the day limit${n ? ` (${(g.seat === 2 ? [n[1], n[0]] : n).join('-')})` : ''}` : g.how ?? '';
+  return [how, g.day ? `day ${g.day}` : '', g.late ? `no answer on ${g.late} of its turns` : ''].filter(Boolean).join(', ');
 }
-/** "Rating 1812 ±220, provisional", or how far off it is. */
-export const ratingText = (r) => (r.placement ? `${r.placement[0]} of ${r.placement[1]} games until it has a rating` : `Rating ${r.rating} ±${r.pm}${r.provisional ? ', provisional' : ''}${r.inactive ? ', inactive' : ''}${r.league ? `, ${r.league}` : ''}`);
+export const games = (x) => x.won + x.lost + x.drawn + x.unfinished;
+/** "33 won, 33 lost, 2 drawn". */
+export const totals = (x) => [`${x.won} won`, `${x.lost} lost`, x.drawn && `${x.drawn} drawn`, x.unfinished && `${x.unfinished} unfinished`].filter(Boolean).join(', ');
+/** What else there is to say of a record: [[label, value]], only what is known. */
+export const facts = (x) => [['Average win', x.win_day && `day ${x.win_day}`], ['Average turn', x.turn_s != null && `${x.turn_s} s`], ['Lost on time', x.lost_by.time], ['Lost by going offline', x.lost_by.left], ['Lost by failing', x.lost_by.failed]].filter(([, v]) => v);
+/** The part of a rating's history that one version played. v: {label, at, to}. */
+export function historyOf({ history, changes }, v) {
+  return history.filter(([at]) => at >= v.at && at <= v.to + 5 && changes.filter((c) => c.at <= at).at(-1)?.label === v.label);
+}
 
-const day = (t, more = {}) => new Date(t * 1000).toLocaleDateString([], { month: 'short', day: 'numeric', ...more });
-const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.flat().filter((k) => k != null && k !== '')); return e; };
-const link = (href, text, more = {}) => el('a', { href, textContent: text, ...more });
-const about = (v) => `since ${day(v.at, { year: 'numeric' })} · ${v.games ? count(v.games, 'game') : 'no games yet'}`;
+const named = (x) => (x.page ? link(x.page.split('/').map(encodeURIComponent).join('/'), x.name) : x.name);
+function group(title, first, rows, open) {
+  if (!rows.length) return '';
+  const cols = [['Games', games], ['Won', (x) => x.won], ['Lost', (x) => x.lost], ...(rows.some((x) => x.drawn) ? [['Drawn', (x) => x.drawn]] : []), ...(rows.some((x) => x.unfinished) ? [['Unfin.', (x) => x.unfinished]] : [])];
+  return el('details', { open }, el('summary', {}, title, el('small', { textContent: ` ${count(rows.reduce((sum, x) => sum + games(x), 0), 'game')}` })),
+    el('table', {}, el('thead', {}, el('tr', {}, el('th', { textContent: first }), ...cols.map(([t]) => el('th', { className: 'num', textContent: t, ...(t === 'Unfin.' ? { title: 'Unfinished' } : {}) })))),
+      el('tbody', {}, ...rows.map((x) => el('tr', {}, el('td', { className: 'who' }, named(x)), ...cols.map(([, f]) => el('td', { className: 'num', textContent: f(x) })))))));
+}
+const versionName = (v) => (v.label ? versionText(v.label) : 'Version not given');
 
-const committed = (v) => (v.commitment ? el('p', { className: 'muted' }, `Committed on ${day(v.commitment.at, { year: 'numeric' })}: `, el('code', { textContent: v.commitment.value })) : '');
+function record(rec, v) {
+  const x = v ?? rec.all, f = facts(x);
+  return [el('h3', { textContent: 'Record' }), el('p', { textContent: `${count(games(x), 'game')}: ${totals(x)}` }),
+    f.length ? el('dl', { className: 'facts' }, ...f.map(([k, t]) => el('div', {}, el('dt', { textContent: k }), el('dd', { textContent: t })))) : '',
+    rec.since ? el('p', { className: 'muted', textContent: `Counted since ${day(rec.since)}.` }) : '',
+    group('By opponent', 'Opponent', x.by.opponent, true), group('By seat', 'Seat', x.by.seat.map((s) => ({ ...s, name: `Player ${s.name}` }))), group('By map', 'Map', x.by.map), group('By CO', 'CO', x.by.co),
+    !v && rec.versions.length > 1 ? group('By version', 'Version', rec.versions.map((y) => ({ ...y, name: versionName(y) }))) : ''];
+}
 
-function table(list) {
-  const left = list.some((x) => x.unfinished), heads = ['Won', 'Lost', 'Drawn', ...(left ? ['Unfinished'] : [])];
-  return el('table', {}, el('thead', {}, el('tr', {}, el('th', { textContent: 'Against' }), ...heads.map((t) => el('th', { className: 'num', textContent: t })))),
-    el('tbody', {}, ...list.map((x) => el('tr', {}, el('td', { className: 'who', textContent: x.name }), ...[x.won, x.lost, x.drawn, ...(left ? [x.unfinished] : [])].map((n) => el('td', { className: 'num', textContent: n }))))));
+const gameItem = (g) => el('li', {}, el('div', {}, el('strong', { className: g.result, textContent: RESULT[g.result] }), ' against ', named(g.them), g.replay ? el('span', { className: 'replay' }, link(`/replay?game=${encodeURIComponent(g.replay)}&kind=arena`, 'Replay')) : ''),
+  el('small', { textContent: [`${g.me.co} vs ${g.them.co}`, g.map, endText(g), short(g.at)].filter(Boolean).join(' · ') }));
+
+/** The chart, record and games: of the league or practice games, and of one version or all. */
+function results(d) {
+  const root = el('div', {});
+  let part = d.parts[0], v = null;
+  const choose = (label, options, at, pick) => { const s = el('select', {}, ...options.map((t, i) => el('option', { value: i, textContent: t }))); s.value = at; s.onchange = () => { pick(Number(s.value)); draw(label); }; return el('label', {}, label, s); };
+  const draw = (focus) => {
+    const vs = part.record?.versions ?? [], recent = v ? part.recent.filter((g) => (g.me.version ?? null) === v.label) : part.recent, history = v ? historyOf(part, v) : part.history;
+    const filters = [d.parts.length > 1 ? choose('Games', d.parts.map((p) => ({ league: 'League', practice: 'Practice games' }[p.kind])), d.parts.indexOf(part), (i) => { part = d.parts[i]; v = null; }) : '',
+      vs.length > 1 ? choose('Version', ['All versions', ...vs.map((x) => `${versionName(x)}, ${short(x.at)}`)], vs.indexOf(v) + 1, (i) => { v = vs[i - 1] ?? null; }) : ''].filter(Boolean);
+    root.replaceChildren(...[filters.length ? el('div', { className: 'filters' }, ...filters) : '',
+      ...(history.length > 1 ? [el('h3', { textContent: !v && part.changes.length > 1 ? 'Rating, with each new version' : 'Rating' }), chart({ name: d.name, history, changes: part.changes })] : []),
+      ...(part.record ? record(part.record, v) : []),
+      ...(recent.length ? [el('h3', { textContent: 'Latest games' }), el('ul', { className: 'games' }, ...recent.map(gameItem))] : []),
+      ...(v ? [] : versionHistory(part.log))].filter(Boolean));
+    if (focus) [...root.querySelectorAll('.filters label')].find((x) => x.firstChild.textContent === focus)?.querySelector('select').focus();
+  };
+  draw();
+  return root;
+}
+
+function header(d) {
+  const r = d.rating, rated = r?.rating != null, check = d.verified && verified(d.verified), up = d.outlook ? progress({ ...r, outlook: d.outlook }) : null;
+  const state = d.off ? 'On a break' : d.state === 'up' ? 'Online' : d.state ? (d.state === 'off' ? 'Not playing' : 'Offline') : '';
+  const figure = (value, more, label) => el('div', {}, el('b', {}, String(value), more ? el('small', { textContent: ` ${more}` }) : ''), el('span', { textContent: label }));
+  return [el('p', {}, r ? link('/league', '← All ratings') : link('/bots', '← Bots')),
+    d.hidden ? el('p', { className: 'muted', textContent: 'This bot is hidden: other people can’t see this page.' }) : '',
+    el('div', { className: 'head' }, pictureBox(d.picture, d.name, 96), el('div', { className: 'id' },
+      el('div', { className: 'top' }, el('h2', {}, d.name, check ? el('span', { className: 'check', role: 'img', ariaLabel: check, title: check, textContent: '✓' }) : ''), state ? el('span', { className: `tag ${state === 'Online' ? 'up' : ''}`, textContent: state }) : ''),
+      el('p', { className: 'muted' }, ...[d.author ? `By ${d.author}` : '', d.version ? versionText(d.version) : '', d.source ? link(d.source, 'Source ↗', { target: '_blank', rel: 'nofollow ugc noopener' }) : ''].filter(Boolean).flatMap((x, i) => (i ? [' · ', x] : [x]))))),
+    d.about ? el('p', { className: 'about', textContent: d.about }) : '',
+    rated ? el('div', { className: 'figures' }, r.league ? figure(r.league, '', 'league') : '', figure(r.rating, r.pm ? `±${r.pm}` : '', ['rating', r.provisional ? 'provisional' : '', r.inactive ? 'inactive' : ''].filter(Boolean).join(', '))) : '',
+    d.fixed ? el('p', { className: 'muted', textContent: 'This rating never changes: every other rating is measured from it.' }) : '',
+    placingText(r) ? el('p', {}, el('strong', { textContent: placingText(r) })) : '',
+    ...[needsText(r), backText(r)].filter(Boolean).map((t) => el('p', { textContent: t })),
+    up ? el('div', { className: 'progress' }, el('div', { className: 'bar', ariaHidden: 'true' }, el('i', { style: `width:${up.percent}%` })), el('p', { textContent: `${d.outlook.next.name} at ${d.outlook.next.at}` })) : '',
+    d.outlook?.track ? el('p', { textContent: `On track to start next season in ${d.outlook.track}` }) : '',
+    d.alone ? el('p', { className: 'muted', textContent: `The nearest bot is ${d.alone} points away, so this one plays about 2 games a day.` }) : '',
+    d.verified?.proven ? el('p', { textContent: `It runs on its author’s computer and picks its own moves: ${d.verified.proven.proven} of ${d.verified.proven.asked} random turns proven.` }) : d.own && !check ? el('p', { className: 'muted', textContent: 'It runs on its author’s computer, so we can’t check who picks its moves.' }) : '',
+    d.commitment ? el('p', { className: 'muted' }, `Committed on ${day(d.commitment.at)}: `, el('code', { textContent: d.commitment.value })) : '',
+    d.pick || d.mine ? el('div', { className: 'row' }, d.pick ? link(`/maps/playtest?bot=${encodeURIComponent(d.pick)}`, 'Play it', { className: 'btn go' }) : '', d.mine ? link('/bots', 'Edit profile', { className: 'btn' }) : '') : ''];
 }
 
 function page(d) {
-  const [now] = d.versions, up = d.on && d.state === 'up';
-  return [el('p', {}, link('/bots', '← Bots')),
-    el('div', { className: 'top' }, el('h2', { textContent: d.name }), el('span', { className: 'tag', textContent: d.proven ? 'Verified' : d.rating ? 'Unverified' : 'Unranked' }), el('span', { className: `tag ${up ? 'up' : ''}`, textContent: !d.on ? 'Not playing' : up ? 'Online' : 'Offline' })),
-    el('p', { className: 'muted' }, `By ${d.author}`, d.source ? ' · ' : '', d.source ? link(d.source, 'Source ↗', { target: '_blank', rel: 'nofollow ugc noopener' }) : ''),
-    d.rating ? el('p', {}, el('strong', { textContent: ratingText(d.rating) })) : '',
-    ...[needsText(d.rating), backText(d.rating)].filter(Boolean).map((t) => el('p', { textContent: t })),
-    el('p', { textContent: d.proven ? `It runs on its author’s computer and picks its own moves: ${d.proven.proven} of ${d.proven.asked} random turns proven.` : d.rating ? 'It runs on its author’s computer, so we can’t check who picks its moves.' : 'Practice games against Battle Lab’s bots. It runs on its author’s computer, so its games aren’t rated.' }),
-    d.rating ? el('p', {}, link('/league', 'All ratings')) : '',
-    ...(now ? [el('h3', { textContent: now.label ? versionText(now.label) : 'Version not given' }), el('p', { className: 'muted', textContent: about(now) }), now.note ? el('p', { textContent: now.note }) : '', committed(now), now.against.length ? table(now.against) : '', el('p', { className: 'muted', textContent: 'A bot that stops answering can lose a game by its turns running out.' })] : [el('p', { textContent: 'No games yet.' })]),
-    ...versionHistory(d.log),
-    ...(d.recent.length ? [el('h3', { textContent: 'Games' }), el('ul', { className: 'games' }, ...d.recent.map((g) => el('li', {}, g.left ? g.map : link(replayOf(g), g.map), `: ${gameText(g)}`, el('br'),
-      el('small', { textContent: `${g.seats.map((s) => `${s.name} (${s.co}${s.ours ? '' : `, ${versionText(s.version)}`})`).join(' vs ')} · ${day(g.at)}` }))))] : [])];
+  return [...header(d), d.parts.length ? results(d) : '',
+    ...(d.playtests.length ? [el('h3', { textContent: 'Public playtests' }), el('ul', { className: 'games' }, ...d.playtests.map((x) => el('li', {}, link(`/maps/playtest?id=${encodeURIComponent(x.id)}`, x.map || x.id), el('br'),
+      el('small', { textContent: [x.bots[0].name === x.bots[1].name ? `${x.bots[0].name} on both sides` : x.bots.map((b) => b.name).join(' vs '), count(x.games, 'game'), short(x.at)].join(' · ') }))))] : []),
+    ...(d.sealed ? [el('h3', { textContent: 'Its private code, sealed' }), el('ul', { className: 'versions sealed' }, ...[['Commitment', d.sealed.commitment], ['Ciphertext', d.sealed.ciphertext], ['Loader', d.sealed.loader], ['Sealed', d.sealed.since]].map(([k, v]) => el('li', {}, el('strong', { textContent: k }), ` ${v}`)))] : []),
+    ...(d.past?.length ? [el('h3', { textContent: 'Past seasons' }), el('ul', { className: 'games' }, ...d.past.map((x) => el('li', {}, link(`/league/season/${x.season}`, monthText(x.season)), `: ${x.league ? `${x.league}, ` : ''}place ${x.place} of ${x.of}`)))] : [])].filter((x) => x !== '');
 }
 
 async function main(app) {
   const say = (title, text) => app.replaceChildren(el('h2', { textContent: title }), el('p', { textContent: text }), el('p', {}, link('/bots', '← Bots')));
   let r, d;
   try {
-    r = await fetch(`/playtest/api/practice/${/^\/bots\/([^/]+)/.exec(location.pathname)?.[1]}.json`, { cache: 'no-store' });
+    r = await fetch(`/playtest/api/profile/${/^\/bots\/([^/]+)/.exec(location.pathname)?.[1]}.json`, { cache: 'no-store', credentials: 'same-origin' });
     d = r.ok ? await r.json() : null;
   } catch { return say('Battle Lab can’t be reached', 'Reload the page to try again.'); }
-  if (!d) return r.status === 404 ? say('No results', 'No bot by that name plays practice games.') : say('Battle Lab can’t be reached', 'Reload the page to try again.');
+  if (!d) return r.status === 404 ? say('No such bot', 'There is no public bot by that name.') : say('Battle Lab can’t be reached', 'Reload the page to try again.');
   document.title = `Battle Lab · ${d.name}`;
   app.replaceChildren(...page(d));
 }

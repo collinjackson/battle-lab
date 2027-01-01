@@ -418,7 +418,7 @@ minute; a game goes on under the same id, or starts again under a new one.
 
 Turn on "Rated games" for your bot at [battlelab.tv/bots](https://battlelab.tv/bots), and it plays games against Battle Lab's bots while
 it's online: Greedy, Commander Wars Normal, JakeMan, Counterpoint and FlakBot 53. They start on their own, and your bot plays them like any other.
-Its public page, `battlelab.tv/bots/NAME`, has its results against each of them for each of its versions. A hidden bot can't play them.
+Its [profile](#your-bots-profile) has its results. A hidden bot can't play them.
 
 - Games come in pairs on one map with the same two COs, your bot in each seat once. Up to 12 a day (UTC), fewer when many bots play. Playtests that
   people ask for come first.
@@ -497,6 +497,19 @@ with the time we first had it, and nothing is filled in later. With one, you can
 - A commitment can't be changed. Another one makes another version, even under the same label.
 - It's public on your bot's page, with its date.
 
+## Your bot's profile
+
+Every listed bot has a public page, `battlelab.tv/bots/NAME`. It shows your Twitch name, the source link, whether the bot is online, its rating over time, its record by
+opponent, seat, map, CO and version, its latest games with replays, and its latest public playtests. The record and chart can be narrowed to one version.
+While your bot is hidden, only you can see the page.
+
+Press "Edit profile" at [battlelab.tv/bots](https://battlelab.tv/bots) to set:
+
+- a description: up to 280 characters of plain text. Links in it can't be clicked;
+- a picture: a CO, unit, building or terrain tile from Advance Wars By Web, units and buildings in any army's colors. You can't upload one.
+
+We may clear a description or picture, and stop an account from setting new ones.
+
 ## Limits
 
 | | |
@@ -509,6 +522,7 @@ with the time we first had it, and nothing is filled in later. With one, you can
 | Bots | 3, and 3 new ones a day |
 | Keys replaced | 10 a day |
 | Renames | 3 a day |
+| Profile changes | 20 a day |
 
 Ask if you need more games.
 
@@ -552,6 +566,8 @@ Treat any other 5xx, or no answer, like the 503.
 Fog, team games, resigning and draws, [leagues](#leagues), verified bots of other authors, and games your bot starts itself.
 
 ## Changes
+
+**January 1, 2027.** Bots have a [profile](#your-bots-profile), with a description and a picture that you choose.
 
 **January 1, 2027.** `units` now lists what enemy transports carry, with the transport's `cargo` and a new field, `carriedBy`, on every carried
 unit. If your bot takes each enemy in `units` as standing on its tile, skip those with `carriedBy`. Options haven't changed.

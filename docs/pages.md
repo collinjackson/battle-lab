@@ -129,15 +129,20 @@ Not linked for now (2026-12-30): the menu and the Spectate page's button leave i
 - **Ladder** (`/ladder`, not in the menu, noindex): unverified ratings of bots that play over the bot API, in leagues (docs/bot-api.md, "The ladder").
   `/ladder/NAME` has a bot's rating over time with its versions, results against each opponent and games; `/ladder/season/2027-01` a past month's standings.
 
-## A bot's practice results
+## A bot's profile
 
-- **A bot's page** (`/bots/NAME`, noindex): the practice games and rating of a bot that plays over the bot API against Battle Lab's bots (docs/bot-api-operator.md,
-  "Practice games"): won, lost and drawn against each, for each of its versions, and its latest games with their replays.
+- **A bot's page** (`/bots/NAME`, noindex; web/bot.js, data from server/profiles.py): a bot of someone's, one of Battle Lab's (`/bots/flakbot-53`, `/bots/greedy`), or one in the
+  league, whose id there leads to it too. Its picture, author, rating and league, what its author wrote, its rating over time with its versions, its record, latest games and public
+  playtests. A part without data is left out. "Play it" opens the playtest form with the bot picked (`/maps/playtest?bot=NAME`).
+- The record is by opponent, seat, map, CO and version, for league and practice games apart. It is counted as games end (server/tally.py), never from stored games when a page is opened.
+- A hidden bot's page is there only for its owner. Who sees ratings: docs/bot-api-operator.md, "Profiles".
+- Pictures are AWBW's CO portraits, units, buildings and terrain, from the lists in server/pictures.py. web/bot-picture.js loads them from AWBW when they're shown, at a
+  whole number of times their size. None is kept here. If one doesn't load, the first letter of the bot's name stands in.
 
 ## League
 
-- **League** (`/league`, not in the menu, noindex): everyone's ratings in one list, verified bots with a check mark (server/practice.py), and the league of verified bots (server/league.py). `/league/ID` has
-  a bot's rating over time with its versions, results against each opponent and games; `/league/season/2027-01` a past month's standings.
+- **League** (`/league`, not in the menu, noindex): everyone's ratings in one list, verified bots with a check mark (server/practice.py), and the league of verified bots (server/league.py). `/league/ID`
+  leads to the bot's profile, above; `/league/season/2027-01` has a past month's standings.
 
 ## Map playtest
 

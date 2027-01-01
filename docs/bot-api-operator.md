@@ -79,6 +79,21 @@ The page is web/bots.html, its routes server/my_bots.py, and every rule and limi
 - A relay from before this page drops `closed`, `blocked` and `today` from the file if the tool changes a bot there.
   The bots of a blocked account stay off.
 
+## Profiles
+
+`/bots/NAME` (web/bot.js) reads `GET /playtest/api/profile/NAME.json` (server/profiles.py).
+
+- NAME is a bot's name, one of our own bots, or an id in the league. That id stays when a bot is renamed, so it is looked up by the bot's record.
+- A hidden bot is a 404 to all but its owner and the operator (the bearer token). One that is turned off by us, deleted, of a blocked account, or kept out of automatic games (`NEVER_ARENA`) is a 404
+  to everyone, the same answer as for a name that doesn't exist. Other bots' pages call it "An unlisted bot", or leave the game out.
+- Ratings, and the chart, are shown to whoever `Practice.shows()` allows: during a trial, the bot's tester and the operator. The league's part needs the league to be open.
+- A bot that is entered but held isn't shown as entered, to its owner either.
+- Our own bots have no practice record of their own: theirs is the other side of the listed bots' records, and follows when one is wiped or hidden.
+- Records are counted as games end, on the bot's row (`tally`, server/tally.py), by version. The 60 latest versions are kept apart. A practice row without one is
+  counted once from the stored sets. A league row counts from then on, and the page says since when.
+- `profile` on a bot's record has its description and picture (a kind, name and army from server/pictures.py, never an address). Deleting the bot deletes them.
+- The page of submitted bots can clear either, and stop an account from setting new ones (`unwritten` in the file). What its bots have stays until it's cleared.
+
 ## The ladder
 
 server/ladder.py: rated games between API bots, matched by the relay. `/ladder` (web/ladder.html, web/ladder.js) is the list, `/ladder/NAME` a bot's
@@ -103,8 +118,8 @@ and nothing is written.
 
 ## Practice games
 
-server/practice.py: unranked games between an API bot and our own bots, for bots whose owner turned them on at /bots. `/bots/NAME` (web/bot.html,
-web/bot.js) has the bot's results against each of ours for each of its versions. Off until the relay has `PRACTICE=1`.
+server/practice.py: unranked games between an API bot and our own bots, for bots whose owner turned them on at /bots. The bot's profile
+(below) has its results. Off until the relay has `PRACTICE=1`.
 
 - `PRACTICE=trial` runs them for the operator only, as `LADDER=trial` does: bots join by `tools/bot-api-admin.py practice NAME on`, and the page's data
   needs the bearer token. Its files are `playtest/practice-trial...`. A relay deploy that doesn't give `PRACTICE` keeps the live relay's.
@@ -172,7 +187,7 @@ server/signup.py: an owner enters a sealed bot in the league at /bots, and the a
 ## The page of submitted bots
 
 `https://battlelab.tv/playtest/api/admin/bots` (server/submitted_bots.py) lists every submitted bot, newest first, with its author,
-contact, source, versions and public playtests. It can turn a bot off or on, hide or list it, block or unblock its account,
+contact, source, description, picture (by name), versions and public playtests. It can clear a description or picture, stop an account from setting them, turn a bot off or on, hide or list it, block or unblock its account,
 rename it, and withdraw or retest a version. Approval for ranked games stays in `tools/hosted-bots-admin.py`, which checks the build first.
 
 - Sign in with Twitch at /bots, then open the address. Everyone else gets a 404, and so do you after 30 days, until you sign in again.

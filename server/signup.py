@@ -206,6 +206,11 @@ class Signup:
         x = self.doc["bots"].get(name)
         return {k: x["in"]["verified"][k] for k in ("commitment", "ciphertext", "loader", "since")} if self._in(x) else None
 
+    def unlisted(self, name):
+        """What other bots' pages call one that was in and may not be shown any more, or None."""
+        x = self.doc["bots"].get(name)
+        return "An unlisted bot" if x and (x["held"] or not self.record(x)) else None
+
     def keep(self):
         """The commitments whose sealed bundles are still wanted."""
         return sorted({s["verified"]["commitment"] for x in self.doc["bots"].values() for s in (x["in"], x["next"]) if s and s["launch"]})

@@ -1,26 +1,21 @@
-// A bot's practice results (web/bot.js) and the switch on /bots (web/bots.js). The page tests need a browser (playtest-browser.mjs);
+// Practice games on /bots (web/bots.js) and a bot's versions (web/versions.js); its page has its own tests (bot-profile.test.mjs). The page tests need a browser (playtest-browser.mjs);
 // the relay is stubbed and every bot but Battle Lab's is made up.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { gameText, ratingText } from '../web/bot.js';
 import { backText, moved, needsText, score, updatesText, updateText, warnText } from '../web/versions.js';
 import { PHONE, WEB, shot, site, skip } from './playtest-browser.mjs';
 
 const T = 1798545600, D = 86400, WIDE = { viewport: { width: 1280, height: 900 } };
 const vs = (name, won, lost, drawn = 0, unfinished = 0) => ({ name, won, drawn, lost, unfinished });
-const seats = [{ name: 'weekend-bot', co: 'Max', version: 'v0.4.1', ours: false }, { name: 'Greedy', co: 'Andy', version: null, ours: true }];
-const game = (n, map, more) => ({ id: '0123456789', n, map, at: T - n * 3600, day: 14, winner: 1, left: false, seats, ...more });
 const BOT = { name: 'weekend-bot', author: 'saturday', source: null, on: true, state: 'up', games: 92,
   versions: [{ label: 'v0.4.1', note: 'Buys Anti-Air when it sees a Bomber.', at: T - 4 * D, games: 70, against: [vs('FlakBot 53', 1, 11), vs('Counterpoint', 5, 8, 1), vs('JakeMan', 8, 6, 0, 2), vs('Commander Wars Normal', 7, 6, 1), vs('Greedy', 12, 2)] },
     { label: 'v0.3.0', note: '<b>First</b> version', at: T - 20 * D, games: 22, against: [vs('FlakBot 53', 0, 9), vs('Greedy', 7, 5, 1)] }],
   log: [{ label: 'v0.4.1', note: 'Buys Anti-Air when it sees a Bomber.', at: T - 4 * D, to: T, start: [1700, 180], end: [1812, 120], won: 33, lost: 33, drawn: 2, unfinished: 2, how: null, commitment: { value: 'ab'.repeat(32), kind: 'proof', at: T }, against: [vs('FlakBot 53', 1, 11), vs('Greedy', 12, 2)] },
-    { label: 'v0.3.0', note: '<b>First</b> version', at: T - 20 * D, to: T - 20 * D, start: null, end: [1700, 180], won: 7, lost: 14, drawn: 1, unfinished: 0, how: 'sealed', commitment: null, against: [vs('FlakBot 53', 0, 9), vs('Greedy', 7, 5, 1)] }],
-  recent: [game(1, 'Caustic Finale'), game(0, 'Amber Valley', { winner: null, day: 20 }), game(1, 'Celeste', { winner: null, day: null, left: true })] };
+    { label: 'v0.3.0', note: '<b>First</b> version', at: T - 20 * D, to: T - 20 * D, start: null, end: [1700, 180], won: 7, lost: 14, drawn: 1, unfinished: 0, how: 'sealed', commitment: null, against: [vs('FlakBot 53', 0, 9), vs('Greedy', 7, 5, 1)] }], };
 
 test('words', () => {
-  assert.deepEqual(BOT.recent.map(gameText), ['weekend-bot won on day 14', 'draw on day 20', 'not finished, weekend-bot left']);
   assert.deepEqual(BOT.log.map(score), ['33-33 (2 drawn, 2 unfinished)', '7-14 (1 drawn)']);
   assert.deepEqual([...BOT.log, { ...BOT.log[0], end: null }].map(moved), ['Rating 1700 ±180 to 1812 ±120', 'Rating 1700 ±180', '']);
 });
@@ -34,22 +29,6 @@ async function open(browser, at, path, view, answer) {
   return { p, bad };
 }
 const fits = async (p) => assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the page is wider than the screen');
-
-test('a bot’s results', { skip }, () => site(async (browser, at) => {
-  for (const [size, view] of [['phone', PHONE], ['wide', WIDE]]) {
-    const { p, bad } = await open(browser, at, '/bots/weekend-bot', view, (q) => (q.url().endsWith('/practice/weekend-bot.json') ? BOT : null));
-    await p.getByText('JakeMan').waitFor();
-    assert.deepEqual(await p.locator('tbody tr').allInnerTexts().then((x) => x.map((t) => t.split(/\s*\t\s*/).join('|'))), ['FlakBot 53|1|11|0|0', 'Counterpoint|5|8|1|0', 'JakeMan|8|6|0|2', 'Commander Wars Normal|7|6|1|0', 'Greedy|12|2|0|0']);
-    assert.equal(await p.getByText('<b>First</b> version').count(), 1);
-    assert.equal(await p.locator('.games a').count(), 2);       // a game that wasn't finished has no replay
-    assert.match(await p.locator('#bot').innerText(), /Dec \d+, 2026 · 22 games, 7-14 \(1 drawn\)[^]*Rating 1700 ±180[^]*its code private/);
-    assert.equal(await p.getByText('Reported by its author').count(), 1);
-    await fits(p); await shot(p, `practice-bot-${size}`);
-    assert.deepEqual(bad, []);
-  }
-  const none = await open(browser, at, '/bots/nobody', PHONE, () => null);
-  await none.p.getByText('No bot by that name plays practice games.').waitFor();
-}));
 
 test('the switch', { skip }, () => site(async (browser, at) => {
   const mine = (practice) => ({ user: { login: 'saturday' }, open: true, max: 3, max_games: 4, modules: false, licenses: [], ladder: null, practice: practice && { per_day: 12 },
@@ -75,21 +54,7 @@ test('the switch', { skip }, () => site(async (browser, at) => {
 
 test('the rating', { skip }, () => site(async (browser, at) => {
   const R = (rating, pm, games, placement = null) => ({ rating, pm, games, placement, provisional: pm > 120 });
-  assert.deepEqual([R(1812, 236, 8), R(1790, 88, 90), R(null, null, 3, [3, 6])].map(ratingText), ['Rating 1812 ±236, provisional', 'Rating 1790 ±88', '3 of 6 games until it has a rating']);
-  const A = { ...R(1812, 90, 30), league: 'B League', needs: { league: 'A League', steps: ['8 more rated games', 'get verified'] } };
-  assert.deepEqual([ratingText(A), needsText(A), needsText(R(1790, 88, 90))], ['Rating 1812 ±90, B League', 'A League: 8 more rated games, then get verified.', '']);
-  assert.equal(gameText(game(0, 'X', { left: true, winner: 2 })), 'Greedy won, weekend-bot left');
-  for (const [size, view] of [['phone', PHONE], ['wide', WIDE]]) {
-    const { p } = await open(browser, at, '/bots/weekend-bot', view, () => ({ ...BOT, rating: R(1812, 236, 8) }));
-    await p.getByText('Rating 1812 ±236, provisional').waitFor();
-    await p.getByText('It runs on its author’s computer, so we can’t check who picks its moves.').waitFor();
-    assert.equal(await p.getByText('Unverified', { exact: true }).count(), 1);
-    assert.doesNotMatch(await p.locator('#bot').innerText(), /sealed|aren’t rated/i);
-    await fits(p); await shot(p, `rating-bot-${size}`);
-  }
-  const up = await open(browser, at, '/bots/weekend-bot', PHONE, () => ({ ...BOT, rating: A }));
-  await up.p.getByText('A League: 8 more rated games, then get verified.').waitFor();
-  await fits(up.p); await shot(up.p, 'rating-needs');
+  assert.deepEqual([needsText({ ...R(1812, 90, 30), needs: { league: 'A League', steps: ['8 more rated games', 'get verified'] } }), needsText(R(1790, 88, 90))], ['A League: 8 more rated games, then get verified.', '']);
   // The switch says that the rating is public, and asks for it; turning on a second bot of the owner's says that it turns off the first.
   const P0 = { rated: false, rating: null, verified: null, hidden_ok: false, on: false, today: 0, games: 0, version: 'v1' };
   const mine = (...ps) => ({ user: { login: 'saturday' }, open: true, max: 3, max_games: 4, modules: false, licenses: [], ladder: null, practice: { per_day: 12 },
@@ -145,10 +110,7 @@ test('a commitment', { skip }, () => site(async (browser, at) => {
   await fits(B.p); await shot(B.p, 'update-limit');
   assert.deepEqual(B.bad, []);
   assert.deepEqual(posts, [{ do: 'commit', name: 'weekend-bot', commitment: zk }]);
-  const page = await open(browser, at, '/bots/weekend-bot', PHONE, () => ({ ...BOT, rating: l.rating, versions: [{ ...BOT.versions[0], commitment: c }, BOT.versions[1]] }));
-  await page.p.getByText(/^Committed on .*: (ab){32}$/).waitFor();
-  await fits(page.p); await shot(page.p, 'commit-bot');
-  assert.deepEqual([...bad, ...page.bad], []);
+  assert.deepEqual(bad, []);
 }));
 
 test('what the league’s rules mean for a bot, in words', () => {

@@ -1,7 +1,9 @@
 // Your bots (/bots; server/my_bots.py): the signed-in Twitch account's bots for the bot API, and their keys.
 // A new key is in the server's answer once. It is only ever in this page's memory: not in the address, not
 // stored, and gone when it's dismissed, another change is made or the page is left.
+import { picker, pictureBox } from './bot-picture.js';
 import { backText, needsText, updatesText, updateText, warnText } from './versions.js';
+
 const API = '/playtest/api/my-bots';
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter((k) => k != null && k !== '')); return e; };
@@ -111,6 +113,7 @@ function nameForm(b) {
 
 function editForm(b) {
   if (WHICH === 'name') return nameForm(b);
+  if (WHICH === 'profile') return profileForm(b);
   if (WHICH === 'ranked') return rankedForm(b);
   if (WHICH === 'proof') return proofForm(b);
   if (WHICH === 'commit') return commitForm(b);
@@ -127,6 +130,25 @@ function editForm(b) {
   };
   return f;
 }
+
+// What people see on the bot's page (server/profiles.py): a description and a picture from a fixed list.
+function profileForm(b) {
+  const x = el('textarea', { name: 'description', className: 'words', rows: 4, value: b.description ?? '' }), left = el('span', { className: 'muted' }), pic = picker(b.picture, b.name);
+  const no = el('button', { className: 'btn', type: 'button', textContent: 'Cancel' }), go = el('button', { className: 'btn go', type: 'submit', textContent: 'Save' });
+  const told = () => { const n = [...x.value.trim()].length; left.textContent = `${n} of ${D.max_description} characters`; go.disabled = n > D.max_description; };
+  x.oninput = told;
+  told();
+  no.onclick = () => { EDIT = null; ERR.textContent = ''; draw(); };
+  const f = el('form', { className: 'f edit' }, el('label', {}, 'Description', x, left), el('div', { className: 'pic-field', role: 'group', ariaLabel: 'Picture' }, el('strong', { textContent: 'Picture' }), pic), el('div', { className: 'row' }, go, no));
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    if (await change({ do: 'profile', name: b.name, description: x.value, picture: pic.value })) return;
+    const g = document.querySelector('form.edit');      // refused: what was written and picked stays
+    if (g) { g.replaceWith(f); go.disabled = no.disabled = false; f.querySelectorAll('button').forEach((y) => { y.disabled = false; }); f.querySelector('.row:last-child').before(ERR); x.focus(); }
+  };
+  return f;
+}
+const profileLine = (b) => el('p', {}, el('a', { href: `/bots/${encodeURIComponent(b.name)}`, textContent: 'Profile page' }), D.unwritten ? ' · Battle Lab turned off descriptions and pictures for this account.' : '');
 
 // The connection test (server/bot_tests.py). Its box is redrawn alone while it runs, so that a form being filled in stays.
 const KIND = { ATTACK: 'attacks', ATTACK_STRUCTURE: 'attacks on a Pipe Seam', CAPTURE: 'captures', BUILD: 'builds', ACTIVATE_POWER: 'a power', JOIN: 'joins', LOAD: 'loads', UNLOAD: 'unloads', SUPPLY: 'supplies' };
@@ -377,8 +399,10 @@ libaw-arena/sealed/author check my-folder --start "node bot.js"`)),
 function card(b) {
   const act = (text, body, sure, cls = '') => { const x = el('button', { className: `btn ${cls}`, type: 'button', textContent: text }); x.setAttribute('aria-label', `${text}: ${b.name}`); x.onclick = () => change({ name: b.name, ...body }, sure); return x; };
   return el('div', { className: 'card' },
-    el('div', { className: 'top' }, el('h3', { textContent: b.name }), el('span', { className: `state ${stateOf(b) === 'Online' ? 'up' : ''}`, textContent: stateOf(b) })),
+    el('div', { className: 'top' }, b.picture ? pictureBox(b.picture, b.name) : null, el('h3', { textContent: b.name }), el('span', { className: `state ${stateOf(b) === 'Online' ? 'up' : ''}`, textContent: stateOf(b) })),
     el('p', { className: 'muted', textContent: [b.hidden ? 'Hidden: only you can pick it' : b.module && !b.module.playing ? 'Anyone can pick it once it passes its checks' : 'Listed: anyone can pick it', b.key ? `key ending ${b.key.hint}, made ${when(b.key.issued)}` : ''].filter(Boolean).join(' · ') }),
+    b.description ? el('p', { className: 'about', textContent: b.description }) : null,
+    profileLine(b),
     b.renamed ? el('p', { textContent: `Battle Lab renamed it from ${b.renamed.from} on ${when(b.renamed.at)}.` }) : null,
     ...(b.module ? versions(b.module) : []),
     b.source ? el('p', { className: 'src' }, el('a', { href: b.source, target: '_blank', rel: 'nofollow ugc noopener', title: b.source, textContent: 'Source ↗' })) : null,
@@ -397,6 +421,7 @@ function card(b) {
       act(b.hidden ? 'List it' : 'Hide it', { do: b.hidden ? 'show' : 'hide' }),
       b.held ? null : act(b.enabled ? 'Turn off' : 'Turn on', { do: b.enabled ? 'off' : 'on' }, b.enabled && b.state === 'up' ? `Turn ${b.name} off? A game it’s playing ends.` : ''),
       ...(EDIT === b.name ? [] : b.module ? [b.held ? null : edit(b, 'New version', 'version'), edit(b, 'Edit contact', 'contact')] : [edit(b, 'Edit details')]),
+      EDIT === b.name || b.held || D.unwritten ? null : edit(b, 'Edit profile', 'profile'),
       EDIT === b.name || b.held ? null : edit(b, 'Rename', 'name'),
       act('Delete', { do: 'delete' }, b.module ? `Delete ${b.name}? A game it’s playing ends. Versions that passed their checks stay in the public record. Only you can use the name again.` : `Delete ${b.name}? Its key stops working and a game it’s playing ends. Only you can use the name again.`, 'danger')));
 }

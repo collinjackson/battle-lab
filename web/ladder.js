@@ -75,6 +75,7 @@ const unverified = () => el('span', { className: 'tag', textContent: 'Unverified
 export function chart(d) {
   const root = el('div', { className: 'chart' });
   const draw = () => {
+    if (!root.isConnected) { removeEventListener('resize', draw); return; }      // another chart took its place
     const W = Math.max(280, Math.round(root.clientWidth)), p = plot(d.history, d.changes, W), last = d.history.at(-1);
     const s = svg('svg', { viewBox: `0 0 ${W} ${p.H}`, role: 'img', 'aria-label': `${d.name}’s rating from ${short(d.history[0][0])} to ${short(last[0])}, now ${last[1]}` });
     for (const t of p.ticks) s.append(svg('line', { class: 'grid', x1: p.box.l, x2: p.box.r, y1: t.y, y2: t.y }), svg('text', { x: p.box.l - 6, y: t.y + 4, 'text-anchor': 'end' }, t.v));

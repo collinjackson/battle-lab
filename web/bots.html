@@ -32,6 +32,7 @@
   .btn.danger { color: var(--down); }
   .btn[disabled] { opacity: .5; cursor: not-allowed; }
   .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+  .top:has(> .bot-pic) { align-items: center; }
   .top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
   .games { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; font-size: .9rem; }
   .games select { font: inherit; color: inherit; background: transparent; border: 1px solid currentColor; border-radius: 6px; padding: 4px 8px; }
@@ -47,6 +48,11 @@
   .f input[type=text] { font: inherit; font-weight: 400; font-size: 16px; padding: 7px 9px; min-height: 40px; box-sizing: border-box; width: 100%; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: inherit; }
   .f select { font: inherit; font-weight: 400; font-size: 16px; padding: 7px 9px; min-height: 40px; width: 100%; box-sizing: border-box; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: inherit; }
   .f textarea { font: .85rem/1.4 ui-monospace, monospace; font-size: 16px; padding: 7px 9px; box-sizing: border-box; width: 100%; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: inherit; resize: vertical; }
+  .f textarea.words { font-family: inherit; }
+  .pic-field { margin-top: 12px; font-size: .85rem; }
+  .pic-now { margin-top: 6px; min-height: 48px; }
+  .pic-panel label { margin: 0; }
+  .card .about { overflow-wrap: anywhere; }
   .f ol { margin: 10px 0; padding-left: 1.3em; line-height: 1.45; }
   .f li { margin: 8px 0; min-width: 0; }
   .f pre, .proof pre { margin: 6px 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); font-size: .85rem; white-space: pre-wrap; overflow-wrap: anywhere; }

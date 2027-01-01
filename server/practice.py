@@ -28,9 +28,9 @@ ratings() is the list of everyone: these bots ("kind": "own", on their authors' 
 
 Store: playtest/practice.json {"config", "bots": {BOT ID: ladder.row(), its versions with "against": {OURS + variant: [won, drawn, lost, unfinished]}, "rated": {"r", "rd", "games", "stretches", "results", "anchors", "since", "last" (its last game), "times" (its last games), "league", "season", "played", "ended": [season, the league it finished it in], "updates" (this season's),
 "again" (its games once an update is placed), "replaced", "away" (games since it was inactive, or null), "was" (its league before), "begin", "days", "looked" (league_needs.seen),
-"proven": [the ids of its games with proofs], "committed": {the same rating's fields, from the games under a commitment}}, "commitments": {VALUE: when we first had it}, "committed": the one set at /bots or null}, "sets", "recent"}.
+"proven": [the ids of its games with proofs], "committed": {the same rating's fields, from the games under a commitment}}, "commitments": {VALUE: when we first had it}, "committed": the one set at /bots or null, "history": [[at, rating, ±, games], as shown after each rated game], "tally": server/tally.py}, "sets", "recent"}.
 Routes: GET /playtest/api/practice/NAME.json, /playtest/api/ratings.json (404 while they're off). Operator (bearer EXHIBITION_TOKEN): GET and POST /playtest/admin/practice, a partial config."""
-import asyncio, calendar, hmac, math, os, statistics, time
+import asyncio, calendar, hmac, json, math, os, statistics, time
 
 from aiohttp import web
 
@@ -40,6 +40,7 @@ import league_needs as N
 import league_rules as R
 import one_bot
 import playtest as P
+import tally
 
 OPEN = os.environ.get("PRACTICE", "0")      # "1": open; "trial": only the operator sees it; else off
 PROVISIONAL = os.environ.get("PROVISIONAL", "0")    # "1": open; "trial": signup's testers and the operator; else off
@@ -201,6 +202,9 @@ class Practice(L.Ladder):
                 x.update(again=x["games"] + L.PLACEMENT, replaced=at)
         for y in (x, x.setdefault("committed", fresh())) if committed else (x,):
             self._add(y, me, other, i, version, now, again)
+        if point := self._now(self.row(me)):
+            r = self.row(me)
+            r["history"] = [*r["history"], [int(self.clock()), *point, x["games"]]][-L.KEPT_HISTORY:]
         if self.bot(me):
             self._place(self.bot(me), x, played=True)
 
@@ -223,6 +227,7 @@ class Practice(L.Ladder):
                 if not r["changes"]:
                     self._version(r, r["said"], int(self.clock()))
                 L.line(r, other, i, before, self._now(r), self._how(bot_id), int(self.clock()))
+                self._tally(r, i, int(self.clock()), r["changes"][-1], opponent=other)
                 r["proven"] = [*r.get("proven", []), game_id][-1000:]
                 await self._save()
             return True
@@ -323,6 +328,7 @@ class Practice(L.Ladder):
         async with self.lock:
             for r in self.doc["bots"].values():
                 r.pop("rated", None)
+                r["history"] = []
                 for c in r["changes"]:
                     c.update({k: None for k in ("start", "end") if k in c})
             await self._save()
@@ -377,6 +383,10 @@ class Practice(L.Ladder):
         """Whether this viewer may see the bot's rating, and in a trial its page because of it."""
         return self.rating_on and (not self.rating_trial or operator or self.rates(uid) and str(b.get("account")) == str(uid))
 
+    def lists(self, uid=None, operator=False):
+        """Whether this viewer may see the list of ratings."""
+        return self.rating_on and bool(self.public_on and not self.rating_trial or operator or self.rates(uid))
+
     def ratings(self, uid=None, operator=False):
         """Everyone with a rating, or on the way to one, by rating. kind: "own" (not verified), "open" or "sealed"; to split the list, filter by it."""
         league, out = getattr(self.api, "league", None), []
@@ -384,11 +394,11 @@ class Practice(L.Ladder):
             if (self.joined(b) and self.asked(b) or self.idle(b)) and self.shows(b, uid, operator) and (self.seen(b) or self.rating_trial) and (x := self.rating(b)):
                 out.append({"kind": "own", "name": self.name(b["id"]), "author": b.get("owner"), "page": f"/bots/{self.name(b['id'])}", "league": x.pop("league", None), "version": ((self.doc["bots"].get(b["id"]) or {}).get("said") or {}).get("label"), **{k: v for k, v in x.items() if k not in ("needs", "back")}, **({"proven": p} if (p := self.badge(b)) else {})})
         if league and league.public_on:
-            out += [{**{k: x[k] for k in ("kind", "name", "author", "league", "version")}, "page": f"/league/{x['id']}", "off": x["off"], **self._shown(x["rating"], x["pm"], x["games"], x["placement"]), "inactive": x["inactive"]} for x in league.public()["rows"]]
+            out += [{**{k: x[k] for k in ("kind", "name", "author", "league", "version")}, "page": f"/bots/{x['id']}", "off": x["off"], **self._shown(x["rating"], x["pm"], x["games"], x["placement"]), "inactive": x["inactive"]} for x in league.public()["rows"]]
         else:
             now = self.anchors()
             played = lambda w, v: next((r["games"] for k in (w, LEAGUE_ID.get(v, v)) if league and (r := league.doc["bots"].get(k))), None)      # in the league, before it opens
-            out += [{"kind": "sealed" if w == L.OURS + "search" else "open", "name": self.name(w), "author": "Battle Lab", "page": None, "league": None, "version": None, **self._shown(round(now[w][0]), round(2 * now[w][1]), played(w, w.removeprefix(L.OURS)))} for w in self.ours()]
+            out += [{"kind": "sealed" if w == L.OURS + "search" else "open", "name": self.name(w), "author": "Battle Lab", "page": "/bots/" + self.name(w).lower().replace(" ", "-"), "league": None, "version": None, **self._shown(round(now[w][0]), round(2 * now[w][1]), played(w, w.removeprefix(L.OURS)))} for w in self.ours()]
         return {"placement": L.PLACEMENT, "rows": sorted(out, key=lambda x: (x["rating"] is None, -(x["rating"] or 0), x["name"]))}
 
     def free(self, b):
@@ -471,14 +481,52 @@ class Practice(L.Ladder):
             c = (r["changes"][-1].get("commitment") or {}).get("value")
             self._count_rated(me, who[1 - i], end, new, bool(c), update=bool(new and c and others and others[-1] != c))
         v["games"] += 1
+        self._tally_game(r, rec, s, me, kind, now)
         r["games"] += 1
         L.line(r, who[1 - i], kind, before, self._now(r), self._how(me), now, had=had)
-        r["recent"] = [{"id": rec["id"], "n": s["n"], "map": rec["map"]["name"], "at": now, "day": (s.get("stats") or {}).get("day") or s.get("live_day"), "winner": winner, "left": left,
+        r["recent"] = [{"id": rec["id"], "n": s["n"], "map": rec["map"]["name"], "at": now, "day": (s.get("stats") or {}).get("day") or s.get("live_day"), "winner": winner, "left": left, "how": "day limit" if (how := str((s.get("stats") or {}).get("reason") or "")).lower().startswith("day limit") else how or None,
                         "seats": [{"who": w, "co": rec["cos"][k], "version": (said.get(w) or {}).get("label")} for k, w in enumerate(who)]}, *r["recent"]][:L.KEPT_RECENT]
         self.log(f"practice: {rec['id']} game {s['n']}: {[self.name(w) for w in who]}, " + ("the bot left" if left else f"winner {winner}"))
 
+    # the record (server/tally.py) -------------------------------------------
+    @staticmethod
+    def _tally(r, i, at, said, **game):
+        tally.add(r, i, at, (said or {}).get("label"), ((said or {}).get("commitment") or {}).get("value"), **game)
+
+    def _tally_game(self, r, rec, s, me, i, at):
+        """One game of a set. i: as L.line()'s."""
+        who = self.seats(rec, s["n"])
+        n = who.index(me)
+        self._tally(r, i, at, (s.get("versions") or {}).get(me), opponent=who[1 - n], seat=n + 1, map=rec["map"]["name"], co=rec["cos"][n], day=(s.get("stats") or {}).get("day"), lost="left" if s["state"] != "done" else None)
+
+    async def _settle(self):
+        new = {who: r for who, r in self.doc["bots"].items() if r["games"] and "tally" not in r}
+        if new:     # they played before records were kept: once, from the stored sets
+            await asyncio.get_running_loop().run_in_executor(None, self._recount, new)
+            self.dirty = True
+        await super()._settle()
+
+    def _recount(self, new):
+        """Blocking."""
+        for r in new.values():
+            r["tally"] = {"versions": {}, "older": tally.one(), "since": None}
+        for pid in [k for k, x in list(self.pt.index.items()) if x["by"] == "practice" and x["twitch_id"] == "operator"]:
+            try:
+                rec = self.pt.recs.get(pid) or json.loads(self.pt.store.read(f"playtest/p/{pid}.json"))
+                me = next((w for w in rec["ladder"]["who"] if w in new), None)
+                counted = self.doc["sets"].get(pid, {}).get("counted")
+                for s in rec["slots"] if me else ():
+                    left, rated = s["state"] != "done", rec["ladder"].get("rated")
+                    if left and not s.get("gone") or counted is not None and s["n"] not in counted:
+                        continue
+                    winner = int((s.get("stats") or {}).get("winner") or 0)
+                    i = (2 if rated else 3) if left else 1 if not winner else 0 if self.seats(rec, s["n"])[winner - 1] == me else 2
+                    self._tally_game(new[me], rec, s, me, i, int(s.get("at") or rec["created"]))
+            except Exception as e:      # one that can't be read isn't in the record
+                self.log(f"practice: {pid}: {type(e).__name__}: {str(e)[:80]}")
+
     def page(self, name, uid=None, operator=False):
-        """One bot's page, or None."""
+        """One bot's results (server/profiles.py makes its page), or None."""
         b = self.bots.named(name)
         show = bool(b) and self.shows(b, uid, operator)
         if not b or not (self.seen(b) or show and self.rating_trial and self.asked(b) and self.joined(b)):
@@ -529,7 +577,7 @@ def routes(app, practice, worker_token=None, session=lambda r: None):
 
     async def ratings(r):
         uid = (session(r) or {}).get("id")
-        if not practice.rating_on or not (practice.public_on and not practice.rating_trial or operator(r) or practice.rates(uid)):
+        if not practice.lists(uid, operator(r)):
             return answer({"error": "not open"}, 404)
         await practice.bots.all()
         return answer(practice.ratings(uid, operator(r)))

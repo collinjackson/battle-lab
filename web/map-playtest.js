@@ -415,6 +415,10 @@ function bots(me) {
     if (MAP_SIZE && side && (Math.max(...MAP_SIZE) > side || MAP_SIZE[0] * MAP_SIZE[1] > area)) return `maps up to ${side} a side and ${num(area)} tiles`;
     return '';
   };
+  // A bot's page links here with the bot picked (?bot=NAME); signing in first leaves the address, so it's kept for the tab.
+  const KEEP = 'battle-lab-playtest-bot';
+  let asked = q.get('bot');
+  try { if (asked && !me.user) sessionStorage.setItem(KEEP, asked); else { asked ??= sessionStorage.getItem(KEEP); sessionStorage.removeItem(KEEP); } } catch { /* no storage */ }
   const houseDef = (HOUSE.find((b) => b.default) ?? HOUSE[0]).id;
   // The default for now: JuggerMaster_BOT when it can play the request, else FlakBot.
   const DEFAULT_OUTSIDE = 'JuggerMaster_BOT';
@@ -460,7 +464,7 @@ function bots(me) {
   // What someone picked for each side: {key: a family, id: its style, or null for the first that can play}, or
   // null. A pick stays when the form asks for something it can't play (Start says why), except a format: that
   // shows the default, and the pick again once the format allows it. The second bot follows the first until picked.
-  const chosen = [null, null];
+  const chosen = [asked && rulesOf(asked) ? { key: baseOf(asked), id: asked } : null, null];
   const effective = (i, a) => {
     const c = chosen[i], f = c && families().find((x) => x.key === c.key), ids = f?.ids ?? (c?.id ? [c.id] : []);
     if (c?.id && !formatWhy(c.id)) return { key: c.key, id: c.id };
