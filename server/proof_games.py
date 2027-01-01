@@ -21,7 +21,7 @@ luck. Without it by its deadline the game is missed like one whose drawn turns w
 The Proofs badge: RULES["icon"] proven games since the bot last missed a deadline, all with the commitment it is entered with now.
 
 Store: playtest/proof-games.json {"beat", "bots": {BOT ID: {"day", "games", "uploads", "list": [GAME, the newest last]}}, "games": {GAME: {"bot", "name", "opponent",
-"seat", "commitment", "program", "round", "secret_sha256", "at", "state": "playing" | "drawing" | "due" | "done", "result", "counted", "turns": its turns' numbers,
+"seat", "commitment", "program", "round", "secret_sha256", "at", "state": "playing" | "drawing" | "due" | "done", "result", "rates": whether it counts for the rating, decided as it begins, "counted", "turns": its turns' numbers,
 "proven": [turn], "drawn": [turn], "draw_round", "due", "missed", "missed_at",
 "asked": {TURN: {"by", "at", "due", "state": "due" | "proven" | "missed"}}, "why", "ended", "record_sha256"}}}; playtest/proof-games/GAME.json {"secret", "randomness", "record"}, and
 while it is played {"secret", "randomness", "moves": our copy of the seat's answers}.
@@ -107,12 +107,12 @@ class Table:
 
 
 class ProofGames:
-    def __init__(self, store, bots, proofs, commitment, tester=lambda bot: False, ready=lambda: True, may=lambda bot: True, clock=time.time, log=print, on=OPEN, referee=None, opponent=None, rated=None, drand=None):
-        """tester(bot): whether it may play in the trial. ready(): whether this relay may change anything (it leads). may(bot): whether it's its owner's bot in rated games. commitment(bot): what the bot is entered with now, or None. rated(bot id, game, opponent, "win" | "draw" | "loss", at): awaited once a game counts; at is when it began.
+    def __init__(self, store, bots, proofs, commitment, tester=lambda bot: False, ready=lambda: True, may=lambda bot: True, rates=lambda bot: True, clock=time.time, log=print, on=OPEN, referee=None, opponent=None, rated=None, drand=None):
+        """tester(bot): whether it may play in the trial. ready(): whether this relay may change anything (it leads). may(bot): whether it's its owner's bot in rated games. rates(bot): whether a game that it begins now counts for its rating. commitment(bot): what the bot is entered with now, or None. rated(bot id, game, opponent, "win" | "draw" | "loss"): awaited once such a game is settled.
         drand(round): its randomness (hex), or None while it isn't out."""
         self.bin = referee or os.environ.get("PROOF_REFEREE_BIN", "")
         self.opponent = opponent or str(Path(__file__).parent / "proof-opponent.wasm")
-        self.store, self.bots, self.proofs, self.commitment, self.tester, self.ready, self.may = store, bots, proofs, commitment, tester, ready, may
+        self.store, self.bots, self.proofs, self.commitment, self.tester, self.ready, self.may, self.rates = store, bots, proofs, commitment, tester, ready, may, rates
         self.clock, self.log, self.rated, self.drand = clock, log, rated, drand or self._drand
         self.on = on in ("1", "trial") and proofs.on and bool(self.bin)
         self.trial = on == "trial"
@@ -175,7 +175,7 @@ class ProofGames:
         b["games"] += 1
         game, secret, now = "proof-" + secrets.token_hex(6), secrets.token_bytes(32), self.clock()
         self.doc["games"][game] = g = {"bot": bot["id"], "name": bot["name"], "opponent": OPPONENT[0], "seat": SEATS[len(b["list"]) % 2], "commitment": c, "program": PROGRAM,
-                                       "secret_sha256": secret_hash(secret), "round": draw_round(now, 3), "at": int(now), "state": "playing", "result": None, "counted": False,
+                                       "secret_sha256": secret_hash(secret), "round": draw_round(now, 3), "at": int(now), "state": "playing", "result": None, "rates": bool(self.rates(bot)), "counted": False,
                                        "turns": [], "proven": [], "drawn": [], "draw_round": None, "due": None, "why": None, "ended": None, "missed": False, "missed_at": None, "asked": {}, "record_sha256": None}
         b["list"].append(game)
         await self._file(game, {"secret": secret.hex(), "moves": []})
@@ -263,8 +263,8 @@ class ProofGames:
 
     async def _count(self, game, g, result):
         """A game that is settled goes to the ratings, once."""
-        if self.rated and not g["counted"]:
-            await self.rated(g["bot"], game, g["opponent"], result, g["at"])
+        if self.rated and not g["counted"] and g.get("rates", True):
+            await self.rated(g["bot"], game, g["opponent"], result)
         g["counted"] = True
         await self._save()
 

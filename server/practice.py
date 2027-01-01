@@ -216,17 +216,15 @@ class Practice(L.Ladder):
         if self.bot(me):
             self._place(self.bot(me), x, played=True)
 
-    async def add_proven(self, bot_id, game_id, opponent, result, at):
+    async def add_proven(self, bot_id, game_id, opponent, result):
         """A settled game that the bot played from home with proofs (server/proof_games.py). opponent: ours, by its variant ("greedy"); result: "win", "draw" or
-        "loss". Counts for the bot's rating as its practice games do, once for each game_id. Whether it counts, or did already: not without its owner's word that
-        its rating is public."""
+        "loss". Counts for the bot's rating as its practice games do, once for each game_id. Only for games that began while its rated games were on (the caller
+        keeps that): turning them off, or off and on, doesn't undo one. Whether it counts, or did already."""
         i, other = {"win": 0, "draw": 1, "loss": 2}[result], L.OURS + opponent
         if other not in self.anchors():
             raise ValueError(f"no bot of ours called {opponent}")
         async with self.lock:
-            b = self.bot(bot_id)
-            p = (b or {}).get("practice") or {}
-            if not self.rated(b) and not (self.rating_on and at <= p.get("idle", 0)) or at < p["rated"]:     # one that began before its owner turned it off counts
+            if not (self.rating_on and self.bot(bot_id)):
                 return False
             r = self.row(bot_id)
             if game_id not in r.get("proven", []):

@@ -187,7 +187,7 @@ def test_a_won_game_counts_once_its_drawn_turns_are_proven(tmp_path):
         assert w.checked[-1][0]["qualify"] is False and w.checked[-1][0]["position_after"] == "0" * 64 and w.checked[-1][0]["commitment"] == C
         assert (await w.prove(game, drawn[0]))[1]["error"]["code"] == "already_used"
         assert (await w.prove(game, drawn[1]))[1]["state"] == "done"
-        assert w.rated == [("bot-a", game, "greedy", "win", w.g.doc["games"][game]["at"])]
+        assert w.rated == [("bot-a", game, "greedy", "win")]
         await w.g.tick()
         assert len(w.rated) == 1
         # Any other turn, at any time.
@@ -253,6 +253,31 @@ def test_sizes_rates_and_bad_requests(tmp_path):
         assert got[0] == 200 and got[-1] == 429 and (await w.call("GET", "games", key="key-b"))[0] == 200
         w.now += 1
         assert (await w.call("GET", "games"))[0] == 200
+    world(test, tmp_path)
+
+
+def test_whether_a_game_counts_is_decided_as_it_begins(tmp_path):
+    on = {"rates": True}
+
+    async def test(w):
+        w.g.rates = lambda bot: on["rates"]
+        for begins, ends in ((True, False), (False, True)):     # its owner turns rated games off, or on, during the game
+            w.rated.clear()
+            on["rates"] = begins
+            d = (await w.call("POST", "game"))[1]
+            w.now += 10
+            d = (await w.call("GET", "seat"))[1]
+            on["rates"] = ends
+            w.restart()
+            w.g.rates = lambda bot: on["rates"]
+            d = (await w.call("GET", "seat"))[1]
+            for _ in range(3):
+                d = (await w.call("POST", "seat", {"game": d["game"], "n": d["n"], "action": None}))[1]
+            assert d["result"] == "win"
+            for t in await w.drawn(d["game"]):
+                assert (await w.prove(d["game"], t))[0] == 200
+            g = w.g.doc["games"][d["game"]]
+            assert g["state"] == "done" and g["counted"] and [x[1] for x in w.rated] == ([d["game"]] if begins else [])
     world(test, tmp_path)
 
 

@@ -521,20 +521,23 @@ def test_a_home_bots_league(tmp_path, monkeypatch):
 
 def test_games_with_proofs(tmp_path, monkeypatch):
     async def test(w):
-        ann, t = w.ids["ann-bot"], JAN + 5
-        assert not await w.P.add_proven(ann, "g1", "greedy", "win", t)      # its owner hasn't asked for a rating
+        ann = w.ids["ann-bot"]
+        assert not await w.P.add_proven("bot-gone", "g1", "greedy", "win") and not w.P.rated(w.P.bot(ann))
         await w.ask()
-        assert not await w.P.add_proven(ann, "g1", "greedy", "win", JAN - 5) and w.row() is None
+        assert w.P.rated(w.P.bot(ann)) and w.row() is None
         before = w.P.anchors()
-        for g, other, result in (("g1", "greedy", "win"), ("g1", "greedy", "win"), ("g2", "jakeman", "loss"), ("g3", "search", "draw")):
-            assert await w.P.add_proven(ann, g, other, result, t)
+        for g, other, result in (("g1", "greedy", "win"), ("g1", "greedy", "win"), ("g2", "jakeman", "loss")):
+            assert await w.P.add_proven(ann, g, other, result)
         w.P.load()      # a restart
-        assert await w.P.add_proven(ann, "g2", "jakeman", "loss", t)
+        assert await w.P.add_proven(ann, "g2", "jakeman", "loss")
+        for on in (False, True):        # off and on again: the games from before still count
+            await w.change("practice", "ann-bot", None, on=on, rated=on, account=ACCOUNT)
+            assert await w.P.add_proven(ann, "g3", "search", "draw")
         x = w.row()
         assert x["games"] == x["committed"]["games"] == 3 and {b: n for _, b, n in x["results"]} == {GREEDY: [1, 0, 0], L.OURS + "jakeman": [0, 0, 1], L.OURS + "search": [0, 1, 0]}
         assert w.P.anchors() == before and set(w.P.doc["bots"]) == {ann}
         with pytest.raises(ValueError):
-            await w.P.add_proven(ann, "g4", "nobody", "win", t)
+            await w.P.add_proven(ann, "g4", "nobody", "win")
         assert all("proven" not in r for r in w.P.ratings()["rows"])
         w.api.proven = lambda who: {"proven": 6, "asked": 6} if who == ann else None
         assert [r.get("proven") for r in w.P.ratings()["rows"] if r["kind"] == "own"] == [{"proven": 6, "asked": 6}] and w.P.page("ann-bot")["proven"]["proven"] == 6
