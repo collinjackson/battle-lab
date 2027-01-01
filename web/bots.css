@@ -1,0 +1,83 @@
+/* What an author sees and fills in: /bots, /bots/new and, for its owner, a bot's own page (bots.js). */
+.btn { display: inline-flex; align-items: center; min-height: 40px; box-sizing: border-box; padding: 6px 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: inherit; font: inherit; font-weight: 600; text-decoration: none; cursor: pointer; }
+.btn.go { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+.btn.danger { color: var(--down); }
+.btn[disabled] { opacity: .5; cursor: not-allowed; }
+:is(.bots, .bot) .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0; }
+:is(.bots, .bot) .top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.state { font-size: .85rem; font-weight: 600; color: var(--muted); }
+.state.up { color: var(--up); }
+.err { color: var(--down); font-size: .9rem; margin-top: 8px; }
+.err:empty { display: none; }
+
+.list-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.bot-list { list-style: none; margin: 12px 0 24px; padding: 0; border-top: 1px solid var(--line); }
+.bot-list li { position: relative; display: flex; align-items: center; gap: 12px; padding: 10px 6px; border-bottom: 1px solid var(--line); }
+.bot-list li:hover { background: var(--panel); }
+.bot-list .who { flex: 1; min-width: 0; }
+.bot-list a { color: inherit; text-decoration: none; }
+.bot-list a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.bot-list .name { font-weight: 650; overflow-wrap: anywhere; }
+.bot-list .name::after { content: ""; position: absolute; inset: 0; }        /* the whole row opens it */
+.bot-list :is(.badges, .need) { position: relative; z-index: 1; }
+.bot-list .need { display: table; margin-top: 3px; font-size: .9rem; }
+.bot-list .rating { flex: none; max-width: 30%; text-align: right; color: var(--muted); font-size: .9rem; font-variant-numeric: tabular-nums; }
+.bot-list .rating b { color: var(--ink); font-size: 1.1rem; }
+.need { color: var(--muted); }
+.bot-list a.need.bad, .need.bad a { color: var(--down); }
+.acct { font-size: .9rem; overflow-wrap: anywhere; color: var(--muted); }
+.acct strong { margin-right: 10px; }
+.acct-out { min-height: 32px; font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+
+.bot-tabs { display: flex; gap: 4px 18px; margin: 18px 0 14px; border-bottom: 1px solid var(--line); }
+.bot-tabs a { padding: 9px 0; margin-bottom: -1px; color: var(--muted); font-weight: 600; text-decoration: none; border-bottom: 2px solid transparent; }
+.bot-tabs a:hover { color: var(--ink); }
+.bot-tabs a[aria-current] { color: var(--ink); border-color: var(--accent); }
+.bot .own > :is(h3, .filters):first-child { margin-top: 0; }
+.own.settings h3 { margin-top: 24px; }
+.slots { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; font-size: .9rem; }
+.slots select { font: inherit; color: inherit; background: transparent; border: 1px solid currentColor; border-radius: 6px; padding: 4px 8px; }
+.ladder { margin-bottom: 18px; }
+.ladder p { margin: 4px 0; }
+.ladder .opt { display: flex; align-items: center; gap: 8px; min-height: 36px; font-weight: 600; cursor: pointer; }
+.ladder .opt input { flex: none; width: 18px; height: 18px; margin: 0; }
+.test { border-left: 3px solid var(--line); padding-left: 10px; margin: 10px 0; }
+.test p { margin: 4px 0; overflow-wrap: anywhere; }
+.key { border: 2px solid var(--accent); border-radius: 8px; padding: 10px 12px; margin: 12px 0; }
+.key code { display: block; overflow-wrap: anywhere; font-size: .95rem; user-select: all; }
+.key p { margin: 0 0 6px; }
+
+/* Ways to be verified: one line, until it's opened. */
+.verify { margin: 24px 0; border: 0; }
+.bot details.verify { border-bottom: 0; }
+.verify > summary, p.verify { padding: 10px 0; border-top: 1px solid var(--line); font-weight: 600; cursor: pointer; }
+p.verify { cursor: auto; }
+.verify .badges { margin-left: 10px; vertical-align: middle; }
+.way { margin: 0; padding: 12px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.verify .way { margin-left: 18px; }
+.verify .way summary { padding: 0; font-weight: 400; list-style: none; cursor: pointer; }
+.verify .way summary::-webkit-details-marker { display: none; }
+.verify .way summary .name::after { content: "▸"; margin-left: auto; font-size: 1.4rem; line-height: 1; color: var(--muted); }
+.verify .way[open] summary .name::after { content: "▾"; }
+.verify .way summary:hover strong { text-decoration: underline; text-underline-offset: 3px; }
+.way .name { display: flex; align-items: center; gap: 8px; }
+.way p { margin: 4px 0; line-height: 1.45; }
+.way ol { margin: 10px 0; padding-left: 1.3em; line-height: 1.45; }
+.way li { margin: 8px 0; min-width: 0; }
+.way input[type=file] { font: inherit; max-width: 100%; }
+:is(.f, .way) pre { margin: 6px 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); font-size: .85rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.f { margin: 10px 0; }
+.f label { display: grid; gap: 4px; margin-top: 10px; font-size: .85rem; font-weight: 600; max-width: 420px; }
+.f :is(input[type=text], select, textarea) { font: inherit; font-weight: 400; font-size: 16px; padding: 7px 9px; min-height: 40px; box-sizing: border-box; width: 100%; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: inherit; }
+.f textarea { font-family: ui-monospace, monospace; line-height: 1.4; resize: vertical; }
+.f textarea.words { font-family: inherit; }
+.f ol { margin: 10px 0; padding-left: 1.3em; line-height: 1.45; }
+.f li { margin: 8px 0; min-width: 0; }
+.f label .muted { font-weight: 400; font-size: .85rem; }
+.f label.opt { display: flex; align-items: center; gap: 8px; min-height: 32px; font-weight: 400; font-size: .9rem; max-width: none; cursor: pointer; }
+.f label.opt input { flex: none; width: 18px; height: 18px; margin: 0; }
+.f input::placeholder { color: var(--muted); font-weight: 400; opacity: .7; }
+.pic-field { margin-top: 12px; font-size: .85rem; }
+.pic-now { margin-top: 6px; min-height: 48px; }
+.pic-panel label { margin: 0; }

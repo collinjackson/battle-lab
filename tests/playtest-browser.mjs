@@ -24,5 +24,10 @@ export async function site(test) {
   const browser = await (m.chromium ?? m.default.chromium).launch({ headless: true, channel: process.env.CHANNEL ?? 'chrome' });
   try { await test(browser, `http://127.0.0.1:${server.address().port}`); } finally { await browser.close(); server.close(); }
 }
+/** The pages under /bots, as the site serves them: the list and the form (bots.html), and each bot's own page. profiles: what the relay says of a bot to everyone, by its page's name; none is a 404. */
+export async function botPages(p, profiles = {}) {
+  await p.route((u) => /^\/bots(\/[^.]*)?$/.test(u.pathname), (r) => r.fulfill({ body: readFileSync(join(WEB, /^\/bots(\/new)?$/.test(new URL(r.request().url()).pathname) ? 'bots.html' : 'bot.html'), 'utf8'), contentType: 'text/html' }));
+  await p.route('**/playtest/api/profile/**', (r) => { const d = profiles[/([^/]+)\.json$/.exec(new URL(r.request().url()).pathname)[1]]; return d ? r.fulfill({ json: d }) : r.fulfill({ status: 404, json: {} }); });
+}
 /** A picture of the page in SHOTS, when that is set. */
 export const shot = (page, name) => process.env.SHOTS && page.screenshot({ path: join(process.env.SHOTS, `${name}.png`) });

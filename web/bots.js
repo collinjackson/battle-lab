@@ -1,16 +1,22 @@
-// Your bots (/bots; server/my_bots.py): the signed-in Twitch account's bots for the bot API, and their keys.
+// Your bots (server/my_bots.py), for the signed-in Twitch account: the list (/bots), the form that adds one (/bots/new), and what its owner sees
+// and does on a bot's own page (/bots/NAME), which bot.js asks this file for. Nobody else's page loads it.
 // A new key is in the server's answer once. It is only ever in this page's memory: not in the address, not
 // stored, and gone when it's dismissed, another change is made or the page is left.
+import { BADGES, badgeIcon, badges, isVerified } from './badges.js';
 import { picker, pictureBox } from './bot-picture.js';
 import { codeId } from './ladder.js';
 import { markdown } from './markdown.js';
-import { backText, needsText, noteInput, titleInput, updatesText, updateText, versionLabel, warnText } from './versions.js';
+import { backText, needsText, noteInput, titleInput, updatesText, updateText, versionHistory, versionLabel, warnText } from './versions.js';
 
 const API = '/playtest/api/my-bots';
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter((k) => k != null && k !== '')); return e; };
 const when = (t) => new Date(t * 1000).toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' });
-const ERR = $('err');   // above the bots, or in the form that was refused
+const by = (t) => new Date(t * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+const at = (b, hash = '') => `/bots/${encodeURIComponent(b.name)}${hash}`;
+const ERR = el('div', { id: 'err', className: 'err', role: 'alert' }), HOME = el('div', {}, ERR);   // HOME: where it stands, unless a form was refused
+let ROOT = $('app');   // where this page's own part is drawn
+let BOT = null, TAB = 'results', OPEN = false;   // a bot's own page: {name, d (what everyone sees, or null), and bot.js's parts}; its tab; whether the ways to be verified are open
 let D = null, KEY = null, busy = false;   // the server's last answer; {name, key}, the key on show
 let WHICH = 'version';   // of a bot that runs here: its version or its contact
 let TRIED = null;   // what was asked for when a version wasn't taken, to change and send again
@@ -24,21 +30,36 @@ async function ask(body) {
   } catch { return { error: 'Battle Lab can’t be reached. Try again.' }; }
 }
 
+/** Asks for a change. Refused, the page stays as it was, with what was typed. */
 async function change(body, sure) {
   if (busy || (sure && !window.confirm(sure))) return false;
   busy = true;
-  document.querySelectorAll('#app button').forEach((b) => { b.disabled = true; });
+  const off = [...ROOT.querySelectorAll('button')].filter((b) => !b.disabled);
+  off.forEach((b) => { b.disabled = true; });
   const d = await ask(body);
   busy = false;
-  $('app').before(ERR);
-  ERR.textContent = d.error || '';
-  if (d.signedOut) D = { ...D, user: null };
-  if (!d.error && NEW && body.do === 'add') { NEW = false; history.replaceState(null, '', '/bots'); }
-  if (!d.error) { D = d; KEY = d.key ? { name: body.name, key: d.key } : null; delete D.key; EDIT = null; SAVED = body.source ? body.name : null; ERR.textContent = d.notice || ''; if (d.notice) { EDIT = body.name; WHICH = 'version'; TRIED = body.module; } delete D.notice; }
+  HOME.append(ERR);
+  ERR.textContent = d.error || d.notice || '';
+  if (d.error) {
+    off.forEach((b) => { b.disabled = false; });
+    if (d.signedOut) { D = { ...D, user: null }; draw(); }
+    ERR.scrollIntoView({ block: 'nearest' });
+    return false;
+  }
+  const { key, notice, ...rest } = d, name = body.to ?? body.name;
+  D = rest; KEY = key && !body.private ? { name, key } : null; EDIT = null; SAVED = body.source ? name : null;
+  if (notice) { EDIT = name; WHICH = 'version'; TRIED = body.module; }        // it's in, and its module wasn't taken
+  if (body.do === 'add') ADDED = name;
+  if (BOT && body.do === 'delete') { location.replace('/bots'); return true; }
+  if (BOT && body.do === 'rename') { BOT.name = name; history.replaceState(null, '', at(BOT, location.hash)); }
   draw();
+  if (notice) ROOT.querySelector('form.edit .row')?.before(ERR);
   if (KEY) document.querySelector('.key')?.scrollIntoView({ block: 'nearest' });
-  return !d.error;
+  if (BOT && body.do !== 'test') reload();
+  return true;
 }
+/** A form that was refused: says why in it. */
+const refused = (f, x) => { f.querySelector(':scope > .row').before(ERR); x?.focus(); };
 
 function keyBox() {
   const code = el('code', { textContent: KEY.key }), copy = el('button', { className: 'btn go', type: 'button', textContent: 'Copy key' });
@@ -93,26 +114,25 @@ const noteOf = (f) => (f.elements.note?.value.trim() ? { note: f.elements.note.v
 function setNote(f, value) { const x = f.elements.note; if (x) { x.value = value ?? ''; x.oninput(); } }
 /** The version a bot plays as, for its card. had: what it said it was. */
 const playsAs = (b, had) => { const v = b.notes?.find((x) => x.current), t = v ? versionLabel(v) : had; return !t ? 'version not given' : /^v\d/.test(t) ? t : `version ${t}`; };
-function noteBox(b) {
-  const v = b.notes?.[0];
+function noteBox(b, notes) {        // notes: of versions that the history doesn't have yet
+  const v = notes[0];
   if (!v || D.unwritten || b.held) return null;
+  if (EDIT === b.name && WHICH === 'note') return noteForm(b, notes);
   return el('div', {}, v.note ? el('div', { className: 'note' }, el('p', { textContent: `What changed in ${versionLabel(v)}:` }), ...markdown(v.note)) : null,
     EDIT === b.name ? null : edit(b, 'Edit version names and notes', 'note'));
 }
-function noteForm(b) {
+function noteForm(b, notes) {
   const no = el('button', { className: 'btn', type: 'button', textContent: 'Cancel' });
   no.onclick = () => { EDIT = null; ERR.textContent = ''; draw(); };
-  const pick = el('select', { name: 'version' }, ...b.notes.map((v) => el('option', { value: v.version, textContent: versionLabel(v) })));
-  const named = (v) => D.max_title && 'name' in v ? el('label', {}, 'Name (optional, public)', titleInput(v.name, D.max_title)) : '', title = el('div', {}, named(b.notes[0]));
-  const f = el('form', { className: 'f edit' }, b.notes.length > 1 ? el('label', {}, 'Version', pick) : '', title, noteField(b.notes[0].note ?? ''),
+  const pick = el('select', { name: 'version' }, ...notes.map((v) => el('option', { value: v.version, textContent: versionLabel(v) })));
+  const named = (v) => D.max_title && 'name' in v ? el('label', {}, 'Name (optional, public)', titleInput(v.name, D.max_title)) : '', title = el('div', {}, named(notes[0]));
+  const f = el('form', { className: 'f edit' }, notes.length > 1 ? el('label', {}, 'Version', pick) : '', title, noteField(notes[0].note ?? ''),
     el('div', { className: 'row' }, el('button', { className: 'btn go', type: 'submit', textContent: 'Save' }), no));
-  pick.onchange = () => { const v = b.notes.find((x) => x.version === pick.value); setNote(f, v.note); title.replaceChildren(named(v)); };
+  pick.onchange = () => { const v = notes.find((x) => x.version === pick.value); setNote(f, v.note); title.replaceChildren(named(v)); };
   f.onsubmit = async (e) => {
     e.preventDefault();
     const version = pick.value, note = f.elements.note.value, t = f.elements.title?.value;
-    if (await change({ do: 'note', name: b.name, version, note, ...(t == null ? {} : { title: t }) })) return;
-    const g = document.querySelector('form.edit');
-    if (g) { if (g.elements.version) { g.elements.version.value = version; g.elements.version.onchange(); } setNote(g, note); if (g.elements.title) g.elements.title.value = t; g.querySelector('.row').before(ERR); g.elements.note.focus(); }
+    if (!await change({ do: 'note', name: b.name, version, note, ...(t == null ? {} : { title: t }) })) refused(f, f.elements.note);
   };
   return f;
 }
@@ -123,9 +143,7 @@ function versionForm(b) {
   const f = el('form', { className: 'f edit' }, ...moduleFields(TRIED ?? b.module.last), noteField(TRIED?.note), b.practice?.rated ? before(b.practice) ?? '' : '', el('div', { className: 'row' }, el('button', { className: 'btn go', type: 'submit', textContent: 'Submit version' }), no));
   f.onsubmit = async (e) => {
     e.preventDefault();
-    TRIED = { ...moduleOf(f), ...noteOf(f) };
-    await change({ do: 'version', name: b.name, module: moduleOf(f), ...noteOf(f) });
-    if (EDIT) document.querySelector('form.edit .row')?.before(ERR);
+    if (!await change({ do: 'version', name: b.name, module: moduleOf(f), ...noteOf(f) })) refused(f);
   };
   return f;
 }
@@ -138,31 +156,18 @@ function nameForm(b) {
     el('div', { className: 'row' }, el('button', { className: 'btn go', type: 'submit', textContent: 'Rename' }), no));
   f.onsubmit = async (e) => {
     e.preventDefault();
-    const to = x.value;
-    if (await change({ do: 'rename', name: b.name, to })) return;
-    const g = document.querySelector('form.edit');
-    if (g) { g.elements.bot.value = to; g.querySelector('.row').before(ERR); g.elements.bot.focus(); }
+    if (!await change({ do: 'rename', name: b.name, to: x.value })) refused(f, x);
   };
   return f;
 }
 
-function editForm(b) {
-  if (WHICH === 'name') return nameForm(b);
-  if (WHICH === 'profile') return profileForm(b);
-  if (WHICH === 'ranked') return rankedForm(b);
-  if (WHICH === 'proof') return proofForm(b);
-  if (WHICH === 'commit') return commitForm(b);
-  if (WHICH === 'note' && b.notes?.length) return noteForm(b);
-  if (b.module && WHICH === 'version') return versionForm(b);
+function detailsForm(b) {
   const x = b.module ? null : sourceField(b.source ?? ''), c = contactField(b.contact ?? ''), no = el('button', { className: 'btn', type: 'button', textContent: 'Cancel' });
-  no.onclick = () => { EDIT = null; draw(); };
+  no.onclick = () => { EDIT = null; ERR.textContent = ''; draw(); };
   const f = el('form', { className: 'f edit' }, ...details(x, c), el('div', { className: 'row' }, el('button', { className: 'btn go', type: 'submit', textContent: 'Save' }), no));
   f.onsubmit = async (e) => {
     e.preventDefault();
-    const v = { ...(x ? { source: x.value } : {}), contact: c.value };
-    if (await change({ do: 'details', name: b.name, ...v })) return;
-    const g = document.querySelector('form.edit');
-    if (g) { if (x) g.elements.source.value = v.source; g.elements.contact.value = v.contact; g.querySelector('.row').before(ERR); g.elements.contact.focus(); }
+    if (!await change({ do: 'details', name: b.name, ...(x ? { source: x.value } : {}), contact: c.value })) refused(f, c);
   };
   return f;
 }
@@ -178,13 +183,10 @@ function profileForm(b) {
   const f = el('form', { className: 'f edit' }, el('label', {}, 'Description', x, left), el('div', { className: 'pic-field', role: 'group', ariaLabel: 'Picture' }, el('strong', { textContent: 'Picture' }), pic), el('div', { className: 'row' }, go, no));
   f.onsubmit = async (e) => {
     e.preventDefault();
-    if (await change({ do: 'profile', name: b.name, description: x.value, picture: pic.value })) return;
-    const g = document.querySelector('form.edit');      // refused: what was written and picked stays
-    if (g) { g.replaceWith(f); go.disabled = no.disabled = false; f.querySelectorAll('button').forEach((y) => { y.disabled = false; }); f.querySelector('.row:last-child').before(ERR); x.focus(); }
+    if (!await change({ do: 'profile', name: b.name, description: x.value, picture: pic.value })) refused(f, x);
   };
   return f;
 }
-const profileLine = (b) => el('p', {}, el('a', { href: `/bots/${encodeURIComponent(b.name)}`, textContent: 'Profile page' }), D.unwritten ? ' · Battle Lab turned off descriptions and pictures for this account.' : '');
 
 // The connection test (server/bot_tests.py). Its box is redrawn alone while it runs, so that a form being filled in stays.
 const KIND = { ATTACK: 'attacks', ATTACK_STRUCTURE: 'attacks on a Pipe Seam', CAPTURE: 'captures', BUILD: 'builds', ACTIVATE_POWER: 'a power', JOIN: 'joins', LOAD: 'loads', UNLOAD: 'unloads', SUPPLY: 'supplies' };
@@ -227,8 +229,8 @@ const stateOf = (b) => (b.held ? 'Turned off by Battle Lab' : !b.enabled ? 'Off'
 function gamesField(b) {
   const s = el('select', {}, ...Array.from({ length: Math.max(D.max_games, b.games) }, (_, i) => el('option', { value: i + 1, textContent: i + 1 })));
   s.value = b.games;
-  s.onchange = () => change({ do: 'games', name: b.name, games: Number(s.value) });
-  return el('label', { className: 'games' }, 'Games at once, all your bots together', s);
+  s.onchange = async () => { if (!await change({ do: 'games', name: b.name, games: Number(s.value) })) s.value = b.games; };
+  return el('label', { className: 'slots' }, 'Games at once, all your bots together', s);
 }
 
 // The unverified ladder (server/ladder.py): the switch, and how the bot is doing. Not there while the ladder is closed.
@@ -263,7 +265,7 @@ function practiceBox(b) {
   const L = D.practice, l = b.practice;
   if (!L || !l) return null;
   const rates = l.rated != null && !l.verified, asks = rates && !l.rated, here = !!b.module, shut = b.hidden && !l.hidden_ok;
-  if (here && !rates || b.private || !l.on && (b.ranked?.in || b.ranked?.next || EDIT === b.name && WHICH === 'ranked')) return null;       // sealed, it plays its rated games here
+  if (here && !rates || b.private || !l.on && (b.ranked?.in || b.ranked?.next)) return null;       // private code: it plays its rated games here
   const turn = (on) => change({ do: 'practice', name: b.name, on, ...(on && rates ? { rated: true } : {}) });
   const x = el('input', { type: 'checkbox', checked: l.on, disabled: shut && !l.on });
   x.onchange = async () => { if (!await turn(x.checked)) x.checked = !x.checked; };
@@ -282,9 +284,10 @@ function practiceBox(b) {
     l.on && !shut && whyIdle(l.waits, b.module) ? el('p', { textContent: whyIdle(l.waits, b.module) }) : null,
     asks && !shut && turnsOff(b, '') ? el('p', { textContent: turnsOff(b, l.on ? 'Getting a rating for this one' : 'Turning this on') }) : null,
     l.on && asks && !shut ? el('div', {}, el('p', { className: 'muted', textContent: `Its games can count for a rating. ${means}` }), get) : null,
-    l.on || l.games ? el('p', {}, el('a', { href: `/bots/${encodeURIComponent(b.name)}`, textContent: 'Its results' }), ...(l.rated ? [' · ', el('a', { href: '/league', textContent: 'All ratings' })] : [])) : null,
+    l.on || l.games ? el('p', {}, el('a', { href: '#results', textContent: 'Its results' }), ...(l.rated ? [' · ', el('a', { href: '/league', textContent: 'All ratings' })] : [])) : null,
     l.on && rates && c ? el('p', {}, `Committed on ${when(c.at)}: `, codeId(c.value)) : null,
-    l.on && rates && !here && !shut && EDIT !== b.name ? edit(b, c ? 'New commitment' : 'Commit to this version', 'commit') : null);
+    l.on && rates && !here && !shut && EDIT !== b.name ? edit(b, c ? 'New commitment' : 'Commit to this version', 'commit') : null,
+    EDIT === b.name && WHICH === 'commit' ? commitForm(b) : null);
 }
 
 // A commitment (server/practice.py): which bot plays, without showing it.
@@ -294,14 +297,11 @@ function commitForm(b) {
   no.onclick = () => { EDIT = null; ERR.textContent = ''; draw(); };
   const f = el('form', { className: 'f edit' },
     el('p', {}, 'A commitment fixes which bot is playing without showing its code. Each game keeps the one it began with, and nobody can change that later. With one, you can prove later which bot played.'),
-    el('p', {}, 'Paste what ', el('code', { textContent: 'zk-bot new' }), ` or the sealing tool prints. It’s public, and counts as a new version.${had ? ' Leave it empty to play without one.' : ''}`),
+    el('p', {}, 'Paste what ', el('code', { textContent: 'zk-bot new' }), ' or ', el('code', { textContent: 'author seal' }), ` prints. It’s public, and counts as a new version.${had ? ' Leave it empty to play without one.' : ''}`),
     before(b.practice), c, noteField(), el('div', { className: 'row' }, el('button', { className: 'btn go', type: 'submit', textContent: 'Commit' }), no));
   f.onsubmit = async (e) => {
     e.preventDefault();
-    const commitment = f.elements.commitment.value, note = noteOf(f);
-    if (await change({ do: 'commit', name: b.name, commitment, ...note })) return;
-    const g = document.querySelector('form.edit');
-    if (g) { setNote(g, note.note); g.elements.commitment.value = commitment; g.querySelector('.row').before(ERR); g.elements.commitment.focus(); }
+    if (!await change({ do: 'commit', name: b.name, commitment: f.elements.commitment.value, ...noteOf(f) })) refused(f, f.elements.commitment);
   };
   return f;
 }
@@ -313,8 +313,7 @@ const KIT = 'https://github.com/collinjackson/libaw-zkbench/blob/main/realturn/k
 // Turns of its games that its author has to prove (server/proof_games.py): drawn after a game, or asked for by Battle Lab.
 function owedBox(b) {
   if (!b.owed?.length) return null;
-  const by = (t) => new Date(t * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-  return el('div', { className: 'way' }, el('p', {}, el('strong', { textContent: 'Turns to prove' })),
+  return el('div', { className: 'way owed' }, el('p', {}, el('strong', { textContent: 'Turns to prove' })),
     el('ul', {}, ...b.owed.map((t) => el('li', {}, `Turn ${t.turn} of `, el('code', { textContent: t.game }), `, by ${by(t.due)}${t.asked ? ' (Battle Lab asked for it)' : ''}`))),
     el('p', {}, 'Prove them on the computer with the GPU, with your bot’s key in BATTLELAB_KEY. Most light bots take 1 to 5 minutes a turn:', code('./zk-bot prove BOT.wasm')),
     el('p', { className: 'muted', textContent: 'If one is late, your bot loses its Proofs badge, and a game that isn’t rated yet counts as a loss.' }));
@@ -323,7 +322,7 @@ function owedBox(b) {
 // Bots that prove their turns (server/proof_signup.py): a commitment, a turn to download and its proof to upload.
 function proofBox(b) {
   const x = b.proof, n = x?.next;
-  if (b.module || b.private || !x || !(D.proofs || x.in || n)) return null;
+  if (b.module || b.private || !(x?.in || n)) return null;
   const act = (text, body, sure, cls = '') => { const y = el('button', { className: `btn ${cls}`, type: 'button', textContent: text }); y.setAttribute('aria-label', `${text}: ${b.name}`); y.onclick = () => change({ name: b.name, ...body }, sure); return y; };
   const file = el('input', { type: 'file', name: 'proof' }), on = D.proofs && !b.held && !b.hidden;
   file.onchange = () => file.files[0] && send(b, file.files[0]);
@@ -332,23 +331,24 @@ function proofBox(b) {
     (x.in || n) && !D.proof_games ? el('p', { className: 'muted', textContent: 'Rated games for bots with proofs aren’t open yet.' }) : null,
     x.in && D.proof_games ? el('div', {}, el('p', {}, 'Play a rated game from your computer, with its key in BATTLELAB_KEY:'), code('./zk-bot play BOT.wasm'),
       el('p', {}, 'After a win or a draw, 2 of its turns are drawn for you to prove within 24 hours. 3 proven games earn the Proofs badge. ', out(KIT, 'How it works'))) : null,
-    n ? el('p', { role: 'status' }, `${n.why ? `${n.why} ` : ''}${n.over ? 'The time for its turn is over.' : `Proof due by ${new Date(n.expires * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}, for commitment `}`, n.over ? '' : codeId(n.commitment)) : null,
+    n ? el('p', { role: 'status' }, `${n.why ? `${n.why} ` : ''}${n.over ? 'The time for its turn is over.' : `Proof due by ${by(n.expires)}, for commitment `}`, n.over ? '' : codeId(n.commitment)) : null,
     ...(n && !n.over && on ? [el('ol', {},
       el('li', {}, el('a', { href: `/playtest/api/my-bots/turn?name=${encodeURIComponent(b.name)}`, download: 'turn.json', textContent: 'Download the turn' })),
       el('li', {}, 'Play it without a proof first. This also estimates the time a proof takes:', code('./zk-bot try BOT.wasm turn.json')),
       el('li', {}, 'Prove it on the computer with the GPU:', code('./zk-bot prove BOT.wasm turn.json turn.proof')),
       el('li', {}, el('label', {}, 'Upload turn.proof ', file)))] : []),
-    !x.in && !n ? el('p', { className: 'muted', textContent: b.hidden ? 'List it first.' : `Your bot stays on your computer, and you prove turns that it played.${D.proof_games ? '' : ' Rated games for bots with proofs aren’t open yet.'}` }) : null,
     el('div', { className: 'row' },
       n && on ? act('Get a new turn', { do: 'prove' }) : null,
-      on && EDIT !== b.name ? edit(b, x.in || n ? 'New commitment' : 'Enter with proofs', 'proof') : null,
-      x.in || n ? act('Withdraw', { do: 'unprove' }, `Withdraw ${b.name}? Its commitment is removed.`, 'danger') : null));
+      on && EDIT !== b.name ? edit(b, 'New commitment', 'proof') : null,
+      act('Withdraw', { do: 'unprove' }, `Withdraw ${b.name}? Its commitment is removed.`, 'danger')),
+    EDIT === b.name && WHICH === 'proof' ? proofForm(b) : null);
 }
 
 function proofForm(b) {
   const no = el('button', { className: 'btn', type: 'button', textContent: 'Cancel' }), c = line('commitment', 'Commitment', '', { maxLength: 70, placeholder: '64 hex digits' });
   no.onclick = () => { EDIT = null; ERR.textContent = ''; draw(); };
   const f = el('form', { className: 'f edit' },
+    D.proof_games ? '' : el('p', { className: 'muted', textContent: 'Rated games for bots with proofs aren’t open yet.' }),
     el('p', {}, 'Your bot has to be a WebAssembly module in ', out('https://github.com/collinjackson/libaw-arena/blob/main/docs/bot-abi.md', 'the Arena’s format'), '. Any computer can play. To prove a turn you need Linux and an NVIDIA GPU with 24 GB, your own or rented for about $0.85 an hour.'),
     el('p', {}, 'A bot that only scores its legal moves takes 1 to 5 minutes a turn. One that searches deeply takes hours or days.'),
     el('ol', {},
@@ -358,10 +358,7 @@ function proofForm(b) {
     c, el('div', { className: 'row' }, el('button', { className: 'btn go', type: 'submit', textContent: 'Get a turn to prove' }), no));
   f.onsubmit = async (e) => {
     e.preventDefault();
-    const commitment = f.elements.commitment.value;
-    if (await change({ do: 'prove', name: b.name, commitment })) return;
-    const g = document.querySelector('form.edit');
-    if (g) { g.elements.commitment.value = commitment; g.querySelector('.row').before(ERR); g.elements.commitment.focus(); }
+    if (!await change({ do: 'prove', name: b.name, commitment: f.elements.commitment.value })) refused(f, f.elements.commitment);
   };
   return f;
 }
@@ -371,7 +368,7 @@ async function send(b, file) {
   if (file.size > 512 * 1024) { ERR.textContent = 'That file is over 512 KB, and a proof is about 227 KB. Upload the file that zk-bot prove wrote.'; ERR.scrollIntoView({ block: 'nearest' }); return; }
   busy = true;
   ERR.textContent = '';
-  document.querySelectorAll('#app button, .proof input').forEach((x) => { x.disabled = true; });
+  ROOT.querySelectorAll('button, .proof input').forEach((x) => { x.disabled = true; });
   let d;
   try {
     const r = await fetch(`${API}/proof?name=${encodeURIComponent(b.name)}`, { method: 'POST', cache: 'no-store', credentials: 'same-origin', headers: { 'Content-Type': 'application/octet-stream' }, body: file });
@@ -381,6 +378,7 @@ async function send(b, file) {
   busy = false;
   if (d.error) ERR.textContent = d.error; else D = d;
   draw();
+  if (!d.error) reload();
 }
 
 // The way into the league (server/signup.py): the two blocks the seal command prints, and how its test went.
@@ -390,36 +388,32 @@ const STEP = { received: 'received. Its test starts when a machine is free', che
 function waiting(w) {
   const before = w.ahead === 1 ? '1 test is ahead of it' : `${w.ahead} tests are ahead of it`;
   if (w.why === 'line') return `received. ${before}. A test usually takes about 5 minutes, and over an hour for a slow bot`;
-  const why = { tests: 'Today’s tests are all taken', owner: 'Your tests for today are used up', share: 'Your account’s part of the money set aside for sealed bots is used up', budget: 'Today’s budget for these tests is used up' }[w.why];
+  const why = { tests: 'Today’s tests are all taken', owner: 'Your tests for today are used up', share: 'Your account’s part of the money set aside for private bots is used up', budget: 'Today’s budget for these tests is used up' }[w.why];
   const from = w.from ? `Its test can start from 00:00 UTC on ${new Date(`${w.from}T00:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'long', day: 'numeric' })}` : 'Its test starts once we raise the limit';
   return `received. ${why}. ${w.ahead ? `${before}. ` : ''}${from}`;
 }
-// The two ways to be verified: it runs here, or it proves its turns.
-function verifyBox(b) {
-  const ways = [owedBox(b), rankedBox(b), proofBox(b)].filter(Boolean);
-  return ways.length ? el('div', { className: 'ladder verify' }, el('p', {}, el('strong', { textContent: b.ranked?.in && !b.ranked.blocked ? 'Verified' : 'Get verified' })), ...ways) : null;
-}
 function rankedBox(b) {
   const r = b.ranked;
-  if (b.module || !r || !(D.signup || r.in || r.next || r.blocked)) return null;
+  if (b.module || !r || !(b.private && D.signup || r.in || r.next || r.blocked || r.withdrawn)) return null;
   const act = (text, body, sure, cls = '') => { const x = el('button', { className: `btn ${cls}`, type: 'button', textContent: text }); x.setAttribute('aria-label', `${text}: ${b.name}`); x.onclick = () => change({ name: b.name, ...body }, sure); return x; };
   const n = r.next, any = r.in || n;
   const places = (s) => (s?.launch ? el('details', {}, el('summary', { textContent: `Where version ${s.version} is` }), el('p', { textContent: 'The records of its games show this too. It doesn’t let anyone read the bot.' }), ...Object.values(s.launch).map((v) => el('p', { className: 'muted', textContent: v }))) : null);
-  return el('div', { className: 'way ranked' }, el('p', {}, el('strong', { textContent: 'Run on our machines' })),
+  return el('div', { className: 'way ranked' }, el('p', {}, el('strong', { textContent: 'Private code' })),
     r.blocked ? el('p', {}, 'Battle Lab took it out of the league. ', el('a', { href: HELP, target: '_blank', rel: 'noopener', textContent: 'Ask on Discord' })) : null,
     r.in && !r.blocked ? el('p', { textContent: `Version ${r.in.version}: ${b.hidden ? 'not playing while the bot is hidden' : r.off ? 'paused' : 'entered'}.` }) : null,
     ...(r.in && !r.blocked ? rules(r) : []).filter(Boolean).map((t) => el('p', { textContent: t })),
     r.in && !r.blocked && !r.off && !b.hidden && whyIdle(r.idle) ? el('p', { textContent: whyIdle(r.idle) }) : null,
     r.page ? el('p', {}, el('a', { href: `/league/${encodeURIComponent(r.id)}`, textContent: 'Its league page' })) : null,
     n && !r.blocked ? el('p', { role: 'status', textContent: n.state === 'failed' ? `Version ${n.version} failed. ${n.reason}` : `Version ${n.version}: ${r.waits ? waiting(r.waits) : STEP[n.state]}.` }) : null,
-    !any && r.withdrawn && !r.blocked ? el('p', { textContent: `Version ${r.withdrawn}: withdrawn. Seal a new version to come back.` }) : null,
+    !any && r.withdrawn && !r.blocked ? el('p', { textContent: `Version ${r.withdrawn}: withdrawn. Enter a new version to come back.` }) : null,
     places(r.in), places(n),
     r.in && r.off && !r.blocked && turnsOff(b, '') ? el('p', { textContent: turnsOff(b, 'Resuming this one') }) : null,
-    !any && !r.blocked && (b.hidden || !r.withdrawn) ? el('p', { className: 'muted', textContent: b.hidden ? 'List it first: its games and rating are public.' : 'Your bot plays on Battle Lab’s machines with no internet. You seal it first, so we can’t read it.' }) : null,
+    !any && !r.blocked && (b.hidden || !r.withdrawn) ? el('p', { className: 'muted', textContent: b.hidden ? 'List it first: its games and rating are public.' : WAYS.private.text }) : null,
     el('div', { className: 'row' },
-      !D.signup || r.blocked || b.held || b.hidden || EDIT === b.name || ['checking', 'testing'].includes(n?.state) ? null : edit(b, any || r.withdrawn ? 'Enter a version' : 'Seal it', 'ranked'),
+      !D.signup || r.blocked || b.held || b.hidden || EDIT === b.name || ['checking', 'testing'].includes(n?.state) ? null : edit(b, 'Enter a version', 'ranked'),
       r.in && !r.blocked ? act(r.off ? 'Resume' : 'Pause', { do: r.off ? 'resume' : 'pause' }) : null,
-      any ? act('Withdraw', { do: 'withdraw' }, `Withdraw ${b.name} from the league? Its results stay public. ${r.in ? 'To come back, it needs a new version.' : ''}`.trim(), 'danger') : null));
+      any ? act('Withdraw', { do: 'withdraw' }, `Withdraw ${b.name} from the league? Its results stay public. ${r.in ? 'To come back, it needs a new version.' : ''}`.trim(), 'danger') : null),
+    EDIT === b.name && WHICH === 'ranked' ? rankedForm(b) : null);
 }
 
 function rankedForm(b) {
@@ -429,148 +423,257 @@ function rankedForm(b) {
   x.setAttribute('autocapitalize', 'none');
   const f = el('form', { className: 'f edit' },
     el('ol', {},
-      el('li', {}, 'You need a Google Cloud project of your own with billing on. Sealing costs about 6 cents a month for each version. The public record of every ranked game shows the project’s ID and where your sealed bot is in it, which lets nobody read the bot. Use one whose name you don’t mind sharing.'),
+      el('li', {}, 'You need a Google Cloud project of your own with billing on. It costs about 6 cents a month for each version. The public record of every ranked game shows the project’s ID and where your encrypted bot is in it, which lets nobody read the bot. Use one whose name you don’t mind sharing.'),
       el('li', {}, 'Open ', out('https://shell.cloud.google.com', 'Google Cloud Shell'), ' and upload your bot’s folder, my-folder here. Then check it, with the command that starts your bot:',
         code(`git clone https://github.com/collinjackson/libaw-arena
 libaw-arena/sealed/author check my-folder --start "node bot.js"`)),
-      el('li', {}, 'Seal it. PROJECT is your Google Cloud project’s ID:',
+      el('li', {}, 'Encrypt it. PROJECT is your Google Cloud project’s ID:',
         code(`libaw-arena/sealed/author seal ${id} my-folder --start "node bot.js" --project PROJECT --operator ${D.signup.operator}`)),
       el('li', {}, 'Paste the two blocks it prints at the end.')),
     el('label', {}, 'The two blocks', x), noteField(),
-    el('p', { className: 'muted' }, `We play one private test game, and a bot that passes is entered. ${D.signup.per_day} tests a day. `, out(SEAL, 'How sealing works'), ' · ', out(HELP, 'Help on Discord'), '. If we seal it for you, we can see its code.'),
+    el('p', { className: 'muted' }, `We play one private test game, and a bot that passes is entered. ${D.signup.per_day} tests a day. `, out(SEAL, 'How it works'), ' · ', out(HELP, 'Help on Discord'), '. If we do it for you, we can see its code.'),
     !b.ranked.in && turnsOff(b, '') ? el('p', { textContent: turnsOff(b, 'Passing the test') }) : null,
     before(b.ranked), el('div', { className: 'row' }, el('button', { className: 'btn go', type: 'submit', textContent: 'Enter' }), no));
   f.onsubmit = async (e) => {
     e.preventDefault();
-    const blocks = x.value, note = noteOf(f);
-    if (await change({ do: 'enter', name: b.name, blocks, ...note })) return;
-    const g = document.querySelector('form.edit');      // refused: what was pasted stays
-    if (g) { g.elements.blocks.value = blocks; setNote(g, note.note); g.querySelector('.row').before(ERR); g.elements.blocks.focus(); }
+    if (!await change({ do: 'enter', name: b.name, blocks: x.value, ...noteOf(f) })) refused(f, x);
   };
   return f;
 }
 
-function card(b) {
+// What shows that a bot picks its own moves. id: the part of a page an address can open; was: the same part's name in the guide, which opens it too.
+const WAYS = {
+  wasm: { badge: 'wasm', id: 'webassembly', was: 'open-source-bots-that-run-here', text: 'For an open source bot. You attach it to a GitHub release as a WebAssembly module, and Battle Lab runs it.' },
+  private: { badge: 'private', id: 'private', was: 'sealed-bots', text: 'For code you don’t want to show. You encrypt it in your own Google Cloud project, and Battle Lab runs it with no internet and can’t read it.' },
+  proofs: { badge: 'proofs', id: 'proofs', was: 'prove-your-bots-turns', text: 'For a bot that stays on your computer. You prove random turns of its games, on a computer with an NVIDIA GPU.' },
+};
+const wayOf = (hash) => Object.keys(WAYS).find((k) => hash === `#${WAYS[k].id}` || hash === `#${WAYS[k].was}`);
+const VERIFY = 'Get verified (optional)';
+const wayText = (k) => [el('div', { className: 'name' }, badgeIcon(k, 22), el('strong', { textContent: BADGES[WAYS[k].badge].name })), el('p', { textContent: WAYS[k].text })];
+const guide = (k) => el('a', { href: `/bots/guide#${WAYS[k].was}`, textContent: 'How it works' });
+
+/** What a bot needs from its author, or is waiting for: [{text, hash, bad}]. hash: where on its page. */
+function needs(b) {
+  const out = [], say = (text, hash, bad = true) => out.push({ text, hash, bad }), m = b.module?.last, r = b.ranked, n = b.proof?.next, p = b.practice;
+  if (b.held) return [];
+  if (m && m.sha256 !== b.module.playing?.sha256 && m.status !== 'passed' && m.status !== 'dropped') {
+    if (m.status === 'failed') say(`Version ${m.tag} failed its checks.`, '#versions');
+    else if (m.status === 'error') say(`Version ${m.tag} couldn’t be checked.`, '#versions');
+    else say(`Version ${m.tag} is ${m.status === 'checking' ? 'being checked' : 'waiting for its checks'}.`, '#versions', false);
+  }
+  if (r?.blocked) say('Battle Lab took it out of the league.', '#ranked');
+  else if (r?.next) { if (r.next.state === 'failed') say(`Version ${r.next.version} failed its test.`, '#ranked'); else say(`Version ${r.next.version} is ${{ checking: 'being checked', testing: 'playing its test game' }[r.next.state] ?? 'waiting for its test'}.`, '#ranked', false); }
+  else if (b.private && r && !r.in && !b.hidden && D.signup) say('Enter a version to start its rated games.', '#private');
+  if (b.owed?.length) say(`${b.owed.length === 1 ? 'A turn' : `${b.owed.length} turns`} to prove by ${by(Math.min(...b.owed.map((t) => t.due)))}.`, '#ranked');
+  if (n) say(n.over ? 'The time for its proof is over.' : `Proof due by ${by(n.expires)}.`, '#ranked');
+  if (!b.module && !b.private && b.key && b.enabled && b.state !== 'up' && (p?.rated && p.on || b.ladder?.on)) say('It’s offline, so it gets no rated games.', '#settings');
+  const warn = p?.rated && warnText(p) || r?.in && !r.off && !r.blocked && warnText(r);
+  if (warn) say(warn, '#ranked');
+  return out;
+}
+
+// The list ------------------------------------------------------------------
+let RATED = new Map();   // the League's rows, by the name of their page
+async function rated() {
+  try {
+    const r = await fetch('/playtest/api/ratings.json', { cache: 'no-store', credentials: 'same-origin' }), rows = r.ok ? (await r.json()).rows : null;
+    if (Array.isArray(rows)) RATED = new Map(rows.filter((x) => x.page).map((x) => [x.page.toLowerCase(), x]));
+  } catch { /* the list goes without */ }
+}
+function row(b) {
+  const x = RATED.get(at(b).toLowerCase()) ?? (b.ranked?.in && RATED.get(`/bots/${b.ranked.id}`.toLowerCase())), r = x?.rating != null || x?.placement ? x : b.practice?.rated ? b.practice.rating : null, state = stateOf(b);
+  return el('li', {}, pictureBox(b.picture, b.name),
+    el('div', { className: 'who' }, el('div', { className: 'top' }, el('a', { className: 'name', href: at(b), textContent: b.name }), x ? badges(x.badges) : null, el('span', { className: `state ${state === 'Online' ? 'up' : ''}`, textContent: state }), b.hidden ? el('span', { className: 'state', textContent: 'Hidden' }) : null),
+      ...needs(b).map((n) => el('a', { className: `need ${n.bad ? 'bad' : ''}`, href: at(b, n.hash), textContent: n.text }))),
+    r?.rating != null ? el('div', { className: 'rating' }, el('b', { textContent: r.rating }), r.pm ? ` ±${r.pm}` : '') : r?.placement ? el('div', { className: 'rating', textContent: `${r.placement[0]} of ${r.placement[1]} games` }) : null);
+}
+function account() {
+  const out = el('button', { className: 'acct-out', type: 'button', textContent: 'Sign out' });
+  out.onclick = async () => { await fetch('/auth/logout', { method: 'POST', credentials: 'same-origin' }); location.reload(); };
+  return el('p', { className: 'acct' }, 'Signed in as ', el('strong', { textContent: D.user.login }), out);
+}
+function drawList() {
+  if (!D.user || !D.bots.length) { location.replace(`/bots/new${location.search}${location.hash}`); return; }
+  document.title = 'Battle Lab · Your bots';
+  ROOT.replaceChildren(el('div', { className: 'list-head' }, el('h2', { textContent: 'Your bots' }), D.open && D.bots.length < D.max ? el('a', { className: 'btn go', href: '/bots/new', textContent: 'Create bot' }) : null),
+    HOME, el('ul', { className: 'bot-list' }, ...D.bots.map(row)),
+    !D.open ? el('p', { className: 'muted', textContent: 'New bots are closed for now.' }) : D.bots.length >= D.max ? el('p', { className: 'muted', textContent: `You have ${D.max} bots, the most an account can have. Delete one to add another.` }) : '', account());
+}
+
+// Adding one ----------------------------------------------------------------
+const NEW = location.pathname === '/bots/new';
+let ADDED = null, TYPED = {};   // the bot just added; the name and contact typed so far, whichever form they're in
+/** way: null for a bot on its author's computer, or a key of WAYS. */
+function addForm(way) {
+  const name = nameField(TYPED.name ?? ''), contact = contactField(TYPED.contact ?? ''), hidden = el('input', { type: 'checkbox', name: 'hidden' });
+  const here = way === 'wasm', shut = way === 'private';
+  name.oninput = contact.oninput = () => { TYPED = { name: name.value, contact: contact.value }; };
+  const f = el('form', { className: 'f add' }, el('label', {}, 'Name (letters, digits and dashes)', name),
+    ...(here ? moduleFields() : shut ? [] : [el('label', {}, 'Is your bot open source? Link to its code (optional)', sourceField())]),
+    ...(here && D.rated_modules ? [el('label', { className: 'opt' }, el('input', { type: 'checkbox', name: 'rated' }), 'Rated games, once it passes its checks'),
+      el('p', { className: 'muted', textContent: `Up to ${D.practice.per_day} a day against Battle Lab’s bots. Its results and rating are public. ${turnsOff({}, 'This')}` })] : []),
+    ...details(null, contact), shut ? null : el('label', { className: 'opt' }, hidden, 'Hidden: only you can pick it'),
+    el('p', { className: 'muted', textContent: here ? `It’s shown with its repository’s owner, as submitted by ${D.user.login}.` : `Its author is shown as ${D.user.login}.` }),
+    el('div', { className: 'row' }, el('button', { className: 'btn go', type: 'submit', textContent: here ? 'Submit for checks' : shut ? 'Add it' : 'Add and get its key' })));
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const v = { name: name.value, hidden: !shut && hidden.checked, contact: contact.value, ...(shut ? { private: true } : here ? { module: moduleOf(f), ...(f.elements.rated?.checked ? { rated: true } : {}) } : { source: f.elements.source.value }) };
+    if (!await change({ do: 'add', ...v })) refused(f, name);
+  };
+  return f;
+}
+const signIn = (text, back, cls = '') => el('a', { className: cls, href: `/auth/twitch/start?back=${encodeURIComponent(back)}`, textContent: text });
+function newWay(k, open) {
+  const body = el('div', { className: 'body' }), d = el('details', { className: 'way', id: WAYS[k].id, name: 'way', open }, el('summary', {}, ...wayText(k)), body);
+  const fill = () => {
+    if (!d.open || body.firstChild) return;
+    body.append(el('p', {}, guide(k)), ...(!D.user ? [] : k === 'proofs' ? [el('p', { textContent: 'Add the bot with a key first. Then choose Proofs on its page.' })]
+      : k === 'private' && !D.signup ? [el('p', { textContent: 'Coming soon.' })]
+        : [k === 'private' ? el('p', { textContent: 'You need a Google Cloud project. The next step shows the commands.' }) : '', addForm(k)]));
+  };
+  d.ontoggle = () => { if (!d.open) body.replaceChildren(); fill(); };
+  fill();
+  return d;
+}
+function drawNew() {
+  const added = ADDED && D.bots.find((b) => b.name.toLowerCase() === ADDED.toLowerCase()), want = wayOf(location.hash);
+  if (added && !KEY && !EDIT) { location.replace(at(added, added.private ? '#private' : added.module ? '#versions' : '#settings')); return; }
+  $('intro').hidden = !!added;
+  if (added) { ROOT.replaceChildren(el('h2', { textContent: added.name }), HOME, KEY ? keyBox() : versionForm(added)); return; }
+  const ways = Object.keys(WAYS).filter((k) => (k === 'wasm' ? D.modules : k === 'proofs' ? !D.user || D.proofs : true)), full = D.user && D.bots.length >= D.max;
+  const verify = el('details', { className: 'verify', id: 'verified', open: !!want || location.hash === '#verified' }, el('summary', { textContent: VERIFY }), ...ways.map((k) => newWay(k, k === want)));
+  ROOT.replaceChildren(HOME, ...(!D.user ? [el('div', { className: 'row' }, signIn('Sign in with Twitch to add a bot', '/bots/new', 'btn go')), el('p', {}, 'Already have a bot? ', signIn('Sign in to your bots', '/bots'))]
+    : [!D.open ? el('p', { textContent: 'New bots are closed for now.' }) : full ? el('p', { textContent: `You have ${D.max} bots, the most an account can have. Delete one to add another.` }) : addForm()]),
+  ...(D.user && (!D.open || full) ? [] : [verify]), ...(D.user ? [D.bots.length ? el('p', {}, el('a', { href: '/bots', textContent: 'Your bots' })) : '', account()] : []));
+  if (want) $(WAYS[want].id)?.scrollIntoView({ block: 'start' });
+}
+
+// One bot's page, for its owner ----------------------------------------------
+const TABS = { results: 'Results', versions: 'Versions', ranked: 'Ranked', settings: 'Settings' };
+/** Goes where the address says: a tab, or one of the ways to be verified. */
+function go() {
+  const h = location.hash, way = wayOf(h), b = D.bots?.find((x) => x.name === BOT.name);
+  TAB = TABS[h.slice(1)] ? h.slice(1) : way || h === '#verified' || h === '#commit-to-your-bot' ? 'ranked' : 'results';
+  OPEN = !!way || h === '#verified';
+  EDIT = null;
+  ERR.textContent = '';
+  if (b && way && way !== 'wasm' && canStart(b, way)) { EDIT = b.name; WHICH = way === 'private' ? 'ranked' : 'proof'; }
+  draw();
+  const x = way && $(WAYS[way].id) || h === '#verified' && $('verified');
+  if (x) x.scrollIntoView({ block: 'start' });
+}
+const canStart = (b, way) => !b.held && !b.hidden && !b.module && (way === 'private' ? D.signup && b.ranked && !b.ranked.blocked && !['checking', 'testing'].includes(b.ranked.next?.state) : D.proofs && b.proof && !b.private);
+
+/** How it's verified: what is under way in full, and the other ways closed, on one line. */
+function verifyBox(b) {
+  const now = [owedBox(b), rankedBox(b), proofBox(b)].filter(Boolean), has = BOT.d?.badges ?? [], sure = isVerified(has);
+  const left = b.module || b.held || b.private ? [] : [D.modules ? 'wasm' : '', b.ranked && D.signup && !rankedBox(b) ? 'private' : '', b.proof && D.proofs && !proofBox(b) ? 'proofs' : ''].filter(Boolean);
+  const way = (k) => {
+    const which = { private: 'ranked', proofs: 'proof' }[k], on = EDIT === b.name && WHICH === which, name = BADGES[k].name;
+    const choose = k === 'wasm' ? el('a', { className: 'btn', href: '/bots/new#webassembly', textContent: 'Add it as a new bot' }) : b.hidden || on ? null : edit(b, `Choose ${name}`, which);
+    return el('div', { className: 'way', id: WAYS[k].id }, ...wayText(k), b.hidden && k !== 'wasm' ? el('p', { textContent: 'List it first: its games and rating are public.' }) : null, el('div', { className: 'row' }, choose, guide(k)), on ? (k === 'private' ? rankedForm(b) : proofForm(b)) : null);
+  };
+  const line = [el('span', { textContent: sure ? (left.length ? 'Verified. Other ways' : 'Verified') : VERIFY }), badges(has, { size: 22 })];
+  const ways = left.length ? el('details', { className: 'verify', id: 'verified', open: OPEN }, el('summary', {}, ...line), ...left.map(way)) : sure ? el('p', { className: 'verify', id: 'verified' }, ...line) : null;
+  if (left.length) ways.ontoggle = () => { OPEN = ways.open; };
+  return [...now, ways].filter(Boolean);
+}
+
+const save = (b) => async (v, note, title) => {
+  const d = await ask({ do: 'note', name: b.name, version: v.key, note, ...(title == null ? {} : { title }) });
+  if (d.error) return d.error;
+  D = d;
+  await reload(true);
+  return '';
+};
+function versionsTab(b) {
+  const rows = BOT.d ? BOT.versions(BOT.d) : [], more = (b.notes ?? []).filter((n) => !rows.some((v) => v.key === n.version)), on = EDIT === b.name && WHICH === 'version';
+  const out = [...(b.module ? versions(b.module) : []), b.module && !b.held ? (on ? versionForm(b) : el('div', { className: 'row' }, edit(b, 'New version', 'version'))) : null, noteBox(b, more),
+    ...versionHistory(rows, D.unwritten || b.held || !D.max_note ? null : save(b), D.max_note, D.max_title)].filter(Boolean);
+  return out.length ? out : [el('p', {}, 'Your bot says which version is playing in its headers. ', el('a', { href: '/bots/guide#say-which-version-is-playing', textContent: 'How to name a version' }))];
+}
+function settingsTab(b) {
   const act = (text, body, sure, cls = '') => { const x = el('button', { className: `btn ${cls}`, type: 'button', textContent: text }); x.setAttribute('aria-label', `${text}: ${b.name}`); x.onclick = () => change({ name: b.name, ...body }, sure); return x; };
-  const ends = b.module && b.practice?.rated ? 'A rated game it’s playing goes on to its end, and counts.' : 'A game it’s playing ends.';
-  return el('div', { className: 'card' },
-    el('div', { className: 'top' }, b.picture ? pictureBox(b.picture, b.name) : null, el('h3', { textContent: b.name }), el('span', { className: `state ${stateOf(b) === 'Online' ? 'up' : ''}`, textContent: stateOf(b) })),
-    el('p', { className: 'muted', textContent: [b.hidden ? 'Hidden: only you can pick it' : b.private ? 'Private code: it plays rated games only' : b.module && !b.module.playing ? 'Anyone can pick it once it passes its checks' : 'Listed: anyone can pick it', b.key ? `key ending ${b.key.hint}, made ${when(b.key.issued)}` : ''].filter(Boolean).join(' · ') }),
-    b.description ? el('p', { className: 'about', textContent: b.description }) : null,
-    profileLine(b),
-    b.renamed ? el('p', { textContent: `Battle Lab renamed it from ${b.renamed.from} on ${when(b.renamed.at)}.` }) : null,
-    ...(b.module ? versions(b.module) : []),
-    noteBox(b),
-    b.source ? el('p', { className: 'src' }, el('a', { href: b.source, target: '_blank', rel: 'nofollow ugc noopener', title: b.source, textContent: 'Source ↗' })) : null,
-    KEY?.name === b.name ? keyBox() : null,
-    b.contact ? el('p', { className: 'muted', textContent: `We can reach you at: ${b.contact} (private)` }) : null,
+  const ends = b.module && b.practice?.rated ? 'A rated game it’s playing goes on to its end, and counts.' : 'A game it’s playing ends.', on = (...w) => EDIT === b.name && w.includes(WHICH), row = (...kids) => el('div', { className: 'row' }, ...kids), h = (t) => el('h3', { textContent: t });
+  return [
+    ...(b.module ? [] : [h('Key'), b.key ? el('p', { textContent: `Ends in ${b.key.hint}, made ${when(b.key.issued)}` }) : null, b.key ? gamesField(b) : null,
+      b.held ? null : row(b.key && b.enabled ? act('Test connection', { do: 'test' }) : null, act(b.key ? 'Replace key' : b.private ? 'Get a key for playtests' : 'Get a key', { do: 'rotate' }, b.key ? `Replace ${b.name}’s key? The old one stops working at once.` : '')), testBox(b)]),
+    h('Profile'), b.description ? el('p', { className: 'about', textContent: b.description }) : null, D.unwritten ? el('p', { textContent: 'Battle Lab turned off descriptions and pictures for this account.' }) : on('profile') ? profileForm(b) : b.held ? null : row(edit(b, 'Edit profile', 'profile')),
+    h(b.module ? 'Contact' : 'Source and contact'), b.source ? el('p', {}, el('a', { href: b.source, target: '_blank', rel: 'nofollow ugc noopener', title: b.source, textContent: 'Source ↗' })) : null,
+    b.contact ? el('p', { textContent: `We can reach you at: ${b.contact} (private)` }) : null,
     b.repo === 'none' ? el('p', { className: 'muted', textContent: 'GitHub shows no public repository at your source link, so your bot has no link to it beside its name. Once there is one, save the link again.' })
       : b.repo === 'waiting' ? el('p', { className: 'muted', textContent: 'GitHub didn’t answer when we checked your source link. We’ll try again, and then your bot gets a link to it beside its name.' }) : null,
     SAVED === b.name && b.source ? el('p', { role: 'status', textContent: b.contact ? 'Saved. We may want to ask you about your bot’s games.' : 'Saved. Tell us how to reach you: we may want to ask you about your bot’s games.' }) : null,
-    b.module || !b.key ? null : gamesField(b),
-    ladderBox(b),
-    practiceBox(b),
-    verifyBox(b),
-    b.module || b.private ? null : testBox(b),
-    EDIT === b.name ? editForm(b) : null,
-    el('div', { className: 'row' },
-      b.held || b.module || !b.key || !b.enabled ? null : act('Test connection', { do: 'test' }),
-      b.held || b.module ? null : act(b.private ? 'Get a key for playtests' : 'Replace key', { do: 'rotate' }, b.key ? `Replace ${b.name}’s key? The old one stops working at once.` : ''),
-      act(b.hidden ? 'List it' : 'Hide it', { do: b.hidden ? 'show' : 'hide' }),
-      b.held ? null : act(b.enabled ? 'Turn off' : 'Turn on', { do: b.enabled ? 'off' : 'on' }, b.enabled && b.state === 'up' ? `Turn ${b.name} off? ${ends}` : ''),
-      ...(EDIT === b.name ? [] : b.module ? [b.held ? null : edit(b, 'New version', 'version'), edit(b, 'Edit contact', 'contact')] : [edit(b, 'Edit details')]),
-      EDIT === b.name || b.held || D.unwritten ? null : edit(b, 'Edit profile', 'profile'),
-      EDIT === b.name || b.held ? null : edit(b, 'Rename', 'name'),
-      act('Delete', { do: 'delete' }, b.module ? `Delete ${b.name}? ${ends} Versions that passed their checks stay in the public record. Only you can use the name again.` : `Delete ${b.name}? Its key stops working and a game it’s playing ends. Only you can use the name again.`, 'danger')));
+    on('', 'contact') ? detailsForm(b) : row(b.module ? edit(b, 'Edit contact', 'contact') : edit(b, 'Edit details')),
+    h('Listing'), el('p', { textContent: b.hidden ? 'Hidden: only you can pick it' : b.private ? 'Private code: it plays rated games only' : b.module && !b.module.playing ? 'Anyone can pick it once it passes its checks' : 'Listed: anyone can pick it' }),
+    on('name') ? nameForm(b) : null,
+    row(act(b.hidden ? 'List it' : 'Hide it', { do: b.hidden ? 'show' : 'hide' }),
+      b.held ? null : act(b.enabled ? 'Turn off' : 'Turn on', { do: b.enabled ? 'off' : 'on' }, b.enabled && b.state === 'up' ? `Turn ${b.name} off? ${ends}` : ''), on('name') || b.held ? null : edit(b, 'Rename', 'name'),
+      act('Delete', { do: 'delete' }, b.module ? `Delete ${b.name}? ${ends} Versions that passed their checks stay in the public record. Only you can use the name again.` : `Delete ${b.name}? Its key stops working and a game it’s playing ends. Only you can use the name again.`, 'danger')),
+  ].filter(Boolean);
 }
-
 function edit(b, text, which = '') {
   const x = el('button', { className: 'btn', type: 'button', textContent: text });
   x.setAttribute('aria-label', `${x.textContent}: ${b.name}`);
   x.onclick = () => { EDIT = b.name; WHICH = which; TRIED = null; draw(); document.querySelector('form.edit input, form.edit textarea')?.focus(); };
   return x;
 }
-
-function addForm() {
-  if (!D.open) return el('div', { className: 'card' }, el('p', { textContent: 'New bots are closed for now.' }));
-  if (D.bots.length >= D.max) return el('p', { className: 'muted', textContent: `You have ${D.max} bots, the most an account can have. Delete one to add another.` });
-  const name = nameField();
-  const hidden = el('input', { type: 'checkbox', name: 'hidden' });
-  const contact = contactField(), go = el('button', { className: 'btn go', type: 'submit' });
-  const reach = el('label', {}, 'How can we reach you? Your Discord name or similar (optional)', contact, el('span', { className: 'muted', textContent: 'Only you and the people who run Battle Lab can see this.' }));
-  const mine = el('div', {}, el('label', {}, 'Is your bot open source? Link to its code (optional)', sourceField())), here = el('div', {});
-  const shown = el('p', { className: 'muted' }), secret = el('label', { className: 'opt' }, hidden, 'Hidden: only you can pick it');
-  const where = (value, text, disabled = false) => el('label', { className: 'opt' }, el('input', { type: 'radio', name: 'where', value, disabled, checked: value === 'mine' }), text);
-  const f = el('form', { className: 'card f add' }, el('h3', { textContent: 'Add a bot' }),
-    shown,
-    el('label', {}, 'Name (letters, digits and dashes)', name),
-    D.modules ? el('fieldset', {}, el('legend', { textContent: 'Where it runs' }), where('mine', 'On my computer, with an API key'), where('here', 'On Battle Lab: open source, as a WebAssembly module'), D.signup ? where('sealed', 'On Battle Lab: private code, sealed so that we can’t read it') : where('sealed', 'On Battle Lab: private code (coming soon)', true)) : null,
-    mine, here, reach,
-    secret,
-    el('div', { className: 'row' }, go));
-  const seals = () => f.elements.where?.value === 'sealed';
-  const runs = () => f.elements.where?.value === 'here';
-  const rated = () => [el('label', { className: 'opt' }, el('input', { type: 'checkbox', name: 'rated' }), 'Rated games, once it passes its checks'),
-    el('p', { className: 'muted', textContent: `Up to ${D.practice.per_day} a day against Battle Lab’s bots. Its results and rating are public. It counts as verified, because Battle Lab runs it. ${turnsOff({}, 'This')}` })];
-  const pick = () => { mine.hidden = runs() || seals(); secret.style.display = seals() ? 'none' : ''; shown.textContent = runs() ? `It’s shown with its repository’s owner, as submitted by ${D.user.login}.` : `Its author is shown as ${D.user.login}.`; here.replaceChildren(...(runs() ? [...moduleFields(), ...(D.rated_modules ? rated() : [])] : seals() ? [el('p', { className: 'muted', textContent: 'We run it for rated games, with no internet. You need a Google Cloud project, and the next step shows the commands.' })] : [])); go.textContent = runs() ? 'Submit for checks' : seals() ? 'Add and seal it' : 'Add and get its key'; };
-  f.onchange = (e) => { if (e.target.name === 'where') pick(); };
-  pick();
-  f.onsubmit = async (e) => {
-    e.preventDefault();
-    const sealed = seals(), v = { name: name.value, hidden: !sealed && hidden.checked, contact: contact.value, ...(sealed ? { private: true } : runs() ? { module: moduleOf(f), ...(f.elements.rated?.checked ? { rated: true } : {}) } : { source: f.elements.source.value }) };
-    if (await change({ do: 'add', ...v })) {
-      if (sealed && D.bots.some((b) => b.name === v.name && b.ranked)) { KEY = null; EDIT = v.name; WHICH = 'ranked'; draw(); document.querySelector('form.edit textarea')?.closest('.bot, .card')?.scrollIntoView({ block: 'nearest' }); }     // straight to sealing: it needs no key for that
-      if (EDIT) document.querySelector('form.edit .row')?.before(ERR); return; }
-    const g = document.querySelector('form.add');   // refused: what was typed stays
-    if (!g) return;
-    if (v.module) { g.elements.where.value = 'here'; g.querySelector('[value=here]').dispatchEvent(new Event('change', { bubbles: true })); for (const k in v.module) if (g.elements[k]) g.elements[k].value = v.module[k]; if (v.rated) g.elements.rated.checked = true; }
-    else if (sealed) { g.elements.where.value = 'sealed'; g.querySelector('[value=sealed]').dispatchEvent(new Event('change', { bubbles: true })); }
-    else g.elements.source.value = v.source;
-    g.querySelector('.row').before(ERR); g.elements.bot.value = v.name; g.elements.hidden.checked = v.hidden; g.elements.contact.value = v.contact; g.elements.bot.focus();
-  };
-  return f;
+/** What everyone sees of its games. Kept while it's the same, so that a chosen version or an open table stays. */
+function resultsTab() {
+  const d = BOT.d, key = JSON.stringify(d && { ...d, state: null });
+  if (BOT.key !== key) { const x = d ? BOT.results(d) : []; BOT.key = key; BOT.kept = x.length ? x : [el('p', { textContent: 'No games yet.' })]; }
+  return BOT.kept;
 }
-
-function account() {
-  const out = el('button', { className: 'acct-out', type: 'button', textContent: 'Sign out' });
-  out.onclick = async () => { await fetch('/auth/logout', { method: 'POST', credentials: 'same-origin' }); location.reload(); };
-  return el('p', { className: 'acct' }, 'Signed in as ', el('strong', { textContent: D.user.login }), out);
-}
-
-let CARDS = new Map();   // by name: the card on the page
-let NEW = location.pathname === '/bots/new';   // the add form alone, until a bot is added
-function draw() {
-  CARDS = new Map(D.user && !NEW ? D.bots.map((b) => [b.name, card(b)]) : []);
-  $('app').replaceChildren(...(D.user ? [account(), ...CARDS.values(), addForm(), ...(NEW && D.bots.length ? [el('p', {}, el('a', { href: '/bots', textContent: 'Your bots' }))] : [])]
-    : [el('p', {}, el('a', { className: 'btn go', href: `/auth/twitch/start?back=${NEW ? '%2Fbots%2Fnew' : '%2Fbots'}`, textContent: 'Sign in with Twitch' }))]));
-  if (D.rated_modules) $('here-plays').textContent = 'Once it passes its checks, it can play rated games, and it counts as verified.';
+function drawBot() {
+  const b = D.bots?.find((x) => x.name.toLowerCase() === BOT.name.toLowerCase());
+  if (!D.user || !b) { ROOT.replaceChildren(HOME, D.user ? el('p', {}, el('a', { href: '/bots', textContent: '← Your bots' })) : el('p', {}, signIn('Sign in with Twitch', '/bots', 'btn go'))); return; }
+  document.title = `Battle Lab · ${b.name}`;
+  const ranked = [ladderBox(b), practiceBox(b), ...verifyBox(b)].filter(Boolean), tabs = Object.keys(TABS).filter((k) => k !== 'ranked' || ranked.length);
+  if (!tabs.includes(TAB)) TAB = 'results';
+  const state = stateOf(b), shown = { '#private': 'ranked' };
+  const head = BOT.d ? BOT.header(BOT.d) : [el('p', {}, el('a', { href: '/bots', textContent: '← Your bots' })), el('div', { className: 'head' }, pictureBox(b.picture, b.name, 96), el('div', { className: 'top' }, el('h2', { textContent: b.name }), el('span', { className: `state ${state === 'Online' ? 'up' : ''}`, textContent: state })))];
+  ROOT.replaceChildren(...head.filter(Boolean), b.renamed ? el('p', { textContent: `Battle Lab renamed it from ${b.renamed.from} on ${when(b.renamed.at)}.` }) : '',
+    ...needs(b).filter((n) => (shown[n.hash] ?? n.hash.slice(1)) !== TAB).map((n) => el('p', { className: `need ${n.bad ? 'bad' : ''}` }, el('a', { href: n.hash, textContent: n.text }))), HOME, KEY ? keyBox() : '',
+    el('nav', { className: 'bot-tabs', ariaLabel: b.name }, ...tabs.map((k) => { const a = el('a', { href: `#${k}`, textContent: TABS[k] }); if (k === TAB) a.setAttribute('aria-current', 'page'); return a; })),
+    el('div', { className: `own ${TAB}` }, ...(TAB === 'versions' ? versionsTab(b) : TAB === 'ranked' ? ranked : TAB === 'settings' ? settingsTab(b) : resultsTab())));
   follow();
 }
+/** What everyone sees of it, again after a change. */
+async function reload(now) {
+  const d = await BOT.load(BOT.name);
+  if (d !== undefined) { BOT.d = d; if (now || !typing()) draw(); }
+}
 
-/** A new answer that nobody asked for: only the cards of bots that changed are replaced, so that a click or an open detail elsewhere isn't lost. */
-function refresh(d) {
-  const was = D, rest = (x) => JSON.stringify({ ...x, bots: x.bots?.map((b) => b.name) });
+/** The owner's view of the bot at /bots/NAME, in root. page: {name, d: its public profile or null, load, header, results, versions}, bot.js's. Gives whether it's theirs, or 'out' if nobody is signed in. */
+export async function own(root, page) {
+  const d = await ask(), b = d.bots?.find((x) => x.name.toLowerCase() === page.name.toLowerCase());
+  if (d.error || !d.user) return d.error ? false : 'out';
+  if (!b) return false;
+  ROOT = root; D = d; BOT = { ...page, name: b.name };
+  go();
+  addEventListener('hashchange', go);
+  setInterval(look, 20000);
+  return true;
+}
+
+function draw() { if (BOT) drawBot(); else if (NEW) drawNew(); else drawList(); }
+
+const selecting = () => { const s = getSelection(); return !s.isCollapsed && ROOT.contains(s.anchorNode); };
+const typing = () => EDIT || selecting() || ROOT.contains(document.activeElement) || ROOT.querySelector('.versions form');
+async function look() {   // what changed on the server, while nothing is being typed, shown or changed
+  if (NEW || !D?.user || busy || KEY || document.hidden || typing()) return;
+  const d = await ask(), was = JSON.stringify(D);
+  if (d.error || busy || KEY || typing() || JSON.stringify(d) === was) return;
   D = d;
-  if (!d.user || rest(was) !== rest(d)) { draw(); return; }
-  d.bots.forEach((b, i) => {
-    if (JSON.stringify(b) === JSON.stringify(was.bots[i])) return;
-    const now = card(b);
-    CARDS.get(b.name)?.replaceWith(now);
-    CARDS.set(b.name, now);
-  });
-  follow();
+  if (BOT) reload(); else { await rated(); if (!typing()) draw(); }
 }
 
-const selecting = () => { const s = getSelection(); return !s.isCollapsed && $('app').contains(s.anchorNode); };
-const typing = () => EDIT || selecting() || document.activeElement?.closest('#app') || [...document.querySelectorAll('form.add input[type=text]')].some((x) => x.value);
-async function look() {   // online or offline, while nothing is being typed, shown or changed
-  if (!D?.user || busy || KEY || document.hidden || typing()) return;
-  const d = await ask();
-  if (!d.error && !busy && !KEY && !typing()) refresh(d);
+addEventListener('pagehide', () => { if (KEY) { KEY = null; document.querySelector('.key')?.remove(); } });
+addEventListener('pageshow', (e) => { if (e.persisted && ADDED) draw(); });
+if (ROOT) {
+  ROOT.before(HOME);
+  $('intro').hidden = !NEW;
+  const [first] = await Promise.all([ask(), NEW ? null : rated()]);
+  if (first.error) ERR.textContent = first.error;
+  else { D = first; draw(); if (NEW) { addEventListener('hashchange', () => { const d = $(WAYS[wayOf(location.hash)]?.id); if (d) { $('verified').open = d.open = true; d.scrollIntoView({ block: 'start' }); } }); if (new URLSearchParams(location.search).get('signin') === 'failed') ERR.textContent = 'Twitch sign-in didn’t go through. Try again.'; } else setInterval(look, 20000); }
 }
-
-addEventListener('pagehide', () => { if (KEY) { KEY = null; draw(); } });
-if (new URLSearchParams(location.search).get('signin') === 'failed') ERR.textContent = 'Twitch sign-in didn’t go through. Try again.';
-const first = await ask();
-if (first.error) ERR.textContent = first.error;
-else { D = first; draw(); setInterval(look, 20000); }

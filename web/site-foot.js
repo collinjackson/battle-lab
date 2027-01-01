@@ -11,7 +11,7 @@
     f.className = 'site-foot';
     f.innerHTML = '<a href="https://awbw.amarriner.com" rel="noopener">Play on AWBW</a>' +
       '<a href="/news">News</a>' +
-      '<a href="/bots">Add your bot</a>' +
+      '<a href="/bots/new">Add your bot</a>' +
       '<a href="https://github.com/collinjackson/battle-lab" rel="noopener">Source</a>';
     document.body.appendChild(f);
   };

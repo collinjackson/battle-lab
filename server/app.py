@@ -2331,6 +2331,7 @@ def make_app(store=None, background=True):
     app.router.add_get("/map-playtest.js", page_file("map-playtest.js"))
     app.router.add_get("/bots", page_file("bots.html"))     # Your bots: keys for the bot API (server/my_bots.py)
     app.router.add_get("/bots.js", page_file("bots.js"))
+    app.router.add_get("/bots.css", page_file("bots.css"))
     app.router.add_get("/bots/new", page_file("bots.html"))
     app.router.add_get("/bots/{name}", page_file("bot.html"))   # one bot's profile (server/profiles.py)
     app.router.add_get("/bot.js", page_file("bot.js"))

@@ -458,14 +458,17 @@ def test_no_rename_during_a_playtest(tmp_path):
 
 
 def test_the_page():
-    page, script = (WEB / "bots.html").read_text(), (WEB / "bots.js").read_text()
-    inline = re.findall(r"<script>(.*?)</script>", page, re.S)
-    policy = re.search(r'http-equiv="Content-Security-Policy" content="([^"]+)"', page).group(1)
-    assert len(inline) == 1 and f"'sha256-{base64.b64encode(hashlib.sha256(inline[0].encode()).digest()).decode()}'" in policy and "unsafe" not in policy
-    assert not re.search(r"\son[a-z]+=", page) and "innerHTML" not in script and "Storage" not in script and "console" not in script
+    script = (WEB / "bots.js").read_text()
+    for page in ((WEB / f).read_text() for f in ("bot.html", "bots.html")):        # a bot's own page has its owner's controls, its key too
+        inline = re.findall(r"<script>(.*?)</script>", page, re.S)
+        policy = re.search(r'http-equiv="Content-Security-Policy" content="([^"]+)"', page).group(1)
+        assert len(inline) == 1 and f"'sha256-{base64.b64encode(hashlib.sha256(inline[0].encode()).digest()).decode()}'" in policy and "unsafe" not in policy
+        assert not re.search(r"\son[a-z]+=", page)
+    assert "innerHTML" not in script and "Storage" not in script and "console" not in script
     assert "ull request" not in page + script and all("nofollow ugc noopener" in f for f in (script, (WEB / "map-playtest.js").read_text()))
     vercel = (WEB.parent / "deploy/web.sh").read_text()
-    assert "web/bots.html" in vercel and '"/(bots|bots.html|bots/new)"' in vercel
+    assert "web/bots.html" in vercel and "web/bots.css" in vercel and '"/(bots|bots.html|bots/new)"' in vercel
+    assert re.search(r'"/bots/\(\(\?!new\$\|guide\$\)\[\^/\]\+\)", "headers": \[\{ "key": "Content-Security-Policy", "value": "frame-ancestors \'self\'" \}, \{ "key": "X-Frame-Options", "value": "SAMEORIGIN" \}', vercel)
 
 
 def test_a_name_keeps_its_capitals_and_is_one_name_in_any_case(tmp_path):

@@ -49,7 +49,7 @@ Settings (the gear) change the board's art, theme, sound and move arrows. More o
 
 ## For bot authors: your bot on Battle Lab
 
-Sign in with Twitch at [battlelab.tv/bots](https://battlelab.tv/bots) and add your bot. There are two
+Sign in with Twitch at [battlelab.tv/bots/new](https://battlelab.tv/bots/new) and add your bot. There are two
 ways to run it:
 
 - **On your own computer**, with an API key. It needs no server and no open port, and your code stays

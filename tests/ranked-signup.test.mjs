@@ -1,10 +1,10 @@
-// "Get verified" on /bots (web/bots.js), the public block on a bot's league page (web/league.js) and the operator's card
+// Private code on a bot's page (web/bots.js), the public block on a bot's league page (web/league.js) and the operator's card
 // (server/submitted_bots.js). The page tests need a browser (playtest-browser.mjs); the relay is stubbed and everything is made up.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { PHONE, WEB, shot, site, skip } from './playtest-browser.mjs';
+import { PHONE, WEB, botPages, shot, site, skip } from './playtest-browser.mjs';
 
 const T = 1798545600, WIDE = { viewport: { width: 1280, height: 900 } }, hx = (c) => `sha256:${c.repeat(64)}`;
 const OPERATOR = 'arena-workload@our-arena-1.iam.gserviceaccount.com';
@@ -14,22 +14,22 @@ const R = { id: 'weekend-bot', off: false, blocked: false, held: false, waits: n
 const mine = (ranked, more = {}, signup = { operator: OPERATOR, per_day: 3 }) => ({ user: { login: 'saturday' }, open: true, max: 3, max_games: 4, modules: false, licenses: [], ladder: null, practice: null, league: false, signup,
   bots: [{ name: 'weekend-bot', hidden: false, enabled: true, held: false, state: 'up', key: { hint: 'x7Qa', issued: T }, source: null, contact: null, games: 1, renamed: null, test: null, ladder: null, practice: null, ranked, ...more }] });
 
-async function open(browser, at, view, first, answer, byHand) {
+async function open(browser, at, view, first, answer, byHand, path = '/bots/weekend-bot#ranked') {
   const c = await browser.newContext(view), p = await c.newPage(), w = { p, bad: [], posts: [], now: first };
   // The page's 20-second timer, run by hand.
   if (byHand) await p.addInitScript(() => { const real = setInterval; window.setInterval = (f, ms, ...a) => (ms === 20000 ? (window.tick = f, 0) : real(f, ms, ...a)); });
   p.on('pageerror', (e) => w.bad.push(e.message));
   p.on('dialog', (d) => { w.said = d.message(); d.accept(); });
-  await p.route((u) => u.pathname === '/bots', (r) => r.fulfill({ body: readFileSync(join(WEB, 'bots.html'), 'utf8'), contentType: 'text/html' }));
   await p.route('**/playtest/api/**', (r) => {
     if (r.request().method() !== 'POST') return r.fulfill({ json: w.now });
     w.posts.push(r.request().postDataJSON());
     const e = answer?.(w);
     return e ? r.fulfill({ status: 400, json: { error: e } }) : r.fulfill({ json: w.now });
   });
-  await p.goto(`${at}/bots`);
-  await p.locator('.card').first().waitFor();
-  w.box = p.locator('.ranked');
+  await botPages(p);
+  await p.goto(at + path);
+  await p.locator('.own, .bot-list, .verify').first().waitFor();
+  w.box = p.locator('.way.ranked');
   return w;
 }
 const fits = async (p) => assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the page is wider than the screen');
@@ -37,11 +37,12 @@ const fits = async (p) => assert.ok(await p.evaluate(() => document.documentElem
 test('entering a bot', { skip }, () => site(async (browser, at) => {
   for (const [size, view] of [['phone', PHONE], ['wide', WIDE]]) {
     const w = await open(browser, at, view, mine(R), (w) => { if (w.posts.length === 1) return 'The second block isn’t <b>whole</b>.'; w.now = mine({ ...R, next: sub(1, 'received') }); });
-    await w.box.getByRole('button', { name: 'Seal it' }).click();
+    await w.p.getByText('Get verified (optional)').click();
+    await w.p.getByRole('button', { name: 'Choose Private: weekend-bot' }).click();
     const form = w.p.locator('form.edit');
     assert.deepEqual(await form.locator('pre').allInnerTexts(), ['git clone https://github.com/collinjackson/libaw-arena\nlibaw-arena/sealed/author check my-folder --start "node bot.js"',
       `libaw-arena/sealed/author seal weekend-bot my-folder --start "node bot.js" --project PROJECT --operator ${OPERATOR}`]);
-    assert.match(await form.locator('li').first().innerText(), /your own with billing on\. Sealing costs about 6 cents a month for each version\. The public record of every ranked game shows the project’s ID and where your sealed bot is/);
+    assert.match(await form.locator('li').first().innerText(), /your own with billing on\. It costs about 6 cents a month for each version\. The public record of every ranked game shows the project’s ID and where your encrypted bot is/);
     await fits(w.p); await shot(w.p, `ranked-form-${size}`);
     const box = form.getByLabel('The two blocks');
     await box.fill('{"name": "weekend-bot"}');
@@ -56,40 +57,27 @@ test('entering a bot', { skip }, () => site(async (browser, at) => {
   }
 }));
 
-test('a refresh leaves what didn’t change alone', { skip }, () => site(async (browser, at) => {
-  const two = (state) => { const d = mine({ ...R, in: sub(1, 'entered') }); d.bots.push({ ...d.bots[0], name: 'other-bot', ranked: { ...R, id: 'other-bot', next: sub(1, state) } }); return d; };
-  const w = await open(browser, at, WIDE, two('received'), null, true), card = (n) => w.p.locator('.card').nth(n);
-  const mark = () => w.p.evaluate(() => { [...document.querySelectorAll('#app .card')].forEach((c, i) => { c.was = i; }); });
-  const marks = () => w.p.evaluate(() => [...document.querySelectorAll('#app .card')].map((c) => c.was ?? 'new'));
-  const again = async () => { const got = w.p.waitForResponse('**/playtest/api/**'); await w.p.evaluate(() => window.tick()); await got; };
-  await mark();
-  await again();
-  assert.deepEqual(await marks(), [0, 1, 2], 'the same answer: nothing is replaced');
-  w.now = two('testing');
-  await again();
-  await card(1).getByText('playing its test game').waitFor();
-  assert.deepEqual(await marks(), [0, 'new', 2], 'only the bot that changed');
-  await card(1).getByRole('button', { name: 'Withdraw' }).waitFor();
-  // Text being selected stays selected: the page waits.
-  await mark();
-  await w.p.evaluate(() => getSelection().selectAllChildren(document.querySelectorAll('#app .card')[1]));
-  w.now = two('received');
-  await w.p.evaluate(() => window.tick());
-  assert.deepEqual(await marks(), [0, 1, 2]);
+test('a refresh waits for the author', { skip }, () => site(async (browser, at) => {
+  const w = await open(browser, at, WIDE, mine({ ...R, next: sub(1, 'received') }), null, true);
+  const again = async () => { const got = w.p.waitForResponse('**/playtest/api/my-bots'); await w.p.evaluate(() => window.tick()); await got; };
+  await w.p.evaluate(() => { document.querySelector('.ranked').was = true; });
+  await again(); await w.p.waitForTimeout(100);
+  assert.ok(await w.p.evaluate(() => document.querySelector('.ranked').was), 'the same answer: nothing is replaced');
+  // Text being selected stays selected.
+  await w.p.evaluate(() => getSelection().selectAllChildren(document.querySelector('.ranked')));
+  w.now = mine({ ...R, next: sub(1, 'testing') });
+  await w.p.evaluate(() => window.tick()); await w.p.waitForTimeout(100);
+  assert.ok(await w.p.evaluate(() => document.querySelector('.ranked').was));
   await w.p.evaluate(() => getSelection().removeAllRanges());
   await again();
-  await card(1).getByText('Its test starts when a machine is free').waitFor();
-  // A bot added in another tab: the whole list.
-  w.now = mine(R);
-  await again();
-  await w.p.waitForFunction(() => document.querySelectorAll('#app .card').length === 2);
+  await w.box.getByText('playing its test game').waitFor();
   assert.deepEqual(w.bad, []);
 }));
 
 test('how it stands', { skip }, () => site(async (browser, at) => {
   const at_ = async (ranked, more, signup) => { const w = await open(browser, at, PHONE, mine(ranked, more, signup)); return [w, await w.box.count() ? await w.box.innerText() : null, await w.box.getByRole('button').allInnerTexts()]; };
   assert.deepEqual((await at_(R, {}, null)).slice(1), [null, []], 'signup is closed: nothing about it');
-  assert.deepEqual((await at_(R, { hidden: true }))[2], []);
+  assert.deepEqual((await at_(R, { hidden: true })).slice(1), [null, []]);        // the way is there, and says to list it first
   let [, text, buttons] = await at_({ ...R, next: sub(1, 'testing') });
   assert.match(text, /playing its test game/); assert.deepEqual(buttons, ['Withdraw']);
   [, text] = await at_({ ...R, next: sub(1, 'received') });
@@ -104,7 +92,7 @@ test('how it stands', { skip }, () => site(async (browser, at) => {
   [, text, buttons] = await at_({ ...R, next: sub(1, 'failed', { reason: 'Your bot ran out of time.', launch: null }) });
   assert.match(text, /Version 1 failed\. Your bot ran out of time\./); assert.deepEqual(buttons, ['Enter a version', 'Withdraw']);
   [, text, buttons] = await at_({ ...R, withdrawn: 1 });
-  assert.match(text, /Version 1: withdrawn\. Seal a new version to come back\./); assert.deepEqual(buttons, ['Enter a version']);
+  assert.match(text, /Version 1: withdrawn\. Enter a new version to come back\./); assert.deepEqual(buttons, ['Enter a version']);
   [, text, buttons] = await at_({ ...R, blocked: true, in: sub(1, 'entered') });
   assert.match(text, /took it out of the league/); assert.ok(!buttons.includes('Enter a version'));
   const [w, on, all] = await at_({ ...R, page: true, in: sub(1, 'entered'), next: sub(2, 'checking') });
@@ -174,35 +162,35 @@ test('one click lets a bot into the league, and one takes it out', { skip }, () 
   assert.deepEqual(posts, [{ do: 'league-on', id: 'bot-1' }, { do: 'league-on', id: 'bot-1' }, { do: 'league-off', id: 'bot-1' }]);
 }));
 
-test('a new bot with private code: offered to who can seal, and it leads to sealing', { skip }, () => site(async (browser, at) => {
+test('a new bot with private code: offered to who can enter one, and it leads to the next step', { skip }, () => site(async (browser, at) => {
   const list = (signup) => ({ ...mine(R, {}, signup), modules: true, practice: { per_day: 6 } });
-  const shut = await open(browser, at, WIDE, list(null)), soon = shut.p.locator('form.add [value=sealed]');
-  assert.equal(await soon.isDisabled(), true);
-  await shut.p.getByText('On Battle Lab: private code (coming soon)').waitFor();
+  const shut = await open(browser, at, WIDE, list(null), null, false, '/bots/new#private');
+  await shut.p.locator('#private').getByText('Coming soon.').waitFor(); assert.equal(await shut.p.locator('#private form').count(), 0);
   assert.deepEqual(shut.bad, []);
   for (const [size, view] of [['phone', PHONE], ['wide', WIDE]]) {
     const w = await open(browser, at, view, list(), (w) => {
       if (w.posts.length === 1) return 'That name is taken.';
       w.now = list(); w.now.bots = [...w.now.bots, { ...w.now.bots[0], name: 'secret-bot', private: true, key: null, state: 'down', ranked: { ...R, id: 'secret-bot' } }];
-    });
-    const add = w.p.locator('form.add');
+    }, false, '/bots/new#private');
+    const add = w.p.locator('#private form');
     await add.getByLabel(/^Name/).fill('taken-bot');
-    await add.getByLabel(/private code, sealed so that we can’t read it/).check();
     assert.equal(await add.getByText('Hidden: only you can pick it').isVisible(), false);
     assert.equal(await add.getByText('Is your bot open source?').isVisible(), false);
     await fits(w.p); await shot(w.p, `sealed-new-${size}`);
-    await add.getByRole('button', { name: 'Add and seal it' }).click();
+    await add.getByRole('button', { name: 'Add it' }).click();
     await add.getByText('That name is taken.').waitFor();
-    assert.equal(await add.locator('[value=sealed]').isChecked(), true, 'the choice stays');
     await add.getByLabel(/^Name/).fill('secret-bot');
-    await add.getByRole('button', { name: 'Add and seal it' }).click();
+    await add.getByRole('button', { name: 'Add it' }).click();
     const form = w.p.locator('form.edit');
     await form.getByLabel('The two blocks').waitFor();
     assert.match(await form.innerText(), /author seal secret-bot my-folder/);
     assert.equal(await w.p.locator('.key').count(), 0);
     assert.deepEqual(w.posts[1], { do: 'add', name: 'secret-bot', hidden: false, contact: '', private: true });
-    const card = w.p.locator('.card', { has: w.p.getByRole('heading', { name: 'secret-bot' }) });
-    assert.match(await card.innerText(), /Not playing yet[\s\S]*Private code: it plays rated games only/);
+    await w.p.getByText('Not playing yet').waitFor();
+    await w.p.getByRole('link', { name: 'Settings', exact: true }).click();
+    const card = w.p.locator('.own');
+    await card.getByText('Listing').waitFor();
+    assert.match(await card.innerText(), /Private code: it plays rated games only/);
     assert.equal(await card.getByText(/Test connection|Offline|key ending|Games at once|runs on your computer/).count(), 0);
     await card.getByRole('button', { name: 'Get a key for playtests' }).waitFor();
     await shot(w.p, `sealed-next-${size}`);

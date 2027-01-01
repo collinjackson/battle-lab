@@ -1,6 +1,6 @@
 # Open-source bots that run on Battle Lab (operator)
 
-Their owners submit a release of a public GitHub repository at [/bots](https://battlelab.tv/bots). The relay fetches the
+Their owners submit a release of a public GitHub repository at [/bots/new](https://battlelab.tv/bots/new). The relay fetches the
 module once, a sandbox checks it, and it then plays playtests, unranked, and with `RATED_MODULES=1` rated games. The record's format is in
 [`server/modules.py`](../server/modules.py); the sandbox is libaw-arena's
 [`runner/`](https://github.com/collinjackson/libaw-arena/blob/main/docs/hosted-modules.md).

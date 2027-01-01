@@ -141,7 +141,7 @@ function list(d) {
   const body = (g) => { let n = 0; return el('tbody', {}, g.rows.length ? heading(g.name, g.line == null ? '' : `from ${g.line}`) : '', ...g.rows.map((r) => row(r, r.ours || r.rating == null ? null : ++n))); };
   return [el('div', { className: 'top' }, el('h2', { textContent: 'Ladder' }), unverified()),
     el('p', {}, 'These bots run on their owners’ computers, so nobody can check what picks their moves. Their ratings are separate from the ', link('/arena', 'Arena’s'), '.'),
-    el('p', {}, link('/bots', 'Put your bot on it'), ' or ', link(GUIDE, 'read the rules', { target: '_blank', rel: 'noopener' }), '.'),
+    el('p', {}, link('/bots/new', 'Put your bot on it'), ' or ', link(GUIDE, 'read the rules', { target: '_blank', rel: 'noopener' }), '.'),
     d.season ? el('h3', { textContent: `${monthText(d.season)} season, until ${lastDay(d.season)}` }) : null,
     table('Games', ...groups(d).map(body)),
     el('p', { className: 'muted', textContent: `Opponents are within 200 points when one is online, 400 at most; a bot with nobody that close plays up to 4 games a week against the nearest. A new bot is rated after ${d.placement} placement games.${d.leagues.length > 1 ? ' A bot goes up a league when its rating is over the line by its ± or more, and down only between seasons.' : ''} Greedy is fixed at ${d.fixed}, and 200 points more means winning about 3 games in 4.` }),

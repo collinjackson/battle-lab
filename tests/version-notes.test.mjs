@@ -1,10 +1,8 @@
-// "What changed?" on /bots (server/version_notes.py), with the relay stubbed. The bots are made up.
+// "What changed?" on a bot's page (server/version_notes.py), with the relay stubbed. The bots are made up.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import test from 'node:test';
 import { address, blocks, inline } from '../web/markdown.js';
-import { PHONE, WEB, shot, site, skip } from './playtest-browser.mjs';
+import { PHONE, botPages, shot, site, skip } from './playtest-browser.mjs';
 
 const WHY = 'Another version of weekend-bot is called v2.', T = 1798545600, X = '<img src=x onerror=alert(1)> says [hi](javascript:alert(1))';
 const V = (name, note = null, more) => ({ version: `${name}|`, name, label: name, id: null, at: T, current: false, note, ...more });
@@ -15,14 +13,15 @@ const mine = (bots, out) => ({ user: { login: 'saturday' }, open: true, max: 3, 
 const PRACTICE = { on: true, rated: true, rating: null, verified: null, commitment: null, proofs: false, today: 0, waits: null, games: 2, version: 'v2' };
 
 for (const [size, view] of [['phone', { ...PHONE, colorScheme: 'light' }], ['wide', { viewport: { width: 1280, height: 900 }, colorScheme: 'dark' }]])
-  test(`the box on /bots, ${size}`, { skip }, () => site(async (browser, at) => {
+  test(`the box on a bot’s page, ${size}`, { skip }, () => site(async (browser, at) => {
     const c = await browser.newContext(view), p = await c.newPage(), bad = [], posts = [];
     let refuse = false, now = mine([bot('weekend-bot', { practice: PRACTICE, notes: [V('v2', null, { current: true, id: 'c'.repeat(64) }), V('v1', X)], ranked: { id: 'weekend-bot', off: false, blocked: false, in: null, next: null, page: false, held: false, withdrawn: null } }),
       bot('tank-rush', { key: null, module: { playing: MODULE, last: MODULE }, notes: [V('v1', 'Its first one.')] })]);
     p.on('pageerror', (e) => bad.push(e.message)); p.on('dialog', (d) => d.accept());
     await p.route('**/playtest/api/my-bots', (r) => { if (r.request().method() === 'POST') { posts.push(r.request().postDataJSON()); if (refuse) return r.fulfill({ status: 400, json: { error: WHY } }); } return r.fulfill({ json: now }); });
-    await p.route((u) => u.pathname === '/bots', (r) => r.fulfill({ body: readFileSync(join(WEB, 'bots.html'), 'utf8'), contentType: 'text/html' }));
-    await p.goto(`${at}/bots`);
+    await botPages(p);
+    await p.goto(`${at}/bots/weekend-bot#versions`);
+    const tab = (name) => p.getByRole('link', { name, exact: true }).click();
     const press = (name) => p.getByRole('button', { name, exact: true }).click(), box = p.getByLabel('What changed?'), fits = async () => assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     // A version whose headers had no note: its card asks, and another version can be picked.
     await press('Edit version names and notes: weekend-bot');
@@ -37,16 +36,16 @@ for (const [size, view] of [['phone', { ...PHONE, colorScheme: 'light' }], ['wid
     await p.getByRole('button', { name: 'Edit version names and notes: weekend-bot' }).waitFor();
     assert.deepEqual(posts.at(-1), { do: 'note', name: 'weekend-bot', version: 'v1|', note: 'Buys less.', title: 'Thrifty' });
     // Where a version starts. It's never needed.
-    await press('Commit to this version: weekend-bot'); await p.getByLabel('Commitment').fill('a'.repeat(64)); await box.fill('New opening.'); await press('Commit');
+    await tab('Ranked'); await press('Commit to this version: weekend-bot'); await p.getByLabel('Commitment').fill('a'.repeat(64)); await box.fill('New opening.'); await press('Commit');
     await p.getByRole('button', { name: 'Commit to this version: weekend-bot' }).waitFor();
     assert.deepEqual(posts.at(-1), { do: 'commit', name: 'weekend-bot', commitment: 'a'.repeat(64), note: 'New opening.' });
-    await press('Seal it: weekend-bot'); await p.getByLabel('The two blocks').fill('{}'); await press('Enter');
-    await p.getByRole('button', { name: 'Seal it: weekend-bot' }).waitFor(); assert.deepEqual(posts.at(-1), { do: 'enter', name: 'weekend-bot', blocks: '{}' });
-    refuse = true; await press('New version: tank-rush'); await box.fill('Captures more.'); await press('Submit version'); await p.getByText(WHY).waitFor();
+    await p.getByText('Get verified (optional)').click(); await press('Choose Private: weekend-bot'); await p.getByLabel('The two blocks').fill('{}'); await press('Enter');
+    await p.getByRole('button', { name: 'Choose Private: weekend-bot' }).waitFor(); assert.deepEqual(posts.at(-1), { do: 'enter', name: 'weekend-bot', blocks: '{}' });
+    refuse = true; await p.goto(`${at}/bots/tank-rush#versions`); await press('New version: tank-rush'); await box.fill('Captures more.'); await press('Submit version'); await p.getByText(WHY).waitFor();
     assert.equal(await box.inputValue(), 'Captures more.'); assert.equal(posts.at(-1).note, 'Captures more.'); assert.equal(posts.at(-1).module.note, undefined);
-    await p.getByText('What changed in v1:').waitFor(); await p.getByText('Its first one.').waitFor(); await shot(p, `notes-version-${size}`);
+    await press('Cancel'); await p.getByText('What changed in v1:').waitFor(); await p.getByText('Its first one.').waitFor(); await shot(p, `notes-version-${size}`);
     // What an author wrote is only ever text.
-    now = mine([bot('weekend-bot', { notes: [V('v1', X)] })]); await p.reload(); await p.getByText(X).waitFor(); assert.equal(await p.locator('#app img, #app .note a').count(), 0);
+    now = mine([bot('weekend-bot', { notes: [V('v1', X)] })]); await p.goto(`${at}/bots/weekend-bot#versions`); await p.getByText(X).waitFor(); assert.equal(await p.locator('#bot img, #bot .note a').count(), 0);
     now = mine([bot('weekend-bot', { notes: [V(null)] })]); await p.reload(); await p.getByRole('button', { name: 'Edit version names and notes: weekend-bot' }).waitFor();
     now = mine([bot('weekend-bot', { notes: [V('v1')] })], { unwritten: true }); await p.reload(); await p.getByText('weekend-bot').first().waitFor(); assert.equal(await p.getByRole('button', { name: /version names|What changed/ }).count(), 0);
     assert.deepEqual(bad, []);

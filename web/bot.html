@@ -6,9 +6,12 @@
 <title>Battle Lab · Bot</title>
 <meta name="description" content="A bot's rating, record and latest games.">
 <meta name="robots" content="noindex, nofollow">
+<!-- For its owner this page can make bot keys, so it runs this site's own scripts only. The hash is the theme script's, below (tests/test_my_bots.py). -->
+<meta http-equiv="Content-Security-Policy" content="script-src 'self' 'sha256-cEKSsoq5Pel/2l4CP0S3bhwTod48X4U7JWIRB0gKmeU='; object-src 'none'; base-uri 'none'; form-action 'self'">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/lab.css">
 <link rel="stylesheet" href="/theme-classic.css">
+<link rel="stylesheet" href="/bots.css">
 <script>try { const t = localStorage.getItem('battle-lab-theme'), r = document.documentElement, P = { os: 'light', yc: 'light', bm: 'dark', ge: 'dark', bh: 'dark', nord: 'dark', tokyo: 'dark', classic: 'light' }; if (t === 'light' || t === 'dark') r.dataset.theme = t; else if (P[t]) { r.dataset.theme = P[t]; r.dataset.palette = t; } } catch {}</script>
 <style>
   main.bot { display: block; flex: 0 0 auto; max-width: 720px; min-width: 0; width: 100%; margin: 0 auto; padding: 18px 16px 96px; }
@@ -16,7 +19,6 @@
   .bot h2 { margin: 0; overflow-wrap: anywhere; }
   .bot h3 { margin: 28px 0 6px; font-size: 1rem; }
   .bot .muted { color: var(--muted); font-size: .9rem; }
-  .bot .top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
   .tag { font-size: .75rem; font-weight: 700; border-radius: 999px; padding: 1px 8px; color: var(--muted); border: 1px solid var(--line); white-space: nowrap; }
   .tag.up { color: var(--up); }
   .head { display: flex; align-items: center; gap: 14px; margin: 10px 0; }
@@ -24,9 +26,6 @@
   .head .which { white-space: nowrap; }
   .head p { margin: 4px 0 0; overflow-wrap: anywhere; }
   .bot .about { overflow-wrap: anywhere; }
-  .bot .row { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
-  .btn { display: inline-flex; align-items: center; min-height: 40px; box-sizing: border-box; padding: 6px 16px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: inherit; font-weight: 600; text-decoration: none; }
-  .btn.go { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
   .filters { display: flex; flex-wrap: wrap; gap: 10px 16px; margin-top: 24px; }
   .filters label { display: grid; gap: 4px; font-size: .85rem; font-weight: 600; min-width: 0; }
   .filters select { font: inherit; font-weight: 400; font-size: 16px; min-height: 40px; padding: 6px 9px; max-width: 100%; border: 1px solid var(--line); border-radius: 8px; background-color: var(--panel); color: inherit; }
@@ -82,8 +81,6 @@
   .versions label span { font-weight: 400; }
   .versions label + label { margin-top: 10px; }
   .versions textarea, .versions input { font: inherit; font-weight: 400; font-size: 16px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: inherit; resize: vertical; }
-  .versions .err { color: var(--down); }
-  .btn:disabled { opacity: .5; cursor: default; }
   .bot code { overflow-wrap: anywhere; }
   .games small { display: block; color: var(--muted); margin-top: 2px; }
   .games .replay { float: right; }

@@ -62,10 +62,10 @@ async function open(browser, at, path, view, routes) {
   const c = await browser.newContext(view), p = await c.newPage(), bad = [];
   p.on('pageerror', (e) => bad.push(e.message));
   p.on('dialog', (d) => { bad.push('dialog'); d.dismiss(); });
-  await p.route((u) => /^\/(ladder|bots)(\/[^.]*)?$/.test(u.pathname), (r) => r.fulfill({ body: readFileSync(join(WEB, `${new URL(r.request().url()).pathname.split('/')[1]}.html`), 'utf8'), contentType: 'text/html' }));
+  await p.route((u) => /^\/(ladder|bots)(\/[^.]*)?$/.test(u.pathname), (r) => r.fulfill({ body: readFileSync(join(WEB, /^\/bots\/(?!new$)/.test(new URL(r.request().url()).pathname) ? 'bot.html' : `${new URL(r.request().url()).pathname.split('/')[1]}.html`), 'utf8'), contentType: 'text/html' }));
   await p.route('**/playtest/api/**', (r) => { const u = new URL(r.request().url()).pathname, a = routes[u]; return a === undefined ? r.fulfill({ status: 404, json: {} }) : r.fulfill({ json: typeof a === 'function' ? a(r.request()) : a }); });
   await p.goto(at + path);
-  await p.locator('#app > *').first().waitFor();
+  await p.locator('#app > *, .own').first().waitFor();
   return { p, bad };
 }
 // Not innerWidth: a phone's grows to fit what sticks out.
@@ -112,7 +112,7 @@ test('the switch on /bots', { skip }, () => site(async (browser, at) => {
   for (const [size, view] of [['phone', PHONE], ['wide', WIDE]]) {
     const posts = [];
     let now = mine(off);
-    const { p, bad } = await open(browser, at, '/bots', view, { '/playtest/api/my-bots': (q) => { if (q.method() === 'POST') { const b = q.postDataJSON(); posts.push(b); now = mine({ ...on, on: b.on }); } return now; } });
+    const { p, bad } = await open(browser, at, '/bots/Sami-Rush#ranked', view, { '/playtest/api/my-bots': (q) => { if (q.method() === 'POST') { const b = q.postDataJSON(); posts.push(b); now = mine({ ...on, on: b.on }); } return now; } });
     const play = p.getByLabel('Play on the ladder');
     assert.equal(await play.isChecked(), false);
     await fits(p); await shot(p, `switch-off-${size}`);
@@ -124,6 +124,6 @@ test('the switch on /bots', { skip }, () => site(async (browser, at) => {
     assert.deepEqual(posts, [{ do: 'ladder', name: 'Sami-Rush', on: true }, { do: 'ladder', name: 'Sami-Rush', on: false }]);
     assert.deepEqual(bad, []);
   }
-  const shut = await open(browser, at, '/bots', PHONE, { '/playtest/api/my-bots': { ...mine(off), ladder: null } });
+  const shut = await open(browser, at, '/bots/Sami-Rush#ranked', PHONE, { '/playtest/api/my-bots': { ...mine(off), ladder: null } });
   assert.equal(await shut.p.locator('.ladder').count(), 0);
 }));

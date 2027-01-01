@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { PHONE, WEB, shot, site, skip } from './playtest-browser.mjs';
+import { PHONE, botPages, WEB, shot, site, skip } from './playtest-browser.mjs';
 
 const server = (f) => readFileSync(join(WEB, '../server', f), 'utf8');
 const AT = '/playtest/api/admin/bots', CSP = /"Content-Security-Policy": "([^"]+)"/.exec(server('submitted_bots.py'))[1];
@@ -153,7 +153,8 @@ test('the owner sees that Battle Lab renamed their bot', { skip }, () => site(as
   const b = { name: 'Tank-Rush', hidden: false, enabled: true, held: false, state: 'down', key: { hint: 'abcd', issued: NOW }, test: null, games: 1, source: null, contact: null, created: NOW };
   await p.route((u) => u.origin !== at, (r) => r.abort());
   await p.route('**/playtest/api/my-bots', (r) => r.fulfill({ json: { user: { login: 'ann' }, open: true, max: 3, max_games: 4, modules: false, licenses: [], bots: [{ ...b, renamed: { from: 'robodevj-098', at: NOW } }, { ...b, name: 'other', renamed: null }] } }));
-  await p.goto(`${at}/bots.html`);
+  await botPages(p);
+  await p.goto(`${at}/bots/Tank-Rush`);
   await p.getByText(/^Battle Lab renamed it from robodevj-098 on Dec \d+, 2026\.$/).waitFor();
   assert.equal(await p.getByText('Battle Lab renamed it').count(), 1);
 }));

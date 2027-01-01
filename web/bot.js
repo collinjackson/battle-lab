@@ -1,4 +1,4 @@
-// A bot's profile (/bots/NAME; server/profiles.py). Names, notes and descriptions are other people's words: they only ever become text.
+// A bot's page (/bots/NAME; server/profiles.py). Its owner, signed in, has tabs there with everything else about it (own() in bots.js). Names, notes and descriptions are other people's words: they only ever become text.
 import { author, authorLink, badges, isVerified, repoLink } from './badges.js';
 import { pictureBox } from './bot-picture.js';
 import { chart, codeId, count, day, el, link, monthText, progress, short, shortId, versionText } from './ladder.js';
@@ -80,7 +80,7 @@ function header(d) {
   const state = d.off ? 'On a break' : d.state === 'up' ? 'Online' : d.state ? (d.state === 'off' ? 'Not playing' : 'Offline') : '';
   const repo = d.badges?.includes('open') ? repoLink(d.source, d.name, 30) : '';        // once GitHub has said that it is public; until then, and on other hosts, a plain link
   const figure = (value, more, label) => el('div', {}, el('b', {}, String(value), more ? el('small', { textContent: ` ${more}` }) : ''), el('span', { textContent: label }));
-  return [el('p', {}, r ? link('/league', '← All ratings') : link('/bots', '← Bots')),
+  return [el('p', {}, d.mine ? link('/bots', '← Your bots') : link('/league', '← All ratings')),
     d.hidden ? el('p', { className: 'muted', textContent: 'This bot is hidden: other people can’t see this page.' }) : '',
     el('div', { className: 'head' }, pictureBox(d.picture, d.name, 96), el('div', { className: 'id' },
       el('div', { className: 'top' }, el('h2', { textContent: d.name }), badges(d.badges, { size: 30, proven: d.verified?.proven }), repo, state ? el('span', { className: `tag ${state === 'Online' ? 'up' : ''}`, textContent: state }) : ''),
@@ -95,7 +95,7 @@ function header(d) {
     d.alone ? el('p', { className: 'muted', textContent: `The nearest bot is ${d.alone} points away, so this one plays about 2 games a day.` }) : '',
     d.verified?.proven ? el('p', { textContent: `It runs on its author’s computer and picks its own moves: ${d.verified.proven.proven} of ${d.verified.proven.asked} random turns proven.` }) : d.own && !isVerified(d.badges) ? el('p', { className: 'muted', textContent: 'It runs on its author’s computer, so we can’t check who picks its moves.' }) : '',
     d.submitted && isVerified(d.badges) ? el('p', { className: 'muted', textContent: 'Battle Lab runs the file from its GitHub release. Nobody has compared it with the source.' }) : '',
-    d.pick || d.mine ? el('div', { className: 'row' }, d.pick ? link(`/maps/playtest?bot=${encodeURIComponent(d.pick)}`, 'Playtest', { className: 'btn go' }) : '', d.mine ? link('/bots', 'Edit profile', { className: 'btn' }) : '') : ''];
+    d.pick || d.mine ? el('div', { className: 'row' }, d.pick ? link(`/maps/playtest?bot=${encodeURIComponent(d.pick)}`, 'Playtest', { className: 'btn go' }) : '', d.mine ? link('#settings', 'Edit profile', { className: 'btn' }) : '') : ''];
 }
 
 /** The same from a relay that doesn't send "versions" yet. */
@@ -104,33 +104,38 @@ const before = (d) => {
   if (!log.length) return id ? [{ label: d.version, at: d.commitment.at ?? null, id, kind: d.commitment.kind ?? 'sealed', current: true, rating: null, games: null, kept: false, note: null }] : [];
   return log.map((v, i) => ({ label: v.label, at: v.at, id: v.commitment?.value ?? null, kind: v.commitment?.kind, current: !i, rating: v.end, games: null, kept: false, note: v.note }));
 };
-/** Its author's note on a version and name for it, kept by /bots's own route. */
-const save = (d) => async (v, note, title) => {
-  try {
-    const r = await fetch('/playtest/api/my-bots', { method: 'POST', cache: 'no-store', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ do: 'note', name: d.name, version: v.key, note, ...(title == null ? {} : { title }) }) });
-    if (!r.ok) return (await r.json().catch(() => ({}))).error || 'That didn’t work. Try again.';
-  } catch { return 'Battle Lab can’t be reached. Try again.'; }
-  await main(document.getElementById('bot'));
-  return '';
-};
-
-function page(d) {
-  return [...header(d), ...versionHistory(d.versions ?? before(d), d.mine ? save(d) : null), d.parts.length ? results(d) : '',
+const versions = (d) => d.versions ?? before(d);
+/** What its page has under its versions. */
+function played(d) {
+  return [d.parts.length ? results(d) : '',
     ...(d.playtests.length ? [el('h3', { textContent: 'Public playtests' }), el('ul', { className: 'games' }, ...d.playtests.map((x) => el('li', {}, link(`/maps/playtest?id=${encodeURIComponent(x.id)}`, x.map || x.id), el('br'),
       el('small', { textContent: [x.bots[0].name === x.bots[1].name ? `${x.bots[0].name} on both sides` : x.bots.map((b) => b.name).join(' vs '), count(x.games, 'game'), short(x.at)].join(' · ') }))))] : []),
-    ...(d.sealed ? [el('h3', { textContent: 'Its private code, sealed' }), el('ul', { className: 'versions sealed' }, ...[['Commitment', d.sealed.commitment], ['Ciphertext', d.sealed.ciphertext], ['Loader', d.sealed.loader], ['Sealed', d.sealed.since]].map(([k, v]) => el('li', {}, el('strong', { textContent: k }), ' ', shortId(v) ? codeId(v, k.toLowerCase()) : String(v))))] : []),
+    ...(d.sealed ? [el('h3', { textContent: 'Its private code' }), el('ul', { className: 'versions sealed' }, ...[['Commitment', d.sealed.commitment], ['Ciphertext', d.sealed.ciphertext], ['Loader', d.sealed.loader], ['Since', d.sealed.since]].map(([k, v]) => el('li', {}, el('strong', { textContent: k }), ' ', shortId(v) ? codeId(v, k.toLowerCase()) : String(v))))] : []),
     ...(d.past?.length ? [el('h3', { textContent: 'Past seasons' }), el('ul', { className: 'games' }, ...d.past.map((x) => el('li', {}, link(`/league/season/${x.season}`, monthText(x.season)), `: ${x.league ? `${x.league}, ` : ''}place ${x.place} of ${x.of}`)))] : [])].filter((x) => x !== '');
 }
 
-async function main(app) {
-  const say = (title, text) => app.replaceChildren(el('h2', { textContent: title }), el('p', { textContent: text }), el('p', {}, link('/bots', '← Bots')));
-  let r, d;
+/** What everyone sees of a bot (for its owner, also while it's hidden), null if there is no such page, undefined if the relay can't be reached. */
+async function load(name) {
   try {
-    r = await fetch(`/playtest/api/profile/${/^\/bots\/([^/]+)/.exec(location.pathname)?.[1]}.json`, { cache: 'no-store', credentials: 'same-origin' });
-    d = r.ok ? await r.json() : null;
-  } catch { return say('Battle Lab can’t be reached', 'Reload the page to try again.'); }
-  if (!d) return r.status === 404 ? say('No such bot', 'There is no public bot by that name.') : say('Battle Lab can’t be reached', 'Reload the page to try again.');
+    const r = await fetch(`/playtest/api/profile/${encodeURIComponent(name)}.json`, { cache: 'no-store', credentials: 'same-origin' });
+    if (r.status === 404) return null;
+    const d = r.ok ? await r.json() : undefined;
+    return d?.parts ? d : undefined;
+  } catch { return undefined; }
+}
+async function main(app) {
+  const say = (title, ...text) => app.replaceChildren(el('h2', { textContent: title }), el('p', {}, ...text), el('p', {}, link('/league', '← All ratings')));
+  let name = /^\/bots\/([^/]+)/.exec(location.pathname)?.[1] ?? '';
+  try { name = decodeURIComponent(name); } catch { /* as it is */ }
+  const d = await load(name);
+  if (d === undefined) { say('Battle Lab can’t be reached', 'Reload the page to try again.'); return; }
+  let whose = false;
+  if (!d || d.mine) {        // no public page: it may be a bot of theirs that Battle Lab turned off
+    try { whose = await (await import('./bots.js')).own(app, { name: d?.name ?? name, d, load, header, results: played, versions }); } catch (e) { if (!d) throw e; }
+    if (whose === true) return;
+  }
+  if (!d) { say('No such bot', 'There is no public bot by that name.', ...(whose === 'out' ? [' Is it yours? ', link('/auth/twitch/start?back=%2Fbots', 'Sign in')] : [])); return; }
   document.title = `Battle Lab · ${d.name}`;
-  app.replaceChildren(...page(d));
+  app.replaceChildren(...[...header({ ...d, mine: false }), ...versionHistory(versions(d)), ...played(d)].filter((x) => x !== ''));
 }
 if (typeof document !== 'undefined' && document.getElementById('bot')) main(document.getElementById('bot'));

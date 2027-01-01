@@ -88,7 +88,7 @@ async function open(browser, at, path, view, answer, art = true) {
   const c = await browser.newContext(view), p = await c.newPage(), bad = [], asked = [];
   p.on('pageerror', (e) => bad.push(e.message));
   await p.route('https://awbw.amarriner.com/**', (r) => { const f = join(process.env.ART ?? '/nonexistent', basename(new URL(r.request().url()).pathname)); asked.push(basename(f)); if (typeof art === 'function') { const body = art(basename(f)); return r.fulfill(body ? { body, contentType: 'image/svg+xml' } : { status: 404, body: '' }); } return art && existsSync(f) ? r.fulfill({ body: readFileSync(f), contentType: f.endsWith('png') ? 'image/png' : 'image/gif' }) : r.fulfill({ status: 404, body: '' }); });
-  await p.route((u) => /^\/bots(\/[^.]*)?$/.test(u.pathname), (r) => r.fulfill({ body: readFileSync(join(WEB, new URL(r.request().url()).pathname === '/bots' ? 'bots.html' : 'bot.html'), 'utf8'), contentType: 'text/html' }));
+  await p.route((u) => /^\/bots(\/[^.]*)?$/.test(u.pathname), (r) => r.fulfill({ body: readFileSync(join(WEB, /^\/bots(\/new)?$/.test(new URL(r.request().url()).pathname) ? 'bots.html' : 'bot.html'), 'utf8'), contentType: 'text/html' }));
   await p.route('**/playtest/api/**', (r) => { const a = answer(r.request()); return a ? r.fulfill({ status: a.error ? 400 : 200, json: a }) : r.fulfill({ status: 404, json: {} }); });
   await p.goto(at + path);
   return { p, bad, asked };
@@ -129,7 +129,7 @@ test('league and practice games, and bots with little to show', { skip }, () => 
   await p.getByText('80 games: 50 won, 30 lost').waitFor();
   const text = await p.locator('#bot').innerText();
   assert.match(text, /B League\s+league\s+1771 ±74\s+rating/); assert.match(text, /A League: 8 more rated games, then get verified\./); assert.match(text, /JakeMan stopped answering, day 14/); assert.match(text, /Counted since/); assert.match(text, /place 2 of 9/); assert.doesNotMatch(text, /can’t check/);
-  assert.equal(await p.getByRole('button', { name: /^Private: .*Committed: / }).count(), 1); assert.equal(await p.getByRole('link', { name: 'Edit profile' }).getAttribute('href'), '/bots');
+  assert.equal(await p.getByRole('button', { name: /^Private: .*Committed: / }).count(), 1); assert.equal(await p.getByRole('link', { name: 'Edit profile' }).count(), 0);
   await p.waitForTimeout(150); await fits(p); await full(p, 'profile-league');
   await p.getByRole('combobox', { name: 'Games' }).selectOption('1');
   await p.getByText('92 games: 42 won').waitFor(); await fits(p);
@@ -162,12 +162,15 @@ test('the history from a relay that lacks it, and of one of ours', { skip }, () 
   assert.match(a, /^99999…99999\s*Current\s+Rating 1400 ±90\s+Attacks sooner\.$/); assert.match(b, /^99999…99999\s+Dec/);
 }));
 
+const OWN = (more, out) => ({ user: { login: 'saturday' }, open: true, max: 3, max_games: 4, max_description: 280, max_note: 300, max_title: 30, unwritten: false, modules: false, licenses: [], ladder: null, practice: null,
+  bots: [{ name: 'weekend-bot', hidden: false, enabled: true, held: false, state: 'up', key: { hint: 'x7Qa', issued: T }, source: null, contact: null, description: null, picture: null, games: 2, renamed: null, test: null, ladder: null, practice: null, ...more }], ...out });
 test('an author writes notes on their bot’s page', { skip }, () => site(async (browser, at) => {
   for (const [size, view] of [['phone', { ...PHONE, ...LIGHT }], ['wide', { ...WIDE, ...DARK }]]) {
     const posts = [], WHY = 'Another version of weekend-bot is called v0.4.1.';
     let refuse = true, versions = VERSIONS;
-    const { p, bad } = await open(browser, at, '/bots/weekend-bot', view, (q) => {
-      if (q.method() === 'POST') { posts.push(q.postDataJSON()); if (refuse) return { error: WHY }; versions = VERSIONS.map((v) => (v.key === posts.at(-1).version ? { ...v, name: posts.at(-1).title || null, note: posts.at(-1).note || null } : v)); return {}; }
+    const { p, bad } = await open(browser, at, '/bots/weekend-bot#versions', view, (q) => {
+      if (q.method() === 'POST') { posts.push(q.postDataJSON()); if (refuse) return { error: WHY }; versions = VERSIONS.map((v) => (v.key === posts.at(-1).version ? { ...v, name: posts.at(-1).title || null, note: posts.at(-1).note || null } : v)); }
+      if (q.url().endsWith('/my-bots')) return OWN();
       return { ...BOT, mine: true, versions };
     });
     await p.getByRole('button', { name: 'Edit v0.4.1 (f2948…cf823)' }).waitFor(); await fits(p); await full(p, `versions-${size}`);
@@ -185,13 +188,13 @@ test('an author writes notes on their bot’s page', { skip }, () => site(async 
   }
 }));
 
-test('the form on /bots', { skip }, () => site(async (browser, at) => {
-  const posts = [], mine = (more, out) => ({ user: { login: 'saturday' }, open: true, max: 3, max_games: 4, max_description: 280, unwritten: false, modules: false, licenses: [], ladder: null, practice: null,
-    bots: [{ name: 'weekend-bot', hidden: false, enabled: true, held: false, state: 'up', key: { hint: 'x7Qa', issued: T }, source: null, contact: null, description: null, picture: null, games: 2, renamed: null, test: null, ladder: null, practice: null, ...more }], ...out });
+test('the profile’s form', { skip }, () => site(async (browser, at) => {
+  const posts = [], mine = OWN;
   let now = mine();
   for (const [size, view] of [['phone', { ...PHONE, ...LIGHT }], ['wide', { ...WIDE, ...DARK }]]) {
     now = mine(); posts.length = 0;
-    const { p, bad, asked } = await open(browser, at, '/bots', view, (q) => {
+    const { p, bad, asked } = await open(browser, at, '/bots/weekend-bot#settings', view, (q) => {
+      if (q.url().includes('/profile/')) return null;
       if (q.url().endsWith('/pictures')) return CHOICES;
       if (q.method() === 'POST') { const b = q.postDataJSON(); posts.push(b); if (b.description === 'refused') return { error: 'Write the description in other words.' }; now = mine({ description: b.description || null, picture: b.picture && { ...b.picture, label: 'Orange Star Tank' } }); }
       return now;
@@ -219,13 +222,12 @@ test('the form on /bots', { skip }, () => site(async (browser, at) => {
     await p.getByLabel('Description').fill('Plays Sami.'); await p.getByRole('button', { name: 'Save' }).click();
     await p.getByText('Plays Sami.').waitFor();
     assert.deepEqual(posts.at(-1), { do: 'profile', name: 'weekend-bot', description: 'Plays Sami.', picture: { kind: 'unit', name: 'Tank', army: 'os' } });
-    assert.equal(await p.getByRole('link', { name: 'Profile page' }).getAttribute('href'), '/bots/weekend-bot');
-    await p.waitForTimeout(150); await fits(p); await full(p, `bots-card-${size}`);
+    await p.waitForTimeout(150); await fits(p); await full(p, `bot-settings-${size}`);
     await p.getByRole('button', { name: 'Edit profile: weekend-bot' }).click(); await p.getByRole('button', { name: 'No picture' }).click(); await p.getByRole('button', { name: 'Save' }).click();
     await p.waitForTimeout(150); assert.equal(posts.at(-1).picture, null); assert.deepEqual(bad, []);
   }
   now = mine({}, { unwritten: true });
-  const off = await open(browser, at, '/bots', PHONE, () => now);
+  const off = await open(browser, at, '/bots/weekend-bot#settings', PHONE, (q) => (q.url().includes('/profile/') ? null : now));
   await off.p.getByText('Battle Lab turned off descriptions and pictures for this account.').waitFor(); assert.equal(await off.p.getByRole('button', { name: /^Edit profile/ }).count(), 0);
 }));
 

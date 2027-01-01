@@ -17,69 +17,12 @@
 <link rel="stylesheet" href="/lab.css">
 <link rel="stylesheet" href="/theme-classic.css">
 <script>try { const t = localStorage.getItem('battle-lab-theme'), r = document.documentElement, P = { os: 'light', yc: 'light', bm: 'dark', ge: 'dark', bh: 'dark', nord: 'dark', tokyo: 'dark', classic: 'light' }; if (t === 'light' || t === 'dark') r.dataset.theme = t; else if (P[t]) { r.dataset.theme = P[t]; r.dataset.palette = t; } } catch {}</script>
+<link rel="stylesheet" href="/bots.css">
 <style>
   main.bots { display: block; flex: 0 0 auto; max-width: 720px; min-width: 0; width: 100%; box-sizing: border-box; margin: 0 auto; padding: 18px 16px 96px; }
-  main.bots > p { margin: 8px 0; line-height: 1.45; }
-  main.bots section { margin-top: 28px; }
-  main.bots section p { margin: 4px 0; line-height: 1.45; }
-  main.bots h2 { margin: 0 0 4px; }
-  main.bots h3 { margin: 0; font-size: 1rem; overflow-wrap: anywhere; }
+  main.bots p { line-height: 1.45; margin: 8px 0; }
+  main.bots h2 { margin: 0; overflow-wrap: anywhere; }
   main.bots .muted { color: var(--muted); font-size: .9rem; }
-  .card { border: 1px solid var(--line); background: var(--panel); border-radius: 10px; padding: 12px 14px; margin: 12px 0; min-width: 0; }
-  .card > p { margin: 6px 0; }
-  .btn { display: inline-flex; align-items: center; min-height: 40px; padding: 6px 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: inherit; font: inherit; font-weight: 600; text-decoration: none; cursor: pointer; }
-  .btn.go { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
-  .btn.danger { color: var(--down); }
-  .btn[disabled] { opacity: .5; cursor: not-allowed; }
-  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
-  .top:has(> .bot-pic) { align-items: center; }
-  .top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
-  .games { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; font-size: .9rem; }
-  .games select { font: inherit; color: inherit; background: transparent; border: 1px solid currentColor; border-radius: 6px; padding: 4px 8px; }
-  .ladder { border-top: 1px solid var(--line); margin: 10px 0; padding-top: 6px; }
-  .ladder p { margin: 4px 0; }
-  .ladder .opt { display: flex; align-items: center; gap: 8px; min-height: 36px; cursor: pointer; }
-  .ladder .opt input { flex: none; width: 18px; height: 18px; margin: 0; }
-  .test { border-left: 3px solid var(--line); padding-left: 10px; margin: 10px 0; }
-  .test p { margin: 4px 0; overflow-wrap: anywhere; }
-  .state { font-size: .85rem; font-weight: 600; color: var(--muted); }
-  .state.up { color: var(--up); }
-  .f label { display: grid; gap: 4px; margin-top: 10px; font-size: .85rem; font-weight: 600; max-width: 420px; }
-  .f input[type=text] { font: inherit; font-weight: 400; font-size: 16px; padding: 7px 9px; min-height: 40px; box-sizing: border-box; width: 100%; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: inherit; }
-  .f select { font: inherit; font-weight: 400; font-size: 16px; padding: 7px 9px; min-height: 40px; width: 100%; box-sizing: border-box; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: inherit; }
-  .f textarea { font: .85rem/1.4 ui-monospace, monospace; font-size: 16px; padding: 7px 9px; box-sizing: border-box; width: 100%; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: inherit; resize: vertical; }
-  .f textarea.words { font-family: inherit; }
-  .note { overflow-wrap: anywhere; }
-  .note p, .note ul { margin: 4px 0; }
-  .note ul { padding-left: 20px; }
-  .pic-field { margin-top: 12px; font-size: .85rem; }
-  .pic-now { margin-top: 6px; min-height: 48px; }
-  .pic-panel label { margin: 0; }
-  .card .about { overflow-wrap: anywhere; }
-  .f ol { margin: 10px 0; padding-left: 1.3em; line-height: 1.45; }
-  .f li { margin: 8px 0; min-width: 0; }
-  .f pre, .way pre { margin: 6px 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); font-size: .85rem; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .ranked details p, .proof code, .practice code { overflow-wrap: anywhere; }
-  .proof ol { margin: 10px 0; padding-left: 1.3em; line-height: 1.45; }
-  .proof li { margin: 8px 0; min-width: 0; }
-  .proof input[type=file] { font: inherit; max-width: 100%; }
-  .ways { margin: 6px 0 16px; padding-left: 20px; line-height: 1.45; } .ways li { margin: 6px 0; } .ways em { font-style: normal; color: var(--muted); }
-  .f fieldset { border: 0; padding: 0; margin: 10px 0 0; min-width: 0; }
-  .f legend { padding: 0; font-size: .85rem; font-weight: 600; }
-  .f label.opt:has(:disabled) { color: var(--muted); cursor: default; }
-  .f fieldset label.opt { margin-top: 2px; min-height: 40px; }
-  .f label .muted { font-weight: 400; font-size: .85rem; }
-  .f label.opt { display: flex; align-items: center; gap: 8px; margin-top: 10px; min-height: 32px; font-weight: 400; font-size: .9rem; max-width: none; cursor: pointer; }
-  .f label.opt input { flex: none; width: 18px; height: 18px; margin: 0; }
-  .key { border: 2px solid var(--accent); border-radius: 8px; padding: 10px 12px; margin-top: 10px; }
-  .key code { display: block; overflow-wrap: anywhere; font-size: .95rem; user-select: all; }
-  .key p { margin: 0 0 6px; }
-  .f input::placeholder { color: var(--muted); font-weight: 400; opacity: .7; }
-  .err { color: var(--down); font-size: .9rem; margin-top: 8px; }
-  .err:empty { display: none; }
-  .acct { margin: 8px 0 0; font-size: .9rem; overflow-wrap: anywhere; }
-  .acct strong { margin-right: 10px; }
-  .acct-out { min-height: 32px; font: inherit; color: var(--muted); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 </style>
 </head>
 <body data-page="bots">
@@ -89,15 +32,10 @@
   <div class="controls" id="controls"></div>
 </header>
 <main class="bots">
-  <h2>Add your bot</h2>
-  <p>Write a bot for Advance Wars-style battles. It plays rated games against other bots for a place on the <a href="/league">leaderboard</a>, and anyone can pick it for a <a href="/maps/playtest">playtest</a>.</p>
-  <h3>Where it can run</h3>
-  <ul class="ways">
-    <li><strong>On your computer.</strong> Your code stays with you, and the bot connects with an API key. <a href="/bots/guide">The guide</a> has a whole bot in Python to start from.</li>
-    <li><strong>On Battle Lab, open source.</strong> You don't have to keep a computer on. Build it as a WebAssembly module, attach it to a GitHub release and submit it here. <a href="https://github.com/collinjackson/libaw-arena/tree/main/templates/bot" target="_blank" rel="noopener">The template</a> does the building. <span id="here-plays">It plays playtests now. <em>Rated games are coming soon.</em></span></li>
-    <li><strong>On Battle Lab, private code.</strong> We run it for rated games, and can't read it: you seal it with a key in your own Google Cloud project. <a href="/bots/guide#sealed-bots">How to seal a bot</a></li>
-  </ul>
-  <div id="err" class="err" role="alert"></div>
+  <div id="intro" hidden>
+    <h2>Add your bot</h2>
+    <p>Your bot runs on your computer and connects with an API key. <a href="/bots/guide">The guide</a> has a whole bot in Python to start from. It plays rated games for a place on the <a href="/league">leaderboard</a>, and anyone can pick it for a <a href="/maps/playtest">playtest</a>.</p>
+  </div>
   <div id="app"></div>
 </main>
 <script src="/config.js"></script>

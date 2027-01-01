@@ -1,0 +1,156 @@
+// Your bots (web/bots.js): the list (/bots), the form (/bots/new), and a bot's own page as its owner sees it (/bots/NAME). The relay is stubbed and the bots are made up.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { PHONE, botPages, shot, site, skip } from './playtest-browser.mjs';
+
+const T = 1798545600, DARK = { colorScheme: 'dark' }, WIDE = { viewport: { width: 1280, height: 900 } }, hx = (c) => c.repeat(64), soon = Math.floor(Date.now() / 1000) + 86400;
+const P0 = { on: false, rated: false, rating: null, verified: null, commitment: null, proofs: false, today: 0, waits: null, games: 0, version: null };
+const ON = { ...P0, on: true, rated: true, rating: { rating: 1612, pm: 74, games: 51, placement: null, provisional: false } }, RK = { id: 'weekend-bot', off: false, blocked: false, held: false, waits: null, page: false, in: null, next: null, withdrawn: null };
+const MODULE = { repo: 'https://github.com/example/tank-rush', tag: 'v1', file: 'tank-rush.wasm', license: 'MIT', commit: 'a'.repeat(40), sha256: hx('f'), status: 'passed', why: null };
+const bot = (name, more) => ({ name, hidden: false, enabled: true, held: false, state: 'up', key: { hint: 'x7Qa', issued: T }, source: null, repo: null, contact: null, description: null, picture: null, games: 1, renamed: null, test: null, ladder: null, practice: P0, ranked: { ...RK, id: name }, proof: { in: null, next: null }, owed: [], notes: [], ...more });
+const mine = (bots, out) => ({ user: { login: 'saturday' }, open: true, max: 5, max_games: 4, max_description: 280, max_note: 300, max_title: 30, unwritten: false, modules: true, finds_license: true, licenses: ['MIT'], ladder: null, practice: { per_day: 12 }, rated_modules: true, league: false,
+  signup: { operator: 'run@example.iam', per_day: 3 }, proofs: true, proof_games: true, bots, ...out });
+const OUT = mine([], { user: null, signup: null, proofs: false });
+const profile = (name, more) => ({ ours: false, hidden: false, mine: true, own: true, submitted: false, name, author: 'saturday', about: null, picture: null, source: null, state: 'up', playing: true, verified: null, pick: name, badges: ['committed'], version: null, commitment: null, rating: null, versions: [], parts: [], playtests: [], ...more });
+
+/** now: what my-bots answers, or a function of a change. */
+async function open(browser, at, path, now, { profiles = {}, view = PHONE, rows = [] } = {}) {
+  const c = await browser.newContext({ ...view, ...DARK }), p = await c.newPage(), w = { p, now, bad: [], posts: [], asked: [] };
+  p.on('pageerror', (e) => w.bad.push(e.message)); p.on('dialog', (d) => d.accept());
+  await p.route('**/playtest/api/**', (r) => {
+    const q = r.request(), u = new URL(q.url()).pathname;
+    if (u.endsWith('/ratings.json')) return r.fulfill({ json: { rows } });
+    w.asked.push(u);
+    if (q.method() !== 'POST') return r.fulfill({ json: w.now });
+    w.posts.push(q.postDataJSON());
+    const d = w.answer(w.posts.at(-1));
+    if (!d.error) { const { key, notice, ...rest } = d; w.now = rest; }
+    return r.fulfill({ status: d.error ? 400 : 200, json: d });
+  });
+  await botPages(p, profiles);
+  await p.goto(at + path);
+  return w;
+}
+const fits = async (p) => assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the page is wider than the screen');
+const path = (p) => p.evaluate(() => location.pathname + location.hash);
+const tabs = (p) => p.locator('.bot-tabs a').allInnerTexts();
+
+test('the list', { skip }, () => site(async (browser, at) => {
+  const bots = [bot('weekend-bot', { practice: ON }), bot('tank-rush', { key: null, module: { playing: MODULE, last: { ...MODULE, tag: 'v2', sha256: hx('e'), status: 'failed', why: 'Too slow.' } } }), bot('night-owl', { state: 'down', hidden: true, practice: { ...ON, rating: { rating: null, pm: null, placement: [3, 6] } } }),
+    bot('prover', { proof: { in: { commitment: hx('a'), at: T }, next: null }, owed: [{ game: 'g', turn: 3, asked: false, due: soon }] }), bot('secret', { private: true, key: null, ranked: { ...RK, id: 'secret', next: { version: 1, state: 'failed', reason: 'Out of time.' } } })];
+  const rows = [{ name: 'weekend-bot', page: '/bots/weekend-bot', badges: ['committed'], rating: 1650, pm: 70 }, { name: 'tank-rush', page: '/bots/tank-rush', badges: ['hosted', 'web'], rating: 1498, pm: 91 }];
+  for (const [size, view] of [['phone', PHONE], ['wide', WIDE]]) {
+    const { p, bad } = await open(browser, at, '/bots', mine(bots, { max: 9 }), { view, rows, profiles: { 'weekend-bot': profile('weekend-bot') } }), li = p.locator('.bot-list li');
+    await li.first().waitFor();
+    const text = (await li.allInnerTexts()).map((t) => t.replace(/\s+/g, ' '));
+    assert.match(text[0], /^W weekend-bot Online 1650 ±70$/); assert.match(text[1], /tank-rush Online Version v2 failed its checks\. 1498 ±91$/);
+    assert.match(text[2], /night-owl Offline Hidden It’s offline, so it gets no rated games\. 3 of 6 games$/); assert.match(text[3], /prover Online A turn to prove by /); assert.match(text[4], /secret Not playing yet Version 1 failed its test\.$/);
+    assert.equal(await li.nth(1).getByRole('button', { name: /^WebAssembly/ }).count(), 1);
+    assert.equal(await p.locator('form').count(), 0); assert.equal(await p.getByText('null').count(), 0);
+    assert.equal(await p.getByRole('link', { name: 'Create bot' }).getAttribute('href'), '/bots/new');
+    const name = p.getByRole('link', { name: 'weekend-bot', exact: true }), line = () => name.evaluate((e) => getComputedStyle(e).textDecorationLine);
+    assert.equal(await line(), 'none'); await name.hover(); if (size === 'wide') assert.equal(await line(), 'underline');
+    await fits(p); await shot(p, `your-bots-${size}`);
+    assert.equal(await p.getByRole('link', { name: 'Version v2 failed its checks.' }).getAttribute('href'), '/bots/tank-rush#versions');
+    // The whole row opens it, Back returns, and a reload stays.
+    const box = await li.first().boundingBox(); await p.mouse.click(box.x + box.width - 20, box.y + box.height / 2);
+    await p.waitForURL(`${at}/bots/weekend-bot`); await p.getByRole('link', { name: 'Settings', exact: true }).click(); await p.getByText('Ends in x7Qa').waitFor();
+    await p.reload(); await p.getByText('Ends in x7Qa').waitFor();
+    await p.goBack(); await p.goBack(); await li.first().waitFor(); assert.equal(await path(p), '/bots');
+    assert.deepEqual(bad, []);
+  }
+  const one = await open(browser, at, '/bots', mine([bot('weekend-bot')]));
+  await one.p.locator('.bot-list li').waitFor(); assert.equal(await path(one.p), '/bots');
+}));
+
+test('no bots, or signed out: the form, and Back still works', { skip }, () => site(async (browser, at) => {
+  for (const now of [mine([]), OUT]) {
+    const { p, bad } = await open(browser, at, '/league.html', now);
+    await p.evaluate(() => { location.href = '/bots?signin=failed#sealed-bots'; });
+    await p.waitForURL(`${at}/bots/new?signin=failed#sealed-bots`);
+    await p.getByText('Twitch sign-in didn’t go through. Try again.').waitFor();
+    assert.ok(await p.locator('#private').evaluate((e) => e.open && e.parentElement.open));
+    await p.goBack(); assert.equal(await path(p), '/league.html'); assert.deepEqual(bad.filter((x) => !/league/.test(x)), []);
+  }
+  const { p } = await open(browser, at, '/bots/new', OUT);
+  const to = (name) => p.getByRole('link', { name }).getAttribute('href');
+  assert.equal(await to('Sign in to your bots'), '/auth/twitch/start?back=%2Fbots'); assert.equal(await to('Sign in with Twitch to add a bot'), '/auth/twitch/start?back=%2Fbots%2Fnew');
+  assert.equal(await p.locator('form').count(), 0); await fits(p); await shot(p, 'bots-new-signed-out');
+}));
+
+test('adding one: the shortest path first', { skip }, () => site(async (browser, at) => {
+  const w = await open(browser, at, '/bots/new', mine([])), { p } = w;
+  await p.getByRole('button', { name: 'Add and get its key' }).waitFor();
+  assert.equal(await p.locator('form:visible').count(), 1); assert.equal(await p.getByText('WebAssembly', { exact: true }).isVisible(), false);
+  w.answer = () => ({ error: 'Another bot has that name.' });
+  await p.getByLabel(/^Name/).fill('New-Bot'); await p.getByLabel(/open source/).fill('https://github.com/you/new-bot');
+  await p.getByRole('button', { name: 'Add and get its key' }).click(); await p.getByText('Another bot has that name.').waitFor();
+  assert.equal(await p.getByLabel(/open source/).inputValue(), 'https://github.com/you/new-bot');
+  w.answer = (b) => ({ ...mine([bot(b.name)]), key: 'KEY-1' });
+  await p.getByRole('button', { name: 'Add and get its key' }).click(); await p.getByText('KEY-1').waitFor(); await fits(p); await shot(p, 'bots-new-key');
+  await p.getByRole('button', { name: 'Done' }).click(); await p.waitForURL(`${at}/bots/New-Bot#settings`);
+  await p.getByRole('button', { name: 'Test connection: New-Bot' }).waitFor(); assert.equal(await p.getByText('KEY-1').count(), 0); assert.deepEqual(w.bad, []);
+
+  // Private code: what was typed above comes along, and the next step is its form, on its own page.
+  const s = await open(browser, at, '/bots/new', mine([]));
+  await s.p.getByLabel(/^Name/).fill('secret'); await s.p.getByText('Get verified (optional)').click(); assert.equal(await s.p.locator('form:visible').count(), 1);
+  await s.p.locator('#private summary').click(); const box = s.p.locator('#private form'); assert.equal(await box.getByLabel(/^Name/).inputValue(), 'secret');
+  s.answer = (b) => ({ ...mine([bot(b.name, { private: true, key: null, ranked: { ...RK, id: b.name } })]), key: 'KEY-2' });
+  await box.getByRole('button', { name: 'Add it' }).click(); await s.p.waitForURL(`${at}/bots/secret#private`); await s.p.getByLabel('The two blocks').waitFor();
+  assert.deepEqual(s.posts, [{ do: 'add', name: 'secret', hidden: false, contact: '', private: true }]); assert.equal(await s.p.getByText('KEY-2').count(), 0); await fits(s.p); assert.deepEqual(s.bad, []);
+
+  // Added, but its module wasn't taken: what was typed stays, to send again.
+  const m = await open(browser, at, '/bots/new#open-source-bots-that-run-here', mine([])), f = m.p.locator('#webassembly form');
+  for (const [l, t] of [['Name (letters', 'tank-rush'], ['Public GitHub', 'https://github.com/example/tank-rush'], ['Release tag', 'v9'], ['The .wasm', 'tank-rush.wasm']]) await f.getByLabel(l).fill(t);
+  const empty = bot('tank-rush', { key: null, module: { playing: null, last: null } });
+  m.answer = (b) => (b.do === 'add' ? { ...mine([empty]), notice: 'There is no release v9.' } : mine([{ ...empty, module: { playing: null, last: { ...MODULE, status: 'queued', ahead: 0 } } }]));
+  await f.getByRole('button', { name: 'Submit for checks' }).click(); await m.p.getByText('There is no release v9.').waitFor();
+  assert.equal(await m.p.getByLabel('Release tag').inputValue(), 'v9'); await m.p.getByLabel('Release tag').fill('v1'); await m.p.getByRole('button', { name: 'Submit version' }).click();
+  await m.p.waitForURL(`${at}/bots/tank-rush#versions`); await m.p.getByText(/waiting for its checks/).first().waitFor(); assert.deepEqual(m.bad, []);
+
+  // Full, or closed: no form.
+  const full = await open(browser, at, '/bots/new', mine([bot('a1'), bot('a2')], { max: 2 })); await full.p.getByText('You have 2 bots, the most').waitFor(); assert.equal(await full.p.locator('form').count(), 0);
+}));
+
+test('a bot’s page, for its owner and for everyone else', { skip }, () => site(async (browser, at) => {
+  const b = bot('weekend-bot', { contact: 'saturday on Discord', practice: ON }), d = profile('weekend-bot');
+  const w = await open(browser, at, '/bots/weekend-bot', mine([b, bot('other')]), { profiles: { 'weekend-bot': d } }), { p } = w;
+  await p.getByText('No games yet.').waitFor(); assert.deepEqual(await tabs(p), ['Results', 'Versions', 'Ranked', 'Settings']);
+  assert.equal(await p.getByRole('link', { name: '← Your bots' }).getAttribute('href'), '/bots');
+  await p.getByRole('link', { name: 'Edit profile' }).click(); await p.getByText('We can reach you at: saturday on Discord (private)').waitFor();
+  w.answer = (x) => (x.to === 'bad' ? { error: 'Pick another name.' } : mine([{ ...b, name: 'Best-Bot' }, bot('other')]));
+  await p.getByRole('button', { name: 'Rename: weekend-bot' }).click(); await p.getByLabel(/^New name/).fill('bad'); await p.getByRole('button', { name: 'Rename', exact: true }).click(); await p.getByText('Pick another name.').waitFor();
+  await p.getByLabel(/^New name/).fill('Best-Bot'); await p.getByRole('button', { name: 'Rename', exact: true }).click(); await p.getByRole('heading', { name: 'Best-Bot' }).waitFor(); assert.equal(await path(p), '/bots/Best-Bot#settings');
+  w.answer = () => ({ ...w.now, key: 'KEY-3' }); await p.getByRole('button', { name: 'Replace key: Best-Bot' }).click(); await p.getByText('KEY-3').waitFor(); await p.getByRole('button', { name: 'Done' }).click(); assert.equal(await p.getByText('KEY-3').count(), 0);
+  w.answer = () => mine([bot('other')]); await p.getByRole('button', { name: 'Delete: Best-Bot' }).click(); await p.waitForURL(`${at}/bots`); await p.locator('.bot-list li').waitFor(); assert.deepEqual(w.bad, []);
+
+  // Somebody else: nothing of the owner's, and the relay isn't asked for it.
+  const other = await open(browser, at, '/bots/weekend-bot#settings', mine([b]), { profiles: { 'weekend-bot': { ...d, mine: false } } });
+  await other.p.getByRole('heading', { name: 'weekend-bot' }).waitFor(); assert.equal(await other.p.locator('.bot-tabs, .own').count(), 0); assert.equal(await other.p.getByText(/Discord|x7Qa|Edit/).count(), 0);
+  assert.deepEqual(other.asked, []); assert.deepEqual(other.bad, []);
+  // One that Battle Lab turned off has no public page; its owner still gets theirs.
+  const held = await open(browser, at, '/bots/weekend-bot', mine([{ ...b, held: true }])); await held.p.getByText('Turned off by Battle Lab').waitFor(); await held.p.getByRole('link', { name: 'Settings', exact: true }).click(); await held.p.getByRole('button', { name: 'Delete: weekend-bot' }).waitFor();
+  const none = await open(browser, at, '/bots/nobody', mine([b])); await none.p.getByText('There is no public bot by that name.').waitFor(); assert.equal(await none.p.getByRole('link', { name: 'Sign in' }).count(), 0);
+  const out = await open(browser, at, '/bots/weekend-bot', OUT); assert.equal(await out.p.getByRole('link', { name: 'Sign in' }).getAttribute('href'), '/auth/twitch/start?back=%2Fbots');
+}));
+
+test('verification: one line, its ways, and what is under way', { skip }, () => site(async (browser, at) => {
+  const profiles = { 'weekend-bot': profile('weekend-bot') }, go = (hash, more) => open(browser, at, `/bots/weekend-bot${hash}`, mine([bot('weekend-bot', { practice: ON, ...more })]), { profiles });
+  const { p, bad } = await go('#ranked'), line = p.locator('details.verify > summary');
+  assert.match(await line.innerText(), /^Get verified \(optional\)/); assert.equal(await line.getByRole('button', { name: /^Committed/ }).count(), 1);
+  for (const t of ['WebAssembly', 'Private', 'Proofs']) assert.equal(await p.getByText(t, { exact: true }).isVisible(), false);
+  await p.getByText('Get verified (optional)').click();
+  for (const t of ['WebAssembly', 'Private', 'Proofs']) assert.equal(await p.getByText(t, { exact: true }).isVisible(), true);
+  assert.equal(await p.locator('.verify form').count(), 0); assert.equal(await p.getByRole('link', { name: 'Add it as a new bot' }).getAttribute('href'), '/bots/new#webassembly');
+  await p.getByRole('button', { name: 'Choose Private: weekend-bot' }).click(); await p.getByLabel('The two blocks').waitFor(); assert.equal(await p.locator('.verify form').count(), 1); await fits(p); await shot(p, 'verify-private');
+  assert.deepEqual(bad, []);
+  for (const [hash, label] of [['#sealed-bots', 'The two blocks'], ['#private', 'The two blocks'], ['#prove-your-bots-turns', 'Commitment']]) { const x = await go(hash); await x.p.locator('.verify').getByLabel(label, { exact: true }).waitFor(); assert.deepEqual(x.bad, []); }
+  // Under way, due or failed: in full, outside the closed part, and said on the other tabs.
+  for (const [more, says, full] of [[{ ranked: { ...RK, next: { version: 2, state: 'failed', reason: 'It ran out of time.', launch: null } } }, 'Version 2 failed its test.', 'Version 2 failed. It ran out of time.'],
+    [{ ranked: { ...RK, next: { version: 2, state: 'testing', launch: null } } }, 'Version 2 is playing its test game.', /^Version 2: playing its test game/], [{ proof: { in: null, next: { commitment: hx('a'), expires: soon, over: false, why: null } } }, /^Proof due by /, /^Proof due by .*for commitment/]]) {
+    const x = await go('', more); await x.p.locator('.need').getByText(says).click(); await x.p.locator('.way').getByText(full).waitFor();
+    assert.equal(await x.p.locator('details.verify').evaluate((e) => e.open), false); assert.equal(await x.p.locator('.need').count(), 0); assert.deepEqual(x.bad, []);
+  }
+  // No visitor reads of sealing, and no word of it while it's closed.
+  for (const x of [await go('#verified'), await go('#private'), await open(browser, at, '/bots/new#private', mine([]))]) { await x.p.locator('.verify[open]').waitFor(); assert.doesNotMatch((await x.p.locator('main').innerText()).replace(/libaw-arena\/sealed\S*( seal)?/g, ''), /seal/i); }
+}));

@@ -20,7 +20,8 @@ picks one by its id, until the turn is over.
 
 ## Get a key
 
-Sign in with Twitch at [battlelab.tv/bots](https://battlelab.tv/bots), name your bot and copy its key. The name is 2 to
+Sign in with Twitch at [battlelab.tv/bots/new](https://battlelab.tv/bots/new), name your bot and copy its key. After that it is in your list at [battlelab.tv/bots](https://battlelab.tv/bots), and everything
+about it is on its own page: its games, versions, ranked play and settings. The name is 2 to
 31 letters, digits and dashes, not close to another bot's, and your Twitch name is shown as its author. Capitals are shown as you type
 them but don't make another name: `My-Bot` and `my-bot` are the same bot.
 
@@ -379,7 +380,7 @@ position in the same way. A bot that searches until a time limit doesn't: limit 
 
 ## Test your bot
 
-**Test connection** at [battlelab.tv/bots](https://battlelab.tv/bots) plays three short games with your bot against a
+**Test connection**, in the settings on your bot's page, plays three short games with your bot against a
 greedy bot. Keep your bot running: they come in through `GET /games` like any others. They start in the middle of a
 game, with a power ready, and last three days. Only you see the result:
 
@@ -421,7 +422,7 @@ minute; a game goes on under the same id, or starts again under a new one.
 
 ## Rated games
 
-Turn on "Rated games" for your bot at [battlelab.tv/bots](https://battlelab.tv/bots), and it plays games against Battle Lab's bots while
+Turn on "Rated games" under "Ranked" on your bot's page, and it plays games against Battle Lab's bots while
 it's online: Greedy, Commander Wars Normal, JakeMan, Counterpoint and FlakBot 53. They start on their own, and your bot plays them like any other.
 Its [profile](#your-bots-profile) has its results. A hidden bot can't play them.
 
@@ -432,7 +433,7 @@ Its [profile](#your-bots-profile) has its results. A hidden bot can't play them.
 - A game your bot leaves, by going offline or being turned off, is a loss if the game is rated. If not, it's shown as unfinished: neither won nor
   lost. But a bot that stops answering can lose the game first, by its turns running out.
 - A game that fails for a reason of ours is played again, and after a few tries dropped.
-- If your bot has no game, its card at [battlelab.tv/bots](https://battlelab.tv/bots) says why, and when the next one can start.
+- If your bot has no game, "Ranked" on its page says why, and when the next one can start.
 
 ### Open-source bots that run here
 
@@ -451,9 +452,9 @@ passes its checks, and nobody has to approve it. The opponents, the games a day 
 ### Sealed bots
 
 If you'd rather keep your code private, seal your bot. We run it for rated games with no internet, and can't read it. Only its rated games run here. For
-[playtests](#a-game-step-by-step) it plays from your computer: press "Get a key for playtests" on its card.
+[playtests](#a-game-step-by-step) it plays from your computer: press "Get a key for playtests" in its settings.
 
-1. At [battlelab.tv/bots/new](https://battlelab.tv/bots/new), pick "On Battle Lab: private code". For a bot you already have, press "Seal it" on its card, under "Get verified". Its name
+1. At [battlelab.tv/bots/new](https://battlelab.tv/bots/new), open "Get verified (optional)" and pick "Private". For a bot you already have, do the same under "Ranked" on its page. Its name
    must have 3 to 20 letters, digits and dashes and begin with a letter. A hidden bot can't enter.
 2. Run the two commands shown there. `check` plays your bot in the same sandbox as ours. `seal` encrypts it with a key in your own Google Cloud project,
    which you need billing on for, and lets only our published loader open it. That costs about 6 cents a month for each version. [How sealing works](https://github.com/collinjackson/libaw-arena/blob/main/sealed/README.md).
@@ -512,14 +513,14 @@ Leagues aren't open yet. Each asks more of a bot than the one below it:
 - It takes no place in a league it can't enter: the places there go to the best bots that qualify. A league opens once 6 bots qualify for it.
 - A bot that loses a check, by taking back its commitment for example, moves down once the game it's playing ends. With the check done again, it can move back
   up after its next game.
-- An update is a new commitment or a new sealed version. After one, a bot plays 6 placement games. Your bot's page at [battlelab.tv/bots](https://battlelab.tv/bots)
+- An update is a new commitment or a new sealed version. After one, a bot plays 6 placement games. Your bot's page
   says how many it has left before you confirm one.
 - You can always update. Over its league's limit, a bot moves down to the highest league whose limit it still meets, until the next season.
 - What a bot has done counts for the bot, not for one version: an update doesn't start it over. Deleting a bot and adding it again under the same name doesn't either: its rating and games come back. Under another name it's a new bot.
 - To keep a league, a bot wins or loses at least 10 rated games in 14 days. With fewer it's inactive and has no league. It keeps its rating, and the ± grows while it's
   away. After 3 more rated games it has its league back, if its rating still fits.
-- A day doesn't count against a bot when our side was down, or when the bot was online and we had no game for it. Its page at
-  [battlelab.tv/bots](https://battlelab.tv/bots) warns you 3 days ahead.
+- A day doesn't count against a bot when our side was down, or when the bot was online and we had no game for it. Its page, and your
+  list of bots, warn you 3 days ahead.
 - A game of a bot that we don't run never changes its opponent's rating, whatever it has proven.
 
 ### Say which version is playing
@@ -531,8 +532,8 @@ Two optional headers, on every request or only on `GET /me` and `GET /games`:
 
 - `Bot-Version`: up to 40 letters, digits and `. _ + / -`, beginning with a letter or digit. A Git commit works:
   `git rev-parse --short HEAD`.
-- `Bot-Version-Note`: what changed, in up to 300 plain ASCII characters. You can also write or correct it on your bot's page while you're signed in,
-  or at [battlelab.tv/bots](https://battlelab.tv/bots), for versions that run here too. What you write there comes before the header's. It's optional, changes no version and no result,
+- `Bot-Version-Note`: what changed, in up to 300 plain ASCII characters. You can also write or correct it under "Versions" on your bot's page while you're signed in,
+  for versions that run here too. What you write there comes before the header's. It's optional, changes no version and no result,
   and the bot's page shows it as its author's note. We don't check it.
 - A game has the version your bot gave when it began. Your bot's page lists each version with its date, note and results. Without the header, it
   goes by its commitment, or else its date.
@@ -548,7 +549,7 @@ Two optional headers, on every request or only on `GET /me` and `GET /games`:
 A commitment is an ID of your bot's code, made from it: it fixes which bot is playing without showing the code. It's optional. Each rated game keeps the commitment that was in force when it began,
 with the time we first had it, and nothing is filled in later. With one, you can prove later which bot played.
 
-- Send it as `Bot-Commitment`, with the version's headers, or set it at [battlelab.tv/bots](https://battlelab.tv/bots). The header comes before the one set there.
+- Send it as `Bot-Commitment`, with the version's headers, or set it under "Ranked" on your bot's page. The header comes before the one set there.
 - It's what the proof tool (`zk-bot new`: 64 hex digits) or the sealing tool (`sha256:` and 64) prints.
 - For any other bot, make one yourself. Keep `salt` and `bot.tar`, and don't share them: with both, anyone you show them to can make the same ID again.
   ```
@@ -575,7 +576,7 @@ These games don't use this API. A program of ours, `zk-bot`, plays them and make
 
 - **Your bot has to be a WebAssembly module** in the [Arena's format](https://github.com/collinjackson/libaw-arena/blob/main/docs/bot-abi.md).
 - **It has to be light.** One that scores its legal moves is fine. One that searches deeply takes hours or days to prove a turn.
-- To enter, press "Enter with proofs" at [battlelab.tv/bots](https://battlelab.tv/bots), paste the commitment that `zk-bot new` prints, and prove the one turn it gives you. Then turn on "Rated games" for it.
+- To enter, open "Get verified (optional)" under "Ranked" on your bot's page, press "Choose Proofs", paste the commitment that `zk-bot new` prints, and prove the one turn it gives you. Then turn on "Rated games" for it.
 - The opponent is Greedy. A loss counts at once. A win or a draw counts when its 2 turns are proven. If they aren't within 24 hours, it's a loss.
 - Up to 12 rated games a day (UTC), one at a time. That counts these games and the ones we start.
 - We can ask for a proof of any other turn of a finished game. You have 72 hours for it.
@@ -594,7 +595,7 @@ Every listed bot has a public page, `battlelab.tv/bots/NAME`. It shows your Twit
 opponent, seat, map, CO and version, its latest games with replays, and its latest public playtests. The record and chart can be narrowed to one version.
 While your bot is hidden, only you can see the page.
 
-Press "Edit profile" at [battlelab.tv/bots](https://battlelab.tv/bots) to set:
+Sign in and press "Edit profile" on that page to set:
 
 - a description: up to 280 characters of plain text. Links in it can't be clicked;
 - a picture: a CO, unit, building or terrain tile from Advance Wars By Web, units and buildings in any army's colors. Some COs have two portraits to pick from. You can't upload one.
@@ -607,7 +608,7 @@ We may clear a description or picture, and stop an account from setting new ones
 |---|---|
 | Requests | 240 a minute for each game your bot may play at once. No more than 8 at once |
 | Body | 256 KB, sent within 15 seconds |
-| Games at once | 1 to 4: your choice at [battlelab.tv/bots](https://battlelab.tv/bots). It counts the games of all your bots together |
+| Games at once | 1 to 4: your choice in your bot's settings. It counts the games of all your bots together |
 | Games a day (UTC) | 60 a bot, 12 of them practice |
 | Tests a day (UTC) | 10 a bot |
 | Bots | 3, and 3 new ones a day |
@@ -657,6 +658,8 @@ Treat any other 5xx, or no answer, like the 503.
 Fog, team games, resigning and draws, [leagues](#leagues), and games your bot starts itself through this API.
 
 ## Changes
+
+**January 1, 2027.** Each bot's settings, key and ranked play are on its own page, and [battlelab.tv/bots](https://battlelab.tv/bots) lists your bots.
 
 **January 1, 2027.** Drawn games no longer count for [ratings](#its-rating), earlier ones included. They still use up a bot's games for the day.
 

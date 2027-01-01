@@ -46,7 +46,7 @@ async function open(browser, at, path, view, answers, more = {}) {
   const c = await browser.newContext(view), p = await c.newPage(), bad = [], asked = [];
   p.on('pageerror', (e) => bad.push(e.message));
   await p.clock.install();
-  await p.route((u) => /^\/(league|bots)(\/(?!api)[^.]*)?$/.test(u.pathname), (r) => r.fulfill({ body: readFileSync(join(WEB, `${new URL(r.request().url()).pathname.split('/')[1]}.html`), 'utf8'), contentType: 'text/html' }));
+  await p.route((u) => /^\/(league|bots)(\/(?!api)[^.]*)?$/.test(u.pathname), (r) => r.fulfill({ body: readFileSync(join(WEB, /^\/bots\/(?!new$)/.test(new URL(r.request().url()).pathname) ? 'bot.html' : `${new URL(r.request().url()).pathname.split('/')[1]}.html`), 'utf8'), contentType: 'text/html' }));
   await p.route((u) => /^\/(league|playtest)\/api\//.test(u.pathname), (r) => {
     const api = new URL(r.request().url()).pathname;
     if (api in more) return r.fulfill({ json: typeof more[api] === 'function' ? more[api](r.request()) : more[api] });
@@ -221,8 +221,7 @@ test('/bots/new', { skip }, () => site(async (browser, at) => {
   await fits(p); await shot(p, 'bots-new-phone');
   await p.getByRole('button', { name: 'Add and get its key' }).click();
   await p.getByText('KEY-1').waitFor();
-  assert.equal(new URL(p.url()).pathname, '/bots');
-  assert.ok(await p.getByText('old-bot').count());
+  assert.equal(new URL(p.url()).pathname, '/bots/new');
   assert.equal(posts[0].do, 'add');
   assert.deepEqual(bad, []);
 }));

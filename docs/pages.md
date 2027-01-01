@@ -148,7 +148,11 @@ Not linked for now (2026-12-30): the menu and the Spectate page's button leave i
   "Arena, not rated", when two bots that the relay may name play it (ARENA in server/league_live.py): no playtest on its stream and no team game.
   The page asks for one small feed (`/league/api/live.json`, server/league_live.py) every 12 seconds, and not while its tab is hidden. `/league/ID`
   leads to the bot's profile, above; `/league/season/2027-01` has a past month's standings.
-- **Create bot** (`/bots/new`): the form that adds a bot, by itself. Sign in with Twitch comes back to it.
+- **Your bots** (`/bots`): a list of the signed-in author's bots, with their ratings and what needs their author. Without any, or signed out, it goes to `/bots/new`.
+- **Create bot** (`/bots/new`): the form that adds a bot. Sign in with Twitch comes back to it. The ways to be verified are closed below it: `#webassembly`, `#private` and `#proofs` open one,
+  and so do the names of their parts in the guide (`#sealed-bots`).
+- **A bot's page** (`/bots/NAME`): everyone sees its rating, versions and games. Its owner, signed in, has tabs there: `#results`, `#versions`, `#ranked` and `#settings` (web/bots.js, which nobody
+  else's page loads; its data comes from `/playtest/api/my-bots`, for the session's account alone). The three anchors above work there too.
 
 ## Map playtest
 
