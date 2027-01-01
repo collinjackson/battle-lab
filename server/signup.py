@@ -28,7 +28,7 @@ Operator (bearer EXHIBITION_TOKEN):
   POST /playtest/admin/ranked   some of CONFIG, or {"do": "enter" | "pause" | "resume" | "withdraw", "name"[, "blocks", "about", "held", "ask", "as"]} for a bot the operator added.
                              "as": {"id", "title", "author"}: a league entry can have its own name, apart from its record's (api_bots.py)
 """
-import asyncio, datetime, hashlib, hmac, json, os, re, time
+import asyncio, calendar, datetime, hashlib, hmac, json, os, re, time
 
 from aiohttp import web
 
@@ -217,6 +217,10 @@ class Signup:
         """The ids of the bots that were held and let into the league with the operator's switch: the switch is what makes them public."""
         return {x["id"] for x in self.doc["bots"].values() if x.get("released") and self._in(x)}
 
+    def outside(self):
+        """The ids of the bots that their authors entered themselves, on the page that says their games and rating are public. Never one of the operator's."""
+        return {x["id"] for x in self.doc["bots"].values() if x["account"] and self._in(x)}
+
     def unlisted(self, name):
         """What other bots' pages call one that was in and may not be shown any more, or None."""
         x = self.doc["bots"].get(name)
@@ -280,7 +284,7 @@ class Signup:
                 return None
             for x in self._in_line(doc):
                 who, s = x["account"] or "", x["next"]
-                if x["account"] in busy or s["attempt"] == 1 and t["owners"].get(who, 0) >= c["per_owner"]:
+                if x["account"] in busy or self.league.over(x["account"]) or s["attempt"] == 1 and t["owners"].get(who, 0) >= c["per_owner"]:
                     continue
                 t["all"] += 1
                 if s["attempt"] == 1:
@@ -291,17 +295,18 @@ class Signup:
         async with self.lock:
             out = await self._write(work)
         for name in lost:       # what its machine cost isn't known: as much as it can
-            await self._paid(1, league.SEAT_MAX_S)
+            await self._paid(1, league.SEAT_MAX_S)      # not by its author: nobody knows whose fault it was
             self.log(f"ranked signup: {name}: the runner was never heard of again")
         if out:
             self.log(f"ranked signup: {out['bot']} v{out['version']}: test {out['id']}, attempt {out['attempt']}")
         return out
 
-    async def _paid(self, launches, seconds):
+    async def _paid(self, launches, seconds, account=None):
         async with self.league.lock:
             s = self.league.spent()
             s["usd"] = round(s["usd"] + self.league.usd(seconds), 6)
             s["launches"] += launches
+            self.league.bill(account, seconds)
             await self.league._write(self.league.doc)
 
     async def entered(self, d):
@@ -344,7 +349,7 @@ class Signup:
             if status == "entered" and not (x := self.doc["bots"][name])["off"] and (b := self._in(x)):
                 await one_bot.only(self.bots, b)
             if status != "testing" and (d.get("launches") or d.get("seconds")):
-                await self._paid(d.get("launches", 0), d.get("seconds", 0))
+                await self._paid(d.get("launches", 0), d.get("seconds", 0), None if same[1] == "retry" else self.doc["bots"][name]["account"])
         return code, why
 
     # the owner ---------------------------------------------------------------
@@ -474,9 +479,14 @@ class Signup:
         """The entries that wait for a test, the next one first."""
         return sorted((x for x in doc["bots"].values() if x["next"] and x["next"]["state"] == "received" and not x["blocked"] and self.record(x)), key=lambda x: (-x["next"]["attempt"], x["next"]["at"], x["id"]))
 
+    def next_up(self):
+        """Whether a test can start as soon as the machines are free: no sealed game begins before it. For half an hour at most, in case the runner won't take it."""
+        now = self.clock()
+        return self.on and any(now - x["next"]["since"] < 1800 and (self._waits(x) or {"why": "line"})["why"] == "line" for x in self._in_line(self.doc))
+
     def _waits(self, x):
         """Why this entry's test isn't next: {"why": "tests" (the day's are used up, or will be by those ahead) | "owner" (its owner's are) | "budget" (the day's money or machine
-        starts are) | "line", "ahead": how many are before it, "from": the first day it can be; None: not known}. None: it is next."""
+        starts are) | "share" (its author's part of the money is) | "line", "ahead": how many are before it, "from": the first day it can be; None: not known}. None: it is next."""
         line = self._in_line(self.doc)
         if x not in line:
             return None
@@ -492,6 +502,9 @@ class Signup:
             return {"why": "tests", "ahead": ahead, "from": day(tests)}
         if fresh and x["next"]["attempt"] == 1 and t["owners"].get(x["account"] or "", 0) >= c["per_owner"]:
             return {"why": "owner", "ahead": ahead, "from": day(1)}
+        if over := self.league.over(x["account"]):
+            t = time.gmtime(now)
+            return {"why": "share", "ahead": ahead, "from": day(1 if over == "day" else calendar.monthrange(t.tm_year, t.tm_mon)[1] - t.tm_mday + 1)}
         before = ahead + self.under_way()
         return {"why": "line", "ahead": before, "from": day(0)} if before else None
 
@@ -504,7 +517,7 @@ class Signup:
         x = self._line(self.doc, bot)
         s = x and x["next"]
         return {**(self.league.told(x["id"]) if x and x["in"] and self.league.public_on else {}), "id": x["id"] if x else bot["name"], "off": bool(x and x["off"]), "blocked": bool(x and x["blocked"]), "in": self._shown(x and x["in"]), "next": self._shown(s),
-                "waits": self._waits(x) if s and s["state"] == "received" else None, "held": bool(x and x["held"]), "page": bool(self._in(x) and self.league.public_on), "withdrawn": x["top"] if x and not x["in"] and not s and x["top"] else None}
+                "waits": self._waits(x) if s and s["state"] == "received" else None, "idle": self.league.idle(x["id"]) if self._in(x) else None, "held": bool(x and x["held"]), "page": bool(self._in(x) and self.league.public_on), "withdrawn": x["top"] if x and not x["in"] and not s and x["top"] else None}
 
     def limits(self, uid):
         """What /bots needs to show the form, or None: not open to this account."""

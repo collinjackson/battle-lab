@@ -600,3 +600,29 @@ def test_one_bot_of_an_account_in_the_league(tmp_path):
         await w.do("72", "add", "theirs")
         assert (await w.enter("72", "theirs", c="b")) == (409, "Another bot has used that commitment or sealed file. Seal your own.")
     ranked(test, tmp_path)
+
+
+def test_an_account_has_its_part_of_the_money(tmp_path):
+    async def test(w):
+        for uid, login in (("71", "ann"), ("72", "bob")):
+            await w.do(uid, "add", login=login, name=f"{login}-bot")
+        g = w.g
+        await w.passes(name="ann-bot")
+        assert g.spent()["accounts"] == g.spent()["today"] == {"71": pytest.approx(.02)} and g.over("71") is None and g.over(None) is None
+        g.bill("71", 8 * 3600)
+        assert g.over("71") is None
+        g.bill("71", 3600)
+        assert g.over("71") == "day" and not g.ready("ann-bot", g.entrants()["ann-bot"]) and (await w.ranked(name="ann-bot"))["idle"]["why"] == "share"
+        # Its tests wait too, and others' don't.
+        assert (await w.enter(name="ann-bot", n=2, c="b"))[0] == 200 and await w.s.entry() is None
+        assert (await w.ranked(name="ann-bot"))["waits"]["why"] == "share"
+        await w.enter("72", "bob-bot", c="c")
+        assert (await w.s.entry())["bot"] == "bob-bot"
+        w.late[0] += 86400
+        assert g.over("71") is None and g.spent()["accounts"]["71"] > 1
+        g.bill("71", 60 * 3600)
+        w.late[0] += 86400
+        assert g.over("71") == "month"
+        g.doc["spent"]["month"] = "2020-01"
+        assert g.over("71") is None and "accounts" not in g.spent()
+    ranked(test, tmp_path)

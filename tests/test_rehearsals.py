@@ -15,6 +15,7 @@ class Signup:
 
     def __init__(self):
         self.on_hold, self.left = True, 0
+        self.doc = {"bots": {}}
 
     def tests_left(self):
         return self.left
@@ -24,6 +25,9 @@ class Signup:
 
     def under_way(self):
         return 0
+
+    def next_up(self):
+        return False
 
     def entrants(self, held=False):
         return [entrant(NAME, "sealed", title="Secret Kettle", author="Someone Private", commitment="sha256:" + "e" * 64, note="secret note")] if held is self.on_hold else []

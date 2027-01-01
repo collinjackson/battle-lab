@@ -7,7 +7,7 @@ from aiohttp.test_utils import TestClient, TestServer
 from test_bot_api import ADMIN
 from test_league import KEY, entrant
 from test_signup import OPERATOR, blocks, paste
-from test_practice import pytestmark, rated  # noqa: F401
+from test_practice import ACCOUNT, pytestmark, rated  # noqa: F401
 import app as appmod
 import ladder as L
 import league as G
@@ -240,6 +240,60 @@ def test_the_operators_switch_lists_a_held_bot(tmp_path, monkeypatch):
         w.late[0] += 60
         await w.g.tick()
         assert clean(json.dumps(await w.feed())) and clean(json.dumps(w.P.ratings())) and (await w.call("GET", replay(g)))[0] == 404
+    site(test, tmp_path, monkeypatch)
+
+
+def test_a_bot_that_its_author_entered_is_rated_before_the_league_opens(tmp_path, monkeypatch):
+    """The list and the results have it, without a place in a league; and nothing of a held bot."""
+    async def test(w):
+        await w.holds()
+        rec, _ = await w.change("add", "My-Tank", None, account=ACCOUNT)
+        await w.signup.submit(rec, paste(*blocks("my-tank", c="b")))
+        assert "my-tank" not in w.g.listed()        # not before its test
+        e = await w.signup.entry()
+        assert (await w.signup.entered({"id": e["id"], "attempt": e["attempt"], "status": "entered", "commitment": e["verified"]["commitment"]}))[0] == 200
+        assert "my-tank" in w.g.listed() and "secret-kettle" not in w.g.listed() and w.g.waits() == []
+        row = lambda d: [r for r in d["rows"] if r["name"] == "My-Tank"]
+        assert row(await w.feed())[0]["games"] == 0 and w.signup.mine(rec)["idle"] is None
+        for _ in range(6):
+            await w.g.tick()
+            while j := await w.job():
+                await w.progress(j)
+                assert clean(json.dumps(await w.feed()))
+                await w.end(j)
+            w.late[0] += 3600
+        d = await w.feed()
+        r, = row(d)
+        assert r["kind"] == "sealed" and r["page"] == "/bots/My-Tank" and r["league"] is None and r["rating"] and r["author"] == ACCOUNT["login"] and "hosted" in r["badges"]
+        its = [g for g in d["games"] if "My-Tank" in [s["name"] for s in g["seats"]]]
+        assert its and (await w.call("GET", replay(its[0])))[0] == 200 and not await places(w)
+        # Hidden by its author: no more of it.
+        await w.change("hide", "My-Tank", None, account=ACCOUNT)
+        assert not row(await w.feed()) and not row(w.P.ratings()) and (await w.call("GET", replay(its[0])))[0] == 404 and "my-tank" not in w.g.listed()
+    site(test, tmp_path, monkeypatch)
+
+
+def test_no_sealed_game_begins_before_a_test_that_waits(tmp_path, monkeypatch):
+    async def test(w):
+        rec, _ = await w.change("add", "My-Tank", None, account=ACCOUNT)
+        await w.signup.submit(rec, paste(*blocks("my-tank", c="b")))
+        kinds = []
+        for _ in range(4):
+            await w.g.tick()
+            while j := await w.job():
+                kinds += [x["kind"] for x in j["seats"].values()]
+                await w.end(j)
+            w.late[0] += 60
+        assert kinds and "sealed" not in kinds and w.signup.next_up()
+        w.late[0] += 1800
+        assert not w.signup.next_up()
+        for _ in range(4):
+            await w.g.tick()
+            while j := await w.job():
+                kinds += [x["kind"] for x in j["seats"].values()]
+                await w.end(j)
+            w.late[0] += 60
+        assert "sealed" in kinds
     site(test, tmp_path, monkeypatch)
 
 

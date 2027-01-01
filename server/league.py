@@ -20,7 +20,7 @@ The seed is then all of sha256("libaw-arena/draw/SECRET/RANDOMNESS/league/ID"). 
 
 A game that failed for no fault of a bot (its machine, the referee, a transcript that doesn't check out) is void: played again once, then dropped.
 
-Money: sealed seats are paid by the minute (the runner says for how long). usd_month is shared out by the day: near it every bot gets fewer
+Money: sealed seats are paid by the minute (the runner says for how long). An author's games and tests stop for the day or the month at usd_account_day and usd_account. usd_month is shared out by the day: near it every bot gets fewer
 games. None starts that could take the day past its share, were it and all that are running to last as long as they can (SEAT_MAX_S). At most launches_day sealed seats start in a day, games played again
 included; the matchmaker leaves TEST_STARTS of them for newly entered bots. Once a bot's ± is SETTLED_PM or less it starts settled_day games a day, but others may still pick it. Open bots cost nothing here, and go on.
 
@@ -83,7 +83,7 @@ CONFIG = {
     "leagues": L.CONFIG["leagues"], "opens_with": N.OPENS_WITH,       # bots that qualify for a league (server/league_needs.py) before it opens
     "inactive_days": N.DAYS, "active_games": N.GAMES,      # a bot keeps its league with this many rated games in so many days (league_needs.owed)
     "per_day": 6, "settled_day": 2, "launches_day": 24, "pairs": 4, "max_days": 30,
-    "rehearsal_day": 2, "usd_month": 80.0, "seat_usd_h": 0.12,      # an on-demand n2d-standard-2 confidential machine and its disk, 0.11, and the small referee machine
+    "rehearsal_day": 2, "usd_month": 80.0, "usd_account": 8.0, "usd_account_day": 1.0, "seat_usd_h": 0.12,      # an on-demand n2d-standard-2 confidential machine and its disk, 0.11, and the small referee machine
     # The first game number (rehearsals' are all past it) in which units may attack Pipe Seams; 0: none yet. `arena rerun` holds games to the
     # rules published for their numbers (libaw-arena's seasons/league.json), so those change first. A map with seams isn't used before then.
     "seams_from": 0,
@@ -136,7 +136,7 @@ def clean_config(body, base, cos_all):
     c = {**base, **{k: v for k, v in L.clean_config({k: body[k] for k in ("on", "leagues", "pool", "cos", "per_day", "max_days") if k in body}, L.CONFIG, cos_all).items() if k in body}}
     if "entrants" in body:
         c["entrants"] = clean_entrants(body["entrants"])
-    for k, lo, hi in (("pairs", 0, 20), ("opens_with", 1, 100), ("inactive_days", 1, 365), ("active_games", 0, 100), ("settled_day", 0, 100), ("launches_day", 0, 500), ("rehearsal_day", 0, 20), ("seams_from", 0, REHEARSAL), ("dice_from", 0, REHEARSAL), ("usd_month", 0, 1000), ("seat_usd_h", 0.01, 10)):
+    for k, lo, hi in (("pairs", 0, 20), ("opens_with", 1, 100), ("inactive_days", 1, 365), ("active_games", 0, 100), ("settled_day", 0, 100), ("launches_day", 0, 500), ("rehearsal_day", 0, 20), ("seams_from", 0, REHEARSAL), ("dice_from", 0, REHEARSAL), ("usd_month", 0, 1000), ("usd_account", 0, 1000), ("usd_account_day", 0, 1000), ("seat_usd_h", 0.01, 10)):
         if k in body:
             if isinstance(body[k], bool) or not isinstance(body[k], (int, float) if k.startswith(("usd", "seat")) else int) or not lo <= body[k] <= hi:
                 raise ValueError(f"{k}: a number from {lo} to {hi}")
@@ -201,7 +201,7 @@ class League:
 
     def ready(self, who, e, more=0):
         # Greedy holds everyone's scale, so it isn't held to a number of games: it costs nothing.
-        return not self.off(who, e) and (who == GREEDY or self.today(who) + 2 <= self.config["per_day"] + more and not any(who in g["who"] for g in self.doc["queue"].values()))
+        return not self.off(who, e) and not self.over(self.account(who)) and (who == GREEDY or self.today(who) + 2 <= self.config["per_day"] + more and not any(who in g["who"] for g in self.doc["queue"].values()))
 
     def starts(self, who, e):
         """Whether this bot gets a pair of its own now, rather than wait to be picked."""
@@ -216,7 +216,44 @@ class League:
             s = self.doc["spent"] = {"month": m, "usd": 0.0, "day": d, "before": 0.0, "launches": 0}
         elif s["day"] != d:
             s.update(day=d, before=s["usd"], launches=0)
+            s.pop("today", None)
         return s
+
+    def account(self, who):
+        """The account of the author who entered this bot, or None: one of ours."""
+        x = self.signup.doc["bots"].get(who) if self.signup else None
+        return x["account"] if x else None
+
+    def bill(self, account, seconds):
+        """Counts a sealed seat toward its author's part of the month: {"accounts": this month's, "today": today's}, by Twitch id."""
+        if account:
+            s = self.spent()
+            for k in ("accounts", "today"):
+                of = s.setdefault(k, {})
+                of[account] = round(of.get(account, 0) + self.usd(seconds), 6)
+
+    def over(self, account):
+        """"month" or "day" once an author's bots and tests have used their part of it, or None. What has begun is finished, so it can end up past it."""
+        s, c = self.spent(), self.config
+        return None if not account else "month" if s.get("accounts", {}).get(account, 0) >= c["usd_account"] else "day" if s.get("today", {}).get(account, 0) >= c["usd_account_day"] else None
+
+    def idle(self, who):
+        """Why a bot that its author entered gets no game now, for that author: {"why", "from"} as practice.waits() has them, or None: it's off, playing, or about to play."""
+        e = self.entrants().get(who)
+        if not e or self.off(who, e) or any(who in g["who"] and g["state"] == "claimed" for g in self.doc["queue"].values()):
+            return None
+        t = time.gmtime(self.clock())
+        midnight, month = lambda n: calendar.timegm((t.tm_year, t.tm_mon, t.tm_mday + n, 0, 0, 0)), calendar.monthrange(t.tm_year, t.tm_mon)[1] - t.tm_mday + 1
+        if not self.config["on"]:
+            return {"why": "stopped", "from": None}
+        if over := self.over(self.account(who)):
+            return {"why": "share", "from": midnight(month if over == "month" else 1)}
+        if any(who in g["who"] for g in self.doc["queue"].values()):
+            return None if self.room(1) else {"why": "budget", "from": midnight(1)}
+        r = self.row(who)
+        if self.today(who) + 2 > self.config["settled_day" if r["placed"] and L.shown(r)[1] <= SETTLED_PM else "per_day"]:
+            return {"why": "day", "from": midnight(1)}
+        return None if self.affords(1, self.for_tests()) else {"why": "budget", "from": midnight(1)}
 
     def usd(self, seconds):
         return seconds / 3600 * self.config["seat_usd_h"]
@@ -490,6 +527,8 @@ class League:
 
     async def _claim(self, queue, all_, sealed, open_):
         s = self.spent()
+        if sealed and self.signup and self.signup.next_up():
+            sealed = 0      # a newly entered bot's test comes first, and takes both seats
         for g in sorted(queue.values(), key=lambda g: g["id"]):
             n = sum(all_[w]["kind"] == "sealed" for w in g["who"] if w in all_)
             if g["state"] != "waiting" or not n and not open_ or not self.room(n) or any(w not in all_ for w in g["who"]) or g["season"] != L.month(self.clock()):
@@ -618,6 +657,7 @@ class League:
                     s = self.spent()
                     s["usd"] = round(s["usd"] + self.usd(took), 6)
                     self.doc["seat_s"] = [*self.doc["seat_s"], took][-40:]
+                    self.bill(self.account(g["who"][i]) or self.account(g["who"][1 - i]), took)       # one of ours runs as long as the game with it takes
             if g["id"] > REHEARSAL:
                 self._rehearsed(g, d, d["status"] != "void" and all((y := d["seats"].get(str(i + 1)) or {}).get("verified") is True and y.get("commitment") == x["commitment"] for i, x in enumerate(g["seats"]) if x["kind"] == "sealed"))
                 await self._write(self.doc)

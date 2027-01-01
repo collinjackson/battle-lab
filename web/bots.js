@@ -221,7 +221,7 @@ const before = (m) => (updateText(m) ? el('p', { textContent: updateText(m) }) :
 function whyIdle(w, module) {
   const from = w?.from ? `The next one can start at 00:00 UTC on ${new Date(w.from * 1000).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'long', day: 'numeric' })}.` : '';
   if (module && w?.why === 'offline') return module.playing ? 'It’s paused.' : 'Its games start once a version passes its checks.';
-  return { share: `Your account’s part of the money set aside for these games is used up. ${from}`, closed: 'Battle Lab has paused the bots that run here. Ratings stay as they are.', offline: 'Your bot is offline. Its games start once it connects.', day: `It has had its games for today. ${from}`, budget: `The money set aside for these games is used up for now. ${from}`, line: 'Waiting for a free place. Games that people ask for come first.' }[w?.why] ?? '';
+  return { share: `Your account’s part of the money set aside for these games is used up. ${from}`, closed: 'Battle Lab has paused the bots that run here. Ratings stay as they are.', stopped: 'Battle Lab has paused the League’s games. Ratings stay as they are.', offline: 'Your bot is offline. Its games start once it connects.', day: `It has had its games for today. ${from}`, budget: `The money set aside for these games is used up for now. ${from}`, line: 'Waiting for a free place. Games that people ask for come first.' }[w?.why] ?? '';
 }
 
 // Practice games (server/practice.py): the switch, and the rating they give. Not there while they're closed.
@@ -356,7 +356,7 @@ const STEP = { received: 'received. Its test starts when a machine is free', che
 function waiting(w) {
   const before = w.ahead === 1 ? '1 test is ahead of it' : `${w.ahead} tests are ahead of it`;
   if (w.why === 'line') return `received. ${before}, and each can take over an hour`;
-  const why = { tests: 'Today’s tests are all taken', owner: 'Your tests for today are used up', budget: 'Today’s budget for these tests is used up' }[w.why];
+  const why = { tests: 'Today’s tests are all taken', owner: 'Your tests for today are used up', share: 'Your account’s part of the money set aside for sealed bots is used up', budget: 'Today’s budget for these tests is used up' }[w.why];
   const from = w.from ? `Its test can start from 00:00 UTC on ${new Date(`${w.from}T00:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'long', day: 'numeric' })}` : 'Its test starts once we raise the limit';
   return `received. ${why}. ${w.ahead ? `${before}. ` : ''}${from}`;
 }
@@ -375,6 +375,7 @@ function rankedBox(b) {
     r.blocked ? el('p', {}, 'Battle Lab took it out of the league. ', el('a', { href: HELP, target: '_blank', rel: 'noopener', textContent: 'Ask on Discord' })) : null,
     r.in && !r.blocked ? el('p', { textContent: `Version ${r.in.version}: ${b.hidden ? 'not playing while the bot is hidden' : r.off ? 'paused' : 'entered'}.` }) : null,
     ...(r.in && !r.blocked ? rules(r) : []).filter(Boolean).map((t) => el('p', { textContent: t })),
+    r.in && !r.blocked && !r.off && !b.hidden && whyIdle(r.idle) ? el('p', { textContent: whyIdle(r.idle) }) : null,
     r.page ? el('p', {}, el('a', { href: `/league/${encodeURIComponent(r.id)}`, textContent: 'Its league page' })) : null,
     n && !r.blocked ? el('p', { role: 'status', textContent: n.state === 'failed' ? `Version ${n.version} failed. ${n.reason}` : `Version ${n.version}: ${r.waits ? waiting(r.waits) : STEP[n.state]}.` }) : null,
     !any && r.withdrawn && !r.blocked ? el('p', { textContent: `Version ${r.withdrawn}: withdrawn. Seal a new version to come back.` }) : null,

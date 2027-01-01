@@ -164,9 +164,12 @@ class Profiles:
     def _league(self, entry_id, operator):
         """(the bot's league games, league.page()), or (None, None)."""
         g = self.league
-        d = g.page(entry_id) if entry_id and self.in_league(operator) else None
+        early = g.games_on and entry_id in self.signup.outside()        # before the league opens: an author's bot has its rating and games there, and no place
+        d = g.page(entry_id) if entry_id and (self.in_league(operator) or early) else None
         if not d:
             return None, None
+        if early:
+            d = {**d, "league": None, "needs": None, "outlook": None, "past": []}
         there = g.entrants()
         who = next(w for w, e in there.items() if e["id"] == entry_id)
         r = g.doc["bots"].get(who) or L.row(who)
@@ -176,7 +179,7 @@ class Profiles:
             i = next(i for i, s in enumerate(raw["seats"]) if s["who"] == who)
             seat = lambda n: {**named(raw["seats"][n]["who"]), **{k: x["seats"][n][k] for k in ("co", "version")}}
             recent.append({**{k: x[k] for k in ("map", "at", "day", "limit", "fuel", "time", "failed", "unsigned")}, "how": None, "left": None, "forfeit": bool(x["forfeit"]), "late": x["late"].get(str(i + 1)),
-                           "result": "drawn" if not x["winner"] else "won" if x["winner"] == i + 1 else "lost", "seat": i + 1, "me": seat(i), "them": seat(1 - i), "replay": f"/league/api/game/{x['id']}-{x['attempt']}/replay.json"})
+                           "result": "drawn" if not x["winner"] else "won" if x["winner"] == i + 1 else "lost", "seat": i + 1, "me": seat(i), "them": seat(1 - i), "replay": g.href(raw)})
         return {"kind": "league", "history": d["history"], "changes": d["changes"], "record": tally.record(r, named), "log": d["log"], "recent": recent}, d
 
     # the page ---------------------------------------------------------------

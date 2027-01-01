@@ -154,7 +154,7 @@ server/practice.py: unranked games between an API bot and our own bots, for bots
 server/league.py: rated games between bots whose code runs on the arena's machines. The relay picks the pairs, counts results and shows `/league`; the
 arena's runner plays the games. Off until the relay has `LEAGUE=1`; `LEAGUE=trial` is for the operator only, in its own files (`playtest/league-trial...`).
 `LEAGUE=ready` is the league itself before it opens: its games count, our own bots' ratings show in the list at /league once they're placed, and nothing else of it is public.
-`LEAGUE=games` is the same, and everyone sees the games that two listed bots play with each other: results, replays, live and waiting ones. Listed are our own bots in the list at /league, and a
+`LEAGUE=games` is the same, and everyone sees the games that two listed bots play with each other: results, replays, live and waiting ones. Listed are our own bots in the list at /league, bots that their authors entered (`RANKED_SIGNUP`), and a
 bot that was held and then let into the league on /playtest/admin/bots: that switch makes it public at once. Listed bots meet only each other. An entrant that isn't listed gets no rated games until the
 league opens; the operator's view says so (`until_open`). Places, seasons, signup and proofs stay as with `LEAGUE=ready`, and going back to it hides the games again and changes no stored data.
 
@@ -163,6 +163,8 @@ league opens; the operator's view says so (`until_open`). Places, seasons, signu
   in step with libaw-arena's `bots.json`. `usd_month` (80) is what sealed seats may cost in a month, by the minutes the runner reports.
   Each day's share is what is left divided by the days that are left. A sealed game starts only if the share holds even if it and every machine that is running last their
   full 3 hours (36 cents each at `seat_usd_h` 0.12, which includes the small referee machine). Money that a day doesn't use goes to the days that follow. A share under about $1.08, so `usd_month` under about 34, stops sealed games.
+- `usd_account` (8) and `usd_account_day` (1) are an author's part of that, by Twitch account: tests, its bots' machines, and the machine of a sealed bot of ours that they play. Past it, its
+  tests and games wait for the next month or day, and its card says so. What has begun is finished, so a pair of slow games can end up to $1.44 past it. `spent` has what each used.
 - `launches_day` (24) is how many sealed seats may start in a day, games played again included: raise it as sealed bots join, 6 for each. Once a bot's ± is 60 or
   less it starts `settled_day` (2) games a day instead of `per_day` (6), but others may still pick it.
 - **A new version**: raise the entrant's `version`. It plays 6 placement games again, at most once in 7 days. **Sealed again for a new loader**: change
@@ -183,6 +185,7 @@ server/signup.py: an owner enters a sealed bot in the league at /bots, and the a
 - League games and rehearsals leave room for every entry test the day may still have: two starts each, and the money for the next
   test at its longest (72 cents) or for all of them at what they usually cost, whichever is more. While an entry waits, its owner sees why at /bots, and the first day its test can start. So
   `launches_day` has to be well over twice the signup's `per_day`, or few games are played.
+- No sealed game begins while an entry's test could, for half an hour at most: a test needs both of the runner's sealed seats.
 - The same address enters a bot the operator added: `{"do": "enter", "name", "blocks", "about": {"note", "source"}}`; `pause`, `resume` and `withdraw` too.
 - With `"held": true` the bot stays out of the league once it has passed: no page, list, schedule or matchmaking has it. `{"rehearse": ID}` to `/league/admin` plays it two unrated
   games on the ranked path. "Let into the league" on the page of submitted bots moves it in, in one click, for a signed-in operator; no token can, nor another site's page. "Hold out of the league" takes it out again. `"ask"` is who has to agree first,

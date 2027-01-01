@@ -142,11 +142,11 @@ class Live:
 
     def listed(self):
         """Our bots that everyone sees in the list of ratings: whose games with each other may be seen before the league opens (LEAGUE=games). By their ids in the
-        operator's config: a name proves nothing. And the bots that the operator held and then let in."""
+        operator's config: a name proves nothing. And the bots that their authors entered, and those that the operator held and then let in."""
         p, ours = self.practice, self._ours()
         if not (p.rating_on and p.public_on and not p.rating_trial):
             return frozenset()
-        released = self.league.signup.released() if self.league.signup else ()
+        released = self.league.signup.released() | self.league.signup.outside() if self.league.signup else ()
         return frozenset(w for w, e in self.league.entrants().items() if w in released) | frozenset(who_of(e) for e in self.league.config["entrants"] if e.get("house") and e["id"] in ours and not any(NEVER_ARENA.search(str(e.get(k) or "")) for k in ("id", "title", "author")))
 
     # boards ---------------------------------------------------------------
