@@ -279,10 +279,11 @@ function rankedBox(b) {
     r.in && !r.blocked ? el('p', { textContent: `Version ${r.in.version}: ${b.hidden ? 'not playing while the bot is hidden' : r.off ? 'paused' : 'entered'}.` }) : null,
     r.page ? el('p', {}, el('a', { href: `/league/${encodeURIComponent(r.id)}`, textContent: 'Its league page' })) : null,
     n && !r.blocked ? el('p', { role: 'status', textContent: n.state === 'failed' ? `Version ${n.version} failed. ${n.reason}` : `Version ${n.version}: ${r.waits ? waiting(r.waits) : STEP[n.state]}.` }) : null,
+    !any && r.withdrawn && !r.blocked ? el('p', { textContent: `Version ${r.withdrawn}: withdrawn. Seal a new version to come back.` }) : null,
     places(r.in), places(n),
-    !any && !r.blocked ? el('p', { className: 'muted', textContent: b.hidden ? 'List it first: ranked games and ratings are public.' : 'It plays rated games on Battle Lab’s machines, sealed so that we can’t read it.' }) : null,
+    !any && !r.blocked && (b.hidden || !r.withdrawn) ? el('p', { className: 'muted', textContent: b.hidden ? 'List it first: ranked games and ratings are public.' : 'It plays rated games on Battle Lab’s machines, sealed so that we can’t read it.' }) : null,
     el('div', { className: 'row' },
-      !D.signup || r.blocked || b.held || b.hidden || EDIT === b.name || ['checking', 'testing'].includes(n?.state) ? null : edit(b, any ? 'Enter a version' : 'Enter ranked play', 'ranked'),
+      !D.signup || r.blocked || b.held || b.hidden || EDIT === b.name || ['checking', 'testing'].includes(n?.state) ? null : edit(b, any || r.withdrawn ? 'Enter a version' : 'Enter ranked play', 'ranked'),
       r.in && !r.blocked ? act(r.off ? 'Resume' : 'Pause', { do: r.off ? 'resume' : 'pause' }) : null,
       any ? act('Withdraw', { do: 'withdraw' }, `Withdraw ${b.name} from ranked play? Its results stay public. ${r.in ? 'To come back, it needs a new version.' : ''}`.trim(), 'danger') : null));
 }
@@ -294,6 +295,7 @@ function rankedForm(b) {
   x.setAttribute('autocapitalize', 'none');
   const f = el('form', { className: 'f edit' },
     el('ol', {},
+      el('li', {}, 'You need a Google Cloud project of your own with billing on. Sealing costs about 6 cents a month for each version. The project’s ID is in the signed record of every ranked game, which is public, so use one whose name you don’t mind sharing.'),
       el('li', {}, 'Open ', out('https://shell.cloud.google.com', 'Google Cloud Shell'), ' and upload your bot’s folder, my-folder here. Then check it, with the command that starts your bot:',
         code(`git clone https://github.com/collinjackson/libaw-arena
 libaw-arena/sealed/author check my-folder --start "node bot.js"`)),
@@ -301,7 +303,6 @@ libaw-arena/sealed/author check my-folder --start "node bot.js"`)),
         code(`libaw-arena/sealed/author seal ${id} my-folder --start "node bot.js" --project PROJECT --operator ${D.signup.operator}`)),
       el('li', {}, 'Paste the two blocks it prints at the end.')),
     el('label', {}, 'Public and private block', x),
-    el('p', { className: 'muted', textContent: 'Ranked games are published with a signed record that includes your Google Cloud project’s ID. Use a project whose name you don’t mind being public.' }),
     el('p', { className: 'muted' }, `We play one private test game, and a bot that passes is entered. ${D.signup.per_day} tests a day. `, out(SEAL, 'How sealing works'), ' · ', out(HELP, 'Help on Discord'), '. If we seal it for you, we can see its code.'),
     el('div', { className: 'row' }, el('button', { className: 'btn go', type: 'submit', textContent: 'Enter' }), no));
   f.onsubmit = async (e) => {
@@ -388,17 +389,34 @@ function account() {
   return el('p', { className: 'acct' }, 'Signed in as ', el('strong', { textContent: D.user.login }), out);
 }
 
+let CARDS = new Map();   // by name: the card on the page
 function draw() {
-  $('app').replaceChildren(...(D.user ? [account(), ...D.bots.map(card), addForm()]
+  CARDS = new Map(D.user ? D.bots.map((b) => [b.name, card(b)]) : []);
+  $('app').replaceChildren(...(D.user ? [account(), ...CARDS.values(), addForm()]
     : [el('p', {}, el('a', { className: 'btn go', href: '/auth/twitch/start?back=%2Fbots', textContent: 'Sign in with Twitch' }))]));
   follow();
 }
 
-const typing = () => EDIT || document.activeElement?.closest('#app') || [...document.querySelectorAll('form.add input[type=text]')].some((x) => x.value);
+/** A new answer that nobody asked for: only the cards of bots that changed are replaced, so that a click or an open detail elsewhere isn't lost. */
+function refresh(d) {
+  const was = D, rest = (x) => JSON.stringify({ ...x, bots: x.bots?.map((b) => b.name) });
+  D = d;
+  if (!d.user || rest(was) !== rest(d)) { draw(); return; }
+  d.bots.forEach((b, i) => {
+    if (JSON.stringify(b) === JSON.stringify(was.bots[i])) return;
+    const now = card(b);
+    CARDS.get(b.name).replaceWith(now);
+    CARDS.set(b.name, now);
+  });
+  follow();
+}
+
+const selecting = () => { const s = getSelection(); return !s.isCollapsed && $('app').contains(s.anchorNode); };
+const typing = () => EDIT || selecting() || document.activeElement?.closest('#app') || [...document.querySelectorAll('form.add input[type=text]')].some((x) => x.value);
 async function look() {   // online or offline, while nothing is being typed, shown or changed
   if (!D?.user || busy || KEY || document.hidden || typing()) return;
   const d = await ask();
-  if (!d.error && !busy && !KEY && !typing()) { D = d; draw(); }
+  if (!d.error && !busy && !KEY && !typing()) refresh(d);
 }
 
 addEventListener('pagehide', () => { if (KEY) { KEY = null; draw(); } });

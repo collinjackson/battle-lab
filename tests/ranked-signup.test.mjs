@@ -10,12 +10,14 @@ const T = 1798545600, WIDE = { viewport: { width: 1280, height: 900 } }, hx = (c
 const OPERATOR = 'arena-workload@our-arena-1.iam.gserviceaccount.com';
 const sub = (version, state, more = {}) => ({ version, state, at: T, since: T, reason: null, verified: { sealed: true, commitment: hx('a'), ciphertext: hx('b'), loader: hx('c'), since: '2026-12-28' },
   launch: { bundle: `gs://ann-bots-1-weekend-bot-v${version}/bundle`, kms_key: `projects/ann-bots-1/locations/us-central1/keyRings/sealed/cryptoKeys/weekend-bot-v${version}`, wip: `//iam.googleapis.com/projects/123456789/locations/global/workloadIdentityPools/weekend-bot-v${version}/providers/weekend-bot-v${version}` }, ...more });
-const R = { id: 'weekend-bot', off: false, blocked: false, held: false, waits: null, page: false, in: null, next: null };
+const R = { id: 'weekend-bot', off: false, blocked: false, held: false, waits: null, page: false, in: null, next: null, withdrawn: null };
 const mine = (ranked, more = {}, signup = { operator: OPERATOR, per_day: 3 }) => ({ user: { login: 'saturday' }, open: true, max: 3, max_games: 4, modules: false, licenses: [], ladder: null, practice: null, league: false, signup,
   bots: [{ name: 'weekend-bot', hidden: false, enabled: true, held: false, state: 'up', key: { hint: 'x7Qa', issued: T }, source: null, contact: null, games: 1, renamed: null, test: null, ladder: null, practice: null, ranked, ...more }] });
 
-async function open(browser, at, view, first, answer) {
+async function open(browser, at, view, first, answer, byHand) {
   const c = await browser.newContext(view), p = await c.newPage(), w = { p, bad: [], posts: [], now: first };
+  // The page's 20-second timer, run by hand.
+  if (byHand) await p.addInitScript(() => { const real = setInterval; window.setInterval = (f, ms, ...a) => (ms === 20000 ? (window.tick = f, 0) : real(f, ms, ...a)); });
   p.on('pageerror', (e) => w.bad.push(e.message));
   p.on('dialog', (d) => { w.said = d.message(); d.accept(); });
   await p.route((u) => u.pathname === '/bots', (r) => r.fulfill({ body: readFileSync(join(WEB, 'bots.html'), 'utf8'), contentType: 'text/html' }));
@@ -39,7 +41,7 @@ test('entering a bot', { skip }, () => site(async (browser, at) => {
     const form = w.p.locator('form.edit');
     assert.deepEqual(await form.locator('pre').allInnerTexts(), ['git clone https://github.com/collinjackson/libaw-arena\nlibaw-arena/sealed/author check my-folder --start "node bot.js"',
       `libaw-arena/sealed/author seal weekend-bot my-folder --start "node bot.js" --project PROJECT --operator ${OPERATOR}`]);
-    assert.match(await form.innerText(), /Google Cloud project’s ID\. Use a project whose name/);
+    assert.match(await form.locator('li').first().innerText(), /your own with billing on\. Sealing costs about 6 cents a month for each version\. The project’s ID is .* public/);
     await fits(w.p); await shot(w.p, `ranked-form-${size}`);
     const box = form.getByLabel('Public and private block');
     await box.fill('{"name": "weekend-bot"}');
@@ -52,6 +54,36 @@ test('entering a bot', { skip }, () => site(async (browser, at) => {
     assert.deepEqual(w.posts[1], { do: 'enter', name: 'weekend-bot', blocks: '{"verified": {}}\n{"launch": {}}' });
     assert.deepEqual(w.bad, []);
   }
+}));
+
+test('a refresh leaves what didn’t change alone', { skip }, () => site(async (browser, at) => {
+  const two = (state) => { const d = mine({ ...R, in: sub(1, 'entered') }); d.bots.push({ ...d.bots[0], name: 'other-bot', ranked: { ...R, id: 'other-bot', next: sub(1, state) } }); return d; };
+  const w = await open(browser, at, WIDE, two('received'), null, true), card = (n) => w.p.locator('.card').nth(n);
+  const mark = () => w.p.evaluate(() => { [...document.querySelectorAll('#app .card')].forEach((c, i) => { c.was = i; }); });
+  const marks = () => w.p.evaluate(() => [...document.querySelectorAll('#app .card')].map((c) => c.was ?? 'new'));
+  const again = async () => { const got = w.p.waitForResponse('**/playtest/api/**'); await w.p.evaluate(() => window.tick()); await got; };
+  await mark();
+  await again();
+  assert.deepEqual(await marks(), [0, 1, 2], 'the same answer: nothing is replaced');
+  w.now = two('testing');
+  await again();
+  await card(1).getByText('playing its test game').waitFor();
+  assert.deepEqual(await marks(), [0, 'new', 2], 'only the bot that changed');
+  await card(1).getByRole('button', { name: 'Withdraw' }).waitFor();
+  // Text being selected stays selected: the page waits.
+  await mark();
+  await w.p.evaluate(() => getSelection().selectAllChildren(document.querySelectorAll('#app .card')[1]));
+  w.now = two('received');
+  await w.p.evaluate(() => window.tick());
+  assert.deepEqual(await marks(), [0, 1, 2]);
+  await w.p.evaluate(() => getSelection().removeAllRanges());
+  await again();
+  await card(1).getByText('Its test starts when a machine is free').waitFor();
+  // A bot added in another tab: the whole list.
+  w.now = mine(R);
+  await again();
+  await w.p.waitForFunction(() => document.querySelectorAll('#app .card').length === 2);
+  assert.deepEqual(w.bad, []);
 }));
 
 test('how it stands', { skip }, () => site(async (browser, at) => {
@@ -71,6 +103,8 @@ test('how it stands', { skip }, () => site(async (browser, at) => {
   ]) { [, text] = await at_({ ...R, waits, next: sub(1, 'received') }); assert.ok(text.includes(`Version 1: ${says}`), text); }
   [, text, buttons] = await at_({ ...R, next: sub(1, 'failed', { reason: 'Your bot ran out of time.', launch: null }) });
   assert.match(text, /Version 1 failed\. Your bot ran out of time\./); assert.deepEqual(buttons, ['Enter a version', 'Withdraw']);
+  [, text, buttons] = await at_({ ...R, withdrawn: 1 });
+  assert.match(text, /Version 1: withdrawn\. Seal a new version to come back\./); assert.deepEqual(buttons, ['Enter a version']);
   [, text, buttons] = await at_({ ...R, blocked: true, in: sub(1, 'entered') });
   assert.match(text, /took it out of ranked play/); assert.ok(!buttons.includes('Enter a version'));
   const [w, on, all] = await at_({ ...R, page: true, in: sub(1, 'entered'), next: sub(2, 'checking') });

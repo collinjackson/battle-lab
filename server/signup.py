@@ -455,7 +455,7 @@ class Signup:
         x = self._line(self.doc, bot)
         s = x and x["next"]
         return {"id": x["id"] if x else bot["name"], "off": bool(x and x["off"]), "blocked": bool(x and x["blocked"]), "in": self._shown(x and x["in"]), "next": self._shown(s),
-                "waits": self._waits(x) if s and s["state"] == "received" else None, "held": bool(x and x["held"]), "page": bool(self._in(x) and self.league.public_on)}
+                "waits": self._waits(x) if s and s["state"] == "received" else None, "held": bool(x and x["held"]), "page": bool(self._in(x) and self.league.public_on), "withdrawn": x["top"] if x and not x["in"] and not s and x["top"] else None}
 
     def limits(self, uid):
         """What /bots needs to show the form, or None: not open to this account."""

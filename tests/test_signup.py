@@ -275,6 +275,21 @@ def test_games_leave_the_next_test_its_longest(tmp_path):
     ranked(test, tmp_path)
 
 
+def test_a_withdrawn_version_is_still_told(tmp_path):
+    async def test(w):
+        await w.do("71", "add")
+        assert (await w.ranked())["withdrawn"] is None
+        await w.enter()
+        await w.do("71", "withdraw")
+        assert (await w.ranked())["withdrawn"] is None          # it never was in: the same version may come again
+        await w.passes()
+        assert (await w.ranked())["withdrawn"] is None
+        await w.do("71", "withdraw")
+        assert (await w.ranked())["withdrawn"] == 1 and (await w.enter())[0] == 409
+        assert (await w.enter(n=2, c="b"))[1]["withdrawn"] is None
+    ranked(test, tmp_path, per_owner=50, per_day=50)
+
+
 def test_off_and_trial(tmp_path):
     async def off(w):
         await w.do("71", "add")
