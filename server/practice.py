@@ -222,7 +222,7 @@ class Practice(L.Ladder):
         else:
             c = L.commitment_in(text)
             if not c:
-                return None, f"{L.COMMITMENT}: as zk-bot or the sealing tool prints it: 64 hex digits, or sha256: and 64"
+                return None, f"{L.COMMITMENT}: as `zk-bot new` or `author seal` prints it: 64 hex digits, or sha256: and 64"
             if self._theirs(bot, c):
                 return None, f"{L.COMMITMENT}: another bot has used that commitment"
         return {**(v or {"label": None, "note": None}), **({"commitment": self._received(bot["id"], c)} if c else {})}, wrong

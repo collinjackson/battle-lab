@@ -598,7 +598,7 @@ def test_one_bot_of_an_account_in_the_league(tmp_path):
         # What a bot had before stays its own, also once it's out.
         await w.do("71", "withdraw", "second")
         await w.do("72", "add", "theirs")
-        assert (await w.enter("72", "theirs", c="b")) == (409, "Another bot has used that commitment or sealed file. Seal your own.")
+        assert (await w.enter("72", "theirs", c="b")) == (409, "Another bot has used that commitment or file. Run `seal` on your own bot.")
     ranked(test, tmp_path)
 
 

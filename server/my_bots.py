@@ -201,7 +201,7 @@ def routes(app, bots, api, session, modules=None, clock=time.monotonic, tests=No
                 return await page(u)
             private = b["do"] == "add" and b.get("private") is True
             if private and not (api.signup and api.signup.open_to(u["id"])):
-                return answer({"error": "Sealed bots aren't open yet."}, 409)
+                return answer({"error": "Private bots aren't open yet."}, 409)
             _, key = await bots.change(b["do"], b["name"], None, private=private, hidden=b.get("hidden", False), account=u, source=b.get("source"), contact=b.get("contact"), games=b.get("games"), on=b.get("on"), rated=rated, hidden_ok=rated and api.practice.rating_trial, module_ok=rated and api.practice.modules_on, profile={k: b[k] for k in ("description", "picture") if k in b}, cos=b.get("cos"))
             if rated and b["do"] == "practice" and b.get("on") is True:
                 await one_bot.only(bots, bots.named(b["name"]))

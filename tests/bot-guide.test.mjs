@@ -28,7 +28,7 @@ test('every heading has GitHub’s anchor', () => {
 test('a renamed part keeps its old anchor, and visitors don’t read of sealing', () => {
   assert.ok(main.includes('<span id="sealed-bots"></span><h3 id="private-bots">Private bots</h3>')); assert.equal(main.split('id="sealed-bots"').length, 2);
   const text = main.replace(/<(code|pre)[^>]*>[\s\S]*?<\/\1>/g, '').replace(/<[^>]*>/g, '');
-  assert.deepEqual(text.match(/.*seal(?!ed bots, with COs picked).*/gi) ?? [], []);
+  assert.deepEqual(text.match(/.*seal.*/gi) ?? [], []);
 });
 
 test('no link is left broken, and the bot downloads', () => {

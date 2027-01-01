@@ -56,17 +56,17 @@ CONFIG = {"operator": None, "testers": [], "per_owner": 3, "per_day": 8, "allow"
 SEALED_NAME = re.compile(r"(?!gcp-)[a-z][a-z0-9-]{1,18}[a-z0-9]")              # libaw-arena sealed/kit: checkName
 HASH, PROJECT = re.compile(r"sha256:[0-9a-f]{64}"), r"[a-z][a-z0-9-]{4,28}[a-z0-9]"
 ACCOUNT = re.compile(rf"[a-z0-9-]{{6,30}}@({PROJECT})\.iam\.gserviceaccount\.com")
-CODES = {"bundle": "We can’t read your sealed bot. Seal it again and paste both new blocks.",
-         "ciphertext": "The file in your bucket isn’t the one the public block names. Seal it again and paste both new blocks.",
-         "key": "Your key wasn’t released to our machine. Check that you sealed with the operator account shown here, then seal again.",
-         "commitment": "What we opened isn’t the bot the public block names. Seal it again and paste both new blocks.",
-         "loader": "It was sealed for a loader we don’t use. Update libaw-arena, seal again and paste both new blocks.",
-         "start": "Your bot stopped or never started. Run the check command, fix it and seal again.",
-         "no_answer": "Your bot didn’t answer in time. Run the check command, fix it and seal again.",
-         "illegal": "Your bot made a move that isn’t legal. Run the check command, fix it and seal again.",
-         "slow": "Your bot ran out of time in its test game. Make it faster and seal again.",
-         "idle": "Your bot only ended its turns. Run the check command, fix it and seal again.",
-         "place": "We can’t use that bucket, key or pool. Seal it in a Google Cloud project of your own.",
+CODES = {"bundle": "We can’t read your bot’s file. Run `seal` again and paste both new blocks.",
+         "ciphertext": "The file in your bucket isn’t the one the public block names. Run `seal` again and paste both new blocks.",
+         "key": "Your key wasn’t released to our machine. Run `seal` again with the operator account shown here.",
+         "commitment": "What we opened isn’t the bot the public block names. Run `seal` again and paste both new blocks.",
+         "loader": "It was made for a loader we don’t use. Update libaw-arena, run `seal` again and paste both new blocks.",
+         "start": "Your bot stopped or never started. Run `check`, fix it, and run `seal` again.",
+         "no_answer": "Your bot didn’t answer in time. Run `check`, fix it, and run `seal` again.",
+         "illegal": "Your bot made a move that isn’t legal. Run `check`, fix it, and run `seal` again.",
+         "slow": "Your bot ran out of time in its test game. Make it faster and run `seal` again.",
+         "idle": "Your bot only ended its turns. Run `check`, fix it, and run `seal` again.",
+         "place": "We can’t use that bucket, key or pool. Run `seal` with a Google Cloud project of your own.",
          "limit": "Too many tests today. Paste both blocks again after 00:00 UTC.",
          "ours": "The test failed twice because of a fault on our side, not in your bot. Paste the same two blocks to try again; this one doesn’t count toward your tests today. If it happens again, ask rulesdoc on Discord."}
 
@@ -107,7 +107,7 @@ def sealed_blocks(text, name, now, loaders=LOADERS, ours=None, allow=()):
         raise Refusal(400, f"The {'first' if a is None else 'second'} block is missing or not whole. Copy both, each from its first {{ to its last }}.")
     if any(x != a for x in more) or any(x != b for x in others):
         raise Refusal(400, "There are blocks from more than one run. Paste only the last two.")
-    bad = lambda what: Refusal(400, f"The {what} block isn’t what the seal command prints. Copy it again.")
+    bad = lambda what: Refusal(400, f"The {what} block isn’t what `seal` prints. Copy it again.")
     v, x = a.get("verified"), b.get("launch")
     if set(a) != {"name", "version", "verified"} or not isinstance(v, dict) or set(v) != {"sealed", "commitment", "ciphertext", "loader", "since"} or v["sealed"] is not True:
         raise bad("first")
@@ -123,7 +123,7 @@ def sealed_blocks(text, name, now, loaders=LOADERS, ours=None, allow=()):
     if not since or since > datetime.datetime.fromtimestamp(now, datetime.timezone.utc).date() + datetime.timedelta(days=1):
         raise bad("first")
     if a["name"] != name:
-        raise Refusal(400, f"The blocks are for another name. Seal this bot as {name}.")
+        raise Refusal(400, f"The blocks are for another name. Run `seal` with the name {name}.")
     if type(b["version"]) is not int or (b["name"], b["version"]) != (name, n):
         raise Refusal(400, "The two blocks are from different versions. Paste both from the same run.")
     if v["loader"] not in loaders:
@@ -411,7 +411,7 @@ class Signup:
             if x["next"] and x["next"]["state"] in ("checking", "testing"):
                 raise Refusal(409, "Its last version is being tested. Wait for the result.")
             n, verified, launch = sealed_blocks(text, name, now, ours=ours[1], allow=doc["config"]["allow"])
-            taken = Refusal(409, "Another bot has used that commitment or sealed file. Seal your own.")
+            taken = Refusal(409, "Another bot has used that commitment or file. Run `seal` on your own bot.")
             if one_bot.taken(self.bots, bot, verified["commitment"], verified["ciphertext"]):
                 raise taken
             for y in doc["bots"].values():
@@ -423,7 +423,7 @@ class Signup:
             if same and now_in["verified"] == verified and now_in["launch"] == launch:
                 raise Refusal(409, f"Version {n} is already in.")
             if not same and n <= x["top"]:
-                raise Refusal(409, f"Version {x['top']} has been in ranked play. Seal a new version.")
+                raise Refusal(409, f"Version {x['top']} has been in ranked play. Run `seal` again for a new version.")
             if spent:
                 raise Refusal(429, f"{doc['config']['per_owner']} tests a day. Paste both blocks again after 00:00 UTC.")
             doc["serial"] += 1
