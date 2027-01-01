@@ -249,9 +249,10 @@ def test_ratings_in_a_trial_are_for_testers(tmp_path, monkeypatch):
         await w.ask()
         await w.games("wwlwlw")
         p = made(w, w.P)
+        monkeypatch.setattr(w.P, "committed", lambda b: True)
         for uid, operator, sees in ((None, False, False), ("88", False, False), ("77", False, True), (None, True, True)):
             d = p.page("ann-bot", uid, operator)
-            assert bool(d["rating"]) == bool(d["parts"][0]["history"]) == sees and d["parts"][0]["record"]["all"]["won"] == 4, uid
+            assert bool(d["rating"]) == bool(d["parts"][0]["history"]) == sees and d["badges"] == (["committed"] if sees else []) and d["parts"][0]["record"]["all"]["won"] == 4, uid
             assert all(bool(x["end"]) == sees for x in d["parts"][0]["log"]) and bool(p.page("flakbot-53", uid, operator)["rating"]) == sees, uid
         await w.change("hide", "ann-bot", "test")
         assert p.page("ann-bot") is None and p.page("ann-bot", "88") is None and p.page("ann-bot", "77")["rating"]

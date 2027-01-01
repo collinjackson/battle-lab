@@ -220,7 +220,7 @@ class Profiles:
                      source=x.get("source") or e.get("link"), state=state, version=(e.get("version") if x.get("module") else None), pick=x["name"] if state == "up" and not x.get("hidden") else None)
             if pr:
                 d.update(rating=pr.get("rating"), playing=pr["on"], version=pr["versions"][0]["label"] if pr["versions"] else None, commitment=pr["versions"][0].get("commitment") if pr["versions"] else None,
-                         note=pr["versions"][0]["note"] if pr["versions"] else None, verified={"kind": "own", "proven": pr["proven"]} if pr.get("proven") else None, badges=self.practice.badges(x))
+                         note=pr["versions"][0]["note"] if pr["versions"] else None, verified={"kind": "own", "proven": pr["proven"]} if pr.get("proven") else None, badges=self.practice.badges(x) if self.practice.shows(x, uid, operator) else [])
             key = x["id"]
         else:
             h = self.house.get(x) or {}
