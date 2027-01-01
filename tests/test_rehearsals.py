@@ -108,6 +108,26 @@ def test_a_rehearsal_is_a_ranked_game_but_for_its_rating(tmp_path):
     world(test, tmp_path, OPEN, per_day=0)
 
 
+def test_a_rehearsal_changes_no_count_on_a_public_page(tmp_path):
+    async def test(w):
+        await w.g.tick()
+        while job := await w.claim():
+            assert (await w.play(job))[0] == 200
+        w.g.signup = Signup()
+        w.g.doc["queue"].clear()
+        there = {e["id"]: (who, e) for who, e in w.g.entrants().items()}
+        # The Games column of the list, each page's record by opponent, and what the profiles are made from (League.facing()).
+        seen = lambda: json.dumps([w.g.public(), *([w.g.page(i), w.g.facing(*x)] for i, x in there.items()), w.g.doc["bots"]])
+        before = seen()
+        assert any(r["games"] for r in w.g.public()["rows"]) and any(w.g.page(i)["opponents"] for i in there) and '"public"' in before
+        await ask(w)
+        for _ in range(2):
+            job = await w.claim()
+            assert job["id"] > G.REHEARSAL and (await w.play(job))[0] == 200
+        assert len(w.g.doc["rehearsals"]["games"]) == 2 and seen() == before and NAME not in before and "Kettle" not in before
+    world(test, tmp_path, OPEN)
+
+
 def test_rehearsals_take_nothing_from_the_league(tmp_path):
     async def test(w):
         assert (await ask(w))[0] == 400

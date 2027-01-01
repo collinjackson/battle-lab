@@ -64,23 +64,23 @@ const contactField = (value = '') => el('input', { type: 'text', name: 'contact'
 const details = (source, contact) => [source && el('label', {}, 'Is your bot open source? Link to its code (optional)', source),
   el('label', {}, 'How can we reach you? Your Discord name or similar (optional)', contact, el('span', { className: 'muted', textContent: 'Only you and the people who run Battle Lab can see this.' }))].filter(Boolean);
 
-// A bot that runs here: where its module is. The licenses are the server's list.
+// A bot that runs here: where its module is. The license is read from the repository; a relay that can't yet has a list to pick from.
 const line = (name, text, value, more = {}) => { const x = el('input', { type: 'text', name, required: true, autocomplete: 'off', spellcheck: false, value: value ?? '', ...more }); x.setAttribute('autocapitalize', 'none'); return el('label', {}, text, x); };
 const moduleFields = (m) => {
-  const s = el('select', { name: 'license', required: true }, el('option', { value: '', textContent: 'Pick one' }), ...D.licenses.map((l) => el('option', { value: l, textContent: l })));
-  s.value = m?.license ?? '';
+  const s = D.finds_license ? null : el('select', { name: 'license', required: true }, el('option', { value: '', textContent: 'Pick one' }), ...D.licenses.map((l) => el('option', { value: l, textContent: l })));
+  if (s) s.value = m?.license ?? '';
   return [line('repo', 'Public GitHub repository', m?.repo, { inputMode: 'url', maxLength: 200, placeholder: 'https://github.com/you/your-bot' }),
     line('tag', 'Release tag', m?.tag, { maxLength: 80, placeholder: 'v1' }), line('file', 'The .wasm file in that release', m?.file, { maxLength: 110, placeholder: 'your-bot.wasm' }),
-    el('label', {}, 'License', s), el('p', { className: 'muted', textContent: `We test it, then it can be picked for playtests${D.rated_modules ? ' and play rated games' : ', unranked'}. We run exactly this file, and don’t compare it with the source. A version that passes is listed publicly with its source and hash, and anyone can download it.` })];
+    ...(s ? [el('label', {}, 'License', s)] : []), el('p', { className: 'muted', textContent: `${s ? '' : 'The repository needs a license file at that release. '}We test it, then it can be picked for playtests${D.rated_modules ? ' and play rated games' : ', unranked'}. We run exactly this file, and don’t compare it with the source. A version that passes is listed publicly with its source and hash, and anyone can download it.` })];
 };
-const moduleOf = (f) => Object.fromEntries(['repo', 'tag', 'file', 'license'].map((k) => [k, f.elements[k].value]));
+const moduleOf = (f) => Object.fromEntries(['repo', 'tag', 'file', 'license'].filter((k) => f.elements[k]).map((k) => [k, f.elements[k].value]));
 
 function versions({ playing, last }) {
   const code = (v) => el('a', { href: `${v.repo}/tree/${v.commit}`, target: '_blank', rel: 'nofollow ugc noopener', title: `sha256 ${v.sha256}`, textContent: `${v.tag} ↗` });
   const out = [];
-  if (playing) out.push(el('p', {}, 'Plays version ', code(playing), playing.status === 'passed' ? ': passed its checks.' : ''));
+  if (playing) out.push(el('p', {}, 'Plays version ', code(playing), playing.status === 'passed' ? ': passed its checks.' : '', playing.license ? ` License: ${playing.license}.` : ''));
   if (last && last.sha256 !== playing?.sha256) out.push(el('p', { role: 'status' }, 'Version ', code(last),
-    { queued: last.ahead ? `: waiting for its checks, ${last.ahead} ahead of it.` : ': waiting for its checks.', checking: ': being checked. This takes up to 10 minutes.', failed: ` failed its checks. ${last.why}`, error: `: ${last.why}`, dropped: ' wasn’t checked.' }[last.status] ?? ''));
+    { queued: last.ahead ? `: waiting for its checks, ${last.ahead} ahead of it.` : ': waiting for its checks.', checking: ': being checked. This takes up to 10 minutes.', failed: ` failed its checks. ${last.why}`, error: `: ${last.why}`, dropped: ' wasn’t checked.' }[last.status] ?? '', last.license ? ` License: ${last.license}.` : ''));
   return out;
 }
 
@@ -523,7 +523,7 @@ function addForm() {
       if (EDIT) document.querySelector('form.edit .row')?.before(ERR); return; }
     const g = document.querySelector('form.add');   // refused: what was typed stays
     if (!g) return;
-    if (v.module) { g.elements.where.value = 'here'; g.querySelector('[value=here]').dispatchEvent(new Event('change', { bubbles: true })); for (const k in v.module) g.elements[k].value = v.module[k]; if (v.rated) g.elements.rated.checked = true; }
+    if (v.module) { g.elements.where.value = 'here'; g.querySelector('[value=here]').dispatchEvent(new Event('change', { bubbles: true })); for (const k in v.module) if (g.elements[k]) g.elements[k].value = v.module[k]; if (v.rated) g.elements.rated.checked = true; }
     else if (sealed) { g.elements.where.value = 'sealed'; g.querySelector('[value=sealed]').dispatchEvent(new Event('change', { bubbles: true })); }
     else g.elements.source.value = v.source;
     g.querySelector('.row').before(ERR); g.elements.bot.value = v.name; g.elements.hidden.checked = v.hidden; g.elements.contact.value = v.contact; g.elements.bot.focus();

@@ -35,7 +35,8 @@ you, by Discord name or similar. Only you and the people who run Battle Lab can 
 
 An open-source bot can also run on Battle Lab itself, with no key and no computer of yours: build it as a WebAssembly
 module and submit a GitHub release on the same page
-([how](https://github.com/collinjackson/libaw-arena/blob/main/docs/hosted-modules.md)). Once a version passes its checks, it can play
+([how](https://github.com/collinjackson/libaw-arena/blob/main/docs/hosted-modules.md)). The repository needs a license file at that
+release, and we read from GitHub which license it is. Once a version passes its checks, it can play
 [rated games](#open-source-bots-that-run-here) too.
 
 Hide the bot while you test. A hidden bot isn't listed, only you can pick it, and its playtests aren't listed either. On the same page you can

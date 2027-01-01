@@ -8,6 +8,10 @@ module once, a sandbox checks it, and it then plays playtests, unranked, and wit
 - **Turn it on:** deploy the sandbox (`runner/deploy.sh` in libaw-arena), then the relay. **Turn it off:** deploy
   the relay with `MODULES=0`. Without `BOT_RUNNER_URL` the page doesn't offer it. A relay deployed without it keeps the records, and those bots don't play.
 - **Add a bot of our own**, or a new version of one: `tools/hosted-bots-admin.py submit`. It takes the same path as everyone's.
+- **Licenses:** the relay reads each version's from GitHub, at the release's commit, and takes those in `LICENSES` (`server/modules.py`). `LICENSE-MIT` with `LICENSE-APACHE`
+  is "MIT OR Apache-2.0". Anything unclear is refused, with what to do. A submission asks GitHub's API 4 or 5 times, of the 60 an hour it allows,
+  and an account can try 4 times an hour. Past GitHub's limit, owners are told when to try again, and the log has `GITHUB LIMIT reached`.
+  Our address may be shared with others who use it up.
 - **See submissions:** `tools/hosted-bots-admin.py list`, with the month's cost.
 - **Limits:** 3 versions a day for one account and 20 in all; one check at a time; two games at once; and the bots count
   toward the account's 3.

@@ -16,7 +16,7 @@ import playtest as pt
 import playtest_bots as pb
 
 WASM = b"\0asm\1\0\0\0 a module"
-MOD = {"repo": "https://github.com/ann/tank-rush", "tag": "v1", "file": "tank-rush.wasm", "license": "MIT"}
+MOD = {"repo": "https://github.com/ann/tank-rush", "tag": "v1", "file": "tank-rush.wasm"}
 SHA = hashlib.sha256(WASM).hexdigest()
 
 
@@ -24,7 +24,7 @@ class Host:
     """GitHub's API, site and file host on one local port; `bend` changes what it says."""
 
     def __init__(self):
-        self.asked, self.bend, self.wasm = [], {}, WASM
+        self.asked, self.bend, self.wasm, self.queries = [], {}, WASM, {}
 
     async def start(self):
         app = web.Application()
@@ -37,14 +37,17 @@ class Host:
     async def serve(self, r):
         p = r.path
         self.asked.append((p, dict(r.headers)))
+        self.queries[p] = r.query_string
         if p in self.bend:
             x = self.bend[p]
             return x() if callable(x) else web.json_response(x)
         if p == "/api/repos/ann/tank-rush":
-            return web.json_response({"private": False, "license": {"spdx_id": "MIT"}})
+            return web.json_response({"private": False, "license": {"spdx_id": "GPL-3.0"}})        # the default branch's: not what counts
+        if p == "/api/repos/ann/tank-rush/license":
+            return web.json_response({"path": "LICENSE", "license": {"spdx_id": "MIT"}})
         if p.startswith("/api/repos/ann/tank-rush/releases/tags/v"):
             return web.json_response({"draft": False, "assets": [{"name": "tank-rush.wasm", "digest": "sha256:" + hashlib.sha256(self.wasm).hexdigest()}]})
-        if p.startswith("/api/repos/ann/tank-rush/commits/tags/v"):
+        if p.startswith("/api/repos/ann/tank-rush/commits/refs/tags/v"):
             return web.Response(text="a" * 40)
         if p.startswith("/ann/tank-rush/releases/download/v"):
             return web.Response(status=302, headers={"Location": f"http://{self.at}/file?sig=a%2Fb"})
@@ -118,7 +121,8 @@ def test_from_a_release_to_a_playtest(tmp_path):
         assert w.reg.public() == []     # not offered before it passes
         assert "hasn't passed" in pb.refusal(w.reg.get("my-bot"), {"funds": 1000}, (10, 10), ["Andy", "Andy"])
         # Only fixed addresses, no cookies or tokens; the redirect's own address as given.
-        assert [p for p, _ in w.host.asked] == ["/api/repos/ann/tank-rush", "/api/repos/ann/tank-rush/releases/tags/v1", "/api/repos/ann/tank-rush/commits/tags/v1", "/ann/tank-rush/releases/download/v1/tank-rush.wasm", "/file"]
+        assert [p for p, _ in w.host.asked] == ["/api/repos/ann/tank-rush", "/api/repos/ann/tank-rush/releases/tags/v1", "/api/repos/ann/tank-rush/commits/refs/tags/v1", "/api/repos/ann/tank-rush/license", "/ann/tank-rush/releases/download/v1/tank-rush.wasm", "/file"]
+        assert w.host.queries["/api/repos/ann/tank-rush/license"] == "ref=" + "a" * 40      # at the release, not the default branch
         assert not any({"Cookie", "Authorization"} & set(h) for _, h in w.host.asked)
         assert await w.check() and w.box.calls == [("/check", {})] and w.box.puts == 1
         b = (await w.mine("71"))["bots"][0]
@@ -155,10 +159,10 @@ def test_what_github_can_say(tmp_path):
         api, dl = "/api/repos/ann/tank-rush", "/ann/tank-rush/releases/download/v1/tank-rush.wasm"
         big = b"x" * (md.MAX_MODULE + 1)
 
-        for bend, says in (({api: lambda: web.Response(status=404)}, "no public repository"), ({api: {"private": True}}, "no public repository"), ({api: {"private": False, "license": None}}, "no license file"),
+        for bend, says in (({api: lambda: web.Response(status=404)}, "no public repository"), ({api: {"private": True}}, "no public repository"), ({api + "/license": lambda: web.json_response({}, status=403)}, "in a few minutes"),
                            ({api: lambda: web.Response(status=301, headers={"Location": "http://169.254.169.254/"})}, "has moved"), ({api: lambda: web.Response(text="<html>")}, "isn't answering"),
                            ({api + "/releases/tags/v1": {"assets": []}}, "no file with that name"), ({api + "/releases/tags/v1": []}, "no file with that name"),
-                           ({api + "/commits/tags/v1": lambda: web.Response(text="<b>hello</b>")}, "isn't answering"),
+                           ({api + "/commits/refs/tags/v1": lambda: web.Response(text="<b>hello</b>")}, "isn't answering"),
                            ({dl: lambda: web.Response(status=302, headers={"Location": "http://169.254.169.254/computeMetadata/v1/"})}, "isn't answering"),
                            ({dl: lambda: web.Response(status=302, headers={"Location": f"http://{w.host.at}@evil.example/file"})}, "isn't answering"),
                            ({dl: lambda: web.Response(status=302, headers={"Location": "/file"})}, "isn't answering"),
@@ -169,20 +173,140 @@ def test_what_github_can_say(tmp_path):
             with pytest.raises(md.Problem) as e:
                 await w.m.github.fetch(MOD)
             assert says in str(e.value) and "<" not in str(e.value), (bend, str(e.value))
-        # Its owner sees why, keeps the bot and can try again; nothing was counted or stored.
+        # Its owner sees why and can try again with the same name; no bot was added, and nothing was counted or stored.
         s, d, _ = await w.do("71", "add", module=MOD)
-        assert s == 200 and "changed while" in d["notice"] and d["bots"][0]["module"] == {"playing": None, "last": None} and w.m.doc["subs"] == {}
+        assert s == 400 and "changed while" in d["error"] and (await w.mine("71"))["bots"] == [] and w.m.doc["subs"] == {} and w.bots.named("my-bot") is None
         w.host.bend = {}
-        assert (await w.do("71", "version", module=MOD))[1]["bots"][0]["module"]["last"]["status"] == "queued"
+        assert (await w.do("71", "add", module=MOD))[1]["bots"][0]["module"]["last"]["status"] == "queued"
     lab(test, tmp_path)
 
 
 @pytest.mark.parametrize("bad", [{"repo": "https://evil.example/ann/x"}, {"repo": "https://github.com/ann/.."}, {"repo": "https://github.com/ann/x/../../y"}, {"repo": "https://github.com@evil.example/a/b"},
                                  {"repo": "http://github.com/ann/x"}, {"repo": "https://github.com/ann/x?y"}, {"repo": "https://github.com/ann/x\n"[:-1] + "%2f"}, {"tag": "../../x"}, {"tag": "v1/../x"}, {"tag": ""}, {"tag": "a" * 81},
-                                 {"file": "x.exe"}, {"file": "a/b.wasm"}, {"file": "..wasm"}, {"file": "x.wasm?y=.wasm"}, {"license": "Proprietary"}, {"license": None}, {"tag": ["v1"]}])
+                                 {"file": "x.exe"}, {"file": "a/b.wasm"}, {"file": "..wasm"}, {"file": "x.wasm?y=.wasm"}, {"tag": ["v1"]}])
 def test_a_submission_is_made_of_plain_parts(bad):
     with pytest.raises(md.Problem):
         md.fields({**MOD, **bad})
+
+
+def test_the_license_is_read_at_the_release(tmp_path):
+    async def test(w):
+        api = "/api/repos/ann/tank-rush"
+        at = lambda path, spdx: web.json_response({"path": path, "license": {"spdx_id": spdx}})
+        none, root = (lambda: web.Response(status=404)), lambda *names: [{"name": n, "type": "file"} for n in ("Cargo.toml", *names)] + [{"name": "LICENSES", "type": "dir"}]
+
+        async def gives(one, names=()):
+            w.host.bend = {api + "/license": one, api + "/contents/": root(*names)}
+            try:
+                return (await w.m.github.fetch(MOD))[1]["license"]
+            except md.Problem as e:
+                assert "<" not in str(e)
+                return str(e)
+        for x in md.LICENSES:
+            if " " not in x:
+                assert await gives(lambda: at("LICENSE.md", x)) == x
+        # Two files, as Rust projects have them: GitHub names one of them, or neither.
+        for one in (lambda: at("LICENSE-APACHE", "Apache-2.0"), lambda: at("LICENSE-MIT", "MIT"), lambda: at("LICENSE-MIT", "NOASSERTION"), none):
+            for names in (("LICENSE-MIT", "LICENSE-APACHE"), ("license-mit.txt", "LICENSE-APACHE-2.0.md")):
+                assert await gives(one, names) == "MIT OR Apache-2.0"
+        assert await gives(lambda: at("LICENSE-MIT", "MIT"), ["LICENSE-MIT"]) == "MIT" and await gives(lambda: at("UNLICENSE", "Unlicense"), ["UNLICENSE"]) == "Unlicense"
+        assert await gives(lambda: at("COPYING.LESSER", "LGPL-3.0"), ["COPYING", "COPYING.LESSER"]) == "LGPL-3.0"
+        for one, names in ((lambda: at("LICENSE-MIT", "MIT"), ("LICENSE-MIT", "LICENSE-COMMERCIAL")), (none, ("LICENSE-MIT", "LICENSE-APACHE", "LICENSE")), (lambda: at("LICENSE-GPL", "GPL-3.0"), ("LICENSE-MIT", "LICENSE-GPL")),
+                           (lambda: at("LICENSE-MIT", "BUSL-1.1"), ("LICENSE-MIT", "LICENSE-APACHE"))):
+            assert "more than one license file" in await gives(one, names) and "Apache-2.0" in await gives(one, names)
+        # None, one that GitHub can't name, and one that isn't taken.
+        assert await gives(none) == "No license found in ann/tank-rush at v1. Add a LICENSE file (GitHub can add one for you) and make a new release."
+        for one in (lambda: at("LICENSE", "NOASSERTION"), lambda: at("LICENSE", None), lambda: at("LICENSE", "<b>"), lambda: web.json_response({"path": "LICENSE", "license": None})):
+            said = await gives(one)
+            assert said.startswith("GitHub can't tell which license ann/tank-rush at v1 has. Use one of these") and "AGPL-3.0" in said
+        assert (await gives(none, ["LICENSE-MINE"])).startswith("GitHub can't tell")
+        assert (await gives(lambda: at("LICENSE", "BUSL-1.1"))).startswith("We can't take the license of ann/tank-rush at v1, BUSL-1.1. Use one of these, in one LICENSE file, and make a new release: MIT, ")
+        # GitHub down, or out of patience with us: never "no license".
+        for bad in (lambda: web.Response(status=403), lambda: web.Response(status=429), lambda: web.Response(status=500), lambda: web.Response(text="<html>"), lambda: web.json_response([]), lambda: web.json_response({"license": {}})):
+            assert await gives(bad) == "GitHub isn't answering. Try again in a few minutes."
+        for bad in (lambda: web.Response(status=403), lambda: web.Response(status=502), none, {"message": "?"}):
+            w.host.bend = {api + "/license": none, api + "/contents/": bad}
+            with pytest.raises(md.Problem) as e:
+                await w.m.github.fetch(MOD)
+            assert str(e.value) == md.BUSY
+    lab(test, tmp_path)
+
+
+def test_each_version_has_its_own_license(tmp_path):
+    async def test(w):
+        at = lambda spdx: {"/api/repos/ann/tank-rush/license": {"path": "LICENSE", "license": {"spdx_id": spdx}}}
+        # An old page still sends one: it's ignored, whatever it says.
+        for typed in ("Proprietary", "GPL-3.0"):
+            s, d, _ = await w.do("71", "add" if typed == "Proprietary" else "version", module={**MOD, "license": typed})
+            if typed == "Proprietary":
+                assert s == 200 and d["bots"][0]["module"]["last"]["license"] == "MIT" and d["finds_license"] is True and "MIT" in d["licenses"]
+                await w.check()
+                w.host.bend, w.host.wasm = at("ISC"), WASM + b"2"
+            else:
+                m = d["bots"][0]["module"]
+                assert (m["playing"]["license"], m["last"]["license"]) == ("MIT", "ISC")
+        # A refused version changes nothing.
+        before = json.dumps(w.m.doc["subs"])
+        w.host.bend, w.host.wasm = {"/api/repos/ann/tank-rush/license": lambda: web.Response(status=404), "/api/repos/ann/tank-rush/contents/": []}, WASM + b"3"
+        s, d, _ = await w.do("71", "version", module={**MOD, "tag": "v2"})
+        assert s == 400 and d["error"].startswith("No license found in ann/tank-rush at v2.") and json.dumps(w.m.doc["subs"]) == before
+        # One submitted before keeps what its owner picked.
+        for x in w.m.doc["subs"].values():
+            x["license"] = "MIT OR Apache-2.0"
+        assert (await w.mine("71"))["bots"][0]["module"]["playing"]["license"] == "MIT OR Apache-2.0" and w.m.public()[0]["license"] == "MIT OR Apache-2.0"
+        # Nor does one of ours that is refused leave a bot behind.
+        s, d = await w.modadmin(do="submit", name="our-bot", owner="Battle Lab", module=MOD)
+        assert s == 400 and "No license found" in d["error"] and w.bots.named("our-bot") is None
+    lab(test, tmp_path)
+
+
+def test_one_account_cant_use_up_what_github_allows(tmp_path):
+    async def test(w):
+        w.host.bend = {"/api/repos/ann/tank-rush/license": lambda: web.Response(status=404), "/api/repos/ann/tank-rush/contents/": []}
+        api = lambda: sum(p.startswith("/api/") for p, _ in w.host.asked)
+        for _ in range(md.HOURLY):
+            assert "No license" in (await w.do("71", "add", module=MOD))[1]["error"]
+        assert api() == 5 * md.HOURLY < 30
+        s, d, _ = await w.do("71", "add", module=MOD)
+        assert s == 400 and d["error"] == "You can try 4 times an hour. Try again in 60 minutes." and api() == 5 * md.HOURLY
+        assert "No license" in (await w.do("72", "add", "bob-bot", module=MOD))[1]["error"]      # others still can
+        # A name that is taken, or 3 versions today: nobody asks GitHub.
+        w.late[0] += 3600
+        w.host.bend = {}
+        assert (await w.do("71", "add", module=MOD))[0] == 200
+        n = api()
+        assert (await w.do("72", "add", "my-bot", module=MOD))[0] == 400 and api() == n
+        w.m.doc["today"]["accounts"]["71"] = md.PER_ACCOUNT
+        s, d, _ = await w.do("71", "version", module=MOD)
+        assert s == 400 and "3 versions a day" in d["error"] and api() == n
+    lab(test, tmp_path)
+
+
+def test_githubs_limit_is_said_and_logged(tmp_path):
+    async def test(w):
+        import time
+        said, path = [], "/api/repos/ann/tank-rush"
+        w.m.log = said.append
+        no = lambda status, **h: lambda: web.Response(status=status, headers={k.replace("_", "-"): str(v) for k, v in h.items()})
+        for i, (at, answer, minutes) in enumerate(((path, no(403, X_RateLimit_Remaining=0, X_RateLimit_Reset=int(time.time()) + 1190), "20 minutes"), (path + "/license", no(429, X_RateLimit_Remaining=0), "60 minutes"),
+                                                   (path + "/commits/refs/tags/v1", no(403, Retry_After=30), "1 minute"), (path, no(403, X_RateLimit_Remaining=0, X_RateLimit_Reset="<b>"), "60 minutes"))):
+            w.host.bend = {at: answer}
+            s, d, _ = await w.do("71", "add", module=MOD)
+            assert s == 400 and d["error"] == f"Too many submissions are asking GitHub right now. Try again in {minutes}." and (await w.mine("71"))["bots"] == []
+            assert len([x for x in said if "GITHUB LIMIT reached" in x]) == i + 1
+        # A plain no is something else.
+        w.host.bend, w.late[0] = {path: no(403, X_RateLimit_Remaining=12)}, 3600
+        assert (await w.do("71", "add", module=MOD))[1]["error"] == md.BUSY and len(said) == 4
+    lab(test, tmp_path)
+
+
+def test_a_module_of_one_of_ours_leaves_no_bot_behind(tmp_path):
+    async def test(w):
+        from types import SimpleNamespace
+        w.runner.api.league = SimpleNamespace(config={"entrants": [{"id": "greedy", "sha256": SHA}]}, public_on=False)
+        s, d, _ = await w.do("71", "add", module=MOD)
+        assert s == 400 and d["error"] == "Another bot has used that module." and w.bots.named("my-bot") is None and w.m.doc["subs"] == {}
+    lab(test, tmp_path)
 
 
 def test_failures_are_our_words_only(tmp_path):
@@ -229,10 +353,10 @@ def test_limits_and_the_bot_limit(tmp_path):
         assert (await w.do("71", "add", "four", module=MOD))[0] == 409 and (await w.do("71", "add", "four"))[0] == 409
         assert (await w.do("71", "rotate", "three"))[0] == 409 and (await w.do("71", "version", "two", module=MOD))[0] == 404
         assert (await w.do("72", "version", "three", module=MOD))[0] == 404
-        assert (await w.do("73", "add", "six", module=MOD))[1]["notice"] == "Another bot has used that module."
+        assert (await w.do("73", "add", "six", module=MOD))[1]["error"] == "Another bot has used that module."
         # Everyone's together.
         w.m.doc["today"]["all"] = md.PER_DAY
-        assert "Too many versions" in (await w.do("72", "add", "five", module=MOD))[1]["notice"]
+        assert "Too many versions" in (await w.do("72", "add", "five", module=MOD))[1]["error"]
         w.late[0] = 2 * 86400
         # One at a time; the same module twice is refused; a held bot can't submit.
         assert "same module" in (await w.do("71", "version", "three", module=MOD))[1]["error"]
@@ -261,10 +385,14 @@ def test_a_playtest_keeps_the_version_it_was_asked_for_with(tmp_path):
         assert await w.m.ask(old, {}) == (None, "withdrawn") and (await w.m.ask(now, {}))[0]
         # An operator's delete, then the owner uses the name again: no old version comes back.
         await w.admin(do="delete", name="my-bot")
+        w.host.wasm = WASM + b"3"
+        m = (await w.do("71", "add", module=MOD))[1]["bots"][0]["module"]
+        assert m["playing"] is None and m["last"]["sha256"] == hashlib.sha256(WASM + b"3").hexdigest()
+        w.late[0] += 86400
         w.host.bend = {"/file": lambda: web.Response(status=404)}
-        assert (await w.do("71", "add", module=MOD))[1]["bots"][0]["module"] == {"playing": None, "last": None}
         # Tries that fetch nothing are limited too.
-        for _ in range(md.FETCHES):
+        for _ in range(md.FETCHES + 1):
+            w.late[0] += 1200
             s, d, _ = await w.do("71", "version", module=MOD)
         assert s == 400 and "Too many tries" in d["error"]
     lab(test, tmp_path)
@@ -446,8 +574,9 @@ def test_a_bot_of_battle_labs_own(tmp_path):
         assert (await w.modadmin(do="submit", name="house-bot", module={**MOD, "tag": "v2"}))[0] == 200
         assert await w.check() and w.reg.get("house-bot")["version"] == "v2"
         # Never over a person's bot, nor a bot with a key.
+        w.host.wasm = WASM + b"3"
         await w.do("71", "add", module=MOD)
-        s, d = await w.modadmin(do="submit", name="my-bot", module=MOD)
+        s, d = await w.modadmin(do="submit", name="my-bot", owner="Battle Lab", module=MOD)
         assert s == 400 and "somebody" in d["error"]
         await w.admin(do="add", name="keyed", owner="Battle Lab")
         assert (await w.modadmin(do="submit", name="keyed", module=MOD))[0] == 400

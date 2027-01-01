@@ -100,7 +100,7 @@ function version(b, v) {
     el('div', { className: 'top' }, el('strong', {}, 'Version ', outside(`${v.repo}/releases/tag/${encodeURIComponent(v.tag)}`, v.tag)), tag(STATUS[v.status] ?? v.status, { passed: 'up', failed: 'bad', error: 'bad', withdrawn: 'bad' }[v.status]),
       approval && tag(approval), v.playing && tag('Current'), v.retired && tag('Retired'), fresh(v) && tag('New', 'new')),
     v.why ? el('p', { className: 'small', textContent: v.why }) : null,
-    el('p', { className: 'small muted' }, `${v.file}, ${Math.ceil(v.size / 1024)} KB · ${v.license} (GitHub says ${v.found}) · submitted ${day(v.at)} · `, outside(`${v.repo}/tree/${v.commit}`, `code at ${v.commit.slice(0, 7)}`)),
+    el('p', { className: 'small muted' }, `${v.file}, ${Math.ceil(v.size / 1024)} KB · ${v.license}${v.found === v.license ? '' : ` (GitHub says ${v.found ?? 'nothing'})`} · submitted ${day(v.at)} · `, outside(`${v.repo}/tree/${v.commit}`, `code at ${v.commit.slice(0, 7)}`)),
     row(v.id,
       v.status === 'error' && !v.retired ? action(b, v.id, 'retry', 'Test again', `Test ${b.name} again?`, name) : null,
       v.status !== 'withdrawn' ? action(b, v.id, 'withdraw', 'Withdraw', `Withdraw ${name}? It isn’t played, listed or served any more, and this module can’t be submitted again. This can’t be undone.`, name, 'danger') : null));

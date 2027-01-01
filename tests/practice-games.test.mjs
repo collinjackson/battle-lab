@@ -152,6 +152,23 @@ test('a bot that runs on Battle Lab', { skip }, () => site(async (browser, at) =
   await p.getByRole('button', { name: 'Submit for checks' }).click();
   await p.getByText('Its games start once a version passes its checks.').waitFor();
   assert.deepEqual(posts, [{ do: 'add', name: 'tank-rush', hidden: false, contact: '', module: { repo: 'https://github.com/nellfan/tank-rush', tag: 'v1', file: 'tank-rush.wasm', license: 'MIT' }, rated: true }]);
+  // A relay that reads the license itself: no list to pick from, and a refusal keeps what was typed.
+  const sent = [], why = 'No license found in nellfan/tank-rush at v2. Add a LICENSE file (GitHub can add one for you) and make a new release.';
+  const finds = mine(null, null, { finds_license: true }), typed = [['Name (letters', 'tank-rush'], ['Public GitHub repository', 'https://github.com/nellfan/tank-rush'], ['Release tag', 'v2'], ['The .wasm file', 'tank-rush.wasm']];
+  const y = await open(browser, at, '/bots', PHONE, (q) => { if (q.method() === 'POST') { sent.push(q.postDataJSON()); return { error: why }; } return finds; });
+  await y.p.getByLabel('On Battle Lab: open source').click();
+  await y.p.getByText('The repository needs a license file at that release.').waitFor();
+  assert.equal(await y.p.locator('select[name=license]').count(), 0);
+  for (const [label, text] of typed) await y.p.getByLabel(label).fill(text);
+  await y.p.getByLabel('Rated games, once it passes its checks').check();
+  await y.p.getByRole('button', { name: 'Submit for checks' }).click();
+  await y.p.getByText(why).waitFor();
+  for (const [label, text] of typed) assert.equal(await y.p.getByLabel(label).inputValue(), text);
+  assert.ok(await y.p.getByLabel('Rated games, once it passes its checks').isChecked()); assert.deepEqual(sent[0].module, { repo: 'https://github.com/nellfan/tank-rush', tag: 'v2', file: 'tank-rush.wasm' });
+  await fits(y.p); await shot(y.p, 'module-no-license'); assert.deepEqual(y.bad, []);
+  const z = await open(browser, at, '/bots', PHONE, () => mine(P0, { playing: v('v1', 'f'), last: { ...v('v2', 'e', 'queued'), ahead: 0, license: 'MIT OR Apache-2.0' } }, { finds_license: true }));
+  await z.p.getByText(/Plays version v1 ↗: passed its checks\. License: MIT\./).waitFor(); await z.p.getByText(/Version v2 ↗: waiting for its checks\. License: MIT OR Apache-2\.0\./).waitFor();
+  await shot(z.p, 'module-license');
   // Off, and how it goes on.
   const passed = { playing: v('v1', 'f'), last: v('v1', 'f') };
   for (const [name, practice, text, view = PHONE] of [['off', P0, 'Up to 12 rated games a day against Battle Lab’s bots. Its results and rating are public. It counts as verified, because Battle Lab runs it.'],

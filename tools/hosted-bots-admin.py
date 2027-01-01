@@ -5,7 +5,7 @@
     EXHIBITION_TOKEN=... tools/hosted-bots-admin.py approve NAME SHA256 --read-build --owner-checked
     EXHIBITION_TOKEN=... tools/hosted-bots-admin.py withdraw SHA256
     EXHIBITION_TOKEN=... tools/hosted-bots-admin.py retry NAME
-    EXHIBITION_TOKEN=... tools/hosted-bots-admin.py submit NAME --owner WHO --repo URL --tag TAG --file FILE.wasm --license MIT [--hidden]
+    EXHIBITION_TOKEN=... tools/hosted-bots-admin.py submit NAME --owner WHO --repo URL --tag TAG --file FILE.wasm [--hidden]
 
 `approve` first checks, with GitHub's `gh attestation verify`, that the module was built from the commit it names by the
 Arena's build workflow in its owner's repository. That proves which commit and build script made it, not what the
@@ -40,7 +40,7 @@ def main():
     ap.add_argument("sha256", nargs="?")
     ap.add_argument("--read-build", action="store_true", help="you read build.sh and the source at that commit")
     ap.add_argument("--owner-checked", action="store_true", help="you checked that whoever submitted it owns the repository")
-    for k in ("owner", "repo", "tag", "file", "license"):
+    for k in ("owner", "repo", "tag", "file"):
         ap.add_argument("--" + k)
     ap.add_argument("--hidden", action="store_true")
     ap.add_argument("--by", default=os.environ.get("USER", "operator"))
@@ -63,7 +63,7 @@ def main():
     if a.do == "retry":
         return print(json.dumps(call({"do": "retry", "name": a.name})))
     if a.do == "submit":
-        return print(json.dumps(call({"do": "submit", "name": a.name, "owner": a.owner, "hidden": a.hidden, "module": {k: getattr(a, k) for k in ("repo", "tag", "file", "license")}})))
+        return print(json.dumps(call({"do": "submit", "name": a.name, "owner": a.owner, "hidden": a.hidden, "module": {k: getattr(a, k) for k in ("repo", "tag", "file")}})))
     if a.do == "withdraw":
         return print(json.dumps(call({"do": "withdraw", "sha256": a.sha256 or a.name})))
     sub = next((s for s in call()["subs"] if s["bot"] == a.name and s["sha256"] == a.sha256 and s["status"] == "passed"), None)

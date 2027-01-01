@@ -314,12 +314,12 @@ class ApiBots:
             raise Refusal(429, "Too many changes today. Try again after 00:00 UTC.")
         a["changes"] += 1
 
-    async def change(self, do, name, by, owner=None, caps=None, rules=None, hidden=False, account=None, source=None, contact=None, module=False, games=None, on=None, rated=False, hidden_ok=False, module_ok=False, profile=None, private=False):
+    async def change(self, do, name, by, owner=None, caps=None, rules=None, hidden=False, account=None, source=None, contact=None, module=False, games=None, on=None, rated=False, hidden_ok=False, module_ok=False, profile=None, private=False, dry=False):
         """(record, the new key or None). ValueError with what's wrong. account: {"id", "login"} of the signed-in
         owner asking (server/my_bots.py), who may change only their own; None: the operator, who may change any. module: with
         "add", a bot that runs on Battle Lab (server/modules.py), which has no key. rated: with "practice", on: a provisional rating too;
         only its owner can ask for that (one_bot.only() turns their others off). hidden_ok: even for a hidden bot (server/practice.py's trial). module_ok: and for one that runs here, rated. profile: with "profile", {"description", "picture"}, each of them
-        or both; None or "" clears one. private: with "add", a bot whose author will seal it (server/signup.py): it has no key until they ask for one ("rotate")."""
+        or both; None or "" clears one. private: with "add", a bot whose author will seal it (server/signup.py): it has no key until they ask for one ("rotate"). dry: only raises what would stand in the way."""
         if do not in DO:
             raise ValueError("do: " + ", ".join(DO))
         if do == "games" and (isinstance(games, bool) or not isinstance(games, int) or not 1 <= games <= GAMES):
@@ -441,6 +441,9 @@ class ApiBots:
                 bot["updated"] = now
                 bot["log"] = [*bot["log"], {"at": now, "by": by, "what": do}][-LOG:]
                 return bot, key
+            if dry:
+                work(json.loads(json.dumps(self.doc)), int(self.clock()))
+                return None, None
             bot, key = await self._write(work)
             self._enter(bot, entry)
             for b in self.of(uid):

@@ -7,7 +7,7 @@ their keys, without asking anyone. The records and every limit are in server/api
                                  {"do": "rename", "name", "to"} | {"do": "games", "name", "games": 1 to 4} | {"do": "ladder" | "practice", "name", "on"} (server/ladder.py, server/practice.py; with practice, "rated": true asks for a provisional rating too, and takes the account's other bots out of rated games: server/one_bot.py) | {"do": "profile", "name"[, "description"][, "picture"]} (its page: server/profiles.py; "" or null: none) | {"do": "commit", "name", "commitment": "" for none} | {"do": "note", "name", "version": one of its "notes", "note"} (what changed in that version: server/version_notes.py; "commit", "add" and "version" with a module, and "enter" take "note" too) | {"do": "test", "name"} (its connection test, server/bot_tests.py; "test" of its "bots" entry follows it) | {"do": "rotate" | "hide" | "show" | "on" | "off" | "delete", "name"}
                                  {"do": "enter", "name", "blocks"} (ranked play, with the two blocks the seal command prints: server/signup.py) | {"do": "pause" | "resume" | "withdraw", "name"} (from ranked play) |
                                  {"do": "prove", "name"[, "commitment"]} (registers it, and makes a turn to prove: server/proof_signup.py) | {"do": "unprove", "name"} |
-                                 a bot that runs here (server/modules.py): {"do": "add", ..., "module": {"repo", "tag", "file", "license"}[, "rated": true: rated games once it passes its checks]} |
+                                 a bot that runs here (server/modules.py): {"do": "add", ..., "module": {"repo", "tag", "file"}[, "rated": true: rated games once it passes its checks]} |
                                  {"do": "version", "name", "module"}; its "bots" entry has "module": {"playing", "last"}
                                  -> the same as GET, with "key" (add, rotate): this answer is the only place it is shown
   GET  /playtest/api/my-bots/turn?name=   that turn, as a file
@@ -53,7 +53,7 @@ def routes(app, bots, api, session, modules=None, clock=time.monotonic, tests=No
 
     async def page(u, **more):
         mine = sorted(bots.of(u["id"]), key=lambda b: b["created"]) if u else []
-        return answer({"user": {"login": u["login"]} if u else None, "open": not bots.doc.get("closed"), "max": BOTS, "max_games": GAMES, "max_description": DESCRIPTION_MAX, "max_note": version_notes.LONGEST, "unwritten": bool(u and u["id"] in (bots.doc.get("unwritten") or {})), "modules": bool(modules and modules.on), "licenses": LICENSES if modules and modules.on else [], "ladder": api.ladder.limits() if api.ladder else None, "practice": api.practice.limits() if api.practice else None, "rated_modules": bool(modules and modules.on and api.practice and api.practice.modules_on and (api.practice.rates(u["id"]) if u else not api.practice.rating_trial)), "league": bool(api.league and api.league.public_on), "signup": api.signup.limits(u["id"]) if api.signup and u else None, "proofs": bool(api.proof_signup and u and api.proof_signup.open_to(u["id"])), "proof_games": bool(u and getattr(api, "proof_games", None) and api.proof_games.open_to({"account": u["id"]})),
+        return answer({"user": {"login": u["login"]} if u else None, "open": not bots.doc.get("closed"), "max": BOTS, "max_games": GAMES, "max_description": DESCRIPTION_MAX, "max_note": version_notes.LONGEST, "unwritten": bool(u and u["id"] in (bots.doc.get("unwritten") or {})), "modules": bool(modules and modules.on), "licenses": LICENSES if modules and modules.on else [], "finds_license": True, "ladder": api.ladder.limits() if api.ladder else None, "practice": api.practice.limits() if api.practice else None, "rated_modules": bool(modules and modules.on and api.practice and api.practice.modules_on and (api.practice.rates(u["id"]) if u else not api.practice.rating_trial)), "league": bool(api.league and api.league.public_on), "signup": api.signup.limits(u["id"]) if api.signup and u else None, "proofs": bool(api.proof_signup and u and api.proof_signup.open_to(u["id"])), "proof_games": bool(u and getattr(api, "proof_games", None) and api.proof_games.open_to({"account": u["id"]})),
                        "bots": [{"name": called(b), **({"exempt": True} if api.signup and b["name"] in api.signup.config["exempt"] else {}), "hidden": bool(b.get("hidden")), **({"private": True} if b.get("private") else {}), "enabled": b["enabled"], "held": bool(b.get("held")), "state": state_of(b, api, modules), **({"module": modules.shown(b)} if b.get("module") and modules else {}),
                                  "key": {"hint": b["key"]["hint"], "issued": b["key"]["issued"]} if b["key"] else None, "test": await tests.shown(b) if tests and b["key"] else None, "games": ((bots.reg.get(b["name"]) or {}).get("caps") or {}).get("at_once", 1), "source": b.get("source"), "repo": {None: "waiting", True: "public", False: "none"}[(b.get("repo") or {}).get("ok")] if repos.github(b.get("source")) else None, "contact": b.get("contact"), "description": (b.get("profile") or {}).get("description"), "picture": pictures.shown((b.get("profile") or {}).get("picture"), bots.reg.cos_all), "notes": noted(b), "created": b["created"], "renamed": renamed_by_us(b), "ladder": api.ladder.mine(b) if api.ladder else None, "practice": api.practice.mine(b) if api.practice else None, "ranked": api.signup.mine(b) if api.signup else None, "proof": api.proof_signup.mine(b) if api.proof_signup else None, "owed": api.proof_games.owed(b["id"]) if getattr(api, "proof_games", None) else []} for b in mine], **more})
 
@@ -217,7 +217,7 @@ def routes(app, bots, api, session, modules=None, clock=time.monotonic, tests=No
 
     async def version(u, b, m):
         """A bot that runs here: added, or given another version. Its module is fetched while the owner waits; the checks
-        come after. "notice": the bot is there, but this version wasn't taken, and why."""
+        come after. A new bot is added once its module is there. "notice": the bot is there, but another submission came first, and its version wasn't taken."""
         if not modules or not modules.on or b["do"] not in ("add", "version"):
             return answer({"error": "Bad request."}, 400)
         if b["do"] == "add" and b.get("rated") is True and b.get("hidden") and not api.practice.rating_trial:
@@ -225,7 +225,11 @@ def routes(app, bots, api, session, modules=None, clock=time.monotonic, tests=No
         try:
             given = fields(m)
             await modules.load()
+            got = None
             if b["do"] == "add":
+                await bots.change("add", b["name"], None, hidden=b.get("hidden", False), account=u, contact=b.get("contact"), module=True, dry=True)
+                new = {"id": "", "account": u["id"], "owner": u["login"]}
+                got = await modules.fetch(new, given, lambda sha: one_bot.taken(bots, new, sha, claims=False))
                 await bots.change("add", b["name"], None, hidden=b.get("hidden", False), account=u, contact=b.get("contact"), module=True)
                 await modules.drop(bot_id(b["name"]))       # a name used again starts without the old bot's versions
                 if b.get("rated") is True:      # its games begin once a version has passed
@@ -241,7 +245,7 @@ def routes(app, bots, api, session, modules=None, clock=time.monotonic, tests=No
         except ValueError as e:
             return answer({"error": str(e)}, 400)
         try:
-            sub = await modules.submit(bot, given, lambda sha: one_bot.taken(bots, bot, sha, claims=False))
+            sub = await modules.submit(bot, given, lambda sha: one_bot.taken(bots, bot, sha, claims=False), got)
             await tell(u, b["name"], version_notes.key({"label": sub["tag"], "commitment": {"value": sub["sha256"]}}), description(b.get("note"), version_notes.LONGEST, "note"))
         except Problem as e:
             return await page(u, notice=str(e)) if b["do"] == "add" else answer({"error": str(e)}, 400)
