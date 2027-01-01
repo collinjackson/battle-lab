@@ -52,7 +52,7 @@ def test_everyone_else_gets_a_404(tmp_path):
         assert w.bots.named("my-bot")["enabled"] and not w.bots.doc.get("blocked")
         for path in ALL:
             s, _, h = await ask(w, "GET", path, ME)
-            assert s == 200 and h["Cache-Control"] == "no-store" and "frame-ancestors 'none'" in h["Content-Security-Policy"]
+            assert s == 200 and h["Cache-Control"] == "no-store" and "frame-ancestors 'none'" in h["Content-Security-Policy"] and h["X-Frame-Options"] == "DENY"
             assert (await ask(w, "PUT", path, ME))[0] == 404
         assert not DATA.endswith(".json")       # app.cors would open it to every site
         assert (await seen(w))["my-bot"]["contact"] == "ann#1234" and "ann#" not in "".join(w.logs)

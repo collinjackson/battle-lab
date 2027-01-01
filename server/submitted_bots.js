@@ -41,7 +41,7 @@ async function ask(body) {
   } catch { return { error: 'Battle Lab can’t be reached. Try again.' }; }
 }
 
-const TYPED = { rename: 'New name', 'league-on': 'Type its name' };      // the actions that want something typed
+const TYPED = { rename: 'New name' };      // the actions that want something typed
 async function act() {
   if (busy) return;
   busy = true;
@@ -57,7 +57,17 @@ async function act() {
 function close(was) {
   asking = null;
   draw();
-  (document.querySelector(`[data-key="${CSS.escape(`${was.do} ${was.id}`)}"]`) ?? document.querySelector(`[data-bot="${CSS.escape(was.bot)}"]`))?.focus();
+  (document.querySelector(`[data-key="${CSS.escape(`${was.do} ${was.id}`)}"]:enabled`) ?? document.querySelector(`[data-key="${CSS.escape(`${OTHER[was.do]} ${was.id}`)}"]:enabled`) ?? document.querySelector(`[data-bot="${CSS.escape(was.bot)}"]`))?.focus();
+}
+
+const OTHER = { 'league-on': 'league-off', 'league-off': 'league-on' };
+/** One of a pair of buttons that act at once. Both keep their places, so a second tap never undoes the first. */
+function atOnce(bot, what, text, can) {
+  const b = el('button', { className: 'btn', type: 'button', textContent: text, disabled: !can });
+  b.setAttribute('aria-label', `${text}: ${bot.name}`);
+  b.dataset.key = `${what} ${bot.id}`;
+  b.onclick = () => { if (busy) return; asking = { id: bot.id, do: what, bot: bot.id }; act(); };
+  return b;
 }
 
 /** A button that asks first, in the page. */
@@ -108,7 +118,8 @@ function ranked(r) {
   const at = (s, text) => el('div', { className: 'version' }, el('p', {}, el('strong', { textContent: `Version ${s.version}` }), ` ${text}, ${time(s.since)}`), s.reason && el('p', { className: 'small', textContent: `${s.code}: ${s.detail || s.reason}` }),
     el('p', { className: 'small muted', textContent: `Commitment ${s.verified.commitment}` }), s.launch && el('p', { className: 'small muted', textContent: `Private: ${s.launch.bundle} · ${s.launch.kms_key} · ${s.launch.wip}` }));
   return el('div', {}, el('p', {}, el('strong', { textContent: 'Ranked play' }), ` as ${r.id} `, tag(r.blocked ? 'Blocked' : r.held ? 'Held' : r.plays ? 'Entered' : r.off ? 'Paused' : r.in ? 'Not playing' : 'Not entered', r.blocked ? 'bad' : r.plays ? 'up' : '')),
-    r.in && at(r.in, 'entered'), r.next && at(r.next, RANKED[r.next.state]));
+    r.in && at(r.in, 'entered'), r.next && at(r.next, RANKED[r.next.state]),
+    r.in && r.held && !r.blocked && el('p', { className: 'small', textContent: `${r.ask || 'Its author'} must agree before you let it into the league. Its games, results and rating are public there.` }));
 }
 
 function card(b) {
@@ -129,8 +140,7 @@ function card(b) {
     row(b.id,
       b.deleted || b.blocked ? null : b.enabled ? action(b, b.id, 'off', 'Turn off', `Turn ${b.name} off? A game it’s playing ends, and its author can’t turn it back on.`, b.name) : action(b, b.id, 'on', 'Turn on', `Turn ${b.name} on?`, b.name),
       b.deleted ? null : b.hidden ? action(b, b.id, 'show', 'List it', `List ${b.name}? Anyone can pick it for a playtest.`, b.name) : action(b, b.id, 'hide', 'Hide it', `Hide ${b.name}? Only its author can pick it. They can list it again.`, b.name),
-      !b.ranked?.in || b.ranked.blocked ? null : b.ranked.held ? action(b, b.id, 'league-on', 'Let into the league', `Let ${b.name} into the league? It plays rated games, and its games, results and rating are public. ${b.ranked.ask || 'Its author'} must have agreed to this first.`, b.name)
-        : action(b, b.id, 'league-off', 'Hold out of the league', `Take ${b.name} out of the league and hold it? A game it’s playing is finished.`, b.name),
+      ...(b.ranked?.in && !b.ranked.blocked ? [atOnce(b, 'league-on', 'Let into the league', b.ranked.held), atOnce(b, 'league-off', 'Hold out of the league', !b.ranked.held)] : []),
       !b.ranked ? null : b.ranked.blocked ? action(b, b.id, 'rank-unblock', 'Allow ranked play', `Let ${b.name} back into ranked play?`, b.name)
         : action(b, b.id, 'rank-block', 'Block from ranked play', `Take ${b.name} out of ranked play? A game it’s playing is finished. Its author can’t enter it again.`, b.name, 'danger'),
       b.deleted ? null : action(b, b.id, 'rename', 'Rename', `Rename ${b.name}? Finished playtests keep the old name${b.account ? ', and only its author can use it again. Their bots page will say that Battle Lab renamed it' : ', and it stays reserved'}.`, b.name),

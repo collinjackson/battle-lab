@@ -384,7 +384,7 @@ def test_a_held_bot_and_its_switch(tmp_path, monkeypatch):
             assert (await enter("jugger-kettle", held=True, ask="Someone Private"))[0] == 200
             await w.told(await w.s.entry(), "entered")
             assert (await enter("secret-kettle", c="b", held=True))[0] == 200
-            assert (await act(w, ME, "league-on", w.bots.named("secret-kettle")["id"], "secret-kettle"))[0] == 400       # not tested yet
+            assert (await act(w, ME, "league-on", w.bots.named("secret-kettle")["id"]))[0] == 400       # not tested yet
             await w.told(await w.s.entry(), "entered")
             assert not w.g.entrants() and set(w.g.held()) == {"secret-kettle", "jugger-kettle"} and "kettle" not in await public() and "someone private" not in await public()
             # No token lets it in: not the config, not the entry's routes, not the runner's.
@@ -393,17 +393,19 @@ def test_a_held_bot_and_its_switch(tmp_path, monkeypatch):
             assert not w.g.entrants()
             key = w.bots.named("secret-kettle")["id"]
             for uid, headers in ((None, {"Authorization": f"Bearer {ADMIN}"}), ("71", {})):
-                assert (await act(w, uid, "league-on", key, "secret-kettle", **headers))[0] == 404
-            for typed in (None, "", "secret"):
-                assert (await act(w, ME, "league-on", key, typed))[0] == 400
+                assert (await act(w, uid, "league-on", key, **headers))[0] == 404
+            # Nor another site's page, with the operator signed in.
+            for bad in ({"Origin": "https://evil.example"}, {"Origin": "null"}, {"Origin": ""}, {"Sec-Fetch-Site": "cross-site"}, {"Sec-Fetch-Site": "same-site"}, {"Content-Type": "text/plain"}, {"Content-Type": "application/x-www-form-urlencoded"}):
+                for do in ("league-on", "league-off"):
+                    assert (await act(w, ME, do, key, **bad))[0] == 403
             assert not w.g.entrants() and (await seen(w))["jugger-kettle"]["ranked"]["ask"] == "Someone Private"
             # The switch, there and back. Shown with a stand-in, never the real one.
-            assert (await act(w, ME, "league-on", key, "secret-kettle"))[0] == 200
+            assert (await act(w, ME, "league-on", key))[0] == 200
             assert set(w.g.entrants()) == {"secret-kettle"} and "jugger" not in await public()
             assert (await act(w, ME, "league-off", key))[0] == 200 and not w.g.entrants()
             # Withdrawn, it starts held again.
             jug = w.bots.named("jugger-kettle")
-            await act(w, ME, "league-on", jug["id"], "jugger-kettle")
+            await act(w, ME, "league-on", jug["id"])
             assert set(w.g.entrants()) == {"jugger-kettle"}
             await post("/playtest/admin/ranked", {"do": "withdraw", "name": "jugger-kettle"})
             assert (await enter("jugger-kettle", 2, "c"))[0] == 409 and (await enter("jugger-kettle", 2, "c", held=True))[0] == 200

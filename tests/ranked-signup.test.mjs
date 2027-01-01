@@ -120,7 +120,7 @@ test('the operator’s card', { skip }, () => site(async (browser, at) => {
   assert.deepEqual(bad, []);
 }));
 
-test('the switch into the league asks for the bot’s name', { skip }, () => site(async (browser, at) => {
+test('one click lets a bot into the league, and one takes it out', { skip }, () => site(async (browser, at) => {
   const server = (f) => readFileSync(join(WEB, '../server', f), 'utf8'), AT = '/playtest/api/admin/bots', posts = [];
   const p = await (await browser.newContext(PHONE)).newPage();
   const doc = (held) => ({ now: T, since: T, bots: [{ id: 'bot-1', name: 'secret-kettle', was: [], owner: 'Someone', account: false, module: false, source: null, contact: null, created: T, seen: null, state: 'down', today: 0, played: 0, enabled: true, held: false, hidden: true, blocked: false, deleted: null, key: true, versions: [], playtests: [],
@@ -131,20 +131,23 @@ test('the switch into the league asks for the bot’s name', { skip }, () => sit
     if (path.endsWith('.js')) return r.fulfill({ body: server('submitted_bots.js'), contentType: 'text/javascript' });
     if (q.method() !== 'POST') return r.fulfill({ json: doc(true) });
     posts.push(q.postDataJSON());
-    return posts.length === 1 ? r.fulfill({ status: 400, json: { error: 'Type secret-kettle to confirm.' } }) : r.fulfill({ json: doc(posts.at(-1).do !== 'league-on') });
+    return posts.length === 1 ? r.fulfill({ status: 503, json: { error: 'That didn’t work.' } }) : r.fulfill({ json: doc(posts.at(-1).do !== 'league-on') });
   });
   await p.goto(at + AT);
-  await p.getByRole('button', { name: 'Let into the league: secret-kettle' }).tap();
-  await p.getByText('Someone must have agreed to this first.').waitFor();
-  const name = p.getByLabel('Type its name'), go = p.getByRole('button', { name: 'Let into the league', exact: true });
-  assert.equal(await name.inputValue(), '');
-  await go.tap();
-  await p.getByText('Type secret-kettle to confirm.').waitFor();
-  await name.fill('secret-kettle');
+  const on = p.getByRole('button', { name: 'Let into the league: secret-kettle' }), off = p.getByRole('button', { name: 'Hold out of the league: secret-kettle' });
+  const agree = p.getByText('Someone must agree before you let it into the league.');
+  await agree.waitFor();
+  assert.deepEqual([await on.isEnabled(), await off.isEnabled()], [true, false]);
+  const where = await on.boundingBox();
+  await on.tap();
+  await p.getByText('That didn’t work.').waitFor();
+  assert.ok(await on.isEnabled(), 'refused: nothing changed');
+  await on.tap();
+  await p.waitForFunction(() => document.querySelector('[data-key="league-off bot-1"]')?.disabled === false);
+  assert.ok(await on.isDisabled() && !await agree.count());
+  assert.deepEqual(await on.boundingBox().then((x) => x.x), where.x, 'a second tap hits the same button, which does nothing');
   assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); await shot(p, 'league-switch');
-  await go.tap();
-  await p.getByRole('button', { name: 'Hold out of the league: secret-kettle' }).tap();
-  await p.getByRole('button', { name: 'Hold out of the league', exact: true }).tap();
-  await p.getByRole('button', { name: 'Let into the league: secret-kettle' }).waitFor();
-  assert.deepEqual(posts, [{ do: 'league-on', id: 'bot-1', to: '' }, { do: 'league-on', id: 'bot-1', to: 'secret-kettle' }, { do: 'league-off', id: 'bot-1' }]);
+  await off.tap();
+  await agree.waitFor();
+  assert.deepEqual(posts, [{ do: 'league-on', id: 'bot-1' }, { do: 'league-on', id: 'bot-1' }, { do: 'league-off', id: 'bot-1' }]);
 }));
