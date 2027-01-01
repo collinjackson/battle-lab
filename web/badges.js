@@ -59,6 +59,32 @@ export function author({ author, submitted, repo }) {
   return !submitted ? author ?? '' : owner?.toLowerCase() === author?.toLowerCase() ? owner : `${owner ? `${owner}, ` : ''}submitted by ${author}`;
 }
 
+// The house bots' credits that name somebody by their GitHub account: in their projects' own repositories, or the port's.
+const ON_GITHUB = ['Robosturm', 'TheMasterCreed', 'ThislsAUsername', 'hevol-awbw'];
+/** [[name, its page]] of the people behind a bot. own: somebody added it, signed in with Twitch, so its author is a Twitch name; submitted: and it runs here, from the repository of
+ * somebody who may be another. Only the house bots' credits are ours, so only they are looked up by name. */
+export function people({ author, own, submitted, repo }) {
+  const twitch = (own || submitted || author === 'flakintelligence') && /^\w{3,25}$/.test(author ?? '') ? [[author, `https://www.twitch.tv/${author}`]] : [];
+  const owner = submitted && /^https:\/\/github\.com\/([\w.-]+)\//.exec(repo ?? '')?.[1];
+  if (owner && owner.toLowerCase() !== author?.toLowerCase()) twitch.unshift([owner, `https://github.com/${owner}`]);
+  return twitch.length || own || submitted ? twitch : ON_GITHUB.filter((n) => new RegExp(`(^|[ ,(])${n}($|[ ,)])`).test(author ?? '')).map((n) => [n, `https://github.com/${n}`]);
+}
+// Google's Material Symbols "open_in_new" (Apache-2.0).
+const NEW = 'M200-120q-33 0-56.5-23.5T120-200v-560q0-33 23.5-56.5T200-840h280v80H200v560h560v-280h80v280q0 33-23.5 56.5T760-120H200Zm188-212-56-56 372-372H560v-80h280v280h-80v-144L388-332Z';
+/** text, whose bot it is, as what to append: the names in it are links to their profiles. */
+export function authorLink(text, b) {
+  const out = [];
+  let at = 0;
+  for (const [i, name, url] of people(b).map(([n, u]) => [text.toLowerCase().indexOf(n.toLowerCase()), n, u]).filter(([i]) => i >= 0).sort((a, c) => a[0] - c[0])) {
+    if (i < at) continue;
+    const a = el('a', { className: 'person', href: url, target: '_blank', rel: 'nofollow ugc noopener', title: `${name} on ${url.includes('twitch') ? 'Twitch' : 'GitHub'}`, textContent: text.slice(i, i + name.length) });
+    a.insertAdjacentHTML('beforeend', `<svg viewBox="0 -960 960 960" width="12" height="12" fill="currentColor" role="img" aria-label="opens in a new window"><path d="${NEW}"/></svg>`);
+    out.push(text.slice(at, i), a);
+    at = i + name.length;
+  }
+  return [...out, text.slice(at)].filter(Boolean);
+}
+
 // One explanation for the whole page: the lists around it are drawn again while it shows.
 let tip, from, held;
 function hide() { tip?.remove(); from = null; held = false; }

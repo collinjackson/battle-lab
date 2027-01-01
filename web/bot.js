@@ -1,5 +1,5 @@
 // A bot's profile (/bots/NAME; server/profiles.py). Names, version labels, notes and descriptions are other people's words: they only ever become text.
-import { author, badges, isVerified, repoLink } from './badges.js';
+import { author, authorLink, badges, isVerified, repoLink } from './badges.js';
 import { pictureBox } from './bot-picture.js';
 import { chart, codeId, count, day, el, link, monthText, progress, short, shortId, versionText } from './ladder.js';
 import { backText, needsText, versionHistory } from './versions.js';
@@ -80,7 +80,7 @@ function header(d) {
     d.hidden ? el('p', { className: 'muted', textContent: 'This bot is hidden: other people can’t see this page.' }) : '',
     el('div', { className: 'head' }, pictureBox(d.picture, d.name, 96), el('div', { className: 'id' },
       el('div', { className: 'top' }, el('h2', { textContent: d.name }), badges(d.badges, { size: 30, proven: d.verified?.proven }), repo, state ? el('span', { className: `tag ${state === 'Online' ? 'up' : ''}`, textContent: state }) : ''),
-      el('p', { className: 'muted' }, ...[d.author ? by(d) : '', d.version ? versionText(d.version) : '', d.source && !repo ? link(d.source, 'Source ↗', { target: '_blank', rel: 'nofollow ugc noopener' }) : ''].filter(Boolean).flatMap((x, i) => (i ? [' · ', x] : [x]))))),
+      el('p', { className: 'muted' }, ...[d.author ? el('span', {}, ...authorLink(by(d), { ...d, repo: d.source })) : '', d.version ? versionText(d.version) : '', d.source && !repo ? link(d.source, 'Source ↗', { target: '_blank', rel: 'nofollow ugc noopener' }) : ''].filter(Boolean).flatMap((x, i) => (i ? [' · ', x] : [x]))))),
     d.about ? el('p', { className: 'about', textContent: d.about }) : '',
     rated ? el('div', { className: 'figures' }, r.league ? figure(r.league, '', 'league') : '', figure(r.rating, r.pm ? `±${r.pm}` : '', ['rating', r.provisional ? 'provisional' : '', r.inactive ? 'inactive' : ''].filter(Boolean).join(', '))) : '',
     d.fixed ? el('p', { className: 'muted', textContent: 'This rating never changes: every other rating is measured from it.' }) : '',

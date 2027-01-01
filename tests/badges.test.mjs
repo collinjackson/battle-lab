@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { author, BADGES, art, badgeTexts, isVerified } from '../web/badges.js';
+import { author, people, BADGES, art, badgeTexts, isVerified } from '../web/badges.js';
 
 test('the same badges, in the same order, as the relay, but for the link to a repository', () => {
   const py = readFileSync(new URL('../server/badges.py', import.meta.url), 'utf8').match(/^ORDER = \((.*)\)$/m)[1];
@@ -29,4 +29,17 @@ test('whoever submitted a bot isn’t taken for its author', () => {
   const repo = 'https://github.com/NellFan/tank-rush';
   assert.deepEqual([author({ author: 'ann' }), author({}), author({ author: 'ann', submitted: true, repo }), author({ author: 'nellfan', submitted: true, repo }), author({ author: 'ann', submitted: true, repo: 'javascript:x' })],
     ['ann', '', 'NellFan, submitted by ann', 'NellFan', 'submitted by ann']);
+});
+
+test('an author is linked by Twitch name, or by GitHub name for a credit of ours', () => {
+  const urls = (author, more = {}) => people({ author, ...more }).map(([, u]) => u.replace('https://', '')), repo = 'https://github.com/ann/bot';
+  assert.deepEqual(urls('developerj', { own: true }), ['www.twitch.tv/developerj']);
+  assert.deepEqual(urls('flakintelligence'), ['www.twitch.tv/flakintelligence']);
+  assert.deepEqual(urls('Robosturm and TheMasterCreed (Commander Wars), ported by x'), ['github.com/Robosturm', 'github.com/TheMasterCreed']);
+  assert.deepEqual(urls('hevol-awbw'), ['github.com/hevol-awbw']);
+  assert.deepEqual(urls('cat', { own: true, submitted: true, repo }), ['github.com/ann', 'www.twitch.tv/cat']);
+  assert.deepEqual(urls('Ann', { own: true, submitted: true, repo }), ['www.twitch.tv/Ann']);
+  assert.deepEqual(urls('Robosturm', { own: true }), ['www.twitch.tv/Robosturm']);      // a name is no claim to somebody else's GitHub page
+  for (const bad of ['a/../b', 'not a login', undefined]) assert.deepEqual(urls(bad, { own: true }), []);
+  assert.deepEqual(urls('Somebody Else'), []);
 });
