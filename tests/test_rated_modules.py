@@ -171,6 +171,33 @@ def test_a_slow_one_has_so_much_time_for_a_game(tmp_path, monkeypatch):
     here(test, tmp_path, monkeypatch)
 
 
+def test_slow_to_start_is_its_own_doing(tmp_path, monkeypatch):
+    """The relay waits longer than the sandbox lets a module take, so the sandbox's word on it ("slow") comes, and that is a strike."""
+    async def test(w):
+        assert md.RATED_ACT_S > 30 + 8 + 5       # runner/src/main.rs: COMPILE and ACT
+        asked = []
+        real = w.m.sandbox.call
+
+        async def call(path, sha, module, body, limit):
+            asked.append(limit)
+            return {"action": {"type": "end_turn"}, "fault": "slow"} if limit > 38 else None
+        monkeypatch.setattr(w.m.sandbox, "call", call)
+        await w.go()
+        job = await w.claim()
+        s = w.p.get(job["id"])["slots"][job["n"]]
+        assert (await w.turn(job))[0] is None and s["strikes"] == 1 and s["state"] == "claimed" and not s.get("no_place") and asked == [md.RATED_ACT_S]
+        monkeypatch.setattr(w.m.sandbox, "call", real)
+    here(test, tmp_path, monkeypatch)
+
+
+def test_no_repository_named_like_our_author(tmp_path, monkeypatch):
+    async def test(w):
+        bad = md.fields({**MOD, "repo": "https://github.com/F1akIntelligence/x", "tag": "v9"})
+        with pytest.raises(md.Problem, match="named like the author"):
+            await w.m.submit(w.P.bot(w.tank), bad)
+    here(test, tmp_path, monkeypatch)
+
+
 def test_what_it_costs(tmp_path, monkeypatch):
     async def test(w):
         b, month, pair = w.P.bot(w.tank), w.m._month(), 2 * md.GAME_S * md.USD_S

@@ -35,6 +35,7 @@ FETCHES, ALL_FETCHES = 15, 60       # tries at fetching a version in a day, what
 PER_ACCOUNT, PER_DAY = 3, 20        # versions submitted in a day (UTC): by one account, and by everyone
 TRIES = 3                           # checks started for a version when the sandbox itself fails
 CHECK_S, ACT_S = 660, 25
+RATED_ACT_S = 45                    # over what the sandbox gives a module to start (30 s) and to answer (8 s), so that a slow one is its own fault, not our sandbox's: that game would be played again
 USD_MONTH = float(os.environ.get("BOT_RUNNER_MONTHLY_USD", "10"))
 USD_S = 0.00003                     # a second of the sandbox (1 vCPU, 1 GiB, us-central1), rounded up
 # Rated games: their part of the month's money, and one account's; and the sandbox's time a bot has for one game (after that its turns end at once).
@@ -368,6 +369,11 @@ class Modules:
         if self.fetching.locked():
             raise Problem("Another submission is being fetched. Try again in a minute.")
         self.tried[uid] = self.tried.get(uid, 0) + 1
+        import api_bots
+        import playtest as pt
+        ours, owner = pt.FLAKBOT_AUTHOR, f["repo"].split("/")[3]       # the repository's owner is shown first, as its author
+        if bot.get("account") and api_bots.skeleton(owner) == api_bots.skeleton(ours) and str(bot.get("owner") or "").casefold() != ours:
+            raise Problem("That repository's owner is named like the author of our own bots. Ask on Discord.")
         async with self.fetching:
             raw, more = await self.github.fetch(f)
             sha = hashlib.sha256(raw).hexdigest()
@@ -502,7 +508,7 @@ class Modules:
         if self.withdrawn(entry["module"]):
             return None, "withdrawn"
         t0 = time.monotonic()
-        got = await self.sandbox.call("/act", entry["module"], lambda: self.bytes_of(entry["module"]), body, ACT_S)
+        got = await self.sandbox.call("/act", entry["module"], lambda: self.bytes_of(entry["module"]), body, RATED_ACT_S if rated else ACT_S)
         self.charge(time.monotonic() - t0, rated)
         took(time.monotonic() - t0)
         if got is None:
