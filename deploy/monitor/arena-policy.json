@@ -1,0 +1,40 @@
+{
+  "displayName": "Battle Lab: the Arena has stopped moving",
+  "documentation": {
+    "content": "The battle-lab-monitor job logged `monitor: FAIL arena`: the Arena's board (/exhibition.json on the relay) had no new move for 6 minutes, or no new game for 10. Look at the Arena runner's service and its journal first, then the relay's log for POST /exhibition/ingest. See battle-lab docs/deploy.md \"Monitoring\".",
+    "mimeType": "text/markdown"
+  },
+  "combiner": "OR",
+  "conditions": [
+    {
+      "displayName": "arena check failing",
+      "conditionThreshold": {
+        "filter": "metric.type=\"logging.googleapis.com/user/battle_lab_monitor_fail\" AND resource.type=\"cloud_run_job\" AND metric.label.check=\"arena\"",
+        "aggregations": [
+          {
+            "alignmentPeriod": "600s",
+            "perSeriesAligner": "ALIGN_SUM",
+            "crossSeriesReducer": "REDUCE_SUM",
+            "groupByFields": [
+              "metric.label.check"
+            ]
+          }
+        ],
+        "comparison": "COMPARISON_GT",
+        "thresholdValue": 0.5,
+        "duration": "0s",
+        "evaluationMissingData": "EVALUATION_MISSING_DATA_INACTIVE",
+        "trigger": {
+          "count": 1
+        }
+      }
+    }
+  ],
+  "alertStrategy": {
+    "autoClose": "1800s",
+    "notificationPrompts": [
+      "OPENED",
+      "CLOSED"
+    ]
+  }
+}

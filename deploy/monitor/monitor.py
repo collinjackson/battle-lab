@@ -6,18 +6,25 @@ alert policy emails when a check fails and again when it recovers (docs/deploy.m
 
 Checks:
   relay   the market's state answers
-  arena   the Arena moves: a market is open and its board changed in the last ARENA_STALE_MIN
+  arena   the Arena's board (/exhibition.json) moves: a game being played had a new move in the last
+          ARENA_STALE_S, and after a game's end (or a relay restart) a new board came within
+          ARENA_GAP_S. It looks at the board, not the market: a game without a market (a free-for-all,
+          an operator's spotlight) moves while the market's state stays as the last game left it
   desk    the model desk bet: a game past its prematch window has the desk's picks
   stream  twitch.tv/battlelabtv is live (Twitch's API, with the market's Twitch app)
 
-Env: RELAY (the relay's URL), TWITCH_CLIENT_ID, TWITCH_CLIENT_SECRET, ARENA_STALE_MIN (10),
-TWITCH_LOGIN (battlelabtv). Stdlib only.
+Env: RELAY (the relay's URL), TWITCH_CLIENT_ID, TWITCH_CLIENT_SECRET, ARENA_STALE_S (360: a
+slow bot's turn may take 330), ARENA_GAP_S (600), ARENA_OFF (1 while the Arena is switched off on
+purpose), TWITCH_LOGIN (battlelabtv). Stdlib only.
 """
 import json, os, sys, time, urllib.parse, urllib.request
 from datetime import datetime
 
 RELAY = os.environ.get("RELAY", "https://battle-lab-yhdhzp5hlq-uc.a.run.app").rstrip("/")
-STALE = float(os.environ.get("ARENA_STALE_MIN", "10")) * 60
+STALE_S = float(os.environ.get("ARENA_STALE_S", "360"))
+GAP_S = float(os.environ.get("ARENA_GAP_S", "600"))
+# A board this close to its limit is looked at again when it gets there, not at the next run 5 minutes later.
+WAIT_S = 240
 LOGIN = os.environ.get("TWITCH_LOGIN", "battlelabtv")
 UA = {"User-Agent": "battle-lab-monitor"}
 
@@ -39,16 +46,32 @@ def ago(stamp):
     return time.time() - t
 
 
-def check_arena(state):
-    m = state.get("market")
-    if not m:
-        # Between games there's no market for a couple of minutes; a long gap is a stall.
-        last = ago((state.get("last_result") or {}).get("resolved_at"))
-        return f"no game for {last / 60:.0f} min" if last is not None and last > STALE else None
-    age = ago(state.get("updated_at"))
-    if age is not None and age > STALE:
-        return f"no board change for {age / 60:.0f} min ({m.get('title')})"
-    return None
+def arena_quiet(board):
+    """(seconds the Arena has been quiet, how many it may be, what it was doing), or None when the
+    board can't say (no feed set up, or a relay from before "moved_s" that has no board yet)."""
+    quiet = board.get("moved_s", board.get("age"))
+    if quiet is None:
+        return None
+    if board.get("none"):
+        return quiet, GAP_S, "no game"
+    game = f"game {board.get('game')}"
+    if board.get("over"):
+        return quiet, GAP_S, f"no new game after {game}"
+    starts = ago((board.get("prematch") or {}).get("starts_at"))
+    if starts is not None:   # announced: its first move is due at starts_at
+        return min(quiet, starts), STALE_S, f"no first move in {game}"
+    return quiet, STALE_S, f"no new move in {game}, turn {board.get('turn')}"
+
+
+def check_arena(fetch, sleep=time.sleep):
+    """fetch() gives the Arena's board."""
+    if os.environ.get("ARENA_OFF") == "1":
+        return None
+    q = arena_quiet(fetch())
+    if q and 0 < q[1] - q[0] <= WAIT_S:
+        sleep(q[1] - q[0] + 1)
+        q = arena_quiet(fetch())
+    return f"{q[2]} for {q[0] / 60:.0f} min" if q and q[0] >= q[1] else None
 
 
 def check_desk(state):
@@ -91,9 +114,17 @@ def main():
         report("relay", f"{type(e).__name__}: {e}"[:200])
         state = None
     if state is not None:
-        run("arena", check_arena, state)
         run("desk", check_desk, state)
     run("stream", check_stream)
+    # Last, since it may wait. One FAIL of it sends the alert (arena-policy.json), so a relay that
+    # doesn't answer, which is the relay check's to report, isn't one.
+    if state is not None:
+        try:
+            problem = check_arena(lambda: get(RELAY + "/exhibition.json"))
+        except Exception as e:   # noqa: BLE001
+            print(f"monitor: skip arena: {type(e).__name__}: {e}"[:200], flush=True)
+        else:
+            report("arena", problem)
 
 
 if __name__ == "__main__":

@@ -164,6 +164,11 @@ CAST_KEPT = 30                   # turns of commentary kept for the stream game
 INGEST_MAX = 16 * 1024 * 1024   # one push (a batch of boards; a big map's storyboard is a few hundred KB)
 
 
+def exhibition_mark(doc):
+    """What changes when the Arena's board moves."""
+    return doc.get("game"), doc.get("turn"), len(doc.get("steps") or []), bool(doc.get("over")), bool(doc.get("prematch"))
+
+
 def exhibition_on():
     """Whether an external game feed can reach the relay (pulled from EXHIBITION_FEED or pushed)."""
     return bool(EXHIBITION_FEED or EXHIBITION_TOKEN)
@@ -503,6 +508,7 @@ class Hub:
         self.cast = Cast(self)
         self.exhibition = {"none": True}   # the external feed's game (bot exhibitions), if any
         self.exhibition_at = 0.0
+        self.exhibition_moved = time.time()   # when it last moved: a new game, turn, step or end (a resent board is no move)
         self.exhibition_chat = []          # the exhibition game's team chat so far
         self.diplomacy = diplomacy.Log(store)   # free-for-all bots' messages and pacts (server/diplomacy.py)
         self.council = council.Books(store, log=log)   # their laws, votes, groups and documents (server/council.py)
@@ -737,6 +743,8 @@ class Hub:
                 kept = await loop.run_in_executor(None, self._ex_turns_read, doc["game"])
                 for t, b in kept.items():
                     self.exhibition_turns.setdefault(t, b)
+        if exhibition_mark(doc) != exhibition_mark(prev):
+            self.exhibition_moved = time.time()
         self.exhibition = doc; self.exhibition_at = time.time()
         if isinstance(doc.get("turn"), int) and doc.get("steps") is not None:
             self.exhibition_turns[doc["turn"]] = doc
@@ -808,6 +816,11 @@ class Hub:
 
     def exhibition_age(self):
         return round(time.time() - self.exhibition_at, 1) if self.exhibition_at else None
+
+    def exhibition_moved_s(self):
+        """Seconds since the Arena's board last moved (without one yet: since this relay started), for
+        the monitor (deploy/monitor/monitor.py); None when no feed is set up."""
+        return round(time.time() - self.exhibition_moved, 1) if exhibition_on() else None
 
     async def exhibition_loop(self, http):
         """Follow EXHIBITION_FEED (Server-Sent Events) and pass each board on. A game id is a market's
@@ -1769,7 +1782,7 @@ async def commentary_json(r):
 
 async def exhibition_json(r):
     hub = r.app["hub"]
-    return json_resp({**hub.exhibition, "age": hub.exhibition_age()})
+    return json_resp({**hub.exhibition, "age": hub.exhibition_age(), "moved_s": hub.exhibition_moved_s()})
 
 
 async def recaps_backfill(r):

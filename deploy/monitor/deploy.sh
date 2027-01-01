@@ -12,7 +12,7 @@ gcloud_quiet() { G "$@" >/dev/null 2>&1; }
 G services enable cloudscheduler.googleapis.com
 G run jobs deploy battle-lab-monitor --source "$HERE" --region "$R" --service-account "$SA" \
   --set-secrets TWITCH_CLIENT_ID=market-twitch-client-id:latest,TWITCH_CLIENT_SECRET=market-twitch-client-secret:latest \
-  --max-retries 0 --task-timeout 90s --quiet
+  --max-retries 0 --task-timeout 360s --quiet
 G run jobs add-iam-policy-binding battle-lab-monitor --region "$R" --member "serviceAccount:$SA" --role roles/run.invoker --quiet >/dev/null
 URI="https://run.googleapis.com/v2/projects/$P/locations/$R/jobs/battle-lab-monitor:run"
 gcloud_quiet scheduler jobs describe battle-lab-monitor --location "$R" ||
@@ -43,7 +43,7 @@ gcloud_quiet logging metrics describe reel_narration_fail ||
 CH=$(G beta monitoring channels list --filter "type=\"email\" AND labels.email_address=\"$ALERT_EMAIL\"" --format 'value(name)' | head -1)
 [[ -n $CH ]] || CH=$(G beta monitoring channels create --type email --display-name "Battle Lab alerts" \
   --channel-labels "email_address=$ALERT_EMAIL" --format 'value(name)')
-for f in fail absent reel; do
+for f in fail arena absent reel; do
   name=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["displayName"])' "$HERE/$f-policy.json")
   G alpha monitoring policies list --filter "displayName=\"$name\"" --format 'value(name)' | grep -q . && continue
   G alpha monitoring policies create --policy-from-file "$HERE/$f-policy.json" --notification-channels "$CH" >/dev/null

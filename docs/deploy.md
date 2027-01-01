@@ -97,12 +97,15 @@ Outage alerts email the owner when something breaks and again when it recovers
 
 - **battle-lab-monitor**, a Cloud Run job that Cloud Scheduler runs every 5 minutes
   (`deploy/monitor/monitor.py`). It logs `monitor: ok <check>` or `monitor: FAIL <check>: <why>` for
-  `relay` (the market answers), `arena` (a game is open and its board changed in the last 10
-  minutes), `desk` (the model desk bet on a game past its prematch window: catches the desk stopping
+  `relay` (the market answers), `arena` (the Arena's board, `/exhibition.json`, had a new move in the last
+  6 minutes, or a new game within 10 minutes of the last one's end), `desk` (the model desk bet on a game past its prematch window: catches the desk stopping
   or OpenRouter running out) and `stream` (twitch.tv/battlelabtv is live).
 - Log-based metrics `battle_lab_monitor_fail` (by check), `battle_lab_monitor_runs` and
   `reel_narration_fail` (the recap reel's narration or captions failing, e.g. OpenAI out of credit).
-- Alert policies: a check failing on two runs in a row; the monitor not running for 20 minutes;
+- While the Arena is switched off on purpose, tell the monitor: `gcloud run jobs update
+  battle-lab-monitor --region us-central1 --project comtower --update-env-vars ARENA_OFF=1`
+  (`--remove-env-vars ARENA_OFF` when it is back).
+- Alert policies: `arena` failing once (6 to 8 minutes after the last move); any check failing twice in 20 minutes; the monitor not running for 20 minutes;
   recap narration failing. They email the "Battle Lab alerts" channel.
 
 Not covered yet: a frozen stream picture while Twitch still shows it live (the stream VM's own
