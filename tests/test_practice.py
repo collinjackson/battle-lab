@@ -852,3 +852,26 @@ def test_many_requested_games_do_not_end_a_bots_rated_day(tmp_path, monkeypatch)
         await w.go()
         assert not any(w.ids["bob-bot"] in r["ladder"]["who"] for r in w.p.recs.values())
     rated(test, tmp_path, monkeypatch)
+
+
+def test_flakbot_13_is_listed_with_its_league_rating_and_meets_no_ones_bot(tmp_path, monkeypatch):
+    async def test(w):
+        rows = {"learned-ai": {"games": 6, "r": 1900.0, "rd": 150.0}}
+        entry = {"id": "learned-ai", "title": "FlakBot 13", "author": "Battle Lab", "kind": "sealed", "version": 1, "commitment": "ab" * 32, "house": True}
+        w.api.league = SimpleNamespace(config={"entrants": [entry], "inactive_days": 14, "active_games": 10}, public_on=False, games_on=False, counts=True, doc={"bots": rows, "season": "2027-01", "leagues": [{"name": "C League", "line": None}]}, entrants=lambda: {})
+
+        async def names():
+            return {r["name"]: r for r in (await w.get("/playtest/api/ratings.json"))[1]["rows"]}
+        assert "FlakBot 13" not in await names()        # until the operator adds it to "ours"
+        w.P.doc["config"]["ours"] = [*w.P.doc["config"]["ours"], {"bot": "learned"}]
+        for n in (0, 2):        # from its first game, as any new bot; and it changes nothing for the others
+            rows["learned-ai"]["games"] = n
+            x = (await names())["FlakBot 13"]
+            assert (x["rating"], x["games"], x["placement"], x["provisional"], x["kind"]) == (None, n, [n, 6], False, "sealed") and L.OURS + "learned" not in w.P.anchors()
+        rows.pop("learned-ai")
+        assert (await names())["FlakBot 13"]["placement"] == [0, 6]
+        rows["learned-ai"] = {"games": 6, "r": 1900.0, "rd": 150.0}
+        x = (await names())["FlakBot 13"]
+        assert (x["rating"], x["pm"], x["games"], x["kind"], x["author"], x["page"]) == (1900, 300, 6, "sealed", "Battle Lab", "/bots/flakbot-13") and "committed" in x["badges"]
+        assert L.OURS + "learned" not in w.P.free(w.P.bot(w.ids["ann-bot"]))     # Cloud Run doesn't play it
+    rated(test, tmp_path, monkeypatch)

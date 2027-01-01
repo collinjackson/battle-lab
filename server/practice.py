@@ -49,7 +49,7 @@ OPEN = os.environ.get("PRACTICE", "0")      # "1": open; "trial": only the opera
 PROVISIONAL = os.environ.get("PROVISIONAL", "0")    # "1": open; "trial": signup's testers and the operator; else off
 # Ours before the league has placed them: {variant: (rating, standard error)}, from its trial in December 2026.
 START = {"greedy": (1500, 0), "commanderwars-normal": (1730, 92), "commanderwars-counterpoint": (1846, 108), "jakeman": (1937, 107), "search": (2005, 137)}
-LEAGUE_ID = {"search": "search-ai"}     # the league's ids of ours, where they aren't the variant's
+LEAGUE_ID = {"search": "search-ai", "learned": "learned-ai"}     # the league's ids of ours, where they aren't the variant's
 KEYS = ("on", "ours", "per_day", "sets", "max_days", "pool", "cos")     # ladder.CONFIG's that mean something here
 AHEAD = 3               # days of the month's money that may be spent before their time (paced())
 TURN_S = 1800           # a bot's next rated game waits this long for the playtests people ask for, then goes first
@@ -166,14 +166,14 @@ class Practice(L.Ladder):
         return self.asked(b) and not self.verified(b)
 
     def anchors(self):
-        """{one of ours: [rating, standard error]}, as the league has them now."""
+        """{one of ours: [rating, standard error]}, as the league has them now. Not one that the league hasn't placed yet, unless bots from home meet it (free())."""
         league, out = getattr(self.api, "league", None), {L.OURS + k: [float(r), float(sd)] for k, (r, sd) in START.items()}
         for w in {*out, *self.ours()} - {L.ANCHOR}:
             v = w.removeprefix(L.OURS)
             r = league.doc["bots"].get(LEAGUE_ID.get(v, v)) if league and league.counts else None
             if r and r["games"] >= L.PLACEMENT:
                 out[w] = [round(r["r"], 1), round(r["rd"], 1)]
-            elif w not in out:
+            elif w not in out and v in P.CLOUD_BOTS:
                 out[w] = [self.fresh(w)["r"], L.OURS_RD]
         return out
 
@@ -426,7 +426,8 @@ class Practice(L.Ladder):
         else:
             now = self.anchors()
             played = lambda w, v: next((r["games"] for k in (w, LEAGUE_ID.get(v, v)) if league and (r := league.doc["bots"].get(k))), None)      # in the league, before it opens
-            out += [{"kind": "sealed" if w == L.OURS + "search" else "open", "badges": self.house_badges(w.removeprefix(L.OURS)), **badges.repo(P.HOUSE_BOTS.get(w.removeprefix(L.OURS), {}).get("link")), "name": self.name(w), "author": wrote(w.removeprefix(L.OURS)), "page": "/bots/" + self.name(w).lower().replace(" ", "-"), "league": None, "version": None, **self._shown(round(now[w][0]), round(2 * now[w][1]), played(w, w.removeprefix(L.OURS)))} for w in self.ours()]
+            out += [{"kind": "sealed" if w.removeprefix(L.OURS) in LEAGUE_ID else "open", "badges": self.house_badges(w.removeprefix(L.OURS)), **badges.repo(P.HOUSE_BOTS.get(w.removeprefix(L.OURS), {}).get("link")), "name": self.name(w), "author": wrote(w.removeprefix(L.OURS)), "page": "/bots/" + self.name(w).lower().replace(" ", "-"), "league": None, "version": None, **(self._shown(round(now[w][0]), round(2 * now[w][1]), n) if w in now else self._shown(None, None, n or 0, [n or 0, L.PLACEMENT]))}
+                    for w in self.ours() for n in (played(w, w.removeprefix(L.OURS)),)]
             if league and league.games_on:      # let into the league by the operator: they are placed in it, and have no place until it opens
                 there, ours = league.entrants(), {LEAGUE_ID.get(v := w.removeprefix(L.OURS), v) for w in self.ours()}
                 for x in (league._line(w, there[w]) for w in league.listed() if w in there and there[w]["id"] not in ours):
