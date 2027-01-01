@@ -70,7 +70,10 @@ test('the page', { skip }, () => site(async (browser, at) => {
     assert.equal(await p.getByRole('link', { name: 'Bot guide' }).getAttribute('href'), '/bots/guide');
     assert.doesNotMatch(await p.locator('#league').innerText(), /sealed/i);
     assert.equal(await bot('sami-rush').locator('.badges').count(), 0);
-    assert.match(await p.locator('.foot').innerText(), /^Hosted\s[^]*Proofs\s[^]*Committed\s[^]*Open source\s[^]*A bot without Hosted or Proofs runs on its author’s computer/);
+    const key = p.locator('.foot details'), wide = p.viewportSize().width >= 900;
+    assert.equal(await key.evaluate((e) => e.open), wide);      // folded on a phone
+    if (!wide) await key.locator('summary').click();
+    assert.match(await p.locator('.foot').innerText(), /^What the badges mean\s+Hosted\s[^]*Proofs\s[^]*Committed\s[^]*Open source\s[^]*A bot without Hosted or Proofs runs on its author’s computer/);
     await fits(p); await shot(p, `league-home-${size}`);
     assert.deepEqual(bad, []);
   }

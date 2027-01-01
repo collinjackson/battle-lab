@@ -130,6 +130,7 @@ server/practice.py: unranked games between an API bot and our own bots, for bots
 - Up to 12 games a day for each bot. They're paid from `LADDER_USD`, a day's share at a time: past the month's share so far, no set starts until the next day (UTC).
 - A game its bot left is shown as unfinished, neither won nor lost. A game that failed for a reason of ours isn't counted.
 - `GET` and `POST /playtest/admin/practice` (bearer `EXHIBITION_TOKEN`) read and change `on`, `ours`, `per_day`, `sets`, `max_days`, `pool` and `cos`.
+  `{"pictures": {"greedy": {"kind": "co", "name": "Colin"}}}` sets the picture of one of our bots (by its name in playtest.HOUSE_BOTS; `null` takes it away), from the same list that authors pick from (server/pictures.py).
 - **Ratings:** `PROVISIONAL=1` opens them. `PROVISIONAL=trial` is for signup's testers, each of whom sees only their own bots' (a hidden one may have a rating too), and the
   operator. A deploy that doesn't give it keeps the live relay's. A bot has one only if its owner asked at /bots; games begun before that never count. Only the bot's own
   rating moves. Ours have their league ratings once they're placed in the open league, and until then `START` in server/practice.py: change those numbers there.

@@ -48,7 +48,7 @@ function row(r, games) {
   const live = (games ?? []).map((g) => { const text = ` ${g.day ? `Day ${g.day}` : 'Starting'} vs ${g.seats.find((s) => s.key !== r.key).name}`; return g.href ? el('a', { className: 'live', href: g.href }, dot(), text) : el('span', { className: 'live' }, dot(), text); });
   const note = [r.provisional ? 'provisional' : '', r.rating != null ? placing(r) : '', r.off ? 'on a break' : ''].filter(Boolean).join(', ');
   return el('li', { className: live.length ? 'bot playing' : 'bot' }, el('span', { className: 'place', textContent: r.place ?? '' }), pictureBox(r.picture, r.name, 48),
-    el('div', { className: 'who' }, el('strong', {}, bot(r), ' ', badges(r.badges, r)), el('small', { textContent: r.author ?? '' }), ...live),
+    el('div', { className: 'who' }, el('strong', {}, bot(r), ' ', badges(r.badges, r)), el('small', { className: 'by', textContent: r.author ?? '', title: r.author ?? '' }), ...live),
     el('div', { className: 'score' }, r.rating == null ? el('small', { textContent: `${r.placement[0]} of ${r.placement[1]} games` }) : [el('b', r.fixed ? { className: 'fixed', title: FIXED, textContent: r.rating } : { textContent: r.rating }), r.pm ? el('span', { className: 'pm', textContent: ` ±${r.pm}` }) : '', note ? el('small', { textContent: note }) : '']));
 }
 
@@ -96,7 +96,7 @@ export function page(d) {
   const lists = { bots: el('ol', { className: 'bots' }), playing: el('ul', { className: 'matches' }), results: el('ul', { className: 'results' }), next: el('ul', { className: 'next' }) };
   const part = (title, list, id) => el('section', { id, hidden: true }, el('h3', { textContent: title }), list);
   const parts = { playing: part('Playing now', lists.playing, 'now'), results: part('Latest results', lists.results), next: part('Next games', lists.next) };
-  const count = el('a', { className: 'live count', href: '#now' }), foot = el('div', { className: 'muted foot' }), key = badgeKey(), when = el('p', { className: 'muted when' }), mine = link('/bots', 'Your bots', { className: 'btn', hidden: true });
+  const count = el('a', { className: 'live count', href: '#now' }), notes = el('div'), key = el('details', { open: !matchMedia('(max-width: 899px)').matches }, el('summary', { textContent: 'What the badges mean' }), badgeKey()), foot = el('div', { className: 'muted foot' }, key, notes), when = el('p', { className: 'muted when' }), mine = link('/bots', 'Your bots', { className: 'btn', hidden: true });
   const past = el('p', { className: 'past' });
   const root = el('div', { className: 'home' },
     el('div', { className: 'head' }, el('div', {}, el('h2', { textContent: 'League' }), when), el('div', { className: 'acts' }, mine, link('/bots/new', 'Create bot', { className: 'btn go' }))),
@@ -109,7 +109,7 @@ export function page(d) {
     count.hidden = !d.playing.length;
     count.replaceChildren(dot(), ` ${d.playing.length} ${d.playing.length === 1 ? 'game' : 'games'} now`);
     sync(lists.bots, G.flatMap((g) => [...(g.name ? [[`league ${g.name}`, [g.name, g.line], () => el('li', { className: 'league' }, el('h3', { textContent: g.name }), g.line ? el('small', { textContent: `${g.line} and up` }) : '')]] : []), ...g.rows.map((r) => [r.key, [r, live[r.key]], () => row(r, live[r.key])])]));
-    foot.replaceChildren(key, ...(d.rows.some((r) => !isVerified(r.badges)) ? [el('p', { textContent: 'A bot without Hosted or Proofs runs on its author’s computer, and we can’t check who picks its moves.' })] : []), ...d.closed.map((x) => el('p', { textContent: closedText(x) })));
+    notes.replaceChildren(...(d.rows.some((r) => !isVerified(r.badges)) ? [el('p', { textContent: 'A bot without Hosted or Proofs runs on its author’s computer, and we can’t check who picks its moves.' })] : []), ...d.closed.map((x) => el('p', { textContent: closedText(x) })));
     sync(lists.playing, [...d.playing.map((g) => [g.key, g, () => card(g)]), ...(d.arena ? [[d.arena.key, d.arena, () => arenaCard(d.arena)]] : [])]);
     sync(lists.results, d.games.map((g) => [g.key, g, () => result(g, now)]));
     lists.results.querySelectorAll('time').forEach((t, i) => { t.textContent = ago(d.games[i].at, now); });

@@ -137,12 +137,15 @@ def test_the_operators_route_and_a_trial(tmp_path, monkeypatch):
         auth = {"Authorization": f"Bearer {ADMIN}"}
         async with w.http.get(w.root + "/playtest/api/practice/ann-bot.json", headers=auth) as r:
             assert r.status == 200
-        for body, status in (({"per_day": 4}, 200), ({"leagues": ["C"]}, 400), ({"ours": [{"bot": "nobody"}]}, 400)):
+        for body, status in (({"per_day": 4}, 200), ({"leagues": ["C"]}, 400), ({"ours": [{"bot": "nobody"}]}, 400),
+                             ({"pictures": {"greedy": {"kind": "co", "name": "Andy"}, "jakeman": {"kind": "unit", "name": "Tank", "army": "os"}}}, 200), ({"pictures": {"jakeman": None}}, 200),
+                             ({"pictures": {"ann-bot": None}}, 400), ({"pictures": {"greedy": {"kind": "co", "name": "http://x"}}}, 400), ({"pictures": []}, 400)):
             async with w.http.post(w.root + "/playtest/admin/practice", headers=auth, json=body) as r:
                 assert r.status == status, body
         assert w.P.config["per_day"] == 4 and w.p.store.read("playtest/practice.json") is None and w.p.store.read("playtest/practice-trial.json")
         await w.go()
         w.P.load()
+        assert w.P.config["pictures"] == {"greedy": {"kind": "co", "name": "Andy"}}
         assert len(w.P.doc["sets"]) == 1 and w.P.config["per_day"] == 4      # a restart in the middle of a set
         await w.win(w.ids["ann-bot"])
         await w.P._settle()

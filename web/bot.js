@@ -88,7 +88,7 @@ function header(d) {
     d.outlook?.track ? el('p', { textContent: `On track to start next season in ${d.outlook.track}` }) : '',
     d.alone ? el('p', { className: 'muted', textContent: `The nearest bot is ${d.alone} points away, so this one plays about 2 games a day.` }) : '',
     d.verified?.proven ? el('p', { textContent: `It runs on its author’s computer and picks its own moves: ${d.verified.proven.proven} of ${d.verified.proven.asked} random turns proven.` }) : d.own && !isVerified(d.badges) ? el('p', { className: 'muted', textContent: 'It runs on its author’s computer, so we can’t check who picks its moves.' }) : '',
-    d.commitment ? el('p', { className: 'muted' }, `Committed on ${day(d.commitment.at)}: `, el('code', { textContent: d.commitment.value })) : '',
+    d.commitment ? el('p', { className: 'muted' }, d.commitment.at ? `Committed on ${day(d.commitment.at)}: ` : 'Its code’s ID: ', el('code', { textContent: d.commitment.value })) : '',
     d.pick || d.mine ? el('div', { className: 'row' }, d.pick ? link(`/maps/playtest?bot=${encodeURIComponent(d.pick)}`, 'Playtest', { className: 'btn go' }) : '', d.mine ? link('/bots', 'Edit profile', { className: 'btn' }) : '') : ''];
 }
 

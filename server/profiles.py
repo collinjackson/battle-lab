@@ -207,7 +207,11 @@ class Profiles:
     def picture(self, name):
         """The picture of the bot at /bots/NAME, as shown to everyone (pictures.shown()), or None."""
         kind, b = self.find(name, None, False) or (None, None)
-        return pictures.shown((b.get("profile") or {}).get("picture"), self.reg.cos_all) if kind == "bot" else None
+        return pictures.shown((b.get("profile") or {}).get("picture"), self.reg.cos_all) if kind == "bot" else self._house_picture(b) if kind == "house" else None
+
+    def _house_picture(self, k):
+        """Of one of ours, as the operator chose it (/playtest/admin/practice)."""
+        return pictures.shown(self.practice.config.get("pictures", {}).get(self.house[k]["variant"]), self.reg.cos_all)
 
     def page(self, name, uid=None, operator=False):
         got = self.find(name, uid, operator)
@@ -235,10 +239,12 @@ class Profiles:
             league, lg = self._league(h.get("league", x), operator)
             practice = self._ours(h["who"]) if h else None
             if h:
-                d.update({k: h[k] for k in ("name", "author", "about", "source", "version")}, badges=badges.house(P.HOUSE_BOTS.get(h["variant"], {})), pick=h["pick"] if h["pick"] == P.FLAKBOT or self.pt.plays(h["variant"]) else None)
+                d.update({k: h[k] for k in ("name", "author", "about", "source", "version")}, badges=self.practice.house_badges(h["variant"]), picture=self._house_picture(x), pick=h["pick"] if h["pick"] == P.FLAKBOT or self.pt.plays(h["variant"]) else None)
             row = next((r for r in self.practice.ratings(uid, operator)["rows"] if r["kind"] != "own" and r["name"] == h["name"]), None) if h and ranks else None
             if row:
                 d.update(rating={k: row.get(k) for k in ("rating", "pm", "games", "placement", "provisional", "league", "inactive")}, verified={"kind": row["kind"]})
+            if h and ranks and (e := self.practice.entry(h["variant"])):       # the ID that its Committed badge is about
+                d.update(commitment={"value": "sha256:" + (e.get("commitment") or e["sha256"]).removeprefix("sha256:")})
             key = h["name"].lower() if h else x
         if lg:
             # A rating in the league comes before one from practice games. Until it has one, the other stays.

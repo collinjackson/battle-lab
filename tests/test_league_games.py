@@ -13,6 +13,7 @@ import ladder as L
 import league as G
 import league_live
 import practice as PR
+import profiles
 import signup as S
 
 SECRET = ("kettle", "someone private", "teapot", "rehears", "stand-in", "stand in")      # parts of the made-up names below
@@ -261,3 +262,20 @@ def test_ready_shows_no_game(tmp_path, monkeypatch):
         d = await w.feed()
         assert d["games"] == d["playing"] == d["next"] == [] and "codes" not in w.g.doc and w.g.code(j["id"], 1) is None
     site(test, tmp_path, monkeypatch, on="ready")
+
+
+def test_our_bots_are_committed_with_their_id_and_have_the_operators_pictures(tmp_path, monkeypatch):
+    async def test(w):
+        pages = profiles.Profiles(w.p, w.reg, w.P, w.g, w.signup, clock=w.P.clock)
+        w.live.picture = pages.picture
+        w.P.doc["config"]["pictures"] = {"greedy": {"kind": "co", "name": "Andy"}, "search": {"kind": "unit", "name": "Anti-Air", "army": "os"}}
+        rows = {r["name"]: r for r in (await w.feed())["rows"]}
+        assert all(r["badges"][:2] == ["hosted", "committed"] for r in rows.values()) and rows["Greedy"]["badges"] == ["hosted", "committed", "open", "web"]
+        assert rows["Greedy"]["picture"]["label"] == "Andy" and rows["FlakBot 53"]["picture"]["label"] == "Orange Star Anti-Air" and rows["Counterpoint"]["picture"] is None
+        for name in rows:
+            d = pages.page(name.lower().replace(" ", "-"))
+            assert d["badges"] == rows[name]["badges"] and d["commitment"]["value"].startswith("sha256:") and d["picture"] == rows[name]["picture"] and d["author"] == rows[name]["author"] and not any(x["kind"] == "league" for x in d["parts"])
+        # Without the league's games there is no entry that says so.
+        w.g.counts = False
+        assert not any("committed" in r["badges"] for r in w.P.ratings()["rows"])
+    site(test, tmp_path, monkeypatch)

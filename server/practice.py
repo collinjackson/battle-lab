@@ -40,6 +40,7 @@ import league as LG
 import league_needs as N
 import league_rules as R
 import one_bot
+import pictures
 import playtest as P
 import tally
 
@@ -52,6 +53,12 @@ KEYS = ("on", "ours", "per_day", "sets", "max_days", "pool", "cos")     # ladder
 AHEAD = 3               # days of the month's money that may be spent before their time (paced())
 KEPT_TIMES = 200        # when a bot's last rated games ended
 CONFIG = {**{k: L.CONFIG[k] for k in KEYS}, "ours": [{"bot": b} for b in ("greedy", "commanderwars-normal", "jakeman", "commanderwars-counterpoint", "search")]}
+
+
+def wrote(i):
+    """Who wrote one of ours, by its id here or in the league: as on its page (server/profiles.py). None: not ours."""
+    h = P.HOUSE_BOTS.get(next((v for v, x in LEAGUE_ID.items() if x == i), i))
+    return h and h.get("author", "Battle Lab")
 
 
 def paced(spent, month_usd, now):
@@ -70,7 +77,7 @@ class Practice(L.Ladder):
 
     def load(self):
         super().load()
-        self.doc["config"] = {**CONFIG, **{k: v for k, v in self.config.items() if k in KEYS}, "quiet_every": 0}
+        self.doc["config"] = {**CONFIG, **{k: v for k, v in self.config.items() if k in (*KEYS, "pictures")}, "quiet_every": 0}
 
     def heard(self, *a):
         pass        # no version is compared with itself here
@@ -398,6 +405,15 @@ class Practice(L.Ladder):
         """Whether this viewer may see the list of ratings."""
         return self.rating_on and bool(self.public_on and not self.rating_trial or operator or self.rates(uid))
 
+    def entry(self, variant):
+        """One of ours as the operator entered it in the league, while the games it plays there make its rating; or None."""
+        league = getattr(self.api, "league", None)
+        return next((e for e in league.config["entrants"] if e.get("house") and e["id"] == LEAGUE_ID.get(variant, variant)), None) if league and league.counts else None
+
+    def house_badges(self, variant):
+        h, e = P.HOUSE_BOTS.get(variant, {}), self.entry(variant)
+        return badges.of(**{b: True for b in {*badges.house(h), *(badges.entrant(e) if e else ())}})
+
     def ratings(self, uid=None, operator=False):
         """Everyone with a rating, or on the way to one, by rating. kind: "own" (not verified), "open" or "sealed"; to split the list, filter by it."""
         league, out = getattr(self.api, "league", None), []
@@ -405,11 +421,11 @@ class Practice(L.Ladder):
             if (self.joined(b) and self.asked(b) or self.idle(b)) and self.shows(b, uid, operator) and (self.seen(b) or self.rating_trial) and (x := self.rating(b)):
                 out.append({"kind": "own", "badges": self.badges(b), "name": self.name(b["id"]), "author": b.get("owner"), "page": f"/bots/{self.name(b['id'])}", "league": x.pop("league", None), "version": ((self.doc["bots"].get(b["id"]) or {}).get("said") or {}).get("label"), **{k: v for k, v in x.items() if k not in ("needs", "back")}, **({"proven": p} if (p := self.badge(b)) else {})})
         if league and league.public_on:
-            out += [{**{k: x[k] for k in ("kind", "badges", "name", "author", "league", "version")}, "entry": x["id"], "page": f"/bots/{x['id']}" if x.get("page", True) else None, "off": x["off"], **self._shown(x["rating"], x["pm"], x["games"], x["placement"]), "inactive": x["inactive"]} for x in league.public()["rows"]]
+            out += [{**{k: x[k] for k in ("kind", "badges", "name", "league", "version")}, "author": wrote(x["id"]) or x["author"], "entry": x["id"], "page": f"/bots/{x['id']}" if x.get("page", True) else None, "off": x["off"], **self._shown(x["rating"], x["pm"], x["games"], x["placement"]), "inactive": x["inactive"]} for x in league.public()["rows"]]
         else:
             now = self.anchors()
             played = lambda w, v: next((r["games"] for k in (w, LEAGUE_ID.get(v, v)) if league and (r := league.doc["bots"].get(k))), None)      # in the league, before it opens
-            out += [{"kind": "sealed" if w == L.OURS + "search" else "open", "badges": badges.house(P.HOUSE_BOTS[w.removeprefix(L.OURS)]), "name": self.name(w), "author": "Battle Lab", "page": "/bots/" + self.name(w).lower().replace(" ", "-"), "league": None, "version": None, **self._shown(round(now[w][0]), round(2 * now[w][1]), played(w, w.removeprefix(L.OURS)))} for w in self.ours()]
+            out += [{"kind": "sealed" if w == L.OURS + "search" else "open", "badges": self.house_badges(w.removeprefix(L.OURS)), "name": self.name(w), "author": wrote(w.removeprefix(L.OURS)), "page": "/bots/" + self.name(w).lower().replace(" ", "-"), "league": None, "version": None, **self._shown(round(now[w][0]), round(2 * now[w][1]), played(w, w.removeprefix(L.OURS)))} for w in self.ours()]
             if league and league.games_on:      # let into the league by the operator: they are placed in it, and have no place until it opens
                 there, ours = league.entrants(), {LEAGUE_ID.get(v := w.removeprefix(L.OURS), v) for w in self.ours()}
                 for x in (league._line(w, there[w]) for w in league.listed() if w in there and there[w]["id"] not in ours):
@@ -611,15 +627,19 @@ def routes(app, practice, worker_token=None, session=lambda r: None):
                         raise ValueError("ratings are open: nobody's is taken away")
                     await practice.start_over()
                     body = {}
-                if not isinstance(body, dict) or set(body) - set(KEYS):
-                    raise ValueError("a JSON object of: " + ", ".join(KEYS))
-                cfg = L.clean_config(body, practice.config, practice.pt.cos)
+                if not isinstance(body, dict) or set(body) - {*KEYS, "pictures"}:
+                    raise ValueError("a JSON object of: " + ", ".join((*KEYS, "pictures")))
+                new = body.pop("pictures", {})
+                if not isinstance(new, dict) or set(new) - set(P.HOUSE_BOTS):
+                    raise ValueError("pictures: {one of " + ", ".join(P.HOUSE_BOTS) + ": a picture, or null for none}")
+                new = {k: pictures.clean(v, practice.reg.cos_all) for k, v in new.items()}
+                cfg = {**L.clean_config(body, practice.config, practice.pt.cos), "pictures": {k: v for k, v in {**practice.config.get("pictures", {}), **new}.items() if v}}
             except ValueError as e:
                 return answer({"error": str(e)}, 400)
             async with practice.lock:
                 practice.doc["config"] = cfg
                 await practice._save()
-        return answer({"open": practice.public_on, "trial": practice.trial, "config": {k: practice.config[k] for k in KEYS}, "sets": practice.doc["sets"], "usd": practice.pt.cloud.ladder_usd(),
+        return answer({"open": practice.public_on, "trial": practice.trial, "config": {**{k: practice.config[k] for k in KEYS}, "pictures": practice.config.get("pictures", {})}, "sets": practice.doc["sets"], "usd": practice.pt.cloud.ladder_usd(),
                        "ratings": "trial" if practice.rating_on and practice.rating_trial else practice.rating_on, "anchors": practice.anchors()})
 
     app.router.add_get("/playtest/api/ratings.json", ratings)

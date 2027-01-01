@@ -129,7 +129,7 @@ class Live:
         if self.rates(uid, operator):
             rows = pr.ratings(uid, operator)["rows"]
         else:
-            rows = [{**{k: x[k] for k in ("kind", "badges", "name", "author", "league", "version", "off", "inactive")}, "entry": i, "page": f"/bots/{i}" if x.get("page", True) else None, **pr._shown(x["rating"], x["pm"], x["games"], x["placement"])} for i, x in public.items()]
+            rows = [{**{k: x[k] for k in ("kind", "badges", "name", "league", "version", "off", "inactive")}, "author": PR.wrote(i) or x["author"], "entry": i, "page": f"/bots/{i}" if x.get("page", True) else None, **pr._shown(x["rating"], x["pm"], x["games"], x["placement"])} for i, x in public.items()]
         out, in_league, at_home, let_in = [], {}, {}, {}
         own = {pr.name(b["id"]): b["id"] for b in pr.bots.bots.values() if not b.get("deleted") and (pr.asked(b) or pr.idle(b))}
         ours = {pr.name(w): w for w in pr.ours()}

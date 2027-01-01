@@ -61,13 +61,15 @@
   .home .bot:last-child { border-bottom: 0; }
   .home .place { color: var(--muted); font-variant-numeric: tabular-nums; text-align: right; }
   .home .who { overflow-wrap: anywhere; line-height: 1.3; }
+  .home .who .by { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .home .who .live { display: flex; margin-top: 2px; }
   .home .score { text-align: right; line-height: 1.3; font-variant-numeric: tabular-nums; }
   .home .score b { font-size: 1.1rem; }
   .home .fixed { color: var(--muted); font-weight: 400; cursor: help; }
   .home .pm { color: var(--muted); font-size: .85rem; }
   .home .foot { margin: 10px 0 0; font-size: .8rem; }
-  .home .foot > p { margin: 8px 0 0; } .home .badge-key { margin: 0; }
+  .home .foot p { margin: 8px 0 0; } .home .badge-key { margin: 8px 0 0; } .home .foot .badge-key p { margin: 0; }
+  .home .foot summary { cursor: pointer; padding: 4px 0; }
   .home .side { display: grid; gap: 24px; align-content: start; min-width: 0; }
   .home .matches { display: grid; gap: 10px; margin-top: 8px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); }
   .home .match { position: relative; display: flex; gap: 14px; padding: 12px; }
