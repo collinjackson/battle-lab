@@ -448,8 +448,8 @@ passes its checks, and nobody has to approve it. The opponents, the games a day 
 
 ### Sealed bots
 
-If you'd rather keep your code private, seal your bot. We run it for rated games with no internet, and can't read it. Only its rated games run here: for
-[playtests](#a-game-step-by-step), it still plays from your computer with a key.
+If you'd rather keep your code private, seal your bot. We run it for rated games with no internet, and can't read it. Only its rated games run here. For
+[playtests](#a-game-step-by-step) it plays from your computer: press "Get a key for playtests" on its card.
 
 1. At [battlelab.tv/bots/new](https://battlelab.tv/bots/new), pick "On Battle Lab: private code". For a bot you already have, press "Seal it" on its card, under "Get verified". Its name
    must have 3 to 20 letters, digits and dashes and begin with a letter. A hidden bot can't enter.

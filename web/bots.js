@@ -188,7 +188,7 @@ function follow() {
   }, 3000);
 }
 
-const stateOf = (b) => (b.held ? 'Turned off by Battle Lab' : !b.enabled ? 'Off' : b.module ? (b.module.playing ? (b.state === 'up' ? 'Online' : 'Paused') : 'Not playing yet') : !b.key ? 'No key' : b.state === 'up' ? 'Online' : 'Offline');
+const stateOf = (b) => (b.held ? 'Turned off by Battle Lab' : !b.enabled ? 'Off' : b.module ? (b.module.playing ? (b.state === 'up' ? 'Online' : 'Paused') : 'Not playing yet') : b.private ? (b.ranked?.in ? (b.ranked.off ? 'Paused' : 'In rated games') : 'Not playing yet') : !b.key ? 'No key' : b.state === 'up' ? 'Online' : 'Offline');
 
 function gamesField(b) {
   const s = el('select', {}, ...Array.from({ length: Math.max(D.max_games, b.games) }, (_, i) => el('option', { value: i + 1, textContent: i + 1 })));
@@ -229,7 +229,7 @@ function practiceBox(b) {
   const L = D.practice, l = b.practice;
   if (!L || !l) return null;
   const rates = l.rated != null && !l.verified, asks = rates && !l.rated, here = !!b.module, shut = b.hidden && !l.hidden_ok;
-  if (here && !rates) return null;
+  if (here && !rates || b.private || !l.on && (b.ranked?.in || b.ranked?.next || EDIT === b.name && WHICH === 'ranked')) return null;       // sealed, it plays its rated games here
   const turn = (on) => change({ do: 'practice', name: b.name, on, ...(on && rates ? { rated: true } : {}) });
   const x = el('input', { type: 'checkbox', checked: l.on, disabled: shut && !l.on });
   x.onchange = async () => { if (!await turn(x.checked)) x.checked = !x.checked; };
@@ -289,7 +289,7 @@ function owedBox(b) {
 // Bots that prove their turns (server/proof_signup.py): a commitment, a turn to download and its proof to upload.
 function proofBox(b) {
   const x = b.proof, n = x?.next;
-  if (b.module || !x || !(D.proofs || x.in || n)) return null;
+  if (b.module || b.private || !x || !(D.proofs || x.in || n)) return null;
   const act = (text, body, sure, cls = '') => { const y = el('button', { className: `btn ${cls}`, type: 'button', textContent: text }); y.setAttribute('aria-label', `${text}: ${b.name}`); y.onclick = () => change({ name: b.name, ...body }, sure); return y; };
   const file = el('input', { type: 'file', name: 'proof' }), on = D.proofs && !b.held && !b.hidden;
   file.onchange = () => file.files[0] && send(b, file.files[0]);
@@ -351,11 +351,11 @@ async function send(b, file) {
 
 // The way into the league (server/signup.py): the two blocks the seal command prints, and how its test went.
 const SEAL = 'https://github.com/collinjackson/libaw-arena/blob/main/sealed/README.md#seal-your-bot', HELP = 'https://discord.com/users/225477151032475649';
-const STEP = { received: 'received. Its test starts when a machine is free', checking: 'being checked', testing: 'playing its test game. This can take over an hour' };
+const STEP = { received: 'received. Its test starts when a machine is free', checking: 'being checked', testing: 'playing its test game. That usually takes about 5 minutes, and over an hour for a slow bot' };
 // Why a version's test isn't next, and when it can be.
 function waiting(w) {
   const before = w.ahead === 1 ? '1 test is ahead of it' : `${w.ahead} tests are ahead of it`;
-  if (w.why === 'line') return `received. ${before}, and each can take over an hour`;
+  if (w.why === 'line') return `received. ${before}. A test usually takes about 5 minutes, and over an hour for a slow bot`;
   const why = { tests: 'Today’s tests are all taken', owner: 'Your tests for today are used up', share: 'Your account’s part of the money set aside for sealed bots is used up', budget: 'Today’s budget for these tests is used up' }[w.why];
   const from = w.from ? `Its test can start from 00:00 UTC on ${new Date(`${w.from}T00:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'long', day: 'numeric' })}` : 'Its test starts once we raise the limit';
   return `received. ${why}. ${w.ahead ? `${before}. ` : ''}${from}`;
@@ -421,7 +421,7 @@ function card(b) {
   const ends = b.module && b.practice?.rated ? 'A rated game it’s playing goes on to its end, and counts.' : 'A game it’s playing ends.';
   return el('div', { className: 'card' },
     el('div', { className: 'top' }, b.picture ? pictureBox(b.picture, b.name) : null, el('h3', { textContent: b.name }), el('span', { className: `state ${stateOf(b) === 'Online' ? 'up' : ''}`, textContent: stateOf(b) })),
-    el('p', { className: 'muted', textContent: [b.hidden ? 'Hidden: only you can pick it' : b.module && !b.module.playing ? 'Anyone can pick it once it passes its checks' : 'Listed: anyone can pick it', b.key ? `key ending ${b.key.hint}, made ${when(b.key.issued)}` : ''].filter(Boolean).join(' · ') }),
+    el('p', { className: 'muted', textContent: [b.hidden ? 'Hidden: only you can pick it' : b.private ? 'Private code: it plays rated games only' : b.module && !b.module.playing ? 'Anyone can pick it once it passes its checks' : 'Listed: anyone can pick it', b.key ? `key ending ${b.key.hint}, made ${when(b.key.issued)}` : ''].filter(Boolean).join(' · ') }),
     b.description ? el('p', { className: 'about', textContent: b.description }) : null,
     profileLine(b),
     b.renamed ? el('p', { textContent: `Battle Lab renamed it from ${b.renamed.from} on ${when(b.renamed.at)}.` }) : null,
@@ -436,11 +436,11 @@ function card(b) {
     ladderBox(b),
     practiceBox(b),
     verifyBox(b),
-    b.module ? null : testBox(b),
+    b.module || b.private ? null : testBox(b),
     EDIT === b.name ? editForm(b) : null,
     el('div', { className: 'row' },
       b.held || b.module || !b.key || !b.enabled ? null : act('Test connection', { do: 'test' }),
-      b.held || b.module ? null : act('Replace key', { do: 'rotate' }, b.key ? `Replace ${b.name}’s key? The old one stops working at once.` : ''),
+      b.held || b.module ? null : act(b.private ? 'Get a key for playtests' : 'Replace key', { do: 'rotate' }, b.key ? `Replace ${b.name}’s key? The old one stops working at once.` : ''),
       act(b.hidden ? 'List it' : 'Hide it', { do: b.hidden ? 'show' : 'hide' }),
       b.held ? null : act(b.enabled ? 'Turn off' : 'Turn on', { do: b.enabled ? 'off' : 'on' }, b.enabled && b.state === 'up' ? `Turn ${b.name} off? ${ends}` : ''),
       ...(EDIT === b.name ? [] : b.module ? [b.held ? null : edit(b, 'New version', 'version'), edit(b, 'Edit contact', 'contact')] : [edit(b, 'Edit details')]),
@@ -482,7 +482,7 @@ function addForm() {
   pick();
   f.onsubmit = async (e) => {
     e.preventDefault();
-    const sealed = seals(), v = { name: name.value, hidden: !sealed && hidden.checked, contact: contact.value, ...(sealed ? {} : runs() ? { module: moduleOf(f), ...(f.elements.rated?.checked ? { rated: true } : {}) } : { source: f.elements.source.value }) };
+    const sealed = seals(), v = { name: name.value, hidden: !sealed && hidden.checked, contact: contact.value, ...(sealed ? { private: true } : runs() ? { module: moduleOf(f), ...(f.elements.rated?.checked ? { rated: true } : {}) } : { source: f.elements.source.value }) };
     if (await change({ do: 'add', ...v })) {
       if (sealed && D.bots.some((b) => b.name === v.name && b.ranked)) { KEY = null; EDIT = v.name; WHICH = 'ranked'; draw(); document.querySelector('form.edit textarea')?.closest('.bot, .card')?.scrollIntoView({ block: 'nearest' }); }     // straight to sealing: it needs no key for that
       if (EDIT) document.querySelector('form.edit .row')?.before(ERR); return; }

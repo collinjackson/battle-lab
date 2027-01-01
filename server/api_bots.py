@@ -313,12 +313,12 @@ class ApiBots:
             raise Refusal(429, "Too many changes today. Try again after 00:00 UTC.")
         a["changes"] += 1
 
-    async def change(self, do, name, by, owner=None, caps=None, rules=None, hidden=False, account=None, source=None, contact=None, module=False, games=None, on=None, rated=False, hidden_ok=False, module_ok=False, profile=None):
+    async def change(self, do, name, by, owner=None, caps=None, rules=None, hidden=False, account=None, source=None, contact=None, module=False, games=None, on=None, rated=False, hidden_ok=False, module_ok=False, profile=None, private=False):
         """(record, the new key or None). ValueError with what's wrong. account: {"id", "login"} of the signed-in
         owner asking (server/my_bots.py), who may change only their own; None: the operator, who may change any. module: with
         "add", a bot that runs on Battle Lab (server/modules.py), which has no key. rated: with "practice", on: a provisional rating too;
         only its owner can ask for that (one_bot.only() turns their others off). hidden_ok: even for a hidden bot (server/practice.py's trial). module_ok: and for one that runs here, rated. profile: with "profile", {"description", "picture"}, each of them
-        or both; None or "" clears one."""
+        or both; None or "" clears one. private: with "add", a bot whose author will seal it (server/signup.py): it has no key until they ask for one ("rotate")."""
         if do not in DO:
             raise ValueError("do: " + ", ".join(DO))
         if do == "games" and (isinstance(games, bool) or not isinstance(games, int) or not 1 <= games <= GAMES):
@@ -380,6 +380,9 @@ class ApiBots:
                     _call(bot, typed)
                     bot.pop("deleted", None)
                     bot.pop("module", None)
+                    bot.pop("private", None)
+                    if private:
+                        bot["private"] = True
                     if module:
                         bot["module"] = True
                     self._let_go(bots, name, bot)
@@ -397,7 +400,9 @@ class ApiBots:
                 if do == "profile":
                     bot["profile"] = {k: v for k, v in {**(bot.get("profile") or {}), **about}.items() if v}
                 key = None
-                if module or bot.get("module"):
+                if do == "rotate":
+                    bot.pop("private", None)
+                if module or bot.get("module") or do == "add" and private:
                     bot["key"] = None
                 elif do in ("add", "rotate"):
                     key = "blab_" + secrets.token_urlsafe(32)

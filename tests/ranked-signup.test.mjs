@@ -95,7 +95,7 @@ test('how it stands', { skip }, () => site(async (browser, at) => {
   [, text] = await at_({ ...R, next: sub(1, 'received') });
   assert.match(text, /Version 1: received\. Its test starts when a machine is free\./);
   for (const [waits, says] of [
-    [{ why: 'line', ahead: 1, from: '2027-01-02' }, 'received. 1 test is ahead of it, and each can take over an hour.'],
+    [{ why: 'line', ahead: 1, from: '2027-01-02' }, 'received. 1 test is ahead of it. A test usually takes about 5 minutes, and over an hour for a slow bot.'],
     [{ why: 'tests', ahead: 2, from: '2027-01-02' }, 'received. Today’s tests are all taken. 2 tests are ahead of it. Its test can start from 00:00 UTC on January 2.'],
     [{ why: 'owner', ahead: 0, from: '2027-01-02' }, 'received. Your tests for today are used up. Its test can start from 00:00 UTC on January 2.'],
     [{ why: 'budget', ahead: 0, from: '2027-02-01' }, 'received. Today’s budget for these tests is used up. Its test can start from 00:00 UTC on February 1.'],
@@ -183,7 +183,7 @@ test('a new bot with private code: offered to who can seal, and it leads to seal
   for (const [size, view] of [['phone', PHONE], ['wide', WIDE]]) {
     const w = await open(browser, at, view, list(), (w) => {
       if (w.posts.length === 1) return 'That name is taken.';
-      w.now = { ...list(), key: 'made-up-key' }; w.now.bots = [...w.now.bots, { ...w.now.bots[0], name: 'secret-bot', ranked: { ...R, id: 'secret-bot' } }];
+      w.now = list(); w.now.bots = [...w.now.bots, { ...w.now.bots[0], name: 'secret-bot', private: true, key: null, state: 'down', ranked: { ...R, id: 'secret-bot' } }];
     });
     const add = w.p.locator('form.add');
     await add.getByLabel(/^Name/).fill('taken-bot');
@@ -200,7 +200,11 @@ test('a new bot with private code: offered to who can seal, and it leads to seal
     await form.getByLabel('The two blocks').waitFor();
     assert.match(await form.innerText(), /author seal secret-bot my-folder/);
     assert.equal(await w.p.locator('.key').count(), 0);
-    assert.deepEqual(w.posts[1], { do: 'add', name: 'secret-bot', hidden: false, contact: '' });
+    assert.deepEqual(w.posts[1], { do: 'add', name: 'secret-bot', hidden: false, contact: '', private: true });
+    const card = w.p.locator('.card', { has: w.p.getByRole('heading', { name: 'secret-bot' }) });
+    assert.match(await card.innerText(), /Not playing yet[\s\S]*Private code: it plays rated games only/);
+    assert.equal(await card.getByText(/Test connection|Offline|key ending|Games at once|runs on your computer/).count(), 0);
+    await card.getByRole('button', { name: 'Get a key for playtests' }).waitFor();
     await shot(w.p, `sealed-next-${size}`);
     assert.deepEqual(w.bad, []);
   }

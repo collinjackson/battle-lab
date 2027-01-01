@@ -626,3 +626,17 @@ def test_an_account_has_its_part_of_the_money(tmp_path):
         g.doc["spent"]["month"] = "2020-01"
         assert g.over("71") is None and "accounts" not in g.spent()
     ranked(test, tmp_path)
+
+
+def test_a_bot_that_will_be_sealed_has_no_key_until_its_author_asks(tmp_path):
+    async def test(w):
+        s, d, _ = await w.do("71", "add", login="ann", private=True)
+        b = d["bots"][0]
+        assert s == 200 and "key" not in d and b["key"] is None and b["private"] is True and b["enabled"] and b["ranked"]["in"] is None
+        await w.passes()
+        assert "my-bot" in w.g.entrants() and (await w.ranked())["in"]["version"] == 1
+        s, d, _ = await w.do("71", "rotate")
+        assert s == 200 and d["key"] and "private" not in d["bots"][0] and "my-bot" in w.g.entrants()
+        w.s.on = False
+        assert (await w.do("72", "add", login="bob", name="bob-bot", private=True))[0] == 409 and not (await w.mine("72"))["bots"]
+    ranked(test, tmp_path)
