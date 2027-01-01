@@ -3,7 +3,7 @@
 //   node tools/news.mjs OUT                deploy/web.sh runs it: reads the posts from the store (tools/news-store.mjs) and makes the pages
 //   node tools/news.mjs --published OUT    after the deploy: the addresses in OUT are live, and can't go away any more
 // How to write a post: docs/news.md. Everything in one is escaped. The Markdown it knows: paragraphs, "## " headings, "- " lists, "```" blocks, **bold**,
-// *italic*, `code`, a bot's badge as :lab-run:, :proofs:, :committed:, :web: or :github:, [links](https://... or /page) and a picture on its own line, ![what it shows](/news/img/name.png).
+// *italic*, `code`, a bot's badge as :lab-run:, :proofs:, :committed:, :web: or :github:, [links](https://... or /page) and a picture on its own line, ![what it shows](/news/img/name.png), or [![...](...)](/page) for one that links.
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -17,7 +17,7 @@ const ABOUT = 'New features, experiments and stats from Battle Lab.';
 
 export const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const okLink = (u) => /^(https:\/\/[^\s/\\]|\/(?![/\\]))[^\s\\]*$/.test(u);
-const PICTURE = /^!\[([^\]]+)\]\((\/news\/img\/[\w-]+\.png)\)$/;
+const PICTURE = /^(\[)?!\[([^\]]+)\]\((\/news\/img\/[\w-]+\.png)\)(?:\]\(([^()\s]+)\))?$/;
 
 // A badge as the League shows it: {its name here: its picture}.
 const BADGE = Object.fromEntries(Object.entries(BADGES).map(([k, b]) => [b.name.toLowerCase(), `<svg class="badge" viewBox="0 0 15 15" shape-rendering="crispEdges" role="img" aria-label="${esc(b.name)} badge"><title>${esc(b.name)}</title>${
@@ -51,7 +51,11 @@ function inline(text) {
 export function markdown(src) {
   return src.trim().split(/\n\s*\n/).filter(Boolean).map((block) => {
     const lines = block.split('\n').map((l) => l.trim()), pic = PICTURE.exec(block.trim());
-    if (pic) return `<p class="pic"><img src="${esc(pic[2])}" alt="${esc(pic[1])}" width="1200" height="630"></p>`;
+    if (pic && !pic[1] === !pic[4]) {
+      const img = `<img src="${esc(pic[3])}" alt="${esc(pic[2])}" width="1200" height="630">`;
+      if (pic[4] && !okLink(pic[4])) throw new Error(`a link must start with https:// or /: ${pic[4]}`);
+      return `<p class="pic">${pic[4] ? `<a href="${esc(pic[4])}">${img}</a>` : img}</p>`;
+    }
     if (lines[0] === '```') {
       if (lines.length < 3 || lines.at(-1) !== '```') throw new Error('a ``` block has no blank line in it and ends with ```');
       return `<pre><code>${esc(block.trim().split('\n').slice(1, -1).join('\n'))}</code></pre>`;
@@ -84,7 +88,7 @@ export function readPost(file, src) {
   let html;
   try { html = markdown(parts[2]); } catch (e) { fail(e.message); }
   const pic = parts[2].split('\n').map((l) => PICTURE.exec(l.trim())).find(Boolean);
-  return { slug: name[2], date: name[1], at, title: head.title, kind: head.kind, summary: head.summary, html, picture: pic ? { src: pic[2], alt: pic[1] } : null };
+  return { slug: name[2], date: name[1], at, title: head.title, kind: head.kind, summary: head.summary, html, picture: pic ? { src: pic[3], alt: pic[2] } : null };
 }
 
 /** Every post in a folder, newest first. Its pictures must be there, as PNGs of 1200x630 (what Discord shows whole). */
@@ -127,6 +131,7 @@ const CSS = `
   .post p, .post ul, .post pre { margin: 14px 0; }
   .post ul { padding-left: 22px; } .post li { margin: 6px 0; }
   .post h2 { margin: 28px 0 0; font-size: 1.15rem; }
+  .pic a { display: block; } .pic a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 10px; }
   .post img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 10px; box-sizing: border-box; }
   .post .badge { width: 20px; height: 20px; margin: 0 1px; padding: 0; vertical-align: -4px; }
   .post .badge img { width: 20px; height: 20px; border: 0; border-radius: 0; }

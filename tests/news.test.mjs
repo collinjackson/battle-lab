@@ -24,6 +24,8 @@ test('basic Markdown', () => {
   assert.throws(() => markdown('```\na\n\nb\n```'), /```/);
   const badges = markdown(':lab-run: :github: at 12:30: :nope: `:web:`');
   assert.match(badges, /^<p><svg class="badge"[^]*<title>Lab-run<\/title><path [^]*<\/svg> <span class="repo badge"><img [^]*<\/span> at 12:30: :nope: <code>:web:<\/code><\/p>$/);
+  assert.match(markdown('[![A](/news/img/a.png)](/league)'), /^<p class="pic"><a href="\/league"><img src="\/news\/img\/a\.png" alt="A"[^>]*><\/a><\/p>$/);
+  assert.throws(() => markdown('[![A](/news/img/a.png)](javascript:x)'), /a link must start/);
   assert.match(markdown('![A "chart"](/news/img/a.png)'), /<img src="\/news\/img\/a\.png" alt="A &quot;chart&quot;"/);
 });
 

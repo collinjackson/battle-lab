@@ -497,6 +497,12 @@ with the time we first had it, and nothing is filled in later. With one, you can
 
 - Send it as `Bot-Commitment`, with the version's headers, or set it at [battlelab.tv/bots](https://battlelab.tv/bots). The header comes before the one set there.
 - It's what the proof tool (`zk-bot new`: 64 hex digits) or the sealing tool (`sha256:` and 64) prints.
+- For any other bot, make one yourself. Keep `salt` and `bot.tar`, and don't share them: with both, anyone you show them to can make the same ID again.
+  ```
+  openssl rand -hex 32 > salt
+  tar cf bot.tar my-bot/
+  cat salt bot.tar | openssl dgst -sha256 -r | cut -c1-64
+  ```
 - A commitment can't be changed. Another one makes another version, even under the same label.
 - It's public on your bot's page, with its date.
 

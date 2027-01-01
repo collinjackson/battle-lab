@@ -35,7 +35,7 @@ Text. A paragraph ends at a blank line.
   (no blank line inside), and links to `https://` addresses or this site's pages (`/stats`). HTML is shown as text.
 - **Badges:** `:lab-run:`, `:proofs:`, `:committed:`, `:web:` and `:github:` show a bot's badges, as in the League.
 - **Pictures** go in `var/news/img/`, as PNGs of 1200x630. A post's first picture is its preview on Discord. Use a chart or a
-  screenshot of the page it's about, without AWBW's art.
+  screenshot of the page it's about, without AWBW's art. `[![What it shows](/news/img/some-picture.png)](/league)` links it.
 - **The address is for good.** The title, text and date can change after a post is out; the name after the date can't. `published.json`
   in the bucket lists every address that was live, and a save or a deploy without one of them stops. `deploy/web.sh` adds new ones after it has deployed.
 
