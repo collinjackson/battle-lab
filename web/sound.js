@@ -170,7 +170,7 @@ export class Sound {
 
   off() {
     this.enabled = false;
-    this.track?.pause();
+    if (this.track) { this.track.pause(); this.track._held = false; }
     this.onTrack(null);
     this.stopAll();
   }
@@ -195,11 +195,11 @@ export class Sound {
    *  seat's CO theme came on for a few seconds, 2026-12-05). */
   playTheme(url, force = false) {
     if (url && url === this.trackURL && this.pending) { this.pending = null; if (this.track) this.track.loop = themeFiles(url).length < 2; }   // back to the one playing: it carries on
-    if (url && url !== this.trackURL && !force && this.enabled && this.track && !this.track.paused && !isPowerTheme(url) && (this.wholeTracks || this.firstPlayLeft() > 0)) {
+    if (url && url !== this.trackURL && !force && this.enabled && this.going() && !isPowerTheme(url) && (this.wholeTracks || this.firstPlayLeft() > 0)) {
       this.pending = url; this.track.loop = false;   // 'ended' (below) plays it
       return;
     }
-    if (!url || (url === this.trackURL && !force && this.track && !this.track.paused)) { this.trackURL = url; return; }
+    if (!url || (url === this.trackURL && !force && this.going())) { this.trackURL = url; return; }
     this.trackURL = url; this.pending = null;
     if (!this.enabled || !this.vol.music) return;   // music at 0 (the stream's kiosk view): no player at all
     // A set's themes play in turn, and each start of the set begins one further along it.
@@ -227,6 +227,7 @@ export class Sound {
     a.loop = themeFiles(url).length < 2; a.volume = this.vol.music;
     // Whether it has played through once yet (looping wraps currentTime back to the start).
     a._last = 0; a._through = false;
+    a._held = true;   // until it plays: the browser may hold it back for a click
     a.addEventListener('timeupdate', () => { if (a.currentTime < a._last - 1) a._through = true; a._last = a.currentTime; });
     a.addEventListener('ended', () => {
       if (this.track !== a) return;
@@ -245,16 +246,16 @@ export class Sound {
     };
     // Pick up where the same theme was before a reload.
     if (this.resume?.url === url && (!this.resume.file || this.resume.file === file) && this.resume.t > 0) {
-      const t = this.resume.t;
-      a.addEventListener('loadedmetadata', () => { try { a.currentTime = t % (a.duration || Infinity); } catch {} }, { once: true });
+      const t = a._from = this.resume.t;   // its spot, until the file is in
+      a.addEventListener('loadedmetadata', () => { a._from = null; try { a.currentTime = t % (a.duration || Infinity); } catch {} }, { once: true });
     }
     this.resume = null;
     // Just after a reload Chrome can refuse the first play() and allow it a moment later (the
     // tab's earlier click carries over once the page is up): try again a few times.
     const tries = [300, 800, 1500, 3000, 6000];
     // Held back is shown at once (the speaker muted, "Click to unmute"); the retries carry on quietly.
-    const go = () => a.play().then(() => this.onBlocked(false), (e) => {
-      if (e?.name !== 'NotAllowedError') return;
+    const go = () => a.play().then(() => { a._held = false; this.onBlocked(false); }, (e) => {
+      if (e?.name !== 'NotAllowedError') { a._held = false; return; }
       this.onBlocked(true);
       if (!tries.length) return;
       (globalThis.__labNative?.setTimeout ?? setTimeout)(() => { if (this.track === a && this.enabled && a.paused) go(); }, tries.shift());   // nav.js's shell stops the page's own timers
@@ -265,9 +266,17 @@ export class Sound {
     this.onTrack(file);
   }
 
+  /** Whether a track plays, or waits only for the browser to let it. */
+  going() { return !!this.track && (!this.track.paused || this.track._held); }
+
+  /** Where the music is, for the next page ({url, file, t}), or null. Paused counts too: going back to a page it
+   *  kept, Chrome pauses the page left before that page's pagehide. */
+  spot() { const a = this.track; return this.enabled && a?.src ? { url: this.trackURL, file: a.src, t: a._from ?? a.currentTime } : null; }
+
   /** Seconds left in the theme's first play (0 once it has played through, or if unknown). */
   firstPlayLeft() {
     const a = this.track;
+    if (a?._from) return Infinity;   // carried on from the last page, its file still loading
     if (!a || a._through || !isFinite(a.duration) || !a.duration) return 0;
     return Math.max(0, a.duration - a.currentTime);
   }

@@ -156,6 +156,7 @@ export function initSound({ boardTheme = null } = {}) {
   const host = window.__labHost, shared = host?.sound(soundPrefs) || null;
   const sound = shared || new Sound(soundPrefs);
   window.__sound = sound;   // for checking from the console
+  sound.id ??= Math.random().toString(36).slice(2);   // whose music a saved spot is
   trackVotes(sound);
   const saveSound = () => { try { localStorage.setItem('battle-lab-sound', JSON.stringify({ v: 2, music: sound.vol.music, sfx: sound.vol.sfx, game: sound.game, effects: sound.effects })); } catch {} };
   function setSound(on) {
@@ -219,7 +220,28 @@ export function initSound({ boardTheme = null } = {}) {
   // Where the theme was, so a reload carries on from there (per tab, like sound on/off).
   if (!sound.track) try { sound.resume = JSON.parse(sessionStorage.getItem('battle-lab-theme-at') || 'null'); } catch {}
   addEventListener('pagehide', () => {
-    try { sessionStorage.setItem('battle-lab-theme-at', JSON.stringify(sound.track && !sound.track.paused ? { url: sound.trackURL, file: sound.track.src, t: sound.track.currentTime } : null)); } catch {}
+    try { sessionStorage.setItem('battle-lab-theme-at', JSON.stringify(sound.spot() ? { ...sound.spot(), by: sound.id } : sound.enabled ? sound.resume : null)); } catch {}
+  });
+  // Back or forward to a page the browser kept as it was: it goes on with what played last, not with its own old track. The page
+  // just left may save its spot only after this one shows, so this waits for it, a second at most.
+  addEventListener('pageshow', (e) => {
+    if (!e.persisted) return;
+    if (sound.enabled) sound.track?.pause();
+    const until = Date.now() + 1000, look = () => {
+      let on = false, at = null;
+      try { on = !!sessionStorage.getItem('battle-lab-sound-on'); at = JSON.parse(sessionStorage.getItem('battle-lab-theme-at') || 'null'); } catch {}
+      if (!on) { if (sound.enabled) setSound(false); return; }
+      if (!at?.url || at.by === sound.id) {
+        if (Date.now() < until) { (window.__labNative?.setTimeout ?? setTimeout)(look, 50); return; }
+        if (sound.enabled && sound.track?.paused) sound.track.play().catch(() => {});
+        return;
+      }
+      try { sessionStorage.removeItem('battle-lab-theme-at'); } catch {}      // another frame of this page has the same music
+      sound.resume = at; sound.pending = null;
+      if (sound.enabled) { sound.playTheme(at.url, true); boardTheme(); }
+      else { sound.trackURL = null; sound.track = null; setSound(true); }
+    };
+    look();
   });
   // A click on the speaker while sound is held back resumes it rather than turning it off.
   $('speaker').onclick = (e) => {

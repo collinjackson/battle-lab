@@ -99,7 +99,9 @@
 // links load pages as before. The stream's kiosk view (?stream=1) and chart cards (?card) never use it.
 (function () {
   const PAGES = new Set(['/', '/arena', '/battleground', '/spectate', '/replay', '/editor', '/maps/playtest', '/plan', '/campaign', '/stats', '/predict']);
-  const isPage = (u) => u.origin === location.origin && PAGES.has(u.pathname) && !u.searchParams.has('stream') && !u.searchParams.has('card');
+  // The League, a bot's page, the guide and the news too. Not /bots and /bots/new: they refuse to be framed (deploy/web.sh).
+  const MORE = /^\/(league(\/(?!api\/).*)?|bots\/(?!new$)[^/]+|news(\/[a-z0-9-]+)?)$/;
+  const isPage = (u) => u.origin === location.origin && (PAGES.has(u.pathname) || MORE.test(u.pathname)) && !u.searchParams.has('stream') && !u.searchParams.has('card');
 
   // A page in the shell: hand this window to it before the page's own scripts run.
   let shell = null;
@@ -233,6 +235,7 @@
       const s = window.__sound;
       if (!s) return null;
       s.onTrack = noop; s.onBlocked = noop; s.wholeTracks = false;
+      if (s.track) s.track._through = false;   // the new page's own theme waits for the end of this track
       if (s.vol.music !== prefs.music) s.setVolume('music', prefs.music);
       if (s.vol.sfx !== prefs.sfx) s.setVolume('sfx', prefs.sfx);
       if (s.effects !== prefs.effects) s.setEffects(prefs.effects);

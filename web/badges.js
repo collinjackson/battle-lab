@@ -43,7 +43,7 @@ const lines = (texts) => texts.map(([k, name, text]) => el('div', {}, badgeIcon(
 const mark = (size) => ['black', 'white'].map((c) => el('img', { className: `on-${c === 'black' ? 'light' : 'dark'}`, src: `/github-mark-${c}.svg`, alt: '', style: `height:${size}px` }));
 /** What each badge means, for under a list. */
 export const badgeKey = () => el('div', { className: 'badge-key' }, ...lines(badgeTexts(ORDER)),
-  el('div', {}, el('span', { className: 'repo' }, ...mark(30)), el('p', {}, el('b', { textContent: 'GitHub' }), ' Its code is in a public repository. The mark beside a name links to it.')));
+  el('div', {}, el('span', { className: 'repo' }, ...mark(22)), el('p', {}, el('b', { textContent: 'GitHub' }), ' Its code is in a public repository. The mark beside a name links to it.')));
 
 /** The link to a bot's repository on GitHub, for after its badges: GitHub's own mark, as its files come (docs/sources.md), black on a light page and white on a dark one.
  * GitHub's rules allow no other color or drawing of it, and no badge or tile around it. '' for any other address. */

@@ -1,6 +1,6 @@
 // node tests/sound.test.mjs: theme and effect choices (as Improved AWBW Music Player makes them).
 import assert from 'assert/strict';
-import { themeFiles, themeURL, stepSounds, sfxURL } from '../web/sound.js';
+import { Sound, themeFiles, themeURL, stepSounds, sfxURL } from '../web/sound.js';
 import { existsSync as exists } from 'fs';
 import { fileURLToPath as toPath } from 'url';
 
@@ -110,3 +110,15 @@ assert.ok(themeURL('Sami', null, 'DS').startsWith(B));
   assert.equal(s.trackURL, pw, 'a power theme cuts in');
 }
 console.log('sound ok (play-through)');
+
+// The spot for the next page: kept while paused or still loading, none with the sound off.
+{
+  const s = new Sound();
+  assert.equal(s.spot(), null);
+  s.enabled = true; s.trackURL = 'set'; s.track = { src: 'a.mp3', currentTime: 7, paused: true, pause() {} };
+  assert.deepEqual(s.spot(), { url: 'set', file: 'a.mp3', t: 7 });
+  s.track._from = 31;
+  assert.equal(s.spot().t, 31);
+  s.off();
+  assert.equal(s.spot(), null);
+}

@@ -796,7 +796,7 @@ body:has(> .site-foot) { height: auto; min-height: 100%; }   /* so a page taller
 .repo img { width: auto; }
 .copy-id { all: unset; box-sizing: border-box; margin: -10px -6px; padding: 10px 6px; color: var(--accent); font-size: .85em; cursor: pointer; text-decoration: underline; }
 .copy-id:focus-visible { outline: 2px solid var(--accent); outline-offset: -6px; border-radius: 8px; }
-.badge-key .repo { flex: none; margin: 0; padding: 0; }
+.badge-key .repo { flex: none; width: 30px; margin: 0; padding: 0; text-align: center; }        /* as wide as a badge, the mark a little smaller */
 .top > .repo { margin-left: -13px; }
 .repo:focus-visible { outline: 2px solid var(--accent); outline-offset: -6px; border-radius: 10px; }
 .repo .on-dark, :root[data-theme="dark"] .repo .on-light { display: none; }
