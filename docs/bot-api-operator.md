@@ -96,6 +96,9 @@ The page is web/bots.html, its routes server/my_bots.py, and every rule and limi
 - `notes` on it has what its author says changed in each version (server/version_notes.py). They come before the note in the `Bot-Version-Note` header. `names` has what
   its author calls each. Until they name one, it has the release's tag or the `Bot-Version` header. "Clear note" at /playtest/admin/bots takes the note away, the header's
   too, and a name its author gave. An account that may not set descriptions can't write notes either, and its headers' notes aren't shown.
+- A `Bot-Version` or `Bot-Version-Note` header, or a release's tag, with a word that a description can't have is taken and kept as sent, and refuses nothing. No public page or
+  answer shows it: the version goes by its ID there. /playtest/admin/bots shows it, marked "Hidden from everyone else", and so does its owner's /bots, unmarked. If the word
+  comes off the list, all of it is back.
 - The page of submitted bots can clear either, and stop an account from setting new ones (`unwritten` in the file). What its bots have stays until it's cleared.
 
 ## The ladder
@@ -178,6 +181,8 @@ league opens; the operator's view says so (`until_open`). Places, seasons, signu
   text takes it away. `{"notes": {"greedy": {"v1": "What changed."}}}` still works. Names and notes change no version and no result, and are public. An entry's own `note` isn't shown anywhere. The page shows a version of ours only if it is the
   current one or has played a rated game that everyone could see, and it goes by its ID: our version numbers aren't shown. Its rating
   chart, totals and latest games there are of those games alone; the rating is from all.
+  Games from before the league noted that (January 2027) were filled in once (`marked` in its file), from the games still listed in it: a version has its date and count if
+  everyone could open all of its games then, else neither. Games 57 to 60 count as open: they were on the League page, and their bot was withdrawn later.
 - A bot takes a break with `"off": true`. Removing it from the list also removes its page; its games stay in the ratings of others.
 - Games end after day 30 (`max_days`): most properties wins. `GET /league/admin` counts under `limits` how many got that far and how many of those the side with the
   smaller army won; `ends` has properties and army values of every rated game.

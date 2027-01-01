@@ -59,6 +59,7 @@ from pathlib import Path
 from aiohttp import ClientSession, ClientTimeout, web
 
 import lease
+import version_notes
 from bot_api import GONE
 
 FREE_GAMES = 8
@@ -279,6 +280,11 @@ def arena_ok(entry):
                 and not NEVER_ARENA.search(str(entry.get("name") or "")))
 
 
+def public_credit(entry):
+    """credit_of() for everyone to read: without a release's tag that isn't fit to show."""
+    return {**(c := credit_of(entry)), "version": version_notes.fit(c["version"])}
+
+
 def credit_of(entry):
     """What a playtest keeps of the bot that played it (its report's credit). A bot API bot's source link isn't kept: it is
     its owner's to change (playtest.SOURCES)."""
@@ -398,7 +404,7 @@ class Registry:
                 if not e.get("module"):
                     continue
                 up, note = self.modules_open(), f"Submitted by {e['author']}. {MODULE_NOTE}"
-            out.append({**credit_of(e), "link": e.get("link"), "rules": e["rules"], "caps": e["caps"], "games": self.doc["played"].get(e["name"], 0),
+            out.append({**public_credit(e), "link": e.get("link"), "rules": e["rules"], "caps": e["caps"], "games": self.doc["played"].get(e["name"], 0),
                         "up": up, **({"picks_co": True} if e.get("mode") == "session" else {}), **({"note": note} if note else {}), **({"hidden": True} if e.get("hidden") else {}),
                         "free_games": e.get("free_games", FREE_GAMES), "credit_per_game": e.get("credit_per_game", 1)})
         return out
@@ -1031,7 +1037,7 @@ class HostedRunner:
                    for p in (last.get("start") or {}).get("players") or []]
         e = g.entry
         meta = {"game": g.game, "map": g.job.get("name"), "players": players, "day": last.get("day"), "over": bool(last.get("over")),
-                "live": live, "playtest": g.job["id"], "playtest_game": g.job["n"], "bot": credit_of(e),
+                "live": live, "playtest": g.job["id"], "playtest_game": g.job["n"], "bot": public_credit(e),
                 "calls": g.calls, "strikes": g.failed + sum((result or {}).get("illegal") or [0]),
                 "ms_mean": round(g.ms / g.calls) if g.calls else 0}
         return {"format": "libaw-game", "turns": turns, "meta": meta}

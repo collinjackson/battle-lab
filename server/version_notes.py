@@ -10,12 +10,31 @@ it was taken away. Its simple markdown is kept as typed, and web/markdown.js sho
 A version in the league is shown only while it is the one that plays, or once it has played a rated game that everyone could see (mark()). What is shown of it then
 comes from those games alone. Nothing says that there are others. The notes and names of the operator's own entrants are those in the league's file, "notes" and "names"
 (server/league.py); the "note" of an entry is never shown.
+
+What a bot sends in its headers and a release's tag are kept as they came, and refuse nothing. Everywhere that is public shows them through fit().
 """
+import functools
+import json
 import re
 
+import tally
 from one_bot import bare
 
 KEPT, LONGEST, NAME, DAY = 200, 300, 30, 86400     # notes of a bot; characters of a note and of a name
+
+
+@functools.lru_cache(maxsize=4096)
+def fit(text):
+    """A version's label, name or note as a public page may have it: None if a word of it is one that an author couldn't type here either (api_bots.unfit())."""
+    from api_bots import unfit
+    return None if text and unfit(text) else text
+
+
+def all_fit(d, keys=("label", "version", "note")):
+    """The same of everything under those names in a page's data."""
+    if isinstance(d, dict):
+        return {k: fit(v) if k in keys and isinstance(v, str) else all_fit(v, keys) for k, v in d.items()}
+    return [all_fit(x, keys) for x in d] if isinstance(d, list) else d
 
 
 def key(v):
@@ -87,6 +106,39 @@ def mark(r, at, after, public, counts=True):
     if public:
         p = c.setdefault("public", {"at": at, "games": 0, "all": sum(map(sum, c["against"].values())) == 1})       # all: none before it that not everyone saw
         p.update(games=p["games"] + counts, end=after)
+
+
+def remembered(doc, seen, were=()):
+    """Fills in mark()'s "public", and League._public()'s, for the games from before there were any: as they'd be if each game had been marked when it was played. Only from
+    the games still in the file, whose replays are open to all now: seen(who) says so of two bots; were: the ids of games that
+    everyone saw and that count too, though a bot of theirs has left since. A version with a game that isn't there, or that not everyone may see,
+    stays as it is, and a bot's totals do unless every version's games are open. Returns a new file, with "marked" in it: this is done once."""
+    doc, games = json.loads(json.dumps(doc)), {}
+    for g in [*doc["games"], *(g for r in doc["bots"].values() for g in r["recent"])]:
+        games.setdefault(g["id"], g)
+    open_ = [g for g in games.values() if g.get("public", True) and (g["id"] in were or seen([s["who"] for s in g["seats"]]))]
+    for who, r in doc["bots"].items():
+        whole, marks, all_ = bool(r["changes"]), [], []
+        for c in r["changes"]:
+            mine = [g for g in open_ if c["at"] <= g["at"] <= c.get("to", 0) and any((s["who"], s["version"]) == (who, c["label"]) for s in g["seats"])]
+            if "against" in c and len(mine) == sum(map(sum, c["against"].values())) > 0:
+                all_ += mine
+                marks.append(sum(g["winner"] is not None for g in mine))
+                c["public"] = {"at": c["at"], "games": marks[-1], "all": True, "end": c["end"]}
+            else:
+                whole = False
+        if whole and sum(marks) == r["games"]:
+            r["public"] = json.loads(json.dumps({"games": r["games"], "history": r["history"], "season": doc["season"], "seasons": [*dict.fromkeys([*(x["season"] for x in r["past"]), doc["season"]])], "played": r["played"], "against": r["against"]}))
+            counted = {"games": 0}      # as League._rate() counts them; the row's own may have begun later
+            for g in sorted(all_, key=lambda g: (g["at"], g["id"])):
+                i = next(i for i, s in enumerate(g["seats"]) if s["who"] == who)
+                me, used, lost = g["seats"][i], ((g.get("time") or {}).get("used_ms") or {}).get(str(i + 1)), any((g.get(k) or {}).get("lost") for k in ("time", "fuel"))
+                tally.add(counted, 1 if g["winner"] is None else 0 if g["winner"] == i + 1 else 2, g["at"], me["version"], opponent=g["seats"][1 - i]["who"], seat=i + 1, map=g["map"], co=me["co"], day=g["day"],
+                          lost="failed" if g["forfeit"] else "time" if lost else None, seconds=None if used is None else used / 1000)
+            r["public"]["tally"] = counted["tally"]
+            for g in r["recent"]:
+                g["public"] = True
+    return {**doc, "marked": True}
 
 
 def in_league(r, entry, author=True):

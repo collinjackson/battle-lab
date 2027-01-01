@@ -428,3 +428,149 @@ def test_the_operator_names_our_versions(tmp_path):
         kept = json.loads(w.p.store.read(w.g.dir + ".json"))
         assert kept["names"] == {"greedy": {"league:v1": "First one"}} and kept["notes"]["greedy"]["league:v1"]["text"] == "As before."
     ranked(test, tmp_path, league="1")
+
+
+def test_games_from_before_the_marks_are_filled_in_once(tmp_path):
+    """Our bots' games were open to all before they were marked so: the marks, from those games alone."""
+    import copy
+    from test_signup import ranked
+    import test_profiles
+
+    async def test(w):
+        g, E = w.g, {"author": "Battle Lab", "kind": "open", "house": True}
+        g.doc["season"] = L.month(g.clock())
+        g.doc["config"]["entrants"] = [{**E, "id": i, "title": i, "version": 1, "sha256": x * 64} for i, x in (("greedy", "a"), ("jakeman", "b"), ("normal", "c"), ("gone", "d"))]
+        names = {"greedy": L.ANCHOR}
+        versions, real = {"greedy": 1, "jakeman": 1, "normal": 1, "gone": 1}, g.seen
+
+        async def game(a, b, winner=1, **more):
+            g.doc["serial"] = n = g.doc.get("serial", 0) + 1
+            w.late[0] += 60
+            seats = [{"kind": "open", "co": co, "version": versions[i], "note": None, "sha256": str(versions[i]) * 64} for i, co in ((a, "Max"), (b, "Andy"))]
+            q = {"id": n, "attempt": 1, "who": [names.get(i, i) for i in (a, b)], "seats": seats, "map": {"name": f"Field {n % 2}"}, "season": g.doc["season"], "round": 1}
+            g.doc["queue"][str(n)] = q
+            await g._rate(q, {"status": "played", "winner": winner, "day": 10 + n, "time": {"limit_ms": 1000, "lost": n == 3, "used_ms": {"1": 500.0 * n}}, **more})
+
+        def old(doc):
+            doc = copy.deepcopy(doc)
+            doc["marked"] = False
+            for x in doc["games"]:
+                x.pop("public", None)
+            for r in doc["bots"].values():
+                r.pop("public", None)
+                for x in r["recent"]:
+                    x.pop("public", None)
+                for c in r["changes"]:
+                    c.pop("public", None)
+            return doc
+        g.seen = lambda who: True
+        for winner in (None, 1, 2, 1):
+            await game("jakeman", "normal", winner)
+        await game("greedy", "jakeman", 2, status="forfeit")
+        versions["jakeman"] = 2
+        await game("normal", "jakeman", 2)
+        # What is filled in is what the marks would have been, and nothing else changes.
+        now = json.loads(json.dumps({**g.doc, "marked": True}))
+        assert now["bots"]["jakeman"]["changes"][0]["public"]["games"] == 4 and now["bots"]["jakeman"]["public"]["games"] == 5
+        for x in now["games"]:      # only a bot's own games need it
+            x.pop("public")
+        assert json.loads(json.dumps(V.remembered(old(g.doc), g.seen))) == now
+        # A game with a bot that isn't there for everyone: that version stays blank, and so do the bot's totals. The others don't.
+        await game("normal", "gone")
+        was = old(g.doc)
+        doc = V.remembered(was, lambda who: "gone" not in who)
+        marks = lambda r: [c.get("public") and c["public"]["games"] for c in doc["bots"][r]["changes"]]
+        assert (marks("jakeman"), marks("normal"), marks("gone")) == ([4, 1], [None], [None]) and "public" not in was["bots"]["jakeman"]
+        assert "public" in doc["bots"]["jakeman"] and "public" not in doc["bots"]["normal"] and not any(x.get("public") for x in doc["bots"]["normal"]["recent"])
+        g.doc = doc
+        (v,) = test_profiles.made(w, league=g, signup=w.s).page("normal")["versions"]
+        assert v["at"] is None and v["games"] is None and not v["kept"]
+        # Unless everyone saw that game when it was played.
+        doc = V.remembered(was, lambda who: "gone" not in who, {7})
+        assert marks("normal") == [5] and marks("gone") == [1] and doc["bots"]["normal"]["public"]["games"] == 5
+        # So does one with a game that the file no longer has, or that was played out of sight.
+        for lose in (lambda d: [d["games"].clear(), *(r["recent"].pop() for r in d["bots"].values() if r["recent"])], lambda d: d["games"][-1].update(public=False)):
+            doc = old(g.doc)
+            lose(doc)
+            doc = V.remembered(doc, lambda who: True)
+            assert marks("jakeman") == [None, 1] and "public" not in doc["bots"]["jakeman"]
+        # The league does it at its first tick, and never again.
+        g.doc, g.seen = {**old(g.doc), "config": g.doc["config"]}, real
+        g.doc["config"]["on"] = False
+        await g.tick()
+        assert g.doc["marked"] and g.doc["bots"]["jakeman"]["changes"][0]["public"]["games"] == 4 and json.loads(w.p.store.read(g.dir + ".json"))["marked"]
+        g.doc["bots"]["jakeman"]["changes"][0].pop("public")
+        g.remembered = False
+        await g.tick()
+        assert "public" not in g.doc["bots"]["jakeman"]["changes"][0]
+    ranked(test, tmp_path, league="1")
+
+
+def _bad(monkeypatch):
+    import api_bots
+    V.fit.cache_clear()
+    monkeypatch.setattr(api_bots, "SLURS", {api_bots._mark(api_bots.skeleton("badword"))})
+
+
+def test_a_header_with_a_slur_refuses_nothing_and_no_page_shows_it(tmp_path, monkeypatch):
+    _bad(monkeypatch)
+    import test_profiles
+
+    async def test(w):
+        ann = w.ids["ann-bot"]
+        await w.ask()
+        for label, note in (("v1", "A badword here."), ("v2-badword", "Fine."), ("Bad_word", None)):
+            await w.go()
+            assert w.P.said(w.P.bot(ann), {L.VERSION: label, **({L.NOTE: note} if note else {})}, True) is None
+            await w.games("ww")
+            w.late[0] += 60
+        r = w.P.doc["bots"][ann]
+        assert [c["label"] for c in r["changes"]] == ["v1", "v2-badword", "Bad_word"] and r["games"] == 6        # as sent, and every game counted
+        p = test_profiles.made(w, w.P)
+        d, own = p.page("ann-bot"), p.page("ann-bot", ACCOUNT)
+        for x in (d, own, w.P.page("ann-bot"), w.P.ratings()):
+            assert not any(t in json.dumps(x).lower().replace("_", "") for t in ("badword",))
+        assert [(v["name"], v["note"]) for v in d["versions"]] == [(None, None), (None, "Fine."), ("v1", None)]
+        # Each game still has its version there, and its author still sees what was sent.
+        assert [g["me"]["n"] for g in d["parts"][0]["recent"]] == [0, 0, 1, 1, 2, 2]
+        assert [(v["name"], v["note"]) for v in V.versions(w.P.bot(ann), w.P, None, None)] == [("Bad_word", None), ("v2-badword", "Fine."), ("v1", "A badword here.")]
+        # A word taken off the list: all of it is back.
+        import api_bots
+        monkeypatch.setattr(api_bots, "SLURS", set())
+        V.fit.cache_clear()
+        assert [v["name"] for v in p.page("ann-bot")["versions"]] == ["Bad_word", "v2-badword", "v1"]
+    rated(test, tmp_path, monkeypatch)
+    V.fit.cache_clear()
+
+
+def test_a_release_tag_with_a_slur(tmp_path, monkeypatch):
+    import playtest as P
+    import playtest_bots as pb
+    import test_submitted_bots as sb
+    monkeypatch.setenv("OPERATOR_TWITCH_IDS", sb.ME)
+    _bad(monkeypatch)
+
+    async def test(w):
+        import test_profiles
+        (s,) = w.m.doc["subs"].values()
+        s["tag"] = "badword-1"
+        e = w.reg.get(NAME)
+        e["version"] = "badword-1"
+        d = test_profiles.made(w, w.P).page(NAME)
+        (v,) = d["versions"]
+        assert (v["name"], v["label"], v["id"]) == (None, None, f"sha256:{SHA}")
+        kept = pb.credit_of(e)
+        assert kept["version"] == "badword-1" and P.spec_public({"outside": NAME}, kept)["version"] is None
+        assert w.m.public()[0]["tag"] is None and "badword" not in json.dumps([d, w.m.public(), w.reg.public(), pb.public_credit(e), w.P.ratings()])
+    here(test, tmp_path / "page", monkeypatch)
+
+    async def operator(w):
+        await w.do("71", "add", module=MOD)
+        mods = w.runner.modules
+        (s,) = mods.doc["subs"].values()
+        assert not (await sb.seen(w))["my-bot"]["versions"][0]["kept_back"]
+        s["tag"] = "badword-1"
+        b = (await sb.seen(w))["my-bot"]
+        assert b["versions"][0]["tag"] == "badword-1" and b["versions"][0]["kept_back"] and b["notes"][0]["kept_back"] == ["name"]
+    lab(operator, tmp_path / "operator")
+    V.fit.cache_clear()

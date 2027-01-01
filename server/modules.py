@@ -27,6 +27,8 @@ from urllib.parse import urlsplit
 
 from aiohttp import ClientSession, ClientTimeout, DummyCookieJar, web
 
+import version_notes
+
 NAME, COST, RATED_COST = "playtest/modules.json", "playtest/modules-usd.json", "playtest/modules-rated-usd.json"
 MAX_MODULE = 8 << 20
 FETCH_S = 30
@@ -608,7 +610,7 @@ class Modules:
         return {"playing": one(now) if now else None, "last": one(last) if last else None}
 
     def public(self):
-        return [{**{k: s[k] for k in ("bot", "repo", "tag", "file", "commit", "sha256", "size", "license")}, **({"label": e["label"]} if (e := self.reg.get(s["bot"]) or {}).get("label") else {}), "passed": s["done"], "approved": (s.get("approved") or {}).get("at"),
+        return [{**{k: s[k] for k in ("bot", "repo", "tag", "file", "commit", "sha256", "size", "license")}, "tag": version_notes.fit(s["tag"]), **({"label": e["label"]} if (e := self.reg.get(s["bot"]) or {}).get("label") else {}), "passed": s["done"], "approved": (s.get("approved") or {}).get("at"),
                  "wasm": f"/playtest/api/hosted-bots/{s['sha256']}.wasm"}
                 for s in sorted(self.doc["subs"].values(), key=lambda s: -s["at"]) if s["status"] == "passed"]
 

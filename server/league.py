@@ -161,6 +161,10 @@ def bare_turn(t, names):
     return {**{k: t[k] for k in TURN_KEYS if k in t}, "names": names, "start": {k: v for k, v in t["start"].items() if "seed" not in k}}
 
 
+# Games that were on the League page for everyone before games were marked so, with a bot that its author has withdrawn since (version_notes.remembered())
+WERE_PUBLIC = frozenset(range(57, 61))
+
+
 class League:
     def __init__(self, pt, clock=time.time, log=print, rng=None, on=OPEN):
         self.pt, self.clock, self.log, self.rng = pt, clock, log, rng or random.Random()
@@ -171,6 +175,7 @@ class League:
         self.lock = asyncio.Lock()
         self.signup = None      # server/signup.py: the bots their owners entered
         self.others = dict      # {bot: (rating, its facts)} of the bots that play from home and take places (server/practice.py)
+        self.remembered = False     # whether version_notes.remembered() was tried
         self.maps = {}          # map id -> its record, once looked at
         self.seamed = set()     # the ids of those with Pipe Seams
         self.days = {}          # {"ID-ATTEMPT": the day a game being played is on}
@@ -178,7 +183,7 @@ class League:
         self.hold = lambda: False       # whether the Arena shows something that ours wait for, as server/league_live.py knows it
         self.runner = {"at": clock(), "problem": None, "notes": []}     # what it last said
         self.doc = {"season": None, "leagues": [{"name": CONFIG["leagues"][0], "line": None}], "seasons": [], "config": dict(CONFIG), "bots": {}, "results": [], "serial": 0, "queue": {}, "games": [],
-                    "greedy": L.FIXED, "recent": [], "spent": None, "seat_s": [], "ends": [], "lost": {}, "paused": {}, "notes": {}, "names": {},
+                    "greedy": L.FIXED, "recent": [], "spent": None, "seat_s": [], "ends": [], "lost": {}, "paused": {}, "notes": {}, "names": {}, "marked": False,
                     "rehearsals": {"serial": 0, "day": None, "starts": 0, "queue": {}, "games": []}}
 
     @property
@@ -508,6 +513,9 @@ class League:
             now, before = self.clock(), json.dumps(self.doc)
             if self.games_on:
                 self.doc.setdefault("codes", secrets.token_hex(16))
+            if not self.doc["marked"] and not self.remembered and (self.entrants() if self.public_on else self.listed() if self.games_on else ()):
+                self.remembered = True      # whatever comes of it, not again before the next start
+                self.doc = L.tidy(self.doc, lambda d: version_notes.remembered(d, self.seen, WERE_PUBLIC), self.log)
             for g in list(self.doc["queue"].values()):
                 if g["state"] == "claimed" and now - g["since"] > CLAIM_S:
                     self.charge(g, SEAT_MAX_S * sum(x["kind"] == "sealed" for x in g["seats"]))      # what its machines cost isn't known: as much as they can

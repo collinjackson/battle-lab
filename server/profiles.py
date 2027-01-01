@@ -292,7 +292,8 @@ class Profiles:
         if any(v["key"].startswith("league:") for v in rows):
             d["version"] = None
         parts = [p for p in (league, practice) if p and (p["record"] or p["recent"] or p["history"])]
-        return {**d, "fixed": bool(d["rating"]) and kind == "house" and h["who"] == L.ANCHOR, "parts": [self._point(p, rows) for p in parts], "playtests": self._pass()[1].get(key, []) if not d["hidden"] else []}
+        d.update(version=version_notes.fit(d["version"]), versions=version_notes.all_fit(d["versions"], ("label", "name", "note")))
+        return {**d, "fixed": bool(d["rating"]) and kind == "house" and h["who"] == L.ANCHOR, "parts": [version_notes.all_fit(self._point(p, rows)) for p in parts], "playtests": self._pass()[1].get(key, []) if not d["hidden"] else []}
 
 
 def routes(app, profiles, worker_token=None, session=lambda r: None):

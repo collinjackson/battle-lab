@@ -163,9 +163,14 @@ def name_taken(name, others):
     return f"{name} is too close to another bot's name" if any(o and skeleton(o) == s for o in others) else None
 
 
+def unfit(text):
+    """Whether a word of a text is one that a description can't have. Markdown's marks in a word don't hide it."""
+    return any(rude(w) for t in {text or "", re.sub(r"[\\*_`]", "", text or "")} for w in re.findall(r"[^\W_]+", t))
+
+
 def _polite(text, what):
-    """That text, unless a word of it is one that a description can't have either. Markdown's marks in a word don't hide it."""
-    if any(rude(w) for t in {text or "", re.sub(r"[\\*_`]", "", text or "")} for w in re.findall(r"[^\W_]+", t)):
+    """That text, unless a word of it is unfit()."""
+    if unfit(text):
         raise Refusal(400, f"Write the {what} in other words.")
     return text
 

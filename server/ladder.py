@@ -210,7 +210,7 @@ def tidy(doc, how, log):
     try:
         return how(doc)
     except Exception as e:
-        log(f"ratings: past draws stay as they are: {type(e).__name__}: {str(e)[:200]}")
+        log(f"ratings: past games stay as they are: {type(e).__name__}: {str(e)[:200]}")
         return doc
 
 
@@ -1040,7 +1040,7 @@ class Ladder:
         r, house, b = self.doc["bots"].get(who) or self.fresh(who), ours(who), self.bot(who)
         show = house or r["placed"]
         return {"name": self.name(who), "author": None if house else b.get("owner"), "ours": house, "league": r["league"] if show else None, "placement": None if show else [min(r["played"], r["need"]), r["need"]], "rating": round(r["r"]) if show else None, "pm": round(2 * r["rd"]) if show else None,
-                "games": r["played"], "version": r["said"] and r["said"]["label"], "state": "up" if house else self.api.state(b["name"])}
+                "games": r["played"], "version": r["said"] and version_notes.fit(r["said"]["label"]), "state": "up" if house else self.api.state(b["name"])}
 
     def _who(self, who):
         """A bot as others' pages name it. gone: it has no page."""
@@ -1050,7 +1050,7 @@ class Ladder:
 
     def _game(self, g):
         return {**{k: g[k] for k in ("id", "n", "map", "at", "day", "winner", "forfeit")},
-                "seats": [{**self._who(x["who"]), "co": x["co"], "version": x["version"]} for x in g["seats"]]}
+                "seats": [{**self._who(x["who"]), "co": x["co"], "version": version_notes.fit(x["version"])} for x in g["seats"]]}
 
     def public(self):
         who = [b["id"] for b in self.bots.bots.values() if self.joined(b) and self.seen(b)]
@@ -1067,7 +1067,7 @@ class Ladder:
         def line(x):
             b = self.bot(x["who"])
             hide = not b or b.get("deleted") or b.get("hidden") and not self.trial or b.get("held") or b.get("account") in (self.bots.doc.get("blocked") or {})
-            return {**{k: v for k, v in x.items() if k != "who"}, **({"name": "a bot that left", "author": None, "versions": []} if hide else {"name": self.name(x["who"])}), "gone": bool(hide or not self.seen(b))}
+            return {**version_notes.all_fit({k: v for k, v in x.items() if k != "who"}), **({"name": "a bot that left", "author": None, "versions": []} if hide else {"name": self.name(x["who"])}), "gone": bool(hide or not self.seen(b))}
         return {"season": season, "ended": d["ended"], "leagues": d["leagues"], "next_leagues": d["next_leagues"], "active": ACTIVE, "rows": [line(x) for x in d["standings"]],
                 "ours": [{k: v for k, v in x.items() if k != "who"} for x in d["ours"]]}
 
@@ -1085,7 +1085,7 @@ class Ladder:
         return {**self._line(who), "season": self.doc["season"], "past": r["past"][::-1], "outlook": None if ours(who) else outlook(r, self.doc["leagues"]), "on": bool(ours(who) or self.joined(b)), "source": b.get("source") if b else None,
                 "opponents": [{**self._who(w), "won": x[0], "drawn": x[1], "lost": x[2]} for w, x in sorted(r["against"].items(), key=lambda x: -sum(x[1]))],
                 # It ends with the rating now, which others' games move too.
-                "history": [] if not ours(who) and not r["placed"] else [*r["history"], self._point(r, int(self.clock()))], "changes": [{k: x[k] for k in ("label", "at")} for x in r["changes"]], "versions": sorted(versions, key=lambda v: -v["at"]), "recent": [self._game(g) for g in r["recent"]]}
+                "history": [] if not ours(who) and not r["placed"] else [*r["history"], self._point(r, int(self.clock()))], "changes": version_notes.all_fit([{k: x[k] for k in ("label", "at")} for x in r["changes"]]), "versions": version_notes.all_fit(sorted(versions, key=lambda v: -v["at"])), "recent": [self._game(g) for g in r["recent"]]}
 
     def limits(self):
         """For /bots, or None while the ladder isn't open."""
@@ -1096,7 +1096,7 @@ class Ladder:
         if not self.public_on or not self.takes(b):
             return None
         x = self._line(b["id"])
-        return {"on": bool((b.get("ladder") or {}).get("on")), "today": self.today(b["id"]), **{k: x[k] for k in ("rating", "pm", "league", "placement", "games", "version")}}
+        return {"on": bool((b.get("ladder") or {}).get("on")), "today": self.today(b["id"]), **{k: x[k] for k in ("rating", "pm", "league", "placement", "games")}, "version": ((self.doc["bots"].get(b["id"]) or {}).get("said") or {}).get("label")}
 
 
 def routes(app, ladder, worker_token=None):

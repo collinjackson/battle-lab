@@ -61,7 +61,7 @@ def routes(app, pt, reg, bots, api, session, modules, ids=None):
 
     def version(s, playing):
         return {**{k: s.get(k) for k in ("id", "repo", "tag", "file", "license", "found", "commit", "sha256", "size", "at", "status")}, "why": modules.why(s),
-                "playing": s["id"] == playing, "retired": bool(s.get("retired")), "approved": (s.get("approved") or {}).get("at")}
+                "kept_back": version_notes.fit(s["tag"]) is None, "playing": s["id"] == playing, "retired": bool(s.get("retired")), "approved": (s.get("approved") or {}).get("at")}
 
     def one(b):
         names, who = set(names_of(b)), b.get("account")
@@ -71,7 +71,7 @@ def routes(app, pt, reg, bots, api, session, modules, ids=None):
         playing = (modules.playing(b["name"], who or OPERATOR) or {}).get("id")
         return {"id": b["id"], "name": called(b), "was": list(b.get("was", ())), "owner": b.get("owner"), "account": bool(who), "module": bool(b.get("module")),
                 "source": b.get("source"), "contact": b.get("contact"), "description": (b.get("profile") or {}).get("description"), "picture": (pictures.shown((b.get("profile") or {}).get("picture"), reg.cos_all) or {}).get("label"),
-                "notes": [v for v in version_notes.versions(b, api.practice, modules, api.signup, who in (bots.doc.get("unwritten") or {}), api.league) if v["note"] or (b.get("names") or {}).get(v["version"])],
+                "notes": [{**v, "kept_back": [k for k in ("name", "note") if v[k] and version_notes.fit(v[k]) is None]} for v in version_notes.versions(b, api.practice, modules, api.signup, who in (bots.doc.get("unwritten") or {}), api.league) if v["note"] or (b.get("names") or {}).get(v["version"]) or version_notes.fit(v["name"]) != v["name"]],
                 "unwritten": who in (bots.doc.get("unwritten") or {}), "created": b["created"], "seen": api.seen.get(b["name"]), "state": state_of(b, api, modules),
                 "today": reg.used_today(b["name"]), "played": reg.doc["played"].get(b["name"], 0), "enabled": b["enabled"], "held": bool(b.get("held")),
                 "hidden": bool(b.get("hidden")), "blocked": who in (bots.doc.get("blocked") or {}), "deleted": b.get("deleted"), "key": bool(b.get("key")),

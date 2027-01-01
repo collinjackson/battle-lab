@@ -118,7 +118,7 @@ from pathlib import Path
 
 from aiohttp import web
 
-import co_pick, turn_notes, twitch_session
+import co_pick, turn_notes, twitch_session, version_notes
 
 GAMES = (2, 4, 6, 8)
 # The page's expected duration: the worker's lanes (flakbot-playtest PLAYTEST_PARALLEL) play a set's games
@@ -805,7 +805,7 @@ def spec_public(spec, credit=None, job=False):
     out = {"kind": "outside", "name": spec["outside"], "label": label_of(spec),
            **({"operated": True} if job and spec["outside"] in OPERATED else {})}
     if credit and credit.get("name") == spec["outside"]:
-        out.update({k: credit.get(k) for k in ("author", "link", "version")})
+        out.update({k: credit.get(k) for k in ("author", "link")}, version=version_notes.fit(credit.get("version")))
         if credit.get("license"):
             out["license"] = credit["license"]
         if credit.get("session"):

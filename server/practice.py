@@ -568,7 +568,7 @@ class Practice(L.Ladder):
         league, out = getattr(self.api, "league", None), []
         for b in self.bots.bots.values():
             if (self.joined(b) and self.asked(b) or self.idle(b)) and self.shows(b, uid, operator) and (self.seen(b) or self.rating_trial) and (x := self.rating(b)):
-                out.append({"kind": "own", "badges": self.badges(b), **self.repo(b), "name": self.name(b["id"]), "author": b.get("owner"), "page": f"/bots/{self.name(b['id'])}", "league": x.pop("league", None), "version": (self.plays_as(b) or {}).get("label"), **({"submitted": True} if b.get("module") else {}), **{k: v for k, v in x.items() if k not in ("needs", "back")}, **({"proven": p} if (p := self.badge(b)) else {})})
+                out.append({"kind": "own", "badges": self.badges(b), **self.repo(b), "name": self.name(b["id"]), "author": b.get("owner"), "page": f"/bots/{self.name(b['id'])}", "league": x.pop("league", None), "version": version_notes.fit((self.plays_as(b) or {}).get("label")), **({"submitted": True} if b.get("module") else {}), **{k: v for k, v in x.items() if k not in ("needs", "back")}, **({"proven": p} if (p := self.badge(b)) else {})})
         if league and league.public_on:
             out += [{**{k: x[k] for k in ("kind", "badges", "repo", "name", "league", "version") if k in x}, "author": wrote(x["id"]) or x["author"], "entry": x["id"], "page": f"/bots/{x['id']}" if x.get("page", True) else None, "off": x["off"], **self._shown(x["rating"], x["pm"], x["games"], x["placement"]), "inactive": x["inactive"]} for x in league.public()["rows"]]
         else:
@@ -767,7 +767,10 @@ class Practice(L.Ladder):
                 self.log(f"practice: {pid}: {type(e).__name__}: {str(e)[:80]}")
 
     def page(self, name, uid=None, operator=False):
-        """One bot's results (server/profiles.py makes its page), or None."""
+        """One bot's results (server/profiles.py makes its page), or None. Its versions' labels and notes are what anyone may read (version_notes.fit())."""
+        return version_notes.all_fit(self._page(name, uid, operator))
+
+    def _page(self, name, uid, operator):
         b = self.bots.named(name)
         show = bool(b) and self.shows(b, uid, operator)
         if not b or not (self.seen(b) or show and self.rating_trial and self.asked(b) and self.joined(b)):

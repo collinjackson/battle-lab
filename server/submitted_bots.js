@@ -98,7 +98,7 @@ function version(b, v) {
   const approval = v.approved ? `Approved for League games ${day(v.approved)}` : '';
   return el('div', { className: 'version' },
     el('div', { className: 'top' }, el('strong', {}, 'Version ', outside(`${v.repo}/releases/tag/${encodeURIComponent(v.tag)}`, v.tag)), tag(STATUS[v.status] ?? v.status, { passed: 'up', failed: 'bad', error: 'bad', withdrawn: 'bad' }[v.status]),
-      approval && tag(approval), v.playing && tag('Current'), v.retired && tag('Retired'), fresh(v) && tag('New', 'new')),
+      approval && tag(approval), v.playing && tag('Current'), v.retired && tag('Retired'), v.kept_back && tag('Tag hidden from everyone else', 'bad'), fresh(v) && tag('New', 'new')),
     v.why ? el('p', { className: 'small', textContent: v.why }) : null,
     el('p', { className: 'small muted' }, `${v.file}, ${Math.ceil(v.size / 1024)} KB · ${v.license}${!v.found || v.found === v.license ? '' : ` (GitHub says ${v.found})`} · submitted ${day(v.at)} · `, outside(`${v.repo}/tree/${v.commit}`, `code at ${v.commit.slice(0, 7)}`)),
     row(v.id,
@@ -144,7 +144,7 @@ function card(b) {
     el('p', { className: 'src' }, ...(source ? ['Source: ', outside(source)] : [el('span', { className: 'muted', textContent: 'No source link' })])),
     el('p', {}, 'By ', by, b.contact ? ` · Contact: ${b.contact}` : ''),
     b.description ? el('p', { textContent: `Description: ${b.description}` }) : null,
-    ...(b.notes ?? []).flatMap((v) => [el('p', { textContent: `${v.label && v.name !== v.label ? `${v.label}, called ${v.name || 'nothing'}` : v.name || v.id || 'Its version'}${v.note ? `: ${v.note}` : ''}` }),
+    ...(b.notes ?? []).flatMap((v) => [el('p', { textContent: `${v.label && v.name !== v.label ? `${v.label}, called ${v.name || 'nothing'}` : v.name || v.id || 'Its version'}${v.note ? `: ${v.note}` : ''}` }, v.kept_back?.length && tag(`Hidden from everyone else: ${v.kept_back.join(' and ')}`, 'bad')),
       b.deleted ? null : row(`${b.id} ${v.version}`, action(b, `${b.id} ${v.version}`, 'clear-note', 'Clear note', `Clear the note on ${v.name || v.label || 'this version'} of ${b.name}, and the name its author gave it?`, `${b.name} ${v.label || ''}`.trim()))]),
     b.picture ? el('p', { textContent: `Picture: ${b.picture}` }) : null,
     b.was.length ? el('p', { className: 'small', textContent: `Earlier names: ${b.was.join(', ')}` }) : null,
