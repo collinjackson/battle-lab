@@ -4,7 +4,7 @@
 // stored, and gone when it's dismissed, another change is made or the page is left.
 import { BADGES, badgeIcon, badges, isVerified } from './badges.js';
 import { picker, pictureBox } from './bot-picture.js';
-import { codeId } from './ladder.js';
+import { codeId, copyButton } from './ladder.js';
 import { markdown } from './markdown.js';
 import { backText, needsText, noteInput, titleInput, updatesText, updateText, versionHistory, versionLabel, warnText } from './versions.js';
 
@@ -501,6 +501,7 @@ function drawList() {
 }
 
 // Adding one ----------------------------------------------------------------
+for (const code of document.querySelectorAll('.prompt code')) code.after(...copyButton(code.textContent, code, 'Copy the prompt'));
 const NEW = location.pathname === '/bots/new';
 let ADDED = null, TYPED = {};   // the bot just added; the name and contact typed so far, whichever form they're in
 /** way: null for a bot on its author's computer, or a key of WAYS. */

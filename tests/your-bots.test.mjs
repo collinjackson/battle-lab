@@ -73,6 +73,10 @@ test('no bots, or signed out: the form, and Back still works', { skip }, () => s
     await p.goBack(); assert.equal(await path(p), '/league.html'); assert.deepEqual(bad.filter((x) => !/league/.test(x)), []);
   }
   const { p } = await open(browser, at, '/bots/new', OUT);
+  await p.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  const ask = 'Read https://battlelab.tv/llms.txt and help me get my bot playing on Battle Lab.';
+  assert.equal(await p.locator('.prompt code').innerText(), ask); await p.getByRole('button', { name: 'Copy the prompt' }).click(); await p.getByRole('status').filter({ hasText: 'Copied' }).waitFor({ state: 'attached' });
+  assert.equal(await p.evaluate(() => navigator.clipboard.readText()), ask); await fits(p);
   const to = (name) => p.getByRole('link', { name }).getAttribute('href');
   assert.equal(await to('Sign in to your bots'), '/auth/twitch/start?back=%2Fbots'); assert.equal(await to('Sign in with Twitch to add a bot'), '/auth/twitch/start?back=%2Fbots%2Fnew');
   assert.equal(await p.locator('form').count(), 0); await fits(p); await shot(p, 'bots-new-signed-out');

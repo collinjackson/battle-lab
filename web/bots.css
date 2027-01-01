@@ -10,6 +10,11 @@
 .err { color: var(--down); font-size: .9rem; margin-top: 8px; }
 .err:empty { display: none; }
 
+.prompt { position: relative; display: flex; align-items: center; gap: 4px 8px; padding: 10px 6px 10px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+.prompt code { flex: 1; min-width: 0; font: .875rem/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
+.prompt .copy-id { flex: none; margin: -4px 0; }
+.prompt .copy-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }        /* the icon turns into a check */
+
 .list-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .bot-list { list-style: none; margin: 12px 0 24px; padding: 0; border-top: 1px solid var(--line); }
 .bot-list li { position: relative; display: flex; align-items: center; gap: 12px; padding: 10px 6px; border-bottom: 1px solid var(--line); }

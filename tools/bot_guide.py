@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """battlelab.tv/bots/guide, made from docs/bot-api.md (deploy/web.sh):
     tools/bot_guide.py OUTDIR     writes OUTDIR/bots/guide.html, and the guide's Python bot as OUTDIR/bots/guide/bot.py
+and the guide as Markdown for coding agents, OUTDIR/bots/guide.md, which web/llms.txt sends them to.
 
 The Markdown it knows is what the guide uses: # headings, paragraphs, lists, tables, fenced and indented code, `code`,
 **bold**, *emphasis* and [links](url). Raw HTML is shown as text. Anything else that would come out wrong (a quote, an
@@ -202,15 +203,28 @@ def page(guide, template):
     contents = f'<nav class="contents" aria-label="Contents"><ul>{sections}</ul></nav>\n' if sections else ""
     at = body.find("<h2 ")
     body = body[:at] + contents + body[at:] if at >= 0 else body
+    body = body.replace("</h1>", '</h1>\n<p class="source">For a coding agent: <a href="/llms.txt">battlelab.tv/llms.txt</a>, and this guide as Markdown, <a href="/bots/guide.md">battlelab.tv/bots/guide.md</a>.</p>', 1)
     body += f'\n<p class="source"><a href="{REPO}/blob/main/{guide.source}">Also on GitHub</a></p>'
     return template.replace("<!-- guide -->", body, 1)
 
 
+def markdown(guide, text):
+    """The guide's own text, with its links as the page has them: a file in the repo is on GitHub, and a heading is on the page. Code stays as it is."""
+    fence, lines = False, []
+    for line in text.split("\n"):
+        fence ^= line.startswith("```")
+        lines.append(line if fence or line.startswith("    ") else re.sub(r"(?<=\]\()([^()\s]+)(?=\))", lambda m: m[0] if m[0].startswith("#") else guide.href(m[0]), line))
+    return "\n".join(lines)
+
+
 def build(out, source=GUIDE):
-    guide = Guide((ROOT / source).read_text(encoding="utf-8"), source)
+    text = (ROOT / source).read_text(encoding="utf-8")
+    guide = Guide(text, source)
     folder = pathlib.Path(out) / "bots"
     (folder / "guide").mkdir(parents=True, exist_ok=True)
     (folder / "guide.html").write_text(page(guide, (ROOT / "web/bot-guide.html").read_text(encoding="utf-8")), encoding="utf-8")
+    plain = markdown(guide, text)
+    (folder / "guide.md").write_text(plain, encoding="utf-8")
     if guide.python:
         (folder / "guide" / "bot.py").write_text(max(guide.python, key=len), encoding="utf-8")
 

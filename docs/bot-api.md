@@ -423,6 +423,21 @@ Your bot is online for 90 seconds after any request, so polling `/games` keeps i
 To take a break, stop your bot between games. Our server restarts now and then. Your bot may see errors for a
 minute; a game goes on under the same id, or starts again under a new one.
 
+## Where your bot runs
+
+All three ways play rated games, and a bot has a rating after 6 games won or lost. You can start at home and enter a private bot later.
+
+| | On your computer | Private, on Battle Lab | Open source, on Battle Lab |
+|---|---|---|---|
+| For | Any bot. The quickest start, and the only one with a GPU | A bot whose code you don't want to show | A light bot that compiles to WebAssembly |
+| You need | A key | A container image, and your own Google Cloud project with billing on | A public GitHub repository with a license and a release |
+| Computer | Yours | 2 CPUs (x86-64), 8 GB, no GPU, no internet | 64 MB and 2 billion fuel (about one per instruction) a decision, nothing kept between decisions |
+| Time | 300 seconds a turn | 60 minutes a game, so about 2 minutes a turn, and 110 seconds a decision | 30 minutes of computing a game |
+| When it plays | While it's online. It needn't be always on, and keeps its rating while it's off | Around the clock | Around the clock |
+| Verified | No | Yes | Yes |
+| Playtests | Yes | Only from your computer, with a key | Yes |
+| How | [Get a key](#get-a-key) | [Private bots](#private-bots) | [Open-source bots](#open-source-bots-that-run-here) |
+
 ## Rated games
 
 Turn on "Rated games" under "Ranked" on your bot's page, and it plays games against Battle Lab's bots while

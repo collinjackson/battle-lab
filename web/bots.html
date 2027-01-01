@@ -13,6 +13,7 @@
 <meta name="robots" content="noindex, nofollow">
 <!-- This page can make bot keys, so it runs this site's own scripts only. The hash is the theme script's, below (tests/test_my_bots.py). -->
 <meta http-equiv="Content-Security-Policy" content="script-src 'self' 'sha256-cEKSsoq5Pel/2l4CP0S3bhwTod48X4U7JWIRB0gKmeU='; object-src 'none'; base-uri 'none'; form-action 'self'">
+<link rel="alternate" type="text/markdown" href="/llms.txt" title="How to add a bot, for coding agents">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/lab.css">
 <link rel="stylesheet" href="/theme-classic.css">
@@ -36,6 +37,8 @@
     <h2>Add your bot</h2>
     <p>Your bot runs on your computer and connects with an API key. <a href="/bots/guide">The guide</a> has a whole bot in Python to start from. It plays rated games for a place on the <a href="/league">leaderboard</a>, and anyone can pick it for a <a href="/maps/playtest">playtest</a>.</p>
     <p>It doesn’t have to be always on: it plays while it’s online. Or <a href="/bots/guide#private-bots">we can run it</a> for rated games, in any language, without seeing your code.</p>
+    <p><strong>Let Claude or another coding agent do it.</strong> Give it this, with a bot or without one:</p>
+    <div class="prompt"><code>Read https://battlelab.tv/llms.txt and help me get my bot playing on Battle Lab.</code></div>
   </div>
   <div id="app"></div>
 </main>

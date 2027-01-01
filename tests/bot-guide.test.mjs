@@ -35,7 +35,7 @@ test('no link is left broken, and the bot downloads', () => {
   const ids = new Set([...main.matchAll(/ id="([^"]*)"/g)].map((m) => m[1]));
   for (const [, href] of main.matchAll(/href="([^"]*)"/g)) {
     if (href.startsWith('#')) assert.ok(ids.has(href.slice(1)), href);
-    else if (href.startsWith('/')) assert.ok(existsSync(join(OUT, href)), href);
+    else if (href.startsWith('/')) assert.ok(existsSync(join(OUT, href)) || existsSync(join(WEB, href)), href);
     else assert.match(href, /^(https?:|mailto:)/);
   }
   assert.equal(readFileSync(join(OUT, 'bots/guide/bot.py'), 'utf8'), /^```python\n([\s\S]*?)^```/m.exec(md)[1]);
@@ -50,6 +50,25 @@ test('raw HTML is text, a repo file is on GitHub, and what can’t be shown stop
   assert.ok(html.includes('&lt;script&gt;alert(1)&lt;/script&gt; <code>&lt;b&gt;</code> <a href="https://github.com/collinjackson/battle-lab/blob/main/server/api_bots.py">code</a>'));
   for (const bad of ['[x](no-such-file.md)', '[x](#no-such-heading)', '[x](javascript:alert)', '![x](a.png)', '> quoted', '```\nnot closed']) assert.throws(() => build(`# T\n\n${bad}\n`), undefined, bad);
   run();
+});
+
+test('the guide is there as Markdown too, and llms.txt sends coding agents to it', () => {
+  const plain = readFileSync(join(OUT, 'bots/guide.md'), 'utf8'), llms = readFileSync(join(WEB, 'llms.txt'), 'utf8'), web = readFileSync(join(ROOT, 'deploy/web.sh'), 'utf8');
+  const bare = (t) => t.replace(/^```[\s\S]*?^```/gm, '');
+  assert.equal(plain.split('\n').length, md.split('\n').length);
+  assert.equal(/^```python\n([\s\S]*?)^```/m.exec(plain)[1], /^```python\n([\s\S]*?)^```/m.exec(md)[1]);
+  for (const [, href] of bare(plain).matchAll(/\]\(([^()\s]+)\)/g)) assert.match(href, /^(https?:|mailto:|#)/);
+  for (const f of ['guide.md', 'guide/bot.py']) assert.ok(llms.includes(`https://battlelab.tv/bots/${f}`) && existsSync(join(OUT, 'bots', f)), f);
+  // What both say: if one changes, so must the other.
+  for (const fact of ['6 of them|After 6', '300 seconds a turn|A turn: 300 seconds', '110 seconds a decision|110 seconds for each decision', '60 minutes for a whole game|60 minutes of thinking for a whole game', '6 cents a month', '2 CPUs', '8 GB',
+    'check my-folder --start "python bot.py"', 'nextCursor', 'carriedBy', 'BATTLE_LAB_BOT_URL', 'Test connection', '"Get verified (optional)"', 'read -rs BATTLE_LAB_BOT_KEY && export BATTLE_LAB_BOT_KEY']) {
+    const [a, b = a] = fact.split('|'), flat = (t) => t.replace(/\s+/g, ' ').replaceAll('**', '');
+    assert.ok(flat(llms).includes(a), `llms.txt: ${a}`); assert.ok(flat(md).includes(b), `the guide: ${b}`);
+  }
+  assert.ok(web.includes('cp $HERE/web/llms.txt $OUT/'));
+  assert.ok(web.includes('/bots/:name([^/.]+)'), 'an address with a dot is a file or nothing, never a bot’s page');
+  for (const f of ['bots.html', 'bot-guide.html']) assert.match(readFileSync(join(WEB, f), 'utf8'), /<link rel="alternate" type="text\/markdown" href="\/(llms\.txt|bots\/guide\.md)"/);
+  assert.ok(page.includes('<a href="/llms.txt">battlelab.tv/llms.txt</a>') && page.includes('<a href="/bots/guide.md">'));
 });
 
 test('the site builds it, and /bots links to it', () => {

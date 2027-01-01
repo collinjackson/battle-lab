@@ -228,7 +228,7 @@ test('/bots/new', { skip }, () => site(async (browser, at) => {
 
 test('the site serves /bots/new and the page’s files', () => {
   const sh = readFileSync(join(WEB, '../deploy/web.sh'), 'utf8');
-  assert.ok(sh.indexOf('/bots/new\\"') < sh.indexOf('/bots/:name\\"') && sh.includes('/(bots|bots.html|bots/new)'));
+  assert.ok(sh.indexOf('/bots/new\\"') < sh.indexOf('/bots/:name([^/.]+)\\"') && sh.includes('/(bots|bots.html|bots/new)'));
   for (const f of ['league-home.js', 'board-picture.js', 'bot-picture.js', 'badges.js']) assert.ok(sh.includes(`$HERE/web/${f}`), f);
 });
 

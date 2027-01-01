@@ -79,15 +79,19 @@ const DONE = 'M382-240 154-468l57-57 171 171 367-367 57 57-424 424Z';
 export function codeId(value, what = 'ID') {
   const v = String(value), s = shortId(v), code = el('code', { textContent: s || v });
   if (!s) return code;
-  const copy = el('button', { type: 'button', className: 'copy-id', ariaLabel: `Copy the whole ${what}`, title: `Copy ${v}` });
+  code.title = v;
+  return el('span', { className: 'code-id' }, code, ...copyButton(v, code, `Copy the whole ${what}`, `Copy ${v}`));
+}
+/** The copy button for `v`, and where it says so. If the clipboard is closed, it selects the text in `code` instead. */
+export function copyButton(v, code, label, title = label) {
+  const copy = el('button', { type: 'button', className: 'copy-id', ariaLabel: label, title });
   const said = el('span', { className: 'copy-said', role: 'status' }), icon = (d) => { copy.innerHTML = `<svg viewBox="0 -960 960 960" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="${d}"/></svg>`; };
   icon(COPY);
-  code.title = v;
   copy.onclick = async () => {
     try { await navigator.clipboard.writeText(v); icon(DONE); said.textContent = 'Copied'; setTimeout(() => { icon(COPY); said.textContent = ''; }, 2000); }
     catch { code.textContent = v; getSelection().selectAllChildren(code); said.textContent = 'Selected: copy it'; }
   };
-  return el('span', { className: 'code-id' }, code, copy, said);
+  return [copy, said];
 }
 const page = (name) => `/ladder/${encodeURIComponent(name)}`;
 const unverified = () => el('span', { className: 'tag', textContent: 'Unverified' });

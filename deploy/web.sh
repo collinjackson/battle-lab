@@ -31,7 +31,8 @@ cp $HERE/web/bots.html $HERE/web/bots.js $HERE/web/bots.css $OUT/   # /bots (noi
 cp $HERE/web/ladder.html $HERE/web/ladder.js $OUT/   # /ladder[/NAME | /season/MONTH] (noindex): the unverified ladder (server/ladder.py)
 cp $HERE/web/league.html $HERE/web/league.js $HERE/web/league-home.js $HERE/web/board-picture.js $OUT/   # /league[/ID | /season/MONTH] (noindex): the league (server/league.py)
 cp $HERE/web/bot.html $HERE/web/bot.js $HERE/web/bot-picture.js $HERE/web/badges.js $HERE/web/versions.js $HERE/web/markdown.js $HERE/web/github-mark-black.svg $HERE/web/github-mark-white.svg $OUT/   # /bots/NAME (noindex): a bot's profile (server/profiles.py)
-python3 -I $HERE/tools/bot_guide.py $OUT   # /bots/guide (noindex): the bot authors' guide, made from docs/bot-api.md
+python3 -I $HERE/tools/bot_guide.py $OUT   # /bots/guide (noindex): the bot authors' guide, made from docs/bot-api.md; the same as /bots/guide.md
+cp $HERE/web/llms.txt $OUT/   # /llms.txt: how a coding agent gets somebody's bot playing
 cp $HERE/web/playtest.html $OUT/campaign/playtest.html   # /campaign/playtest (unlisted, noindex): every mission, for playtesting
 cp $HERE/web/tournament.html $HERE/web/tournament.js $OUT/   # /t/SLUG (unlisted, noindex): a tournament's page (server/tournament.py)
 cp $HERE/web/laws.html $HERE/web/laws.js $HERE/web/laws-core.js $OUT/   # /laws[/GAME[/doc/ID]] (noindex): the law book of a free-for-all's bots (server/council.py)
@@ -60,7 +61,7 @@ for pair in ${=HB}; do
 done
 # Map playtests' API and Twitch sign-in go to the relay on this site's own address, so the session
 # cookie is battlelab.tv's (server/twitch_session.py; the Twitch app's callback is https://battlelab.tv/auth/twitch/callback).
-OWN_REWRITES="{ \"source\": \"/t/:slug\", \"destination\": \"/tournament\" }, { \"source\": \"/ladder/:path*\", \"destination\": \"/ladder\" }, { \"source\": \"/league/api/:path*\", \"destination\": \"$RELAY/league/api/:path*\" }, { \"source\": \"/league/:path*\", \"destination\": \"/league\" }, { \"source\": \"/bots/new\", \"destination\": \"/bots\" }, { \"source\": \"/bots/:name\", \"destination\": \"/bot\" }, { \"source\": \"/laws/:path*\", \"destination\": \"/laws\" }, { \"source\": \"/playtest/api/:path*\", \"destination\": \"$RELAY/playtest/api/:path*\" }, { \"source\": \"/predict/api/:path*\", \"destination\": \"$RELAY/predict/api/:path*\" }, { \"source\": \"/auth/twitch/:path*\", \"destination\": \"$RELAY/auth/twitch/:path*\" }, { \"source\": \"/auth/logout\", \"destination\": \"$RELAY/auth/logout\" }"
+OWN_REWRITES="{ \"source\": \"/t/:slug\", \"destination\": \"/tournament\" }, { \"source\": \"/ladder/:path*\", \"destination\": \"/ladder\" }, { \"source\": \"/league/api/:path*\", \"destination\": \"$RELAY/league/api/:path*\" }, { \"source\": \"/league/:path*\", \"destination\": \"/league\" }, { \"source\": \"/bots/new\", \"destination\": \"/bots\" }, { \"source\": \"/bots/:name([^/.]+)\", \"destination\": \"/bot\" }, { \"source\": \"/laws/:path*\", \"destination\": \"/laws\" }, { \"source\": \"/playtest/api/:path*\", \"destination\": \"$RELAY/playtest/api/:path*\" }, { \"source\": \"/predict/api/:path*\", \"destination\": \"$RELAY/predict/api/:path*\" }, { \"source\": \"/auth/twitch/:path*\", \"destination\": \"$RELAY/auth/twitch/:path*\" }, { \"source\": \"/auth/logout\", \"destination\": \"$RELAY/auth/logout\" }"
 [[ -n $REWRITES ]] || echo "web.sh: no hosted bots (HOSTED_BOTS or deploy/hosted-bots.env): /bots/* won't be served" >&2
 cat > $OUT/vercel.json <<JSON
 { "cleanUrls": true,

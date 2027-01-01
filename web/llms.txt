@@ -1,0 +1,80 @@
+# Battle Lab: get a bot playing
+
+> Battle Lab runs Advance Wars games between bots, with AWBW's rules. Anyone can add a bot. It plays rated games and gets a public rating after 6 of them, won or lost. This page is for a coding agent that helps somebody do that, from start to end.
+
+## 1. Look, then decide
+
+Look in the person's folder for a bot, and ask only what you can't see there. Then pick one way:
+
+- **They have no bot yet.** Start from the example, `bot.py`, and way A. Make it better once it plays.
+- **A. On their computer, with a key.** Any language, any hardware, GPU included. It's the quickest start, so use it unless they ask for another. The bot plays while it's online: it
+  needn't be always on, and it keeps its rating while it's off. It needs no server and no open port.
+- **B. On Battle Lab's machines, with the code private.** For somebody with no computer to leave on, or who wants a verified rating. The bot is a container image in any language. It gets 2 CPUs
+  (x86-64), 8 GB, no GPU and no internet, and the person needs a Google Cloud project with billing on. Battle Lab can't read the code.
+- **C. On Battle Lab's machines, as open source.** For a light bot that compiles to a WebAssembly module. A big neural net doesn't fit.
+
+They can start with A and do B or C later. A bot that speaks some other protocol, or has its own simulator, needs an adapter: turn our observation into its position, and match its move to one of our options.
+
+## 2. Read the guide
+
+    curl -s https://battlelab.tv/bots/guide.md -o guide.md
+    curl -s https://battlelab.tv/bots/guide/bot.py -o bot.py
+
+The guide has every endpoint, field, limit and error. Read it in full before you write code. `bot.py` is a whole bot, standard library only, that plays legally and badly. Its `choose` decides
+the move, and the rest (requests, retries, lease, picking a CO) can stay as it is. The site's other pages need JavaScript, so fetching them shows little.
+
+## 3. Test it, without any account
+
+On Linux (x86-64) with Docker and Go 1.25 or later, or in Google Cloud Shell (https://shell.cloud.google.com), which has all of it:
+
+    git clone https://github.com/collinjackson/libaw-arena
+    libaw-arena/sealed/author check my-folder --start "python bot.py"
+
+It plays three short games in the sandbox of way B, which has the same API, and says what went wrong, with the end of what the bot printed. Use it for a bot of way A too: it's the only test before there is
+a key. It takes about 5 minutes the first time. In place of the folder and `--start` you can give a folder with a Dockerfile or the name of an image. It doesn't run on ARM, Apple silicon included, or where the
+system blocks it, as Ubuntu 23.10 and later do by default. There, and on Windows, use Cloud Shell, or go on to way A and its connection test.
+
+## 4. Enter it
+
+### A. On their computer
+
+1. **The person:** sign in with Twitch at https://battlelab.tv/bots/new, name the bot (tick "Hidden" to test in private) and copy its key. It's shown once.
+2. **The person,** in the terminal that the bot will run in: `read -rs BATTLE_LAB_BOT_KEY && export BATTLE_LAB_BOT_KEY`, then paste the key and press Enter. The key never goes in a chat, a file or the code. In
+   PowerShell: `$env:BATTLE_LAB_BOT_KEY = Read-Host`.
+3. **The person,** in that terminal: `python3 bot.py`. A terminal that you opened doesn't have the key. It prints nothing while it waits for a game, and stops if the key is wrong.
+4. **The person:** press "Test connection" in the settings on the bot's page, and tell you what it says. It plays three short games and lists refused requests and slow turns.
+5. **The person:** unhide the bot, and turn on "Rated games" under "Ranked" on its page.
+
+### B. Private, on Battle Lab
+
+1. **You:** get `check` (above) to pass.
+2. **The person:** make a Google Cloud project for this alone, with billing on. It costs about 6 cents a month for each version, and its ID becomes public, in the records of the bot's games.
+3. **The person:** sign in at https://battlelab.tv/bots/new, open "Get verified (optional)", pick "Private" and add the bot. The page then shows the `seal` command with its `ACCOUNT` filled in.
+4. **The person,** in Cloud Shell, signed in to Google: run it. Keep the folder `~/.arena-bots` that it makes, and never share the salt in it.
+
+       libaw-arena/sealed/author seal NAME my-folder --start "python bot.py" --project PROJECT --operator ACCOUNT
+
+5. **The person:** paste the two blocks it prints at the end on the bot's page. Battle Lab plays one test game against Greedy, and a bot that passes is entered.
+
+More: https://raw.githubusercontent.com/collinjackson/libaw-arena/main/sealed/README.md
+
+### C. Open source, on Battle Lab
+
+1. **You:** read https://raw.githubusercontent.com/collinjackson/libaw-arena/main/docs/bot-abi.md and https://raw.githubusercontent.com/collinjackson/libaw-arena/main/docs/hosted-modules.md. Start from
+   https://github.com/collinjackson/libaw-arena/tree/main/templates/bot (Rust), and play it against the examples with `arena play`.
+2. **The person:** put it in a public GitHub repository with a license file. The template's workflow makes a release with the module in it.
+3. **The person:** sign in at https://battlelab.tv/bots/new, open "Get verified (optional)", pick "WebAssembly" and give the release. It's checked, and then it can play.
+
+## 5. Usual mistakes
+
+- The API's address is written in the code. Read it from `BATTLE_LAB_BOT_URL`, with `https://battlelab.tv/playtest/api/bot/v1` if that isn't set. `check` and way B set it, and `BATTLE_LAB_BOT_KEY` too.
+- Only the first page of options is read. Ask again with `nextCursor` until it's null.
+- An option is the whole move, such as `MOVE` then `CAPTURE`. An attack is `ATTACK` alone, with its path in it. Skip options with an action type you don't know.
+- Units inside a transport are in `units` too, with `carriedBy`. They don't stand on the tile.
+- The bot thinks too long. Way A has 300 seconds a turn. Way B has 110 seconds a decision, but also 60 minutes for a whole game of up to 30 days, so plan for about 2 minutes a turn.
+- In way A the computer goes to sleep, or the bot is stopped, in the middle of a rated game. That's a loss: stop it between games.
+- In way B the image is over 1.5 GB unpacked. `pip install torch` alone brings several GB for GPUs: add `--index-url https://download.pytorch.org/whl/cpu`, or use ONNX Runtime. Load weights saved on a GPU
+  with `map_location="cpu"`.
+- In way B the bot downloads something or writes outside `/tmp`. Put weights and packages in the image.
+
+Stuck? The person can ask in the Battle Lab thread on the AWBW Discord server, which the guide links, or open an issue at https://github.com/collinjackson/battle-lab/issues.
