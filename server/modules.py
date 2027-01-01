@@ -610,9 +610,11 @@ class Modules:
         return {"playing": one(now) if now else None, "last": one(last) if last else None}
 
     def public(self):
+        """The versions that passed, of the bots that are listed: not of one that is hidden or gone."""
         return [{**{k: s[k] for k in ("bot", "repo", "tag", "file", "commit", "sha256", "size", "license")}, "tag": version_notes.fit(s["tag"]), **({"label": e["label"]} if (e := self.reg.get(s["bot"]) or {}).get("label") else {}), "passed": s["done"], "approved": (s.get("approved") or {}).get("at"),
                  "wasm": f"/playtest/api/hosted-bots/{s['sha256']}.wasm"}
-                for s in sorted(self.doc["subs"].values(), key=lambda s: -s["at"]) if s["status"] == "passed"]
+                for s in sorted(self.doc["subs"].values(), key=lambda s: -s["at"])
+                if s["status"] == "passed" and (self.reg.get(s["bot"]) or {"hidden": True}).get("hidden") is not True]
 
     # ---------- the operator ----------
     async def approve(self, name, sha, by, how):

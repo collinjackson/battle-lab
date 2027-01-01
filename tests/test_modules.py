@@ -570,6 +570,11 @@ def test_a_bot_of_battle_labs_own(tmp_path):
         assert await w.check()
         e = w.reg.get("house-bot")
         assert (e["module"], e["author"], e["hidden"], e["arena"]) == (SHA, "Battle Lab", True, False)
+        listed = lambda: w.call("GET", "/playtest/api/hosted-bots")
+        assert (await listed())[1] == {"modules": []}       # a hidden bot isn't on a public list
+        w.reg.upsert({**e, "hidden": False})
+        assert [x["bot"] for x in (await listed())[1]["modules"]] == ["house-bot"]
+        w.reg.upsert(e)
         w.host.wasm = WASM + b"2"
         assert (await w.modadmin(do="submit", name="house-bot", module={**MOD, "tag": "v2"}))[0] == 200
         assert await w.check() and w.reg.get("house-bot")["version"] == "v2"
