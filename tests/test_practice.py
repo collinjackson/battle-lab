@@ -669,7 +669,7 @@ def test_ours_are_placed_before_the_league_opens(tmp_path, monkeypatch):
         rows = {"commanderwars-counterpoint": {"games": 6, "r": 2100.0, "rd": 150.0}, "search-ai": {"games": 7, "r": 2200.0, "rd": 140.0}, "ours:greedy": {"games": 30, "r": 1500.0, "rd": 0.0}, "someone": {"games": 9, "r": 2500.0, "rd": 60.0}}
         w.api.league = SimpleNamespace(config={"entrants": [], "inactive_days": 14, "active_games": 10}, public_on=False, counts=True, doc={"bots": rows, "season": "2027-01", "leagues": [{"name": "C League", "line": None}]}, entrants=lambda: {})
         got = {r["name"]: r for r in (await w.get("/playtest/api/ratings.json"))[1]["rows"]}
-        assert got["Counterpoint"]["rating"] == 2100 and got["Counterpoint"]["pm"] == 300 and got["Counterpoint"]["games"] == 6 and got["Counterpoint"]["league"] is None and got["Counterpoint"]["page"] is None
+        assert got["Counterpoint"]["rating"] == 2100 and got["Counterpoint"]["pm"] == 300 and got["Counterpoint"]["games"] == 6 and got["Counterpoint"]["league"] is None and got["Counterpoint"]["page"] == "/bots/counterpoint"
         assert got["Greedy"]["games"] == 30 and "someone" not in got        # only ours, until the league opens
         await w.ask()
         await w.games("wlwlwl")

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import test from 'node:test';
-import { endText, facts, historyOf, needsText, placingText, totals } from '../web/bot.js';
+import { endText, facts, historyOf, placingText, totals } from '../web/bot.js';
 import { scale, sources } from '../web/bot-picture.js';
 import { PHONE, WEB, shot, site, skip } from './playtest-browser.mjs';
 
@@ -40,7 +40,7 @@ test('words', () => {
       'weekend-bot ran out of fuel, day 30, no answer on 2 of its turns', 'weekend-bot failed (Battle Lab’s word: its loader signed no proof)']);
   assert.equal(totals(ALL), '42 won, 46 lost, 2 drawn, 2 unfinished'); assert.equal(totals(n(1, 0)), '1 won, 0 lost');
   assert.deepEqual(facts(ALL), [['Average win', 'day 13.4'], ['Average turn', '2.6 s'], ['Lost on time', 3], ['Lost by going offline', 2]]); assert.deepEqual(facts({ lost_by: {} }), []);
-  assert.deepEqual([placingText({ rating: null, placement: [3, 6] }), placingText(R), needsText({ needs: { step: 'Get verified', league: 'A League' } }), needsText(R)], ['3 of 6 games until it has a rating', '', 'Get verified to enter A League.', '']);
+  assert.deepEqual([placingText({ rating: null, placement: [3, 6] }), placingText(R)], ['3 of 6 games until it has a rating', '']);
   assert.equal(historyOf(PRACTICE, V2).length + historyOf(PRACTICE, V1).length, 31);
 });
 
@@ -88,11 +88,11 @@ test('a profile', { skip }, () => site(async (browser, at) => {
 }));
 
 test('league and practice games, and bots with little to show', { skip }, () => site(async (browser, at) => {
-  const both = { ...BOT, own: false, picture: CO, verified: { kind: 'sealed' }, rating: { ...R, league: 'B League' }, parts: [LEAGUE, PRACTICE], mine: true, sealed: { commitment: 'sha256:1', ciphertext: 'sha256:2', loader: 'sha256:3', since: '2026-12-28' }, past: [{ season: '2026-12', place: 2, of: 9, league: 'B League' }] };
+  const both = { ...BOT, own: false, picture: CO, verified: { kind: 'sealed' }, rating: { ...R, league: 'B League', needs: { league: 'A League', steps: ['8 more rated games', 'get verified'] } }, parts: [LEAGUE, PRACTICE], mine: true, sealed: { commitment: 'sha256:1', ciphertext: 'sha256:2', loader: 'sha256:3', since: '2026-12-28' }, past: [{ season: '2026-12', place: 2, of: 9, league: 'B League' }] };
   const { p, bad } = await open(browser, at, '/bots/weekend-bot', PHONE, () => both);
   await p.getByText('80 games: 50 won, 30 lost').waitFor();
   const text = await p.locator('#bot').innerText();
-  assert.match(text, /B League\s+league\s+1771 ±74\s+rating/); assert.match(text, /JakeMan stopped answering, day 14/); assert.match(text, /Counted since/); assert.match(text, /place 2 of 9/); assert.doesNotMatch(text, /can’t check/);
+  assert.match(text, /B League\s+league\s+1771 ±74\s+rating/); assert.match(text, /A League: 8 more rated games, then get verified\./); assert.match(text, /JakeMan stopped answering, day 14/); assert.match(text, /Counted since/); assert.match(text, /place 2 of 9/); assert.doesNotMatch(text, /can’t check/);
   assert.equal(await p.getByRole('img', { name: /^Verified/ }).count(), 1); assert.equal(await p.getByRole('link', { name: 'Edit profile' }).getAttribute('href'), '/bots');
   await p.waitForTimeout(150); await fits(p); await full(p, 'profile-league');
   await p.getByLabel('Games').selectOption('1');

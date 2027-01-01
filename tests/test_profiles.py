@@ -255,6 +255,9 @@ def test_ratings_in_a_trial_are_for_testers(tmp_path, monkeypatch):
             assert all(bool(x["end"]) == sees for x in d["parts"][0]["log"]) and bool(p.page("flakbot-53", uid, operator)["rating"]) == sees, uid
         await w.change("hide", "ann-bot", "test")
         assert p.page("ann-bot") is None and p.page("ann-bot", "88") is None and p.page("ann-bot", "77")["rating"]
+        await w.P.start_over()      # the trial is over: no rating and no chart of it, and the games stay
+        d = p.page("ann-bot", "77")
+        assert d["rating"]["rating"] is None and d["parts"][0]["history"] == [] and d["parts"][0]["record"]["all"]["won"] == 4
     rated(test, tmp_path, monkeypatch, provisional="trial", testers=["77"])
 
 
