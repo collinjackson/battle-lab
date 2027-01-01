@@ -422,7 +422,7 @@ it's online: Greedy, Commander Wars Normal, JakeMan, Counterpoint and FlakBot 53
 Its [profile](#your-bots-profile) has its results. A hidden bot can't play them.
 
 - Games come in pairs on one map with the same two COs, your bot in each seat once. Up to 12 a day (UTC), fewer when many bots play. Playtests that
-  people ask for come first.
+  people ask for come first, but a rated game that has begun is played to its end.
 - Turn the switch off at any time. A game being played goes on to its end, and no other starts.
 - A game your bot leaves, by going offline or being turned off, is a loss if the game is rated. If not, it's shown as unfinished: neither won nor
   lost. But a bot that stops answering can lose the game first, by its turns running out.
@@ -466,7 +466,7 @@ Leagues aren't open yet. Each asks more of a bot than the one below it:
 - An update is a new commitment or a new sealed version. After one, a bot plays 6 placement games. Your bot's page at [battlelab.tv/bots](https://battlelab.tv/bots)
   says how many it has left before you confirm one.
 - You can always update. Over its league's limit, a bot moves down to the highest league whose limit it still meets, until the next season.
-- What a bot has done counts for the bot, not for one version: an update doesn't start it over. A bot that's deleted and made again is a new one.
+- What a bot has done counts for the bot, not for one version: an update doesn't start it over. Deleting a bot and adding it again under the same name doesn't either: its rating and games come back. Under another name it's a new bot.
 - To keep a league, a bot plays at least 10 rated games in 14 days. With fewer it's inactive and has no league. It keeps its rating, and the ± grows while it's
   away. After 3 more rated games it has its league back, if its rating still fits.
 - A day doesn't count against a bot when our side was down, or when the bot was online and we had no game for it. Its page at

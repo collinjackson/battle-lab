@@ -519,6 +519,65 @@ def test_a_home_bots_league(tmp_path, monkeypatch):
     rated(test, tmp_path, monkeypatch, config={**ALL, "per_day": 40})
 
 
+@pytest.mark.parametrize("trick", ["off and on", "off", "hide and show", "hide", "disable and enable", "disable", "new key", "rename", "delete", "delete and add", "another bot's on"])
+@pytest.mark.parametrize("leaves", [True, False])
+def test_no_switch_drops_a_loss_or_starts_placement_over(tmp_path, monkeypatch, trick, leaves):
+    async def test(w):
+        ann, name, switch = w.ids["ann-bot"], ["ann-bot"], lambda do, who="ann-bot", **k: w.change(do, who, None, account=ACCOUNT, **k)
+        off = lambda: switch("practice", on=False)
+
+        async def do():
+            for step in {"off and on": (off, w.ask), "off": (off,), "hide and show": (lambda: switch("hide"), lambda: switch("show")), "hide": (lambda: switch("hide"),),
+                         "disable and enable": (lambda: switch("off"), lambda: switch("on")), "disable": (lambda: switch("off"),), "new key": (lambda: switch("rotate"),),
+                         "delete": (lambda: switch("delete"),), "delete and add": (lambda: switch("delete"), lambda: switch("add"), w.ask), "another bot's on": (lambda: w.ask("ann-two"),)}[trick]:
+                await step()
+        await w.ask()
+        await w.games("ll")
+        assert w.row()["games"] == 2
+        job = None
+        while not job:
+            await w.go()
+            job = await w.claim()
+        if trick == "rename":       # not during a game
+            with pytest.raises(ValueError):
+                await w.p.runner.api_bots.rename("ann-bot", "ann-new", "ann", account=ACCOUNT)
+        else:
+            await do()
+        if leaves:
+            w.late[0] += bot_api.GONE_S + 1
+            await w.p.give_up(job["id"], job["n"], "ann-bot")
+        else:
+            await w.play(job, 2 - w.P.seats(w.p.get(job["id"]), job["n"]).index(ann))
+        await w.P.tick()
+        await w.P._settle()
+        assert w.row()["games"] == 3 and sum(x[2][2] for x in w.row()["results"]) == 3, w.row()
+        if trick == "rename":
+            await w.p.drop_waiting(job["id"], "test")       # the pair's other game
+            await w.p.runner.api_bots.rename("ann-bot", "ann-new", "ann", account=ACCOUNT)
+            assert w.row()["games"] == 3
+        assert w.P._now(w.P.row(ann)) is None and w.row()["games"] < L.PLACEMENT
+    rated(test, tmp_path, monkeypatch, config={**ALL, "per_day": 20})
+
+
+@pytest.mark.parametrize("full", [False, True])
+def test_a_requested_playtest_waits_for_a_rated_game(tmp_path, monkeypatch, full):
+    async def test(w):
+        await w.ask()
+        await w.go()
+        job = await w.claim()
+        if full:        # Cloud Run has no place left, and the playtest is somebody else's
+            monkeypatch.setattr(pt, "CLOUD_MAX", w.p.cloud.in_flight())
+        rec, err = await w.p.create({"id": "operator", "login": "t"}, "test", {"map": "7", "bots": ["greedy", "greedy" if full else "ann-bot"], "games": 2, "cos": ["Andy", "Max"]})
+        assert err is None, err
+        await w.go()
+        assert set(w.p.recs) == {job["id"], rec["id"]} and (full or await w.claim() is None)
+        await w.play(job, 2 - w.P.seats(w.p.get(job["id"]), job["n"]).index(w.ids["ann-bot"]))
+        await w.P._settle()
+        assert w.row()["games"] == 1 and w.row()["results"][0][2] == [0, 0, 1]
+        assert full or (await w.claim())["id"] == rec["id"]        # its turn, before the pair's other game
+    rated(test, tmp_path, monkeypatch)
+
+
 def test_games_with_proofs(tmp_path, monkeypatch):
     async def test(w):
         ann = w.ids["ann-bot"]

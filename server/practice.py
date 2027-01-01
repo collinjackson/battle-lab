@@ -6,7 +6,8 @@ Off unless PRACTICE=1. PRACTICE=trial: only the operator sees it and puts bots o
 How a set is made, played, counted and let go is the ladder's (server/ladder.py, whose class this extends). What differs:
   - opponents are ours only (CONFIG), the one met longest ago first;
   - a game the bot left (offline, or turned off) is "unfinished": neither won nor lost. One that failed for a reason of ours isn't counted;
-  - a playtest somebody asked for never waits for a practice game: one in its way stops at once and isn't counted (_make_way);
+  - a playtest somebody asked for never waits for an unranked practice game: one in its way stops at once and isn't counted (_make_way). It does wait for a
+    rated game that has begun, or asking for one would be a way out of a loss;
   - no ratings, seasons, or replays of old games to compare versions;
   - the ladder's part of Cloud Run's month (LADDER_USD) is shared out by the day, so that a few busy bots don't use it up in the first week. Placement games don't wait for a day's share.
 The records are playtests with "ladder": {"practice": true, "who", ...} on them, so everything that sets the ladder's games apart from people's playtests holds.
@@ -446,7 +447,7 @@ class Practice(L.Ladder):
         return self.pt.opened.is_set()      # no seasons
 
     async def _make_way(self):
-        """Stops the sets that keep a playtest somebody asked for waiting: they hold its bot's places, or Cloud Run's."""
+        """Stops the unranked sets that keep a playtest somebody asked for waiting: they hold its bot's places, or Cloud Run's. A rated game that has begun is played to its end."""
         pt = self.pt
         asked = [r for r in pt.recs.values() if r["status"] in ("queued", "running") and not P.background(r) and any(s["state"] == "pending" for s in r["slots"])]
         if not asked:
@@ -455,7 +456,7 @@ class Practice(L.Ladder):
         full = pt.cloud.in_flight() >= P.CLOUD_MAX and any(pt.cloud.plays(r) for r in asked)
         for pid in list(self.doc["sets"]):
             rec = pt.recs.get(pid)
-            if rec and any(s["state"] == "claimed" for s in rec["slots"]) and (full or short & set(P.outside_of(rec))):
+            if rec and not rec["ladder"].get("rated") and any(s["state"] == "claimed" for s in rec["slots"]) and (full or short & set(P.outside_of(rec))):
                 await pt.cancel(pid)
                 self.log(f"practice: {pid} stopped: a requested playtest needs its place")
         return full
