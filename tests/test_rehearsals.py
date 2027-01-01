@@ -19,6 +19,9 @@ class Signup:
     def tests_left(self):
         return self.left
 
+    def under_way(self):
+        return 0
+
     def entrants(self, held=False):
         return [entrant(NAME, "sealed", title="Secret Kettle", author="Someone Private", commitment="sha256:" + "e" * 64, note="secret note")] if held is self.on_hold else []
 
