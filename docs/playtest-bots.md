@@ -44,6 +44,9 @@ gives them ten times that (a playtest has no clock). None scouts in fog. JakeMan
 Wars Normal are refused on maps with ghost units on a Base, Airport or Port (a predeployed unit of a country
 nobody plays): they bring libaw's engine from before it knew those tiles build nothing, and pick wrong actions.
 
+The open bots also play in the visitor's browser ([local-playtest.md](local-playtest.md)). `GET /playtest/api/me` lists all
+of them for that as `"local_bots"`, whether or not the VM's worker plays them now.
+
 "Options" are the playtest rules a bot may be asked to play (`needs()`: `funds` = High Funds,
 `fog`, `units` = changed bans or Lab units, `teams` = more than two armies, `ffa` = more than two sides); a lineup must fit both bots' options and, for an outside
 bot, its registry rules (`refusal`). Each entry also has `team_minutes`, `vm_minutes`, `game_minutes`

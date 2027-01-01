@@ -354,15 +354,17 @@ async function recap() {
     const r = { id: null, kind: q.get('kind') || 'arena', replay: q.get('game'), players: [] };
     // A season game's storyboard names its seats and map in its meta (libaw-arena docs/seasons.md).
     try {
-      const url = new URL(r.replay, location.href).href;
-      const doc = await fetch(url, { cache: 'no-store' }).then((x) => x.json());
+      const here = /^local:([0-9a-f]{10}\/\d+)$/.exec(r.replay)?.[1];   // a playtest's game played in this browser, and kept only there
+      const local = here && await import('/local-playtest.js'), url = here ? r.replay : new URL(r.replay, location.href).href;
+      const doc = here ? await local.gameOf(here) : await fetch(url, { cache: 'no-store' }).then((x) => x.json());
+      if (here) { if (!doc) return null; r.replay = URL.createObjectURL(new Blob([JSON.stringify(doc)], { type: 'application/json' })); r.local = true; }
       const m = doc.meta;
       if (m) Object.assign(r, { players: (m.players ?? []).map((p) => ({ name: p.name, co: p.co, team: p.team ?? String(p.id ?? '') })), map: m.map, days: m.day, playtest: m.playtest ?? null });
       // A playtest's seats are named by country (as on its report), the bot in small text.
       // A finished storyboard (a playtest's, say) carries its result in its last turn's "over".
       const over = storyOver(doc);
       if (over) r.over = over;
-      if (m?.playtest) await fetch(`${RELAY}/playtest/api/p/${encodeURIComponent(m.playtest)}.json`).then((x) => x.json())
+      if (m?.playtest) await (here ? local.load(here.split('/')[0]).then(local.shown) : fetch(`${RELAY}/playtest/api/p/${encodeURIComponent(m.playtest)}.json`).then((x) => x.json()))
         .then((pt) => {
           (pt.map?.armies ?? []).forEach((a, k) => { if (a?.country) COUNTRY.set(k + 1, a.country); });
           if (pt.map?.credit?.text) r.map_credit = pt.map.credit;   // a generated map: who made it
@@ -391,7 +393,7 @@ const BRAIN = new Map();   // player name -> brain (Arena bots), shown on their 
 function card(r) {
   const arena = r.kind === 'arena', aw = r.kind === 'awbw', league = /^\/league\//.test(r.replay ?? '');
   ((league && $('nav-league')) || $(aw ? 'nav-spectate' : arena ? 'nav-arena' : 'nav-bg')).setAttribute('aria-current', 'page');
-  $('r-kind').textContent = aw ? `AWBW${r.fog ? ' · fog of war' : ''}` : r.playtest ? 'Playtest' : league ? 'League' : arena ? '🤖 Arena' : 'Battleground';
+  $('r-kind').textContent = aw ? `AWBW${r.fog ? ' · fog of war' : ''}` : r.local ? 'Playtest in this browser' : r.playtest ? 'Playtest' : league ? 'League' : arena ? '🤖 Arena' : 'Battleground';
   const title = r.players?.length ? matchup(r) : arena ? 'Arena game' : `AWBW game ${r.game}`;
   document.title = `${title} · Battle Lab`;
   // The result is shown only once the board reaches the game's end (no spoiler for a caster).
@@ -450,7 +452,7 @@ if (q.has('awbw')) {
   landing();
 } else {
   const R = await recap().catch(() => null);
-  if (!R) fail(q.get('id') ? 'That game isn’t in the recaps list (it may be too old).' : 'Open a game from Recaps (Replay ↗), or load any finished AWBW game by its number.');
+  if (!R) fail(q.get('game')?.startsWith('local:') ? 'This game isn’t kept in this browser. Games played in a browser open only there.' : q.get('id') ? 'That game isn’t in the recaps list (it may be too old).' : 'Open a game from Recaps (Replay ↗), or load any finished AWBW game by its number.');
   else if (!R.replay) { card(R); fail('This game has no replay: the relay didn’t keep its turns.'); }
   else start(R);
 }

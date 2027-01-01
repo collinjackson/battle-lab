@@ -415,6 +415,42 @@ def test_map_route_says_whether_there_is_a_lab(tmp_path):
     asyncio.run(go())
 
 
+def test_browser_games_and_signed_out_maps_wait_for_their_setting(tmp_path, monkeypatch):
+    from aiohttp import web
+    from aiohttp.test_utils import TestClient, TestServer
+    async def go():
+        p, t = make(tmp_path)
+        asked, fetch = [], p.fetch_map
+        async def counted(mid):
+            asked.append(mid)
+            return await fetch(mid)
+        p.fetch_map = counted
+        a = web.Application()
+        pt.routes(a, p, lambda r: {"id": "1", "login": "a"} if r.headers.get("X-Test-User") else None, worker_token="tok", signin_ready=lambda: True)
+        async with TestClient(TestServer(a)) as c:
+            async def get(url, **h):
+                r = await c.get(f"/playtest/api/{url}", headers=h)
+                return r.status, await r.json()
+            user = {"X-Test-User": "a"}
+            assert (await get("me"))[1]["local_bots"] == [] and "local" not in (await get("map?m=7&full=1", **user))[1]
+            assert (await get("map?m=7&full=1"))[0] == 401       # off: as it was
+            monkeypatch.setattr(pt, "LOCAL", True)
+            assert {b["id"] for b in (await get("me"))[1]["local_bots"]} == set(pt.OPEN_BOTS)
+            n = len(asked)
+            t[0] += pt.MAP_FRESH + 1
+            st, d = await get("map?m=7&full=1")     # the copy we have, however old
+            assert st == 200 and d["local"] == {"v": pt.Playtests.map_version(MAP), "problem": None, "map": {"Terrain Map": MAP["Terrain Map"], "Predeployed Units": []}}
+            assert "local" not in (await get("map?m=7"))[1]
+            st, d = await get("map?m=9&full=1")
+            assert st == 401 and "Sign in" in d["error"] and len(asked) == n     # AWBW wasn't asked
+            p.store.write("awbw/maps/11.json", json.dumps(MAP))       # a replay's copy will do
+            st, d = await get("map?m=11&full=1")
+            assert st == 200 and d["local"]["v"] == pt.Playtests.map_version(MAP) and len(asked) == n
+            assert (await get("map?m=9&full=1", **user))[0] == 200 and asked[-1] == 9
+            assert (await c.post("/playtest/api/new", json={"map": "7", "games": 2})).status == 401       # our servers still need an account
+    asyncio.run(go())
+
+
 def test_map_route_names_the_seats_and_refuses_four_players(tmp_path):
     from aiohttp import web
     from aiohttp.test_utils import TestClient, TestServer

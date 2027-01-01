@@ -1,8 +1,11 @@
 import { choiceOf, listFor, offered, openSides, TIERS, TIERS_PAGE, tierOf } from './co-choice.js';
 import { portrait } from './co-portrait.js';
+import * as local from './local-playtest.js';
+import { tablesOf } from './local-playtest-report.js';
 import { baseOf, botName, CW, CW_LABEL, formatNote, formatOf, formatsFor, lineupName, sidesAndBots, startTeams, styleOf } from './playtest-format.js';
 // The map playtest page (/maps/playtest; server/playtest.py). Without ?id: the request form (Twitch
-// sign-in needed). With ?id=ID: that playtest, queued, running or finished, with its report. The API
+// sign-in needed to play on our servers; the open bots also play in the browser, docs/local-playtest.md,
+// and ?local=ID shows such a set). With ?id=ID: that playtest, queued, running or finished, with its report. The API
 // is on this site's own address (/playtest/api/..., passed to the relay), so the sign-in cookie is ours.
 // "Read this first": dismissible, remembered on this device.
 const CAVEAT_KEY = 'playtest-caveat-dismissed';
@@ -47,13 +50,13 @@ async function requestPage() {
   const back = encodeURIComponent('/maps/playtest');
   const fs = $('fs'), who = $('who'), note = $('formnote');
   if (q.get('signin') === 'failed') $('formerr').textContent = 'Twitch sign-in didn’t go through. Try again.';
+  LOCAL = local.canPlay() ? local.localBots(me) : [];
   if (!me.signin_ready) {
-    fs.disabled = true; note.hidden = false;
-    note.textContent = 'Requests open soon.';
+    fs.disabled = !LOCAL.length; SERVERS.why = 'Requests open soon.';
     who.textContent = '';
   } else if (!me.user) {
-    fs.disabled = true;
-    who.replaceChildren(el('a', { className: 'btn go', href: `/auth/twitch/start?back=${back}`, textContent: 'Sign in with Twitch' }));
+    fs.disabled = !LOCAL.length; SERVERS.signin = `/auth/twitch/start?back=${back}`;
+    who.replaceChildren(el('a', { className: 'btn', href: SERVERS.signin, textContent: 'Sign in with Twitch' }), ...(LOCAL.length ? [' for more bots and our servers'] : []));
   } else {
     // The account sits in the header, beside sound and settings: the name, and a small Sign out.
     const out = el('button', { className: 'acct-out', type: 'button', textContent: 'Sign out' });
@@ -64,22 +67,28 @@ async function requestPage() {
     who.replaceChildren();
     who.hidden = true;
     $('left').textContent = `${me.left_today} of ${me.daily} left today · queue ${me.waiting}/${me.cap}${me.credits ? ` · ${me.credits} credits` : ''}`;
-    if (!me.left_today) { fs.disabled = true; note.hidden = false; note.textContent = 'No playtests left today. More at 00:00 UTC.'; }
+    if (!me.left_today) { fs.disabled = !LOCAL.length; SERVERS.why = 'No playtests left today. More at 00:00 UTC.'; }
   }
+  if (fs.disabled && SERVERS.why) { note.hidden = false; note.textContent = SERVERS.why; }
   HOUSE = me.bots?.length ? me.bots : HOUSE_FALLBACK;
+  SERVERS.bots = new Set(HOUSE.map((b) => b.id));
+  HOUSE = [...HOUSE, ...LOCAL.filter((b) => !SERVERS.bots.has(b.id))];   // ours may not be playing one right now
   const registered = getJSON(`${API}/bots`).then(({ ok, d }) => { OUTSIDE = ok ? d.bots || [] : []; });
   registered.then(() => lists(!!(me.signin_ready && me.user)));   // the lists name bots as the form does
   units(me);
   const seeds = seedRows();
-  const src = q.get('rerun') ? getJSON(`${API}/p/${encodeURIComponent(q.get('rerun'))}.json`) : null;
+  const mine = /^local:([0-9a-f]{10})$/.exec(q.get('rerun') ?? '')?.[1];
+  const src = mine ? local.load(mine).then((r) => ({ ok: !!r, d: r ? local.shown(r) : {} }), () => ({ ok: false, d: {} })) : q.get('rerun') ? getJSON(`${API}/p/${encodeURIComponent(q.get('rerun'))}.json`) : null;
   await registered;
   bots(me);
   bigGames(me);
   eta(me);
-  if (src) { const { ok, d } = await src; if (ok && d.slots) prefill(d, seeds); else $('formerr').textContent = 'Couldn’t load that playtest to rerun.'; }
+  if (src) { const { ok, d } = await src; if (ok && d.local) RERUN_OF = d.map; if (ok && d.slots) prefill(d, seeds); else $('formerr').textContent = 'Couldn’t load that playtest to rerun.'; }
   // Only the button starts a playtest: it isn't a submit button, so Enter in a field sends nothing (enterKey).
   $('go').onclick = async () => {
+    if (PLACE === 'servers' && SERVERS.signin) { location.href = SERVERS.signin; return; }
     if (!$('form').reportValidity()) return;
+    if (PLACE === 'here') { await startHere(me, seeds); return; }
     const f = new FormData($('form'));
     const picked = seeds.get(), sides = sidesAndBots(FORMAT, ROWS.slice(0, ARMIES).map((r) => r.team), pickedBots());
     $('formerr').textContent = ''; $('go').disabled = true; $('go').textContent = 'Checking the map…';
@@ -87,7 +96,7 @@ async function requestPage() {
       body: JSON.stringify({ map: f.get('map'), cos: ROWS.slice(0, ARMIES).map((r) => r.co.value), ...(sides.teams ? { teams: sides.teams } : {}), games: Number(f.get('games')), visibility: f.get('visibility') || 'public',
         funds: Number(f.get('funds')), fog: f.get('fog') === 'on', banned: f.getAll('ban'), bots: sides.bots,
         ...(picked ? { seeds: picked } : {}),
-        ...(q.get('rerun') ? { rerun_of: q.get('rerun'), map_version: document.querySelector('input[name=map_version]:checked')?.value ?? 'original' } : {}),
+        ...(q.get('rerun') && !mine ? { rerun_of: q.get('rerun'), map_version: document.querySelector('input[name=map_version]:checked')?.value ?? 'original' } : {}),
         ...($('labs').hidden ? {} : { lab_units: f.getAll('lab') }) }) });
     if (ok && d.id) { location.href = `/maps/playtest?id=${d.id}&new=1`; return; }
     $('formerr').textContent = d.error || 'Something went wrong. Try again.';
@@ -95,8 +104,48 @@ async function requestPage() {
   };
 }
 
+// ---------- where the games are played ----------
+// The open bots are WebAssembly, so the browser can play them itself: free, with no account (docs/local-playtest.md).
+let LOCAL = [];   // GET /playtest/api/me "local_bots" that this browser can play
+const SERVERS = { bots: new Set(), signin: null, why: '', map: '' };   // signin: where to sign in first; why, map: why ours can't play now, or this map
+let PLACE = 'servers', WANT_PLACE = 'here', HERE_MAP = null, RERUN_OF = null;   // HERE_MAP: the map lookup's facts with the map itself
+/** Why ours can't play what's picked, or ''. Signing in isn't a reason: Start asks for it. */
+const serversCant = () => SERVERS.why || SERVERS.map || (pickedBots().some((id) => !SERVERS.bots.has(id) && LOCAL.some((b) => b.id === id)) ? 'Our servers aren’t playing this bot right now.' : '');
+function drawPlace(me) {
+  const here = pickedBots().every((id) => LOCAL.some((b) => b.id === id)), cant = serversCant();
+  PLACE = here && (WANT_PLACE === 'here' || cant) ? 'here' : 'servers';
+  $('place').hidden = !here;
+  for (const i of document.querySelectorAll('input[name=place]')) { i.checked = i.value === PLACE; i.disabled = i.value === 'servers' && !!cant; }
+  const at = PLACE === 'here', note = !here ? (cant || (SERVERS.signin && LOCAL.length ? 'Needs a sign-in. Counterpoint, Commander Wars Normal, Greedy and JakeMan play in this browser without one.' : ''))
+    : at ? 'Needs no account and uses none of your allowance. Keep the page open while it plays. Only you can see the report, in this browser.' : '';
+  $('place-note').textContent = note; $('place-note').hidden = !note;
+  $('vis').hidden = at; $('left').hidden = at;
+  $('seed-rows').classList.toggle('luck-only', at);
+  // Only when it differs: a click on Start leaves the map field, which draws this again, and Safari drops a click whose text is replaced under it.
+  const text = !at && SERVERS.signin ? 'Sign in with Twitch' : 'Start playtest';
+  if ($('go').textContent !== text) $('go').textContent = text;
+  canGo('place', !at && cant);
+}
+async function startHere(me, seeds) {
+  const f = new FormData($('form')), go = $('go'), err = (t) => { $('formerr').textContent = t; go.textContent = 'Start playtest'; canGo(); };
+  $('formerr').textContent = ''; go.disabled = true; go.textContent = 'Checking the map…';
+  await lookUpMap();
+  const map = HERE_MAP;
+  if (!map) return err($('map-facts').textContent || 'Couldn’t look up this map. Try again.');
+  if (BLOCKED.map || BLOCKED.bots) return err('');
+  const sides = sidesAndBots(FORMAT, ROWS.slice(0, ARMIES).map((r) => r.team), pickedBots());
+  try {
+    const rec = await local.create({ map, cos: ROWS.slice(0, ARMIES).map((r) => r.co.value), teams: sides.teams ?? null, lineup: sides.bots.map((id) => LOCAL.find((b) => b.id === id)), games: Number(f.get('games')),
+      rules: { funds: Number(f.get('funds')), fog: f.get('fog') === 'on', banned: f.getAll('ban'), lab_units: $('labs').hidden ? [] : f.getAll('lab') }, seeds: seeds.get()?.map((s) => s[0]), caveat: me.caveat });
+    sessionStorage.setItem(PLAYING, rec.id);
+    location.href = `/maps/playtest?local=${rec.id}`;
+  } catch { err('This browser isn’t letting Battle Lab keep anything (a private window, or its storage is full), so the games can’t be played here.'); }
+}
+const PLAYING = 'battle-lab-playtest-here';   // the set this tab plays: a reload goes on with it
+
 // Enter in a field (a phone keyboard's Done too) never starts a playtest. In a field you type in it closes the
 // keyboard, and in the map's it looks the map up at once.
+const KEEP_MAP = 'battle-lab-playtest-map';   // the map that was being asked for when its visitor went to sign in
 let lookUpMap = () => {};   // set by units()
 function enterKey() {
   const form = $('form');
@@ -227,8 +276,8 @@ function formatChoice() {
 }
 
 // Start is off while the map or a picked bot can't be played (each says why).
-const BLOCKED = { map: false, bots: false };
-const canGo = (part, bad) => { if (part) BLOCKED[part] = !!bad; $('go').disabled = BLOCKED.map || BLOCKED.bots; };
+const BLOCKED = { map: false, bots: false, place: false };
+const canGo = (part, bad) => { if (part) BLOCKED[part] = !!bad; $('go').disabled = BLOCKED.map || BLOCKED.bots || BLOCKED.place; };
 
 // Seeds: a Luck and a Bot field for each game, as many rows as the Games select (rows past it keep
 // their values, hidden). get(): one [luck, bot] per game, a blank one filled at random (the server
@@ -239,7 +288,7 @@ function seedRows() {
   const field = (n, k) => { const i = el('input', { type: 'number', min: 0, max: SEED_MAX - 1, step: 1, inputMode: 'numeric', enterKeyHint: 'done', placeholder: 'random' }); i.setAttribute('aria-label', `Game ${n + 1} ${k} seed`); return i; };
   const sync = () => {
     const n = Number(sel.value) || 0;
-    while (rows.length < n) { const i = rows.length; const r = [el('span', { className: 'gn', textContent: `Game ${i + 1}` }), field(i, 'luck'), field(i, 'bot')]; rows.push(r); box.append(...r); }
+    while (rows.length < n) { const i = rows.length; const r = [el('span', { className: 'gn', textContent: `Game ${i + 1}` }), field(i, 'luck'), field(i, 'bot')]; r[2].classList.add('bot-seed'); rows.push(r); box.append(...r); }
     rows.forEach((r, i) => r.forEach((e) => { e.hidden = i >= n; e.disabled = i >= n; }));
     const set = rows.slice(0, n).filter((r) => r[1].value !== '' || r[2].value !== '').length;
     $('seeds-sum').textContent = set ? `· ${set} of ${n} games set` : '';
@@ -300,6 +349,11 @@ const teamMinutes = (h) => h.team_minutes * (ARMIES / 4) * Math.max(0.5, (MAP_SI
 function eta(me) {
   const sel = document.querySelector('select[name=games]');
   const show = () => {
+    if (PLACE === 'here') {
+      const s = HERE_MAP && hereSeconds(Number(sel.value));
+      $('eta').textContent = s ? `About ${s < 50 ? `${Math.max(10, Math.ceil(s / 10) * 10)} seconds` : dur(roundMin(s / 60))} for ${sel.value} games on a laptop, longer on a phone.${s > 300 && !serversCant() ? ' Our servers play on without this page open.' : ''}` : '';
+      return;
+    }
     const h = pace();
     const mirror = new Set(pickedBots()).size === 1;
     const vm = Math.max(0, ...pickedBots().map((id) => HOUSE.find((b) => b.id === id)?.vm_minutes ?? 0)) * (mirror && h?.lanes > 2 ? 0 : 1);
@@ -323,6 +377,14 @@ function eta(me) {
   show();
 }
 
+// About how long a set takes in this browser, from games timed on an Apple laptop (docs/local-playtest.md): a bot's seconds for a
+// 400-tile, 1v1 game, growing with the armies and the square of the tiles.
+const HERE_S = { greedy: 2.5, jakeman: 12, 'commanderwars-normal': 7, 'commanderwars-counterpoint': 11 };
+function hereSeconds(n) {
+  const each = pickedBots().reduce((t, id) => t + (HERE_S[id] ?? 8) / 2, 0) * (MAP_SIZE[0] * MAP_SIZE[1] / 400) ** 2 * (ARMIES / 2), at = Math.min(n, local.lanes());
+  return Math.ceil(n / at) * each;
+}
+
 // Runs past the free 8: free up to a bot's own "free_games" (an outside bot in the lineup may allow
 // more), then credits ("credit_per_game" each above them, else 1). Redrawn when the bots change.
 const ASK_URL = 'https://discord.com/users/225477151032475649';   // where to ask for big-run access (the maintainer's Discord profile)
@@ -333,9 +395,10 @@ function bigGames(me) {
   let ask = null;
   const draw = () => {
     const { free, rate } = price(me), keep = sel.value;
-    const opts = [...base];
-    for (let n = 10; n <= free; n += 2) opts.push(el('option', { value: n, textContent: `${n} (free with this bot)` }));
-    if (me.credits && me.big_games) {
+    const opts = PLACE === 'here' ? [...base, ...BIG_SHOWN.map((n) => el('option', { value: n, textContent: n }))] : [...base];
+    if (ask) ask.hidden = PLACE === 'here';
+    for (let n = 10; PLACE !== 'here' && n <= free; n += 2) opts.push(el('option', { value: n, textContent: `${n} (free with this bot)` }));
+    if (PLACE === 'here') { /* as many as you like */ } else if (me.credits && me.big_games) {
       for (const n of BIG_SHOWN) {
         if (n <= free || !me.big_games.includes(n)) continue;
         const c = Math.ceil((n - free) * rate - 1e-9);
@@ -422,7 +485,7 @@ function bots(me) {
   const houseDef = (HOUSE.find((b) => b.default) ?? HOUSE[0]).id;
   // The default for now: JuggerMaster_BOT when it can play the request, else FlakBot.
   const DEFAULT_OUTSIDE = 'JuggerMaster_BOT';
-  const pick = () => { const j = list.find((b) => b.awbw === DEFAULT_OUTSIDE); return j && !why(j.name) ? j.name : houseDef; };
+  const pick = () => { if (!me.user && LOCAL.length) return (LOCAL.find((b) => b.id === FIRST[0] && !why(b.id)) ?? LOCAL.find((b) => !why(b.id)) ?? LOCAL[0]).id; const j = list.find((b) => b.awbw === DEFAULT_OUTSIDE); return j && !why(j.name) ? j.name : houseDef; };
   // Bots that are one bot in several styles are one entry in the Bot select: {key, label, ids (the first is its default)}.
   const FIRST = ['commanderwars-counterpoint', 'commanderwars-normal'];
   const families = () => {
@@ -498,7 +561,9 @@ function bots(me) {
     if (!bad.length && differ && cant(ab[1], ab[0])) bad.push(`${labelOf(ab[1])} can’t play this: ${cant(ab[1], ab[0])}.`);
     $('bot-err').textContent = bad.join(' '); $('bot-err').hidden = !bad.length;
     canGo('bots', bad.length);
-    if (form.dataset.botsShown !== String([ab, ARMIES])) { form.dataset.botsShown = String([ab, ARMIES]); document.dispatchEvent(new Event('playtest-bot')); }
+    drawPlace(me);
+    const now = String([ab, ARMIES, PLACE]);
+    if (form.dataset.botsShown !== now) { form.dataset.botsShown = now; document.dispatchEvent(new Event('playtest-bot')); }
   };
   sels.forEach((s, i) => s.addEventListener('change', () => { chosen[i] = { key: s.value, id: null }; }));
   styles.forEach((s, i) => s.addEventListener('change', () => { chosen[i] = { key: baseOf(s.value), id: s.value }; }));
@@ -506,7 +571,7 @@ function bots(me) {
     [a, b].forEach((id, i) => { chosen[i] = i && a === b ? null : { key: baseOf(id), id }; });
     show();
   };
-  form.addEventListener('change', show);
+  form.addEventListener('change', (e) => { if (e.target.name === 'place') WANT_PLACE = e.target.value; show(); });
   document.addEventListener('playtest-map', show);
   show();
 }
@@ -531,20 +596,25 @@ function units(me) {
     if (m === last) return;
     last = m;
     if (!MAP_ID.test(m)) {
-      MAP_GHOSTS = false; MAP_SIZE = null;
+      MAP_GHOSTS = false; MAP_SIZE = null; HERE_MAP = null; SERVERS.map = '';
       mapVersion(null);
       mapFacts(m ? { error: 'Not an AWBW map link or number.' } : null);
       document.dispatchEvent(new Event('playtest-map'));
       return;
     }
-    const { ok, status, d } = await getJSON(`${API}/map?m=${encodeURIComponent(m)}${q.get('rerun') ? `&rerun=${encodeURIComponent(q.get('rerun'))}` : ''}`);
+    const { ok, status, d } = await getJSON(`${API}/map?m=${encodeURIComponent(m)}&full=1${q.get('rerun') && !q.get('rerun').startsWith('local:') ? `&rerun=${encodeURIComponent(q.get('rerun'))}` : ''}`);
     if (m !== last) return;
+    if (!ok) last = '';   // asked again at Start
+    if (ok && RERUN_OF?.id === d.id && RERUN_OF.v !== d.local?.v) d.rerun = { changed: true, original: null };
     mapVersion(ok ? d.rerun : null, (v) => show(ok, status, v === 'original' ? d.rerun.original : d));
     show(ok, status, ok && d.rerun?.original ? d.rerun.original : d);
   };
   const show = (ok, status, d) => {
-    // The lookup is advice: when it's unavailable (signed out, relay down) the form still submits.
-    mapFacts(ok ? d : status === 401 ? null : { error: d.error || 'Couldn’t look up this map; the request checks it again.' });
+    // The lookup is advice: when it's unavailable (relay down) the form still submits. Our servers may not take a map that the browser can play.
+    const here = ok && LOCAL.length && d.local && !d.local.problem;
+    HERE_MAP = here ? d : null; SERVERS.map = here ? d.problem ?? '' : '';
+    if (here) d = { ...d, problem: null };
+    mapFacts(ok ? d : status === 401 ? (LOCAL.length ? { error: d.error, signin: true } : null) : { error: d.error || 'Couldn’t look up this map; the request checks it again.' });
     MAP_GHOSTS = ok && !!d.ghosts;
     MAP_SIZE = ok && d.width ? [d.width, d.height] : null;
     document.dispatchEvent(new Event('playtest-map'));
@@ -553,7 +623,8 @@ function units(me) {
     $('lab-note').textContent = ok ? `${d.name || 'This map'} has no Lab.` : 'Enter a map to set them.';
   };
   mapField().addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(look, 400); });
-  lookUpMap = () => { clearTimeout(timer); look(); };
+  lookUpMap = () => { clearTimeout(timer); return look(); };
+  if (me.user) try { const kept = sessionStorage.getItem(KEEP_MAP); sessionStorage.removeItem(KEEP_MAP); if (kept && !mapField().value) { mapField().value = kept; lookUpMap(); } } catch { /* no storage */ }
 }
 // A rerun whose map was edited since: which version to play, the original first. When the original isn't
 // kept, only a note. r: the map lookup's "rerun"; pick(version) shows that version's facts.
@@ -580,7 +651,7 @@ function mapFacts(d) {
   box.classList.toggle('bad', !!(d?.problem || d?.error));
   box.hidden = !d;
   if (!d) return box.replaceChildren();
-  if (d.error) return box.replaceChildren(d.error);
+  if (d.error) return box.replaceChildren(d.error, ...(d.signin && SERVERS.signin ? [' ', el('a', { href: SERVERS.signin, textContent: 'Sign in with Twitch', onclick: () => { try { sessionStorage.setItem(KEEP_MAP, mapField().value); } catch { /* no storage */ } } })] : []));
   const name = el('a', { href: `https://awbw.amarriner.com/prevmaps.php?maps_id=${d.id}`, target: '_blank', rel: 'noopener', textContent: d.name || `Map ${d.id}` });
   box.replaceChildren(name, d.author ? ` by ${d.author}` : '', ` · ${d.width}×${d.height}`, ...(d.problem ? [el('div', { textContent: d.problem })] : []));
 }
@@ -596,7 +667,7 @@ const oddsText = (o, names) => {
 };
 
 // ---------- the lists ----------
-const STATUS = { queued: 'Queued', running: 'Running', done: 'Finished', failed: 'Failed', cancelled: 'Canceled' };
+const STATUS = { queued: 'Queued', running: 'Running', done: 'Finished', failed: 'Failed', cancelled: 'Canceled', stopped: 'Stopped' };
 const visPill = (v) => el('span', { className: 'pill', textContent: (v || 'public')[0].toUpperCase() + (v || 'public').slice(1) });
 function listCard(id, title, rows, head) {
   if (!rows.length) return;
@@ -605,8 +676,13 @@ function listCard(id, title, rows, head) {
   $(id).replaceChildren(el('div', { className: 'card' }, el('h3', { textContent: title, style: 'margin:0 0 6px;font-size:1rem' }), tb));
   $(id).hidden = false;
 }
+/** Where a playtest's game n is, for the replay page and the map's picture. */
+const gameAt = (p, n) => (p.local ? `local:${p.id}/${n}` : `/playtest/api/p/${p.id}/game/${n}.json`);
 const mapLink = (x) => el('a', { href: `/maps/playtest?id=${encodeURIComponent(x.id)}`, textContent: x.map?.name || `Map ${x.map?.id ?? ''}` });
 async function lists(signedIn) {
+  const kept = LOCAL.length ? await local.all().catch(() => []) : [];
+  listCard('here', 'Played in this browser', kept.map((x) => [el('a', { href: `/maps/playtest?local=${x.id}`, textContent: x.map.name || `Map ${x.map.id}` }), botOf({ lineup: x.lineup.map((b) => b.label) }), STATUS[x.status] || x.status, rulesText(x.rules), when(x.created)]),
+    ['Map', 'Bots', 'Status', 'Rules', 'When']);
   if (signedIn) {
     const { ok, d } = await getJSON(`${API}/mine`);
     if (ok) listCard('mine', 'Your playtests', (d.playtests || []).map((x) => [mapLink(x), botOf(x), STATUS[x.status] || x.status, rulesText(x.rules), visPill(x.visibility), when(x.created)]),
@@ -755,7 +831,7 @@ function mapOf(p) {
     const n = p.slots.find((s) => s.state === 'done')?.n ?? 0;
     MAPS.set(p.id, (async () => {
       const [game, tmap, sprites, mod, look, water] = await Promise.all([
-        fetch(`${API}/p/${encodeURIComponent(p.id)}/game/${n}.json`, { credentials: 'same-origin' }).then((x) => (x.ok ? x.json() : Promise.reject(new Error('no game')))),
+        p.local ? local.gameOf(`${p.id}/${n}`).then((d) => d ?? Promise.reject(new Error('no game'))) : fetch(gameAt(p, n), { credentials: 'same-origin' }).then((x) => (x.ok ? x.json() : Promise.reject(new Error('no game')))),
         fetch('/libaw/web/assets/terrain-map.json').then((x) => x.json()),
         fetch('/libaw/web/assets/sprites.svg').then((x) => x.text()),
         import('/libaw/web/js/board.js'), import('/libaw/web/js/look.js'),
@@ -948,7 +1024,7 @@ function cancelBox(p) {
 }
 async function stop() {
   CANCEL.busy = true; cancelBox(CANCEL.p);
-  const { ok, d } = await getJSON(`${API}/p/${encodeURIComponent(CANCEL.p.id)}/cancel`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(() => ({ ok: false, d: {} }));
+  const { ok, d } = CANCEL.p.local ? { ok: true, d: await HERE.game.cancel() ?? {} } : await getJSON(`${API}/p/${encodeURIComponent(CANCEL.p.id)}/cancel`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(() => ({ ok: false, d: {} }));
   CANCEL.busy = false; CANCEL.asking = !ok;
   CANCEL.said = ok ? d.message ?? '' : d.error || 'That didn’t work. Try again.';
   cancelBox(CANCEL.p);
@@ -970,7 +1046,7 @@ function render(p) {
       p.map?.id && (p.map?.credit?.text || p.map?.author) ? ' · ' : '',
       p.map?.id ? el('a', { href: `https://awbw.amarriner.com/prevmaps.php?maps_id=${p.map.id}`, target: '_blank', rel: 'noopener', textContent: `AWBW map ${p.map.id} ↗` }) : null,
       ` · ${p.map?.width}x${p.map?.height} · ${p.games} games · ${rulesText(p.rules)} · `
-      + (p.idle ? 'shown on stream between games' : `requested by ${p.by ?? 'someone'}`) + ` · ${when(p.created)}`),
+      + (p.local ? 'played in this browser' : p.idle ? 'shown on stream between games' : `requested by ${p.by ?? 'someone'}`) + ` · ${when(p.created)}`),
     ...(p.rerun_map_changed ? [el('p', { className: 'muted', id: 'map-changed' }, 'Rerun of ', p.rerun_map_changed.id
       ? el('a', { href: `/maps/playtest?id=${encodeURIComponent(p.rerun_map_changed.id)}`, textContent: 'an earlier playtest' }) : 'an earlier playtest', ', on a different version of the map.')] : []),
     playersHead(p),
@@ -982,26 +1058,27 @@ function render(p) {
     p.report?.bots || !p.caveat ? null : caveatBox(el('div', { className: 'caveat' }, p.caveat)));
   const done = p.slots.filter((s) => s.state === 'done').length;
   // Status: the first card in the row of headline numbers.
-  const vis = p.visibility || 'public';
-  const visText = { public: 'Public', unlisted: 'Unlisted', private: 'Private' }[vis] || vis;
+  const vis = p.local ? 'here' : p.visibility || 'public';
+  const visText = { here: 'Kept in this browser', public: 'Public', unlisted: 'Unlisted', private: 'Private' }[vis] || vis;
   const [sv, ss] = p.budget_wait ? [p.status === 'queued' ? 'Queued' : 'Paused', `this month's compute is used up; resumes ${when(p.budget_wait)}`]
     : p.status === 'queued' ? ['Queued', p.queue_place ? `number ${p.queue_place} in line` : '']
     : p.status === 'running' ? ['Playing', `${done} of ${p.games} games done`]
     : p.status === 'done' ? ['Finished', `${done} of ${p.games} games${p.finished ? ` · ${when(p.finished)}` : ''}`]
+    : p.status === 'stopped' ? ['Stopped', `${done} of ${p.games} games played`]
     : p.status === 'cancelled' ? ['Canceled', `${done} of ${p.games} games played`]
     : ['Failed', p.error || 'The games couldn’t be played'];
   const statusStat = el('div', { className: `stat status-stat${p.status === 'running' ? ' running' : ''}` },
     el('div', { className: 'k', textContent: 'Status' }),
     el('div', { className: 'v' }, p.status === 'running' ? el('span', { className: 'dot-live' }) : null, sv),
-    el('div', { className: 's', textContent: [ss, visText].filter(Boolean).join(' · '), title: { public: 'Listed; may be shown on stream', unlisted: 'Anyone with the link', private: 'Only the requester' }[vis] || '' }));
+    el('div', { className: 's', textContent: [ss, visText].filter(Boolean).join(' · '), title: { public: 'Listed; may be shown on stream', unlisted: 'Anyone with the link', private: 'Only the requester', here: 'Nobody else can open it, and it counts in no statistics or ratings' }[vis] || '' }));
   const extra = [];
   if (p.feature?.state === 'live') extra.push(el('p', { className: 'note' }, el('span', { className: 'pill live', textContent: 'Live' }), ' ', el('a', { className: 'btn', href: '/arena', textContent: 'Watch in the Arena' })));
   if (p.notice) extra.push(el('p', { className: 'note', textContent: p.notice }));
-  if (p.error && p.status === 'done') extra.push(el('p', { className: 'err', textContent: p.error }));
+  if (p.error && (p.status === 'done' || p.local)) extra.push(el('p', { className: 'err', textContent: p.error }));
   const parts = [head];
   if (q.get('new')) parts.push(el('p', { className: 'note' }, 'Find it later under ', el('a', { href: '/maps/playtest', textContent: 'Your playtests' }), '.'));
   const r = p.report;
-  const partial = p.status === 'running' || p.status === 'queued';
+  const partial = ['running', 'queued', 'stopped'].includes(p.status);
   const row = el('div', { className: partial && r ? 'stats provisional-box' : 'stats' }, statusStat);
   if (r) {
     const dr = r.wins.draw, b = r.bots;
@@ -1012,7 +1089,7 @@ function render(p) {
         dr ? el('div', { className: 's', textContent: `${dr} drawn` }) : null),
       stat('Average ending day', String(r.avg_day), `days: ${r.days.join(', ')}`));
   }
-  parts.push(row, ...extra, cancelBox(p));
+  parts.push(row, ...extra, cancelBox(p), ...(p.local ? [hereBox(p)] : []));
   if (r?.bots) parts.push(botsCard(p, r, names, partial));
   if (r?.players) parts.push(playersCard(p, r, partial));
   if (r?.seats && !r.bots && (p.games > 8 || r.games > 8)) parts.push(seatsCard(r, names, partial));
@@ -1026,7 +1103,7 @@ function render(p) {
   // Two different bots: a column per side, saying which bot had it in each game.
   const two = twoBots(p), sides = two ? sidesOf(p) : [], picked = p.slots.some((s) => s.cos);   // the COs a "Bot's choice" came to
   const games = el('table', { className: 't' }, el('tr', {}, el('th', { textContent: 'Game' }), ...sides.map((k, i) => el('th', { className: 'on-side' }, sideBadge(p, k), ` ${names[i]}`)), ...(picked ? [el('th', { className: 'cos', textContent: 'COs' })] : []), el('th', { className: 'res', textContent: 'Status' }), el('th', { className: 'day', textContent: 'Day' }),
-    el('th', { className: 'seed', textContent: 'Luck seed' }), el('th', { className: 'seed', textContent: 'Bot seed' }), el('th', { className: 'go', 'aria-label': 'Replay' })));
+    el('th', { className: 'seed', textContent: 'Luck seed' }), ...(p.local ? [] : [el('th', { className: 'seed', textContent: 'Bot seed' })]), el('th', { className: 'go', 'aria-label': 'Replay' })));
   games.classList.add('games');
   if (two) games.classList.add('two-bots');
   for (const s of p.slots) {
@@ -1038,28 +1115,94 @@ function render(p) {
     const why = s.reason && !/\bwins$|\([AB]\)|\bresigns?$/i.test(s.reason) ? ` · ${tidy(s.reason)}` : '';
     const res = s.state === 'done' ? (s.winner ? `${who[Number(s.winner) - 1]} wins${why}` : `Draw${why}`)
       : s.state === 'claimed' ? (s.by === 'stream' ? 'Playing live in the Arena' : `Playing${oddsText(s.live_odds, who)}`) : s.state === 'fault' ? `${s.fault.text}: game stopped, not counted` : s.state === 'failed' ? 'Couldn’t be played' : s.state === 'cancelled' ? 'Canceled' : 'Waiting';
-    const replay = `/replay?game=${encodeURIComponent(`/playtest/api/p/${p.id}/game/${s.n}.json`)}&kind=arena`;
-    const link = s.state === 'done' || (s.state === 'fault' && s.fault.day) ? el('a', { href: replay, textContent: 'Replay' })
+    const replay = `/replay?game=${encodeURIComponent(gameAt(p, s.n))}&kind=arena`;
+    const link = p.local ? (s.kept ? el('a', { href: replay, textContent: 'Replay', ...(p.status === 'running' ? { target: '_blank' } : {}) }) : '') : s.state === 'done' || (s.state === 'fault' && s.fault.day) ? el('a', { href: replay, textContent: 'Replay' })
       : s.state === 'claimed' && s.by === 'stream' ? el('a', { href: '/arena', textContent: 'Watch live' })
       : s.state === 'claimed' && s.live_day ? el('a', { href: replay, textContent: 'Watch live' }) : '';
-    games.append(el('tr', {}, el('td', { textContent: `${s.n + 1}` }), ...sides.map((k) => el('td', { className: `on-side${s.state === 'done' && String(s.winner) === k ? ' won' : ''}` }, ...breakable(botOn(p, s, k).label))), ...(picked ? [el('td', { className: 'cos', textContent: s.cos ? s.cos.join(' – ') : '' })] : []), el('td', { className: 'res' }, ...breakable(res)), el('td', { className: 'day', textContent: s.day ?? s.fault?.day ?? (s.state === 'claimed' ? s.live_day ?? '' : '') }),
-      el('td', { className: 'seed', textContent: s.seeds ? String(s.seeds.luck) : '' }), el('td', { className: 'seed', textContent: s.seeds ? String(s.seeds.bot) : '' }), el('td', { className: 'go' }, link)));
+    games.append(el('tr', { id: `game-${s.n}` }, el('td', { textContent: `${s.n + 1}` }), ...sides.map((k) => el('td', { className: `on-side${s.state === 'done' && String(s.winner) === k ? ' won' : ''}` }, ...breakable(botOn(p, s, k).label))), ...(picked ? [el('td', { className: 'cos', textContent: s.cos ? s.cos.join(' – ') : '' })] : []), el('td', { className: 'res' }, ...breakable(res)), el('td', { className: 'day', textContent: s.day ?? s.fault?.day ?? (s.state === 'claimed' ? s.live_day ?? '' : '') }),
+      el('td', { className: 'seed', textContent: s.seeds ? String(s.seeds.luck) : '' }), ...(p.local ? [] : [el('td', { className: 'seed', textContent: s.seeds ? String(s.seeds.bot) : '' })]), el('td', { className: 'go' }, link)));
   }
   // Turns that ended early (a refused action, no answer, an error): each opens the replay at that turn's end, where it says why.
   const cut = p.slots.filter((s) => s.cuts?.length), cuts = cut.reduce((n, s) => n + s.cuts.length, 0);
   const cutLine = cuts ? el('div', { className: 'cuts' }, el('b', { textContent: `${cuts} turn${cuts === 1 ? '' : 's'} ended early` }), ...cut.map((s) => el('p', {}, `Game ${s.n + 1}: `,
-    ...s.cuts.flatMap((c, k) => [k ? ', ' : '', el('a', { href: `/replay?game=${encodeURIComponent(`/playtest/api/p/${p.id}/game/${s.n}.json`)}&kind=arena&turn=${c.turn + 1}&step=99999`, textContent: `day ${c.day}` })])))) : null;
+    ...s.cuts.flatMap((c, k) => [k ? ', ' : '', el('a', { href: `/replay?game=${encodeURIComponent(gameAt(p, s.n))}&kind=arena&turn=${c.turn + 1}&step=99999`, textContent: `day ${c.day}` })])))) : null;
   // The games' heading; a run with any seeds (queued and running too) gets "Rerun" at its right.
   const gamesHead = el('div', { style: 'display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 6px' }, el('h3', { textContent: 'Games', style: 'margin:0;font-size:1rem' }));
-  if (!p.arena && p.slots.some((s) => s.seeds)) {
+  if (!p.arena && p.slots.some((s) => s.seeds) && !(p.local && p.status === 'running')) {
     // The form filled in from this run (map, rules, bots, every game's seeds), to edit and start.
-    gamesHead.append(el('a', { className: 'btn', href: `/maps/playtest?rerun=${encodeURIComponent(p.id)}`, textContent: 'Rerun', style: 'font-size:.8rem;padding:4px 10px' }));
+    gamesHead.append(el('a', { className: 'btn', href: `/maps/playtest?rerun=${p.local ? `local:${p.id}` : encodeURIComponent(p.id)}`, textContent: 'Rerun', style: 'font-size:.8rem;padding:4px 10px' }));
   }
   parts.splice(gamesAt, 0, el('div', { className: 'card', style: 'margin-top:12px' }, gamesHead, games, ...(cutLine ? [cutLine] : [])));
   parts.push(el('p', { className: 'muted pt-foot' }, el('a', { href: '/maps/playtest', textContent: 'Playtest another map' })));
   const focused = CANCEL.box.contains(document.activeElement) ? document.activeElement : null;   // moving it loses that
   out.replaceChildren(...parts);
   focused?.focus();
+}
+
+// ---------- a set played in this browser ----------
+const HERE = { rec: null, game: null, kinds: null, elsewhere: false };   // game: this tab's, from local.play
+/** What can be done with it: play the rest, download the report, delete it. */
+function hereBox(p) {
+  const button = (text, onclick, go) => el('button', { type: 'button', className: `btn${go ? ' go' : ''}`, textContent: text, onclick });
+  const running = p.status === 'running';
+  const gone = async () => { if (!confirm('Delete this playtest and its replays from this browser?')) return; await local.remove(p.id); location.href = '/maps/playtest'; };
+  const save = () => {
+    const a = el('a', { href: URL.createObjectURL(new Blob([JSON.stringify({ played: 'in a browser, not by Battle Lab', ...p, can_cancel: undefined, local: undefined }, null, 1)], { type: 'application/json' })), download: `playtest-${p.map.id}-${p.id}.json` });
+    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  };
+  return el('div', { className: 'cancel' }, ...(running ? [el('span', { className: 'muted', textContent: HERE.elsewhere ? 'Another tab is playing it.' : 'Keep this page open. A game cut off by closing it starts over.' })]
+    : [...(p.status === 'stopped' ? [button('Play the rest', () => playHere(), true)] : []), ...(p.report ? [button('Download report', save)] : []), button('Delete', gone)]));
+}
+/** A game's day and odds, without drawing the page again (an open table or tooltip stays). */
+function drawDays(p) {
+  for (const s of p.slots) {
+    const tr = s.state === 'claimed' && document.getElementById(`game-${s.n}`);
+    if (!tr) continue;
+    const who = twoBots(p) ? sidesOf(p).map((k) => botOn(p, s, k).label) : sidesOf(p).map((k) => sideName(p, k));
+    tr.querySelector('.res').textContent = `Playing${oddsText(s.live_odds, who)}`; tr.querySelector('.day').textContent = s.live_day ?? '';
+  }
+}
+const warn = (e) => { e.preventDefault(); e.returnValue = ''; };
+async function playHere() {
+  const { rec } = HERE;
+  HERE.kinds ??= await fetch('/libaw/data/terrain.json').then((r) => r.json()).then((t) => tablesOf(t, {}).kind);
+  sessionStorage.setItem(PLAYING, rec.id);
+  addEventListener('beforeunload', warn);
+  // While it plays, the page is drawn again at most every 2 seconds: on a small map games end faster than anyone can click.
+  let drawn = 0, timer = null;
+  const draw = () => { clearTimeout(timer); timer = null; drawn = Date.now(); render(local.shown(rec)); };
+  HERE.game = await local.play(rec, HERE.kinds, (r, small) => {
+    if (r.status !== 'running') draw();
+    else if (small) { if (!timer) drawDays(local.shown(r)); } else timer ??= setTimeout(draw, Math.max(0, drawn + 2000 - Date.now()));
+  });
+  if (!HERE.game) { removeEventListener('beforeunload', warn); return watchHere(); }
+  await HERE.game.over;
+  removeEventListener('beforeunload', warn);
+  sessionStorage.removeItem(PLAYING);
+}
+/** Another tab plays it: its games show here as they end. */
+async function watchHere() {
+  HERE.elsewhere = true;
+  for (let last = ''; await local.playing(HERE.rec.id); await new Promise((ok) => setTimeout(ok, 3000))) {
+    HERE.rec = await local.load(HERE.rec.id) ?? HERE.rec;
+    const p = { ...local.shown(HERE.rec), can_cancel: false }, now = JSON.stringify(p);
+    if (now !== last) { last = now; render(p); }
+  }
+  HERE.elsewhere = false;
+  await localPage(HERE.rec.id);
+}
+async function localPage(id) {
+  const rec = HERE.rec = await local.load(id).catch(() => null);
+  if (!rec) {
+    $('result').hidden = false;
+    $('result').replaceChildren(el('h2', { textContent: 'No such playtest in this browser' }), el('p', { className: 'muted', textContent: 'A playtest played in a browser opens only there.' }), el('p', {}, el('a', { href: '/maps/playtest', textContent: 'Playtest a map' })));
+    return;
+  }
+  if (await local.playing(id)) return watchHere();
+  if (rec.status === 'running') rec.status = 'stopped';   // its tab was closed
+  if (rec.status === 'stopped') for (const s of rec.slots) if (s.state === 'claimed') s.state = 'pending';
+  render(local.shown(rec));
+  if (rec.status === 'stopped' && sessionStorage.getItem(PLAYING) === id) await playHere();
 }
 
 async function playtestPage(id) {
@@ -1084,4 +1227,4 @@ async function playtestPage(id) {
   }
 }
 
-if (q.get('id')) playtestPage(q.get('id')); else requestPage();
+if (q.get('local')) localPage(q.get('local')); else if (q.get('id')) playtestPage(q.get('id')); else requestPage();

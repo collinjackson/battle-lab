@@ -249,6 +249,8 @@ CLOUD_BOTS = tuple(b for b in re.split(r"[,+]", os.environ.get("PLAYTEST_CLOUD_B
 CLOUD_RATED = tuple(b for b in re.split(r"[,+]", os.environ.get("PLAYTEST_CLOUD_RATED", "")) if b in HOUSE_BOTS and b not in CLOUD_BOTS)
 MAP_FAIL_FOR = 3600
 NO_PLACE_FREE, HOLD_S = 5, 60
+# Games between the open bots in the visitor's own browser (docs/local-playtest.md): 1 offers them, without an account on the maps we have.
+LOCAL = os.environ.get("PLAYTEST_LOCAL") == "1"
 MAP_FRESH = 600     # seconds a fetched map_info is reused before a new playtest fetches it again
 CAVEAT = "Bots don't play like humans: treat this as a first look at balance, not a verdict."
 MATCHUP_CAVEAT = "These wins compare the two bots, not the map's sides. To check balance, playtest one bot against itself."
@@ -2903,7 +2905,9 @@ def routes(app, pt, session, worker_token=None, signin_ready=lambda: False):
                       "waiting": pt.waiting(), "cap": QUEUE_CAP, "cos": pt.cos, "games": list(GAMES), "set_minutes": SET_MINUTES, "game_minutes": GAME_MINUTES, "lanes": LANES, "funds": list(FUNDS),
                       **({"co_tiers": pt.tiers} if pt.tiers else {}),     # AWBW's, for "Bot's choice"
                       "units": list(UNITS), "default_bans": DEFAULT_BANS, "default_lab": DEFAULT_LAB,
-                      "caveat": CAVEAT, "bots": house_bots(plays=pt.plays()), "two_outside": pt.plays(OUTSIDE, OUTSIDE2), "teams": pt.plays("teams"), "default_bot": DEFAULT_BOT,
+                      "caveat": CAVEAT, "bots": house_bots(plays=pt.plays()),
+                      "local_bots": [b for b in house_bots(plays=OPEN_BOTS) if b["id"] in OPEN_BOTS] if LOCAL else [],   # the open ones, playing here now or not: a browser can run them
+                      "two_outside": pt.plays(OUTSIDE, OUTSIDE2), "teams": pt.plays("teams"), "default_bot": DEFAULT_BOT,
                       **({"credits": pt.credits.balance(u["login"]) if u else None, "big_games": list(BIG_GAMES), "free_games": FREE_GAMES}
                          if pt.credits else {}),
                       **({"budget": pt.budget.public()} if pt.budget else {})})
@@ -2931,24 +2935,32 @@ def routes(app, pt, session, worker_token=None, signin_ready=lambda: False):
 
     async def map_(r):
         u = session(r)
-        if not u and not worker_ok(r):
+        guest = not u and not worker_ok(r)
+        if guest and not LOCAL:
             return _json({"error": "Sign in with Twitch first."}, 401)
         mid = map_id_of(r.query.get("m"))
         if not mid:
             return _json({"error": "Not a map link or number."}, 400)
         try:
-            m, mv = await pt.map_info(mid)
+            if guest:       # the copy we have: AWBW is asked only for people who are signed in
+                m, mv = await asyncio.get_running_loop().run_in_executor(None, pt.kept_map, mid)
+                if not m:
+                    return _json({"error": "Battle Lab doesn't have this map yet. Sign in to load it from AWBW."}, 401)
+                mv = mv or pt.map_version(m)
+            else:
+                m, mv = await pt.map_info(mid)
         except ValueError as e:
             return _json({"error": str(e)}, 502)
         src = await asyncio.get_running_loop().run_in_executor(None, pt.repeats, u or ({"id": "operator"} if worker_ok(r) else None), r.query.get("rerun"), mid)
-        out = await facts(mid, m, mv)
+        full = r.query.get("full") == "1" and LOCAL
+        out = await facts(mid, m, mv, full)
         if src:
             om, ov = await asyncio.get_running_loop().run_in_executor(None, pt.original_map, src)
             if not (same_board(om, m) if om else ov == mv):
-                out["rerun"] = {"changed": True, "original": await facts(mid, om, ov) if om else None}
+                out["rerun"] = {"changed": True, "original": await facts(mid, om, ov, full) if om else None}
         return _json(out)
 
-    async def facts(mid, m, mv):
+    async def facts(mid, m, mv, full=False):
         # armies: the seats in order (code, country); problem: why the request route would refuse it, or None.
         check = await pt.checked(mid, m, mv)
         return {"id": mid, "name": str(m.get("Name") or "")[:80], "author": str(m.get("Author") or "")[:40] or None,
@@ -2957,7 +2969,9 @@ def routes(app, pt, session, worker_token=None, signin_ready=lambda: False):
                       "armies": [{"code": a.get("code"), "country": a.get("country")} for a in (check or {}).get("armies") or []],
                       **({"teams": suggest_teams(m, check["armies"], pt.terrain)} if check and len(check.get("armies") or []) > 2 else {}),
                       **({"ghosts": True} if check and ghosts(m, check.get("armies") or [], pt.kinds) else {}),
-                      "problem": policy(check, teams=pt.plays("teams"))}
+                      "problem": policy(check, teams=pt.plays("teams")),
+                      # For games in the browser (docs/local-playtest.md): the map itself, and why they couldn't play it.
+                      **({"local": {"v": mv, "problem": policy(check, teams=True), "map": {k: m[k] for k in ("Terrain Map", "Predeployed Units") if k in m}}} if full else {})}
 
     async def recent(r):
         return _json({"playtests": pt.recent()})

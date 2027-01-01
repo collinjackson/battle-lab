@@ -158,7 +158,9 @@ Not linked for now (2026-12-30): the menu and the Spectate page's button leave i
 
 - **Playtest** (`/maps/playtest`): paste an AWBW map link and bots play a set of games on it: 2, 4, 6
   or 8, as 1v1, teams or free-for-all. You pick the bots and the COs (Andy for every seat unless you
-  do), the funds and the banned units; the bots swap seats in the even games. Asking needs Sign in
+  do), the funds and the banned units; the bots swap seats in the even games. With open bots on both
+  sides the games can be played in the browser, free and without an account, up to 100 of them
+  ([local-playtest.md](local-playtest.md)). On our servers, asking needs Sign in
   with Twitch (10 playtests a day per account, one of more than 4 games counting as two). libaw checks
   the map first: each army with an HQ or units, at most 40 tiles a side and 1,000 in all for a 1v1,
   only terrain and units the engine knows. The relay fetches each map from AWBW once and keeps it.

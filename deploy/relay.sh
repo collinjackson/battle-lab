@@ -187,6 +187,9 @@ except (OSError, ValueError, KeyError, IndexError):
 print(next((e["value"] for e in env if e["name"] == sys.argv[2] and e.get("value")), sys.argv[3]))
 PY
 }
+# Open bots' games in the visitor's browser (docs/local-playtest.md): PLAYTEST_LOCAL=1 offers them, 0 doesn't. Not given: the live value.
+ENVS+=("PLAYTEST_LOCAL=${PLAYTEST_LOCAL:-$(live_env PLAYTEST_LOCAL 0)}")
+echo "relay.sh: ${ENVS[-1]}" >&2
 # Bots that Cloud Run plays in the matchmaker's games only (PLAYTEST_CLOUD_RATED=learned; none: none). The image has to have them first. Not given: the live value.
 ENVS+=("PLAYTEST_CLOUD_RATED=${PLAYTEST_CLOUD_RATED:-$(live_env PLAYTEST_CLOUD_RATED none)}")
 echo "relay.sh: ${ENVS[-1]}" >&2

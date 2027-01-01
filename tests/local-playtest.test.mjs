@@ -1,0 +1,206 @@
+// Playtests in this browser (docs/local-playtest.md): the form with and without an account, and a set played, cancelled, resumed, kept and
+// replayed, in a real browser. The API is stubbed, on a made-up map; the games are real (vendor/workshop, tools/vendor_workshop.sh).
+//   PLAYWRIGHT=/path/to/playwright-core node --test tests/local-playtest.test.mjs
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { lanes, localBots } from '../web/local-playtest.js';
+import { botOf, seatNames } from '../web/local-playtest-game.js';
+import { gameStats, report, round } from '../web/local-playtest-report.js';
+import { PHONE, shot, site, skip as noBrowser, WEB } from './playtest-browser.mjs';
+
+const VENDOR = join(WEB, '../vendor'), skip = noBrowser || (!existsSync(join(VENDOR, 'workshop/referee.wasm')) && 'run tools/vendor_workshop.sh');
+
+test('who plays which seat', () => {
+  const job = { n: 0, teams: ['1', '2'], labels: ['X', 'Y'] };
+  assert.deepEqual(seatNames(job), ['X (A)', 'Y (B)']);
+  assert.deepEqual(seatNames({ ...job, n: 1 }), ['Y (B)', 'X (A)']);
+  assert.deepEqual(seatNames({ ...job, teams: ['1', '2', '2', '1'] }), ['X (A1)', 'Y (B1)', 'Y (B2)', 'X (A2)']);
+  assert.deepEqual(seatNames({ n: 0, teams: ['1', '2', '3'], labels: ['X', 'X'] }), ['X (1)', 'X (2)', 'X (3)']);
+  assert.equal(botOf({ ...job, n: 3 }, 0), 1);
+});
+test('a core stays free, four games at most', () => {
+  assert.deepEqual([[1, 8], [2, 8], [4, 8], [10, 8], [8, 2]].map((a) => lanes(...a)), [1, 1, 3, 4, 2]);
+});
+test('only bots that both the relay offers and this site has', () => {
+  assert.deepEqual(localBots({ local_bots: [{ id: 'greedy' }, { id: 'elsewhere' }] }).map((b) => b.id), ['greedy']);
+  assert.deepEqual(localBots({}), []);
+});
+test('numbers round as Python does', () => {
+  assert.deepEqual([[0.5, 0], [1.5, 0], [2.5, 0], [0.125, 2], [0.375, 2], [2.675, 2], [14.25, 1], [14.35, 1], [1234.5, 0], [0, 1]].map((a) => round(...a)), [0, 2, 2, 0.12, 0.38, 2.67, 14.2, 14.3, 1234, 0]);
+});
+test('a draw, and a set without a finished game', () => {
+  const start = { day: 1, players: [{ id: 1 }, { id: 2 }], units: {}, buildings: [] };
+  const s = gameStats({ turns: [{ start, steps: [], over: { winners: [], message: 'Day limit (30): a draw' } }] }, { kind: {}, cost: {} });
+  assert.equal(s.winner, null); assert.equal(s.reason, 'day limit');
+  assert.equal(report({ slots: [{ n: 0, state: 'fault' }], lineup: [{ id: 'a' }, { id: 'a' }], teams: null }, { kind: {} }), null);
+});
+
+// A made-up map: an HQ, a Base and Cities a side, turned around.
+const ROWS = [[42, 39, 34, 1, 1, 34, 1, 1], [34, 1, 1, 2, 1, 1, 34, 1], [1, 34, 1, 1, 2, 1, 1, 34], [1, 1, 34, 1, 1, 34, 44, 47]];
+const MAP = { id: 12345, name: 'Test Map', author: 'someone', width: 8, height: 4, lab: false, armies: [{ code: 'os', country: 'Orange Star' }, { code: 'bm', country: 'Blue Moon' }], problem: null,
+  local: { v: 'v1', problem: null, map: { 'Terrain Map': ROWS[0].map((_, x) => ROWS.map((r) => r[x])), 'Predeployed Units': [] } } };
+const WIDE = { ...MAP, width: 20, local: { ...MAP.local, map: { ...MAP.local.map, 'Terrain Map': MAP.local.map['Terrain Map'].flatMap((c, x) => (x === 4 ? [...Array(12).fill([34, 1, 1, 34]), c] : [c])) } } };   // longer games
+const rules = { fog: true, funds: true, units: true, teams: true, ffa: true, ghosts: true, max_side: 40, max_area: 1000 };
+const OPEN = [['greedy', 'Greedy'], ['jakeman', 'JakeMan'], ['commanderwars-normal', 'Commander Wars Normal'], ['commanderwars-counterpoint', 'Counterpoint']]
+  .map(([id, label]) => ({ id, label, rules, note: '', author: 'someone', link: 'https://example.com', license: 'MIT' }));
+const ME = { signin_ready: true, user: null, left_today: null, daily: 10, waiting: 0, cap: 12, cos: ['Andy', 'Max'], units: ['Infantry', 'Stealth', 'Black Bomb'], caveat: 'A first look.', local_bots: OPEN,
+  bots: [{ id: 'flakbot', label: 'FlakBot 53', default: true, rules }, ...OPEN] };
+const TYPES = { js: 'text/javascript', wasm: 'application/wasm', json: 'application/json', svg: 'image/svg+xml' };
+
+async function open(browser, at, me, { phone = false, map = MAP } = {}) {
+  const ctx = await browser.newContext({ ...(phone ? PHONE : {}), acceptDownloads: true }), asked = [], errors = [];
+  await ctx.route((u) => u.origin !== at && u.protocol !== 'blob:', (r) => r.abort());
+  await ctx.route(/\/(libaw|workshop)\//, (r) => {
+    const f = join(VENDOR, new URL(r.request().url()).pathname);
+    return existsSync(f) ? r.fulfill({ path: f, contentType: TYPES[f.split('.').pop()] }) : r.fulfill({ status: 404 });
+  });
+  await ctx.route('**/playtest/api/**', (r) => {
+    const api = new URL(r.request().url()).pathname.replace('/playtest/api/', '');
+    if (api === 'new') { asked.push(r.request().postDataJSON()); return r.fulfill({ status: 429, json: { error: 'stubbed' } }); }
+    if (api === 'map' && !map) return r.fulfill({ status: 401, json: { error: 'Battle Lab doesn’t have this map yet. Sign in to load it from AWBW.' } });
+    return r.fulfill({ json: { me: { ...ME, ...me }, map, bots: { bots: [] } }[api] ?? { playtests: [] } });
+  });
+  const p = await ctx.newPage();
+  p.on('pageerror', (e) => { if (!/NetworkError|Load failed|access control checks/.test(e.message)) errors.push(e.message); });   // Firefox and WebKit report the requests stopped above
+  p.on('dialog', (d) => d.accept());
+  await p.goto(`${at}/maps/playtest`);
+  await p.waitForFunction(() => document.querySelector('#go').onclick);
+  return { ctx, p, asked, errors };
+}
+const over = (p, text = 'Finished') => p.waitForFunction((t) => document.querySelector('.status-stat .v')?.textContent === t, text, { timeout: 90000 });
+const fits = (p) => p.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+
+test('signed out: a set played here, its replay, its rerun, and deleting it', { skip }, () => site(async (browser, at) => {
+  for (const phone of [false, true]) {
+    const { ctx, p, asked, errors } = await open(browser, at, {}, { phone });
+    assert.equal(await p.locator('select[name=bot]').inputValue(), 'commanderwars');
+    assert.ok(await p.locator('input[name=place][value=here]').isChecked());
+    assert.ok(await p.locator('#vis').isHidden());
+    // A bot of ours asks for a sign-in instead.
+    await p.locator('select[name=bot]').selectOption('flakbot');
+    assert.equal(await p.locator('#go').textContent(), 'Sign in with Twitch');
+    assert.ok(await p.locator('#place').isHidden());
+    await p.locator('select[name=bot]').selectOption('greedy');
+    await p.locator('select[name=bot2]').selectOption('jakeman');
+    await p.locator('input[name=map]').fill('12345');
+    await p.getByRole('link', { name: 'Test Map' }).waitFor();
+    await p.locator('#seeds summary').click();
+    assert.ok(await p.getByLabel('Game 1 bot seed').isHidden());
+    await p.getByLabel('Game 1 luck seed').fill('7');
+    assert.ok(await fits(p));
+    await p.locator('#go').click();
+    await p.waitForURL(/\?local=[0-9a-f]{10}$/);
+    await over(p);
+    assert.match(await p.locator('.status-stat .s').textContent(), /^4 of 4 games .*Kept in this browser$/);
+    assert.match(await p.locator('#result .lead').textContent(), /played in this browser/);
+    assert.equal(await p.locator('#game-0 .seed').textContent(), '7');
+    await p.locator('.heat-map').waitFor();
+    assert.ok(await fits(p));
+    const [file] = await Promise.all([p.waitForEvent('download'), p.getByRole('button', { name: 'Download report' }).click()]);
+    const saved = JSON.parse(readFileSync(await file.path()));
+    assert.equal(saved.played, 'in a browser, not by Battle Lab'); assert.equal(saved.report.games, 4);
+    // The replay comes from this browser, then the form from the set.
+    const page = p.url();
+    await p.locator('#game-1 a').click();
+    await p.waitForFunction(() => document.querySelector('#r-kind')?.textContent === 'Playtest in this browser');
+    await p.goto(page);
+    await p.getByRole('link', { name: 'Rerun' }).click();
+    await p.waitForFunction(() => document.querySelector('input[name=map]')?.value === '12345' && document.querySelector('select[name=bot2]').value === 'jakeman');
+    await p.locator('#here a').waitFor();
+    await p.goto(page);
+    await p.getByRole('button', { name: 'Delete' }).click();
+    await p.waitForURL(`${at}/maps/playtest`);
+    await p.goto(page);
+    await p.getByText('No such playtest in this browser').waitFor();
+    assert.deepEqual(asked, []); assert.deepEqual(errors, []);
+    await ctx.close();
+  }
+}));
+
+test('the setting off: the form as it was', { skip }, () => site(async (browser, at) => {
+  const out = await open(browser, at, { local_bots: [] });
+  assert.ok(await out.p.locator('#go').isDisabled());
+  assert.ok(await out.p.locator('#place').isHidden());
+  await out.ctx.close();
+  const on = await open(browser, at, { user: { login: 'tester' }, left_today: 3, local_bots: [] });     // no games in the browser
+  await on.p.locator('select[name=bot]').selectOption('greedy');
+  assert.ok(await on.p.locator('#place').isHidden());
+  assert.ok(await on.p.locator('#vis').isVisible());
+  await on.ctx.close();
+}));
+
+test('a map that Battle Lab doesn’t have: a sign-in, and the map is still there after it', { skip }, () => site(async (browser, at) => {
+  const { ctx, p } = await open(browser, at, {}, { map: null });
+  await p.route('**/auth/twitch/**', (r) => r.fulfill({ contentType: 'text/html', body: '<script>location.replace("/maps/playtest")</script>' }));
+  await p.locator('input[name=map]').fill('777');
+  const link = p.locator('#map-facts a', { hasText: 'Sign in with Twitch' });
+  await link.waitFor();
+  assert.match(await p.locator('#map-facts').textContent(), /doesn’t have this map yet/);
+  await p.route('**/playtest/api/me', (r) => r.fulfill({ json: { ...ME, user: { login: 'tester' }, left_today: 3 } }));
+  await p.route('**/playtest/api/map?**', (r) => r.fulfill({ json: { ...MAP, id: 777 } }));
+  await link.click();
+  await p.getByRole('link', { name: 'Test Map' }).waitFor();
+  assert.equal(await p.locator('input[name=map]').inputValue(), '777');
+  await ctx.close();
+}));
+
+test('signed in: our servers on request, and what they can’t play only here', { skip }, () => site(async (browser, at) => {
+  const { ctx, p, asked } = await open(browser, at, { user: { login: 'tester' }, left_today: 3 });
+  assert.equal(await p.locator('select[name=bot]').inputValue(), 'flakbot');
+  assert.ok(await p.locator('#place').isHidden());
+  await p.locator('input[name=map]').fill('12345');
+  await p.getByRole('link', { name: 'Test Map' }).waitFor();
+  await p.locator('select[name=bot]').selectOption('greedy');
+  assert.ok(await p.locator('input[name=place][value=here]').isChecked());
+  await p.locator('input[name=place][value=servers]').check();
+  assert.ok(await p.locator('#left').isVisible());
+  await p.locator('#go').click();
+  await p.getByText('stubbed').waitFor();
+  assert.deepEqual(asked[0].bots, ['greedy', 'greedy']);
+  await ctx.close();
+  // A long set: our servers are mentioned.
+  const long = await open(browser, at, { user: { login: 'tester' }, left_today: 3 }, { map: { ...MAP, width: 40, height: 25 } });
+  await long.p.locator('select[name=bot]').selectOption('jakeman');
+  await long.p.locator('input[name=map]').fill('12345');
+  await long.p.getByText(/^About \d+ (min|seconds) for 4 games/).waitFor();
+  assert.doesNotMatch(await long.p.locator('#eta').textContent(), /Our servers/);
+  await long.p.locator('select[name=games]').selectOption('100');
+  await long.p.getByText('Our servers play on without this page open.').waitFor();
+  await long.ctx.close();
+  // None left today, and ours aren't playing the open bots.
+  const none = await open(browser, at, { user: { login: 'tester' }, left_today: 0, bots: ME.bots.slice(0, 1) });
+  await none.p.locator('select[name=bot]').selectOption('greedy');
+  assert.ok(await none.p.locator('input[name=place][value=servers]').isDisabled());
+  assert.ok(await none.p.locator('#go').isEnabled());
+  await none.p.locator('select[name=bot]').selectOption('flakbot');
+  assert.ok(await none.p.locator('#go').isDisabled());
+  assert.match(await none.p.locator('#place-note').textContent(), /No playtests left today/);
+  await none.ctx.close();
+}));
+
+test('closing the page, playing the rest, another tab, and canceling', { skip }, () => site(async (browser, at) => {
+  const { ctx, p, errors } = await open(browser, at, {}, { map: WIDE });
+  await p.locator('input[name=map]').fill('12345');
+  await p.getByRole('link', { name: 'Test Map' }).waitFor();
+  await p.locator('select[name=games]').selectOption('100');
+  await p.locator('#go').click();
+  await p.waitForURL(/\?local=/);
+  await p.waitForFunction(() => /^[1-9]\d* of 100/.test(document.querySelector('.status-stat .s')?.textContent ?? ''));
+  const url = p.url(), two = await ctx.newPage();
+  await two.goto(url);
+  await two.getByText('Another tab is playing it.').waitFor();
+  await p.close();
+  await over(two, 'Stopped');
+  const n = Number((await two.locator('.status-stat .s').textContent()).split(' ')[0]);
+  assert.ok(n >= 1);
+  await two.getByRole('button', { name: 'Play the rest' }).click();
+  await two.waitForFunction((k) => Number(document.querySelector('.status-stat .s').textContent.split(' ')[0]) > k, n);
+  await two.getByRole('button', { name: 'Cancel playtest' }).click();
+  await two.getByRole('button', { name: 'Yes, cancel it' }).click();
+  await over(two, 'Canceled');
+  assert.ok(await two.locator('.stats .wins').isVisible());
+  assert.deepEqual(errors, []);
+  await ctx.close();
+}));

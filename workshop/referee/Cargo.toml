@@ -1,0 +1,26 @@
+# The arena's referee for the browser (docs/local-playtest.md): libaw's rules, libaw-arena's bot interface
+# and a fuel meter that counts as wasmtime does. Build: tools/vendor_workshop.sh.
+[package]
+name = "workshop-referee"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# Cargo.lock holds libaw at the commit in this libaw-arena commit's Cargo.lock, so games come out as the
+# arena plays them. (A rev here would make it a second copy beside arena-abi's.)
+libaw = { git = "https://github.com/collinjackson/libaw" }
+arena-abi = { git = "https://github.com/collinjackson/libaw-arena", rev = "5be02edfea95a380b0f37c0e997cadc59e5c0fe8" }
+rand_chacha = { version = "0.9", default-features = false }
+rand_core = "0.9"
+serde_json = "1"
+wasmparser = { version = "0.264", default-features = false, features = ["std", "simd"] }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1

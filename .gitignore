@@ -1,6 +1,7 @@
 .venv/
 var/
 vendor/
+workshop/referee/target/
 __pycache__/
 .pytest_cache/
 deploy/out/
