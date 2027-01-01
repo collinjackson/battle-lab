@@ -57,12 +57,14 @@
   .home i.on { flex: none; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--on); box-shadow: 0 0 0 3px color-mix(in srgb, var(--on) 30%, transparent); animation: on 2s ease-in-out infinite; }
   @keyframes on { 50% { box-shadow: 0 0 0 1px color-mix(in srgb, var(--on) 30%, transparent); } }
   .home .league { display: flex; align-items: baseline; gap: 10px; padding: 14px 0 4px; border-bottom: 1px solid var(--line); }
-  .home .bot { display: grid; grid-template-columns: 20px 48px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .home .bot { display: grid; grid-template-columns: 20px 40px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 6px 0; min-height: 41px; border-bottom: 1px solid var(--line); }
   .home .bot:last-child { border-bottom: 0; }
   .home .place { color: var(--muted); font-variant-numeric: tabular-nums; text-align: right; }
   .home .who { overflow-wrap: anywhere; line-height: 1.3; }
-  .home .who .by { display: block; overflow-wrap: anywhere; line-height: 1.35; }
-  .home .who .live { display: flex; margin-top: 2px; }
+  .home .who .by { display: flex; flex-wrap: wrap; gap: 0 10px; line-height: 1.35; }
+  .home .who .live { font-size: .8rem; }
+  .home .pager { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 8px 0 0; color: var(--muted); font-size: .85rem; font-variant-numeric: tabular-nums; }
+  .home .pager[hidden] { display: none; } .home .pager .btn { min-width: 44px; justify-content: center; } .home .pager .btn:disabled { opacity: .4; }
   .home .score { text-align: right; line-height: 1.3; font-variant-numeric: tabular-nums; }
   .home .score b { font-size: 1.1rem; }
   .home .fixed { color: var(--muted); font-weight: 400; cursor: help; }
@@ -94,8 +96,7 @@
     .home { grid-template-columns: minmax(380px, 480px) minmax(0, 1fr); align-items: start; }
     .home .head { grid-column: 1 / -1; }
     .home .count { display: none; }
-    .home .board-list { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow-y: auto; }
-    @media (min-height: 640px) { .home .board-list { display: flex; flex-direction: column; } .home .bots { overflow-y: auto; min-height: 0; } }     /* the badges' key stays in sight */
+    .home .board-list { position: sticky; top: 12px; }
     .home .result { flex-wrap: nowrap; } .home .change { display: grid; flex: none; text-align: right; }
   }
   @media (prefers-color-scheme: dark) { :root:not([data-theme=light]) .home { --on: #3ddc84; } }

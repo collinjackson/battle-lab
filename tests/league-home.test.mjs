@@ -65,19 +65,36 @@ test('the page', { skip }, () => site(async (browser, at) => {
     assert.match(change[0], /^Sami-Rush 2050 ▲20$/);
     assert.match(change[1], /^FlakBot 53 1990 ▼10$/);
     assert.match(await p.locator('.fixed').getAttribute('title'), /never changes/);
-    await p.getByText('Ratings compare bots on Battle Lab. Greedy is fixed at 800. They aren’t AWBW ratings.').waitFor();
     assert.equal(await p.getByRole('link', { name: 'Create bot' }).getAttribute('href'), '/bots/new');
     assert.equal(await p.getByRole('link', { name: 'Your bots' }).count(), 0);
     assert.equal(await p.getByRole('link', { name: 'Bot guide' }).getAttribute('href'), '/bots/guide');
     assert.doesNotMatch(await p.locator('#league').innerText(), /sealed/i);
     assert.equal(await bot('sami-rush').locator('.badges').count(), 0);
-    const key = p.locator('.foot details'), wide = p.viewportSize().width >= 900;
-    assert.equal(await key.evaluate((e) => e.open), wide);      // folded on a phone
-    if (!wide) await key.locator('summary').click();
-    assert.match(await p.locator('.foot').innerText(), /^What the badges mean\s+Lab-run\s[^]*Proofs\s[^]*Committed\s[^]*Web\s[^]*GitHub\s+Its code is in a public repository\. The mark beside a name links to it\.\s+Ratings compare bots on Battle Lab\.[^\n]*\s+A bot without Lab-run or Proofs runs on its author’s computer/);
+    const key = p.locator('details.foot');
+    assert.equal(await key.evaluate((e) => e.open), false);
     await fits(p); await shot(p, `league-home-${size}`);
+    await key.locator('summary').click();
+    assert.match(await key.innerText(), /^About the ratings and badges\s+Ratings compare bots on Battle Lab\. Greedy is fixed at 800\. They aren’t AWBW ratings\.\s+A bot without Lab-run or Proofs runs on its author’s computer[^]*Lab-run\s[^]*Proofs\s[^]*Committed\s[^]*Web\s[^]*GitHub\s+Its code is in a public repository/);
+    assert.equal(await p.locator('.home *').evaluateAll((l) => l.filter((e) => /auto|scroll/.test(getComputedStyle(e).overflowY)).length), 0);      // the page scrolls, nothing in it does
+    await fits(p);
     assert.deepEqual(bad, []);
   }
+}));
+
+test('the list comes in pages', { skip }, () => site(async (browser, at) => {
+  const [at3, at4] = [3, 4].map((i) => ({ key: `b${i}`, name: `Bot ${i}`, page: `/bots/b${i}`, picture: null, rating: 2000 - i, co: 'Andy' }));
+  const rows = Array.from({ length: 23 }, (_, i) => row(`b${i}`, `Bot ${i}`, 'own', null, 2000 - i, 90)), two = [game('p2', at3, at4), game('p3', at3, at4)].map((g) => ({ ...g, day: 3, href: null }));
+  const { p, bad } = await open(browser, at, '/league', PHONE, [{ ...FEED, leagues: [], rows, playing: two }]), names = () => p.locator('.bot strong a').allTextContents();
+  await p.getByText('1–10 of 23').waitFor();
+  assert.equal(await p.getByRole('button', { name: 'Previous bots' }).isDisabled(), true);
+  assert.match(await p.locator('[data-key=b3]').innerText(), /2 games now/);
+  const more = p.getByRole('button', { name: 'More bots' });
+  await more.click(); assert.equal((await names())[0], 'Bot 10');
+  await p.clock.runFor(12500); assert.equal((await names())[0], 'Bot 10');       // news from the feed doesn't turn the page
+  await more.click(); assert.equal((await names()).length, 3);
+  assert.match(await p.locator('.pager').innerText(), /21–23 of 23/); assert.equal(await more.isDisabled(), true);
+  assert.equal(await p.locator('[data-key=b22] .place').innerText(), '23');
+  await fits(p); assert.deepEqual(bad, []);
 }));
 
 test('it follows the games, but not in a hidden tab', { skip }, () => site(async (browser, at) => {

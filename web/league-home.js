@@ -44,12 +44,30 @@ const FIXED = 'This rating never changes: every other rating is measured from it
 const dot = () => el('i', { className: 'on', ariaHidden: 'true' });
 const dayText = (g) => (g.day ? `day ${g.day}` : 'starting');
 
+/** The name before any credits: "Robosturm (Commander Wars), ported by someone" -> "Robosturm". The bot's page has all of it. */
+export const shortAuthor = (s) => (s ?? '').split(/,| \(/)[0];
+
+/** The pages of the list: [items] each, at most `room` bots to one. A league's heading is never the last thing on a page. */
+export function pages(items, room) {
+  const out = [[]];
+  let bots = 0;
+  items.forEach((x, i) => {
+    const head = x[0].startsWith('league ');
+    if (bots >= room || (head && bots >= room - 1)) { out.push([]); bots = 0; }
+    out.at(-1).push(x);
+    if (!head) bots++;
+  });
+  return out;
+}
+const WIDE = '(min-width: 900px)', ROW = 54, AROUND = 240;      // a row's height, and what stands above and below the rows
+const roomFor = () => (matchMedia(WIDE).matches ? Math.max(6, Math.floor((innerHeight - AROUND) / ROW)) : 10);
+
 function row(r, games) {
-  const live = (games ?? []).map((g) => { const text = ` ${g.day ? `Day ${g.day}` : 'Starting'} vs ${g.seats.find((s) => s.key !== r.key).name}`; return g.href ? el('a', { className: 'live', href: g.href }, dot(), text) : el('span', { className: 'live' }, dot(), text); });
-  const note = [r.provisional ? 'provisional' : '', r.rating != null ? placing(r) : '', r.off ? 'on a break' : ''].filter(Boolean).join(', ');
-  return el('li', { className: live.length ? 'bot playing' : 'bot' }, el('span', { className: 'place', textContent: r.place ?? '' }), pictureBox(r.picture, r.name, 48),
-    el('div', { className: 'who' }, el('strong', {}, bot(r), ' ', badges(r.badges, r), repoLink(r.repo, r.name)), el('small', { className: 'by', textContent: r.author ?? '' }), ...live),
-    el('div', { className: 'score' }, r.rating == null ? el('small', { textContent: `${r.placement[0]} of ${r.placement[1]} games` }) : [el('b', r.fixed ? { className: 'fixed', title: FIXED, textContent: r.rating } : { textContent: r.rating }), r.pm ? el('span', { className: 'pm', textContent: ` ±${r.pm}` }) : '', note ? el('small', { textContent: note }) : '']));
+  const many = (games?.length ?? 0) > 1, live = many ? [el('a', { className: 'live', href: '#now' }, dot(), ` ${games.length} games now`)] : (games ?? []).map((g) => { const text = ` ${g.day ? `Day ${g.day}` : 'Starting'} vs ${g.seats.find((s) => s.key !== r.key).name}`; return g.href ? el('a', { className: 'live', href: g.href }, dot(), text) : el('span', { className: 'live' }, dot(), text); });
+  const note = [r.rating != null ? placing(r) : '', r.off ? 'on a break' : ''].filter(Boolean).join(', ');
+  return el('li', { className: live.length ? 'bot playing' : 'bot' }, el('span', { className: 'place', textContent: r.place ?? '' }), pictureBox(r.picture, r.name, 40),
+    el('div', { className: 'who' }, el('strong', {}, bot(r), ' ', badges(r.badges, r), repoLink(r.repo, r.name)), el('small', { className: 'by' }, shortAuthor(r.author), ...live)),
+    el('div', { className: 'score' }, r.rating == null ? el('small', { textContent: `${r.placement[0]} of ${r.placement[1]} games` }) : [el('b', r.fixed ? { className: 'fixed', title: FIXED, textContent: r.rating } : { textContent: r.rating }), r.pm ? el('span', { className: 'pm', title: r.provisional ? 'Provisional: it can still move a lot' : '', textContent: ` ±${r.pm}` }) : '', note ? el('small', { textContent: note }) : '']));
 }
 
 function card(g) {
@@ -89,19 +107,28 @@ export function page(d) {
   const lists = { bots: el('ol', { className: 'bots' }), playing: el('ul', { className: 'matches' }), results: el('ul', { className: 'results' }), next: el('ul', { className: 'next' }) };
   const part = (title, list, id) => el('section', { id, hidden: true }, el('h3', { textContent: title }), list);
   const parts = { playing: part('Playing now', lists.playing, 'now'), results: part('Latest results', lists.results), next: part('Next games', lists.next) };
-  const count = el('a', { className: 'live count', href: '#now' }), notes = el('div'), key = el('details', { open: !matchMedia('(max-width: 899px)').matches }, el('summary', { textContent: 'What the badges mean' }), badgeKey()), foot = el('div', { className: 'muted foot' }, key, notes), when = el('p', { className: 'muted when' }), mine = link('/bots', 'Your bots', { className: 'btn', hidden: true });
+  const count = el('a', { className: 'live count', href: '#now' }), notes = el('div'), key = el('details', { className: 'muted foot' }, el('summary', { textContent: 'About the ratings and badges' }), notes, badgeKey()), turn = (by, text, label) => el('button', { type: 'button', className: 'btn', textContent: text, ariaLabel: label, onclick: () => { at += by; show(shown); } }),
+    back = turn(-1, '‹', 'Previous bots'), on = turn(1, '›', 'More bots'), where = el('span', { ariaLive: 'polite' }), pager = el('div', { className: 'pager', hidden: true }, back, where, on), when = el('p', { className: 'muted when' }), mine = link('/bots', 'Your bots', { className: 'btn', hidden: true });
   const past = el('p', { className: 'past' });
   const root = el('div', { className: 'home' },
     el('div', { className: 'head' }, el('div', {}, el('h2', { textContent: 'League' }), when), el('div', { className: 'acts' }, mine, link('/bots/new', 'Create bot', { className: 'btn go' }))),
-    el('section', { className: 'board-list', ariaLabel: 'Leaderboard' }, count, lists.bots, foot),
+    el('section', { className: 'board-list', ariaLabel: 'Leaderboard' }, count, lists.bots, pager, key),
     el('div', { className: 'side' }, parts.playing, parts.results, parts.next, el('p', { className: 'links' }, link('/bots/guide', 'Bot guide'), link(RULES, 'Rules', { target: '_blank', rel: 'noopener' })), past));
+  let at = 0, seen = -1, shown = d;
   function show(d) {
+    shown = d;
     const live = playing(d), now = d.at, G = groups(d);
     when.textContent = d.season ? `${monthText(d.season)} season, until ${lastDay(d.season)}` : '';
     mine.hidden = !d.mine;
     count.hidden = !d.playing.length;
     count.replaceChildren(dot(), ` ${d.playing.length} ${d.playing.length === 1 ? 'game' : 'games'} now`);
-    sync(lists.bots, G.flatMap((g) => [...(g.name ? [[`league ${g.name}`, [g.name, g.line], () => el('li', { className: 'league' }, el('h3', { textContent: g.name }), g.line != null ? el('small', { textContent: `${g.line} and up` }) : '')]] : []), ...g.rows.map((r) => [r.key, [r, live[r.key]], () => row(r, live[r.key])])]));
+    const all = pages(G.flatMap((g) => [...(g.name ? [[`league ${g.name}`, [g.name, g.line], () => el('li', { className: 'league' }, el('h3', { textContent: g.name }), g.line != null ? el('small', { textContent: `${g.line} and up` }) : '')]] : []), ...g.rows.map((r) => [r.key, [r, live[r.key]], () => row(r, live[r.key])])]), roomFor()), size = (p) => p.filter(([k]) => !k.startsWith('league ')).length;
+    at = Math.max(0, Math.min(at, all.length - 1));
+    sync(lists.bots, all[at], seen === at);
+    seen = at;
+    const before = all.slice(0, at).reduce((n, p) => n + size(p), 0);
+    pager.hidden = all.length < 2; back.disabled = !at; on.disabled = at === all.length - 1;
+    where.textContent = `${before + 1}–${before + size(all[at])} of ${d.rows.length}`;
     const fixed = d.rows.find((r) => r.fixed);
     notes.replaceChildren(...(fixed ? [el('p', { textContent: `Ratings compare bots on Battle Lab. ${fixed.name} is fixed at ${fixed.rating}. They aren’t AWBW ratings.` })] : []), ...(d.rows.some((r) => !isVerified(r.badges)) ? [el('p', { textContent: 'A bot without Lab-run or Proofs runs on its author’s computer, and we can’t check who picks its moves.' })] : []), ...d.closed.map((x) => el('p', { textContent: closedText(x) })));
     sync(lists.playing, d.playing.map((g) => [g.key, g, () => card(g)]));
@@ -114,6 +141,8 @@ export function page(d) {
     past.replaceChildren(...(d.seasons.length ? ['Past seasons: ', ...d.seasons.flatMap((x, i) => [i ? ', ' : '', link(`/league/season/${x}`, monthText(x))])] : []));
   }
   show(d);
+  let wait;
+  addEventListener('resize', () => { clearTimeout(wait); wait = setTimeout(() => show(shown), 150); });
   return { root, show };
 }
 
