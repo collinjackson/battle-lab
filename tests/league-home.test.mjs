@@ -22,8 +22,8 @@ const FEED = { at: T, season: '2027-01', seasons: ['2026-12'], mine: false, leag
 test('a result says each name once', () => {
   const g = (more) => beat(game('x', seat('greedy'), seat('flakbot-53'), more));
   assert.deepEqual(g({}), ['Greedy beat FlakBot 53', 'Day 17']);
-  assert.deepEqual(g({ winner: 2, day: 30, limit: { props: [22, 30] } }), ['FlakBot 53 beat Greedy', 'Day limit, on properties, 30–22']);
-  assert.deepEqual(g({ winner: null, limit: { props: [9, 9] } }), ['Greedy and FlakBot 53 drew', 'Day limit, same number of properties, 9–9']);
+  assert.deepEqual(g({ winner: 2, day: 30, limit: { props: [22, 30] } }), ['FlakBot 53 beat Greedy', 'Day limit, 30–22 properties']);
+  assert.deepEqual(g({ winner: null, limit: { props: [9, 9] } }), ['Greedy and FlakBot 53 drew', 'Day limit, 9–9 properties']);
   assert.deepEqual(g({ forfeit: 2, failed: 'left' }), ['Greedy beat FlakBot 53', 'By forfeit: the other bot left']);
   assert.equal(g({ time: 60 })[1], 'The other bot ran out of time (60 minutes)');
 });
@@ -71,9 +71,7 @@ test('the page', { skip }, () => site(async (browser, at) => {
     assert.equal(await p.getByRole('link', { name: 'Watch FlakBot 53 vs Greedy in the Arena, day 9' }).getAttribute('href'), '/arena?game=p1');
     assert.equal(await p.getByText('Watch in the Arena', { exact: true }).count(), 1);
     assert.match(await bot('g0').innerText(), /^Greedy beat FlakBot 53\s+By forfeit: no answer · Some Field · 5 min ago\s*$/);
-    const change = await p.locator('.change').allInnerTexts();
-    assert.match(change[0], size === 'phone' ? /^▲20$/ : /^2050 ▲20$/);
-    assert.equal(change.filter((t) => t.includes('▼')).length, 0);
+    assert.ok(!/[▲▼]/.test(await p.locator('#league').innerText()));       // ratings are the list's
     assert.match(await p.locator('.fixed').getAttribute('title'), /never changes/);
     assert.equal(await p.getByRole('link', { name: 'Create bot' }).getAttribute('href'), '/bots/new');
     assert.equal(await p.getByRole('link', { name: 'Your bots' }).count(), 0);

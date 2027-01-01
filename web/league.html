@@ -96,10 +96,7 @@
   .home .results { --pic: 64px; }
   .home .last, .home .last .board { flex: none; width: var(--pic); height: var(--pic); }
   .home .results:has(.last) .result:not(:has(.last))::before { content: ''; flex: none; width: var(--pic); }      /* no picture: the titles still line up */
-  @media (max-width: 599px) { .home .change .new { display: none; } }
   @media (max-width: 379px) { .home .results { --pic: 56px; } .home .result { column-gap: 8px; } }
-  .home .change { flex: none; display: grid; text-align: right; color: var(--muted); font-size: .85rem; font-variant-numeric: tabular-nums; }
-  .home .change .up { color: var(--up); }
   .home .next li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 16px; padding: 7px 0; border-bottom: 1px solid var(--line); }
   .home .links { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 0; }
   .home .past { margin: 0; } .home .past:empty { display: none; }

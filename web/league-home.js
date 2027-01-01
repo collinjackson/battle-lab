@@ -81,9 +81,9 @@ function card(g, star) {
 
 /** A result with each name once: ["Greedy beat FlakBot 53", "By forfeit: no answer"]. */
 export function beat(g) {
-  const name = (n) => g.seats[n - 1].name, w = g.winner, props = g.limit?.props, count = props ? `, ${(w === 2 ? [props[1], props[0]] : props).join('–')}` : '';
+  const name = (n) => g.seats[n - 1].name, w = g.winner, props = g.limit?.props, count = props && (w === 2 ? [props[1], props[0]] : props).join('–');
   const how = g.forfeit ? `by forfeit: ${{ no_answer: 'no answer', left: 'the other bot left' }[g.failed] ?? 'the other bot failed'}${g.unsigned ? ' (Battle Lab’s word: its loader signed no proof)' : ''}`
-    : g.fuel ? 'the other bot ran out of fuel' : g.time ? `the other bot ran out of time (${g.time} minutes)` : g.limit ? `day limit, ${w ? 'on properties' : 'same number of properties'}${count}` : g.day ? `day ${g.day}` : '';
+    : g.fuel ? 'the other bot ran out of fuel' : g.time ? `the other bot ran out of time (${g.time} minutes)` : g.limit ? `day limit, ${props ? `${count} properties` : w ? 'on properties' : 'same number of properties'}` : g.day ? `day ${g.day}` : '';
   return [w ? `${name(w)} beat ${name(3 - w)}` : `${name(1)} and ${name(2)} drew`, how && how[0].toUpperCase() + how.slice(1)];
 }
 const finals = new Map();        // {address: the promise of a game's last position, {board, scene}, or null}
@@ -98,9 +98,8 @@ function lastPosition(g) {
   return a;
 }
 function result(g, now) {
-  const [title, how] = beat(g), won = g.winner ? g.seats[g.winner - 1] : null;
-  const gain = (s) => (s.after != null && s.before != null && s.after > s.before ? el('span', {}, s === won ? '' : `${s.name} `, el('span', { className: 'new', textContent: `${s.after} ` }), el('b', { className: 'up', textContent: `▲${s.after - s.before}` })) : '');      // gains only; a bot's page has its losses
-  return el('li', { className: 'result' }, g.final ? lastPosition(g) : '', el('div', { className: 'what' }, link(g.href, title), el('small', {}, `${[how, g.map, ...lateText(g)].filter(Boolean).join(' · ')} · `, el('time', { textContent: ago(g.at, now) }))), el('div', { className: 'change' }, ...g.seats.map(gain)));
+  const [title, how] = beat(g);
+  return el('li', { className: 'result' }, g.final ? lastPosition(g) : '', el('div', { className: 'what' }, link(g.href, title), el('small', {}, `${[how, g.map, ...lateText(g)].filter(Boolean).join(' · ')} · `, el('time', { textContent: ago(g.at, now) }))));
 }
 
 /** Puts items [[key, data, make]] in the list: one that is as it was keeps its element (and its focus), one that moved slides, a new one fades in. */
