@@ -59,13 +59,13 @@ export function pages(items, room) {
   });
   return out;
 }
-const WIDE = '(min-width: 900px)', ROW = 54, AROUND = 240;      // a row's height, and what stands above and below the rows
+const WIDE = '(min-width: 900px)', ROW = 58, AROUND = 240;      // a row's height, and what stands above and below the rows
 const roomFor = () => (matchMedia(WIDE).matches ? Math.max(6, Math.floor((innerHeight - AROUND) / ROW)) : 10);
 
 function row(r, games) {
   const many = (games?.length ?? 0) > 1, live = many ? [el('a', { className: 'live', href: '#now' }, dot(), ` ${games.length} games now`)] : (games ?? []).map((g) => { const text = ` ${g.day ? `Day ${g.day}` : 'Starting'} vs ${g.seats.find((s) => s.key !== r.key).name}`; return g.href ? el('a', { className: 'live', href: g.href }, dot(), text) : el('span', { className: 'live' }, dot(), text); });
   const note = [r.rating != null ? placing(r) : '', r.off ? 'on a break' : ''].filter(Boolean).join(', ');
-  return el('li', { className: live.length ? 'bot playing' : 'bot' }, el('span', { className: 'place', textContent: r.place ?? '' }), pictureBox(r.picture, r.name, 40),
+  return el('li', { className: live.length ? 'bot playing' : 'bot' }, el('span', { className: 'place', textContent: r.place ?? '' }), pictureBox(r.picture, r.name, 48),
     el('div', { className: 'who' }, el('strong', {}, bot(r), ' ', badges(r.badges, r), repoLink(r.repo, r.name)), el('small', { className: 'by' }, shortAuthor(r.author), ...live)),
     el('div', { className: 'score' }, r.rating == null ? el('small', { textContent: `${r.placement[0]} of ${r.placement[1]} games` }) : [el('b', r.fixed ? { className: 'fixed', title: FIXED, textContent: r.rating } : { textContent: r.rating }), r.pm ? el('span', { className: 'pm', title: r.provisional ? 'Provisional: it can still move a lot' : '', textContent: ` ±${r.pm}` }) : '', note ? el('small', { textContent: note }) : '']));
 }
