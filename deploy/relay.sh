@@ -197,6 +197,9 @@ ENVS+=("PRACTICE=${PRACTICE:-$(live_env PRACTICE 0)}")
 echo "relay.sh: ${ENVS[-1]}" >&2
 # Ratings from practice games: PROVISIONAL=1 opens them, PROVISIONAL=trial is for signup's testers and the operator.
 ENVS+=("PROVISIONAL=${PROVISIONAL:-$(live_env PROVISIONAL 0)}")
+# Rated games for open-source modules that run here (server/modules.py, docs/hosted-bots-operator.md): RATED_MODULES=1 opens them, with PROVISIONAL.
+ENVS+=("RATED_MODULES=${RATED_MODULES:-$(live_env RATED_MODULES 0)}")
+echo "relay.sh: ${ENVS[-1]}" >&2
 # The League's scale: Greedy's rating there, or 0 for the usual one. Every rating in the store moves with it when the relay starts (server/ladder.py, rescale()).
 ENVS+=("GREEDY_RATING=${GREEDY_RATING:-$(live_env GREEDY_RATING 0)}")
 echo "relay.sh: ${ENVS[-1]}" >&2

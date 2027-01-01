@@ -53,6 +53,12 @@ export function repoLink(url, name, size = SIDE) {
     ...mark(size));
 }
 
+/** Whose bot it is. For one that runs here, whoever submitted it may not have written it: its repository's owner comes first. "ann", or "cat, submitted by ann". */
+export function author({ author, submitted, repo }) {
+  const owner = submitted && /^https:\/\/github\.com\/([\w.-]+)\//.exec(repo ?? '')?.[1];
+  return !submitted ? author ?? '' : owner?.toLowerCase() === author?.toLowerCase() ? owner : `${owner ? `${owner}, ` : ''}submitted by ${author}`;
+}
+
 // One explanation for the whole page: the lists around it are drawn again while it shows.
 let tip, from, held;
 function hide() { tip?.remove(); from = null; held = false; }

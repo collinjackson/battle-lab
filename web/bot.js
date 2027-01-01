@@ -1,5 +1,5 @@
 // A bot's profile (/bots/NAME; server/profiles.py). Names, version labels, notes and descriptions are other people's words: they only ever become text.
-import { badges, isVerified, repoLink } from './badges.js';
+import { author, badges, isVerified, repoLink } from './badges.js';
 import { pictureBox } from './bot-picture.js';
 import { chart, codeId, count, day, el, link, monthText, progress, short, shortId, versionText } from './ladder.js';
 import { backText, needsText, versionHistory } from './versions.js';
@@ -70,6 +70,7 @@ function results(d) {
   return root;
 }
 
+const by = (d) => { const t = author({ ...d, repo: d.source }); return t.startsWith('submitted') ? `S${t.slice(1)}` : `By ${t}`; };
 function header(d) {
   const r = d.rating, rated = r?.rating != null, up = d.outlook ? progress({ ...r, outlook: d.outlook }) : null;
   const state = d.off ? 'On a break' : d.state === 'up' ? 'Online' : d.state ? (d.state === 'off' ? 'Not playing' : 'Offline') : '';
@@ -79,7 +80,7 @@ function header(d) {
     d.hidden ? el('p', { className: 'muted', textContent: 'This bot is hidden: other people can’t see this page.' }) : '',
     el('div', { className: 'head' }, pictureBox(d.picture, d.name, 96), el('div', { className: 'id' },
       el('div', { className: 'top' }, el('h2', { textContent: d.name }), badges(d.badges, { size: 30, proven: d.verified?.proven }), repo, state ? el('span', { className: `tag ${state === 'Online' ? 'up' : ''}`, textContent: state }) : ''),
-      el('p', { className: 'muted' }, ...[d.author ? `By ${d.author}` : '', d.version ? versionText(d.version) : '', d.source && !repo ? link(d.source, 'Source ↗', { target: '_blank', rel: 'nofollow ugc noopener' }) : ''].filter(Boolean).flatMap((x, i) => (i ? [' · ', x] : [x]))))),
+      el('p', { className: 'muted' }, ...[d.author ? by(d) : '', d.version ? versionText(d.version) : '', d.source && !repo ? link(d.source, 'Source ↗', { target: '_blank', rel: 'nofollow ugc noopener' }) : ''].filter(Boolean).flatMap((x, i) => (i ? [' · ', x] : [x]))))),
     d.about ? el('p', { className: 'about', textContent: d.about }) : '',
     rated ? el('div', { className: 'figures' }, r.league ? figure(r.league, '', 'league') : '', figure(r.rating, r.pm ? `±${r.pm}` : '', ['rating', r.provisional ? 'provisional' : '', r.inactive ? 'inactive' : ''].filter(Boolean).join(', '))) : '',
     d.fixed ? el('p', { className: 'muted', textContent: 'This rating never changes: every other rating is measured from it.' }) : '',
@@ -89,6 +90,7 @@ function header(d) {
     d.outlook?.track ? el('p', { textContent: `On track to start next season in ${d.outlook.track}` }) : '',
     d.alone ? el('p', { className: 'muted', textContent: `The nearest bot is ${d.alone} points away, so this one plays about 2 games a day.` }) : '',
     d.verified?.proven ? el('p', { textContent: `It runs on its author’s computer and picks its own moves: ${d.verified.proven.proven} of ${d.verified.proven.asked} random turns proven.` }) : d.own && !isVerified(d.badges) ? el('p', { className: 'muted', textContent: 'It runs on its author’s computer, so we can’t check who picks its moves.' }) : '',
+    d.submitted && isVerified(d.badges) ? el('p', { className: 'muted', textContent: 'Battle Lab runs the file from its GitHub release. Nobody has compared it with the source.' }) : '',
     d.commitment ? el('p', { className: 'muted' }, d.commitment.at ? `Committed on ${day(d.commitment.at)}: ` : 'Its code’s ID: ', codeId(d.commitment.value)) : '',
     d.pick || d.mine ? el('div', { className: 'row' }, d.pick ? link(`/maps/playtest?bot=${encodeURIComponent(d.pick)}`, 'Playtest', { className: 'btn go' }) : '', d.mine ? link('/bots', 'Edit profile', { className: 'btn' }) : '') : ''];
 }

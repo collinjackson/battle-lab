@@ -1,5 +1,6 @@
 """Open-source bots that run on Battle Lab (docs/hosted-bots-operator.md): their owners submit a WebAssembly module
-from a GitHub release at /bots; it is fetched once, checked in a sandbox, and then plays playtests, unranked.
+from a GitHub release at /bots; it is fetched once, checked in a sandbox, and then plays playtests, unranked, and with
+RATED_MODULES=1 rated games (server/practice.py), for as long as its owner's switch is on. Nobody approves it.
 
 The relay only fetches, hashes and stores a module's bytes; it never parses them. The sandbox is another
 service (libaw-arena's runner/, BOT_RUNNER_URL; none: all this is off), which has no secrets, no permissions and
@@ -11,7 +12,8 @@ Store playtest/modules.json, written only through _write():
                  "passed" | "failed" | "error" | "dropped" (deleted or replaced before its check) | "withdrawn",
                  "retired": true (its bot was deleted), "tries", "done", "code", "against", "day" (failed), "fuel" (its heaviest turn), "approved": {"at", "by", "how"}}},
    "today": {"day", "all", "accounts": {TWITCH ID: n}}}
-playtest/modules/SHA256.wasm is the module itself; playtest/modules-usd.json what the sandbox has cost by month.
+playtest/modules/SHA256.wasm is the module itself; playtest/modules-usd.json what the sandbox has cost by month, and
+playtest/modules-rated-usd.json what rated games had of that: {MONTH: {"all", "accounts": {TWITCH ID: usd}}}.
 
   GET  /playtest/api/hosted-bots               the public record: every version that passed, with its repository, commit and hash
   GET  /playtest/api/hosted-bots/SHA256.wasm   that module, so that a game it played can be rerun
@@ -25,7 +27,7 @@ from urllib.parse import urlsplit
 
 from aiohttp import ClientSession, ClientTimeout, DummyCookieJar, web
 
-NAME, COST = "playtest/modules.json", "playtest/modules-usd.json"
+NAME, COST, RATED_COST = "playtest/modules.json", "playtest/modules-usd.json", "playtest/modules-rated-usd.json"
 MAX_MODULE = 8 << 20
 FETCH_S = 30
 FRESH_S = 60                        # another instance's change is seen within this
@@ -35,6 +37,9 @@ TRIES = 3                           # checks started for a version when the sand
 CHECK_S, ACT_S = 660, 25
 USD_MONTH = float(os.environ.get("BOT_RUNNER_MONTHLY_USD", "10"))
 USD_S = 0.00003                     # a second of the sandbox (1 vCPU, 1 GiB, us-central1), rounded up
+# Rated games: their part of the month's money, and one account's; and the sandbox's time a bot has for one game (after that its turns end at once).
+RATED_PART, ACCOUNT_PART, GAME_S = 0.5, 0.1, 1800
+RATED_ON = os.environ.get("RATED_MODULES", "0") == "1"      # whether these bots may play rated games
 # Downloads of the public modules, in a day (UTC): bytes to one address and to everyone; and how many at once, each this long at most.
 CLIENT_BYTES, ALL_BYTES, SENDS, SEND_S = 100 << 20, 1 << 30, 4, 60
 GAMES_AT_ONCE = 2                   # hosted-module games this relay referees at once
@@ -239,6 +244,7 @@ class Modules:
         self.lock, self.fetching = asyncio.Lock(), asyncio.Lock()
         self.task, self.held = None, {}         # the check under way; sha -> bytes, the last few played
         self.usd, self.saved = None, 0.0
+        self.rated_usd, self.rated_saved = {}, None
 
     # ---------- the store ----------
     def _read(self):
@@ -287,6 +293,11 @@ class Modules:
             except ValueError:
                 d = {}
             self.usd = {k: float(v) for k, v in d.items()} if isinstance(d, dict) else {}
+            try:
+                self.rated_usd = json.loads(self.store.read(RATED_COST) or "{}")
+            except ValueError:
+                self.rated_usd = {}
+            self.rated_saved = json.dumps(self.rated_usd)
         return m
 
     def spent(self):
@@ -297,15 +308,35 @@ class Modules:
         """Whether checks and games may start: the sandbox is there and the month's money isn't used up."""
         return self.on and self.spent() < self.cap
 
-    def charge(self, seconds):
-        m = self._month()
-        self.usd[m] = self.usd.get(m, 0.0) + math.ceil(seconds * 10) / 10 * USD_S + 0.000001      # billed by the 0.1 s, and by the request
+    def charge(self, seconds, rated=None):
+        """rated: the account whose bot's rated game it was."""
+        m, usd = self._month(), math.ceil(seconds * 10) / 10 * USD_S + 0.000001      # billed by the 0.1 s, and by the request
+        self.usd[m] = self.usd.get(m, 0.0) + usd
+        if rated:
+            x = self.rated_usd.setdefault(m, {"all": 0.0, "accounts": {}})
+            x["all"] += usd
+            x["accounts"][rated] = x["accounts"].get(rated, 0.0) + usd
+
+    def rated_spent(self, account=None):
+        """What rated games have cost this month: an account's, or everyone's."""
+        m = self._month()       # first: it reads them
+        x = self.rated_usd.get(m) or {"all": 0.0, "accounts": {}}
+        return x["accounts"].get(str(account), 0.0) if account else x["all"]
+
+    def rated_room(self, account):
+        """Whether a pair of rated games of this account's fits in the month, however long it takes: None, or "month" (nobody's does) or "share" (its own part is used up)."""
+        pair = 2 * GAME_S * USD_S
+        return "month" if not self.open() or self.rated_spent() + pair > self.cap * RATED_PART else "share" if self.rated_spent(account) + pair > self.cap * ACCOUNT_PART else None
 
     async def flush(self):
         n = self.spent()
         if n != self.saved:
             self.saved = n
             await asyncio.get_running_loop().run_in_executor(None, self.store.write, COST, json.dumps(self.usd))
+        rated = json.dumps(self.rated_usd)
+        if rated != self.rated_saved:
+            self.rated_saved = rated
+            await asyncio.get_running_loop().run_in_executor(None, self.store.write, RATED_COST, rated)
 
     # ---------- submitting ----------
     def of(self, bot):
@@ -439,6 +470,13 @@ class Modules:
         subs = [s for s in self.doc["subs"].values() if s["bot"] == name and s["status"] == "passed" and not s.get("retired") and account in (None, s["account"])]
         return sorted(subs, key=lambda s: s["at"])[-1] if subs else None
 
+    def withdrawn(self, sha):
+        return any(s["sha256"] == sha and s["status"] == "withdrawn" for s in self.doc["subs"].values())
+
+    def passed_at(self, sha):
+        """When a module first passed its checks, or None."""
+        return min((s["done"] for s in self.doc["subs"].values() if s["sha256"] == sha and s.get("done") and s["status"] in ("passed", "withdrawn")), default=None)
+
     def enter(self, name):
         """Brings the bot's registry entry to the version it plays."""
         e = self.reg.get(name)
@@ -455,17 +493,18 @@ class Modules:
         c = next((c for c in (rec.get(k) for k in ("bot", "outside", "outside2")) if c and c.get("name") == entry["name"]), None)
         return {**entry, **{k: c.get(k) for k in ("module", "version", "license", "link")}} if entry.get("mode") == "module" and c and c.get("module") else entry
 
-    async def ask(self, entry, body):
-        """One act v1 request: (action, why), as playtest_bots.HostedRunner's other ways to ask."""
+    async def ask(self, entry, body, rated=None, took=lambda seconds: None):
+        """One act v1 request: (action, why), as playtest_bots.HostedRunner's other ways to ask. rated: the account that a rated game counts for; took: is told its seconds."""
         import playtest_bots
         if not entry.get("module"):
             return None, "no module"
         await self.load()
-        if any(s["sha256"] == entry["module"] and s["status"] == "withdrawn" for s in self.doc["subs"].values()):
+        if self.withdrawn(entry["module"]):
             return None, "withdrawn"
         t0 = time.monotonic()
         got = await self.sandbox.call("/act", entry["module"], lambda: self.bytes_of(entry["module"]), body, ACT_S)
-        self.charge(time.monotonic() - t0)
+        self.charge(time.monotonic() - t0, rated)
+        took(time.monotonic() - t0)
         if got is None:
             return None, "unreachable"
         if got.get("fault") is not None:
@@ -576,7 +615,7 @@ def routes(app, mods, worker_token=None, bots=None):
             return answer({"error": "unauthorized"}, 401)
         await mods.load()
         if r.method == "GET":
-            return answer({"on": mods.on, "usd": round(mods.spent(), 4), "cap": mods.cap, "subs": [{**s, **who(s)} for s in sorted(mods.doc["subs"].values(), key=lambda s: s["at"])]})
+            return answer({"on": mods.on, "usd": round(mods.spent(), 4), "cap": mods.cap, "rated_usd": round(mods.rated_spent(), 4), "rated_cap": mods.cap * RATED_PART, "subs": [{**s, **who(s)} for s in sorted(mods.doc["subs"].values(), key=lambda s: s["at"])]})
         try:
             b = await r.json()
             typed = str(b.get("name") or "")

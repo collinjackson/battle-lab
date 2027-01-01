@@ -1,6 +1,6 @@
 // The League's home (/league; server/league_live.py): every rated bot, who is playing now, the latest results and the games waiting, kept up to date
 // from one small feed. Bots' names and authors are other people's words: they only ever become text.
-import { badgeKey, badges, isVerified, repoLink } from './badges.js';
+import { author, badgeKey, badges, isVerified, repoLink } from './badges.js';
 import { boardPicture } from './board-picture.js';
 import { pictureBox } from './bot-picture.js';
 import { el, lastDay, link, monthText } from './ladder.js';
@@ -66,7 +66,7 @@ function row(r, games) {
   const many = (games?.length ?? 0) > 1, live = many ? [el('a', { className: 'live', href: '#now' }, dot(), ` ${games.length} games now`)] : (games ?? []).map((g) => { const text = ` ${g.day ? `Day ${g.day}` : 'Starting'} vs ${g.seats.find((s) => s.key !== r.key).name}`; return g.href ? el('a', { className: 'live', href: g.href }, dot(), text) : el('span', { className: 'live' }, dot(), text); });
   const note = [r.rating != null ? placing(r) : '', r.off ? 'on a break' : ''].filter(Boolean).join(', ');
   return el('li', { className: live.length ? 'bot playing' : 'bot' }, el('span', { className: 'place', textContent: r.place ?? '' }), pictureBox(r.picture, r.name, 48),
-    el('div', { className: 'who' }, el('strong', {}, bot(r), ' ', badges(r.badges, r), repoLink(r.repo, r.name)), el('small', { className: 'by' }, shortAuthor(r.author), ...live)),
+    el('div', { className: 'who' }, el('strong', {}, bot(r), ' ', badges(r.badges, r), repoLink(r.repo, r.name)), el('small', { className: 'by' }, r.submitted ? author(r) : shortAuthor(r.author), ...live)),
     el('div', { className: 'score' }, r.rating == null ? el('small', { textContent: `${r.placement[0]} of ${r.placement[1]} games` }) : [el('b', r.fixed ? { className: 'fixed', title: FIXED, textContent: r.rating } : { textContent: r.rating }), r.pm ? el('span', { className: 'pm', title: r.provisional ? 'Provisional: it can still move a lot' : '', textContent: ` ±${r.pm}` }) : '', note ? el('small', { textContent: note }) : '']));
 }
 

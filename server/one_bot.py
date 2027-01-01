@@ -26,8 +26,8 @@ async def only(bots, bot, by="owner"):
         await signup.rest([b["id"] for b in others], by)
 
 
-def owners(bots):
-    """(value, the id of the bot that has or had it; None: one of ours)."""
+def owners(bots, claims=True):
+    """(value, the id of the bot that has or had it; None: one of ours). claims: with the commitments of bots on their authors' computers, which are only their word."""
     league, signup, proofs, practice, mods = *(part(bots, k) for k in ("league", "signup", "proof_signup", "practice")), getattr(bots.runner, "modules", None)
     for e in league.config["entrants"] if league else ():
         yield from ((e[k], None) for k in ("commitment", "sha256") if e.get(k))
@@ -37,14 +37,14 @@ def owners(bots):
     for who, x in proofs.doc["bots"].items() if proofs else ():
         yield from ((v, who) for v in x.get("used", ()))
         yield from ((s["commitment"], who) for s in (x["in"], x["next"]) if s)
-    for who, r in practice.doc["bots"].items() if practice else ():
+    for who, r in practice.doc["bots"].items() if practice and claims else ():
         yield from ((v, who) for v in r.get("commitments", ()))
     ids = {b["name"]: b["id"] for b in bots.bots.values()}
     yield from ((s["sha256"], ids.get(s["bot"])) for s in (mods.doc["subs"].values() if mods else ()) if not s.get("retired"))
 
 
-def taken(bots, bot, *values):
-    """Whether another bot has, or had, one of these. An account's own deleted bots don't count."""
+def taken(bots, bot, *values, claims=True):
+    """Whether another bot has, or had, one of these. An account's own deleted bots don't count. claims: owners()."""
     want = {bare(v) for v in values}
     gone = lambda who: bot.get("account") and (b := bots.bots.get(who)) and b.get("deleted") and b.get("account") == bot["account"]
-    return any(bare(v) in want and who != bot["id"] and not gone(who) for v, who in owners(bots))
+    return any(bare(v) in want and who != bot["id"] and not gone(who) for v, who in owners(bots, claims))

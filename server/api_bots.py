@@ -313,11 +313,11 @@ class ApiBots:
             raise Refusal(429, "Too many changes today. Try again after 00:00 UTC.")
         a["changes"] += 1
 
-    async def change(self, do, name, by, owner=None, caps=None, rules=None, hidden=False, account=None, source=None, contact=None, module=False, games=None, on=None, rated=False, hidden_ok=False, profile=None):
+    async def change(self, do, name, by, owner=None, caps=None, rules=None, hidden=False, account=None, source=None, contact=None, module=False, games=None, on=None, rated=False, hidden_ok=False, module_ok=False, profile=None):
         """(record, the new key or None). ValueError with what's wrong. account: {"id", "login"} of the signed-in
         owner asking (server/my_bots.py), who may change only their own; None: the operator, who may change any. module: with
         "add", a bot that runs on Battle Lab (server/modules.py), which has no key. rated: with "practice", on: a provisional rating too;
-        only its owner can ask for that (one_bot.only() turns their others off). hidden_ok: even for a hidden bot (server/practice.py's trial). profile: with "profile", {"description", "picture"}, each of them
+        only its owner can ask for that (one_bot.only() turns their others off). hidden_ok: even for a hidden bot (server/practice.py's trial). module_ok: and for one that runs here, rated. profile: with "profile", {"description", "picture"}, each of them
         or both; None or "" clears one."""
         if do not in DO:
             raise ValueError("do: " + ", ".join(DO))
@@ -361,6 +361,9 @@ class ApiBots:
                         raise ValueError(f"{typed} is taken")
                     if old and old.get("held"):
                         raise Refusal(403, f"Battle Lab turned {typed} off.")
+                    if old and bool(old.get("module")) != module and self._played(old["id"]):
+                        # Its rating would come back with it: of games that nobody could check, for a bot that counts as verified, or the other way around.
+                        raise Refusal(409, f"{typed} has played rated games {'on Battle Lab' if old.get('module') else 'from your computer'}. Pick another name for a bot that runs {'on Battle Lab' if module else 'there'}.")
                     self._may_have(bots, typed, uid, others, old)
                 elif not bot or uid and bot.get("account") != uid or bot.get("deleted"):
                     raise Refusal(404, f"no bot called {typed}")
@@ -407,7 +410,7 @@ class ApiBots:
                     bot["games"] = games
                 if do in ("ladder", "practice"):
                     these, shown = ("The ladder is", "ladder games and ratings") if do == "ladder" else ("Practice games are", "practice games and results")
-                    why = None if not on else (f"{nm} runs on Battle Lab. {these} for bots that connect over the bot API." if bot.get("module") else
+                    why = None if not on else (f"{nm} runs on Battle Lab. {these} for bots that connect over the bot API." if bot.get("module") and not (module_ok and rated) else
                                                f"{nm} is hidden. List it first: {shown} are public." if bot.get("hidden") and uid and not hidden_ok else
                                                f"{nm} plays playtests only." if NEVER_ARENA.search(name) else None)
                     if why:
@@ -448,6 +451,11 @@ class ApiBots:
                     b["log"] = [*b["log"], {"at": now, "by": "owner", "what": "rated games off: another bot's are on"}][-LOG:]
         async with self.lock:
             await self._write(work)
+
+    def _played(self, id):
+        """Whether a bot has played rated games of server/practice.py."""
+        practice = getattr(getattr(self.runner, "api", None), "practice", None)
+        return bool(practice and (practice.doc["bots"].get(id) or {}).get("rated"))
 
     @staticmethod
     def _may_have(bots, name, uid, others, *own):

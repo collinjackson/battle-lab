@@ -1,7 +1,7 @@
 # Open-source bots that run on Battle Lab (operator)
 
 Their owners submit a release of a public GitHub repository at [/bots](https://battlelab.tv/bots). The relay fetches the
-module once, a sandbox checks it, and it then plays playtests, unranked. The record's format is in
+module once, a sandbox checks it, and it then plays playtests, unranked, and with `RATED_MODULES=1` rated games. The record's format is in
 [`server/modules.py`](../server/modules.py); the sandbox is libaw-arena's
 [`runner/`](https://github.com/collinjackson/libaw-arena/blob/main/docs/hosted-modules.md).
 
@@ -18,7 +18,15 @@ module once, a sandbox checks it, and it then plays playtests, unranked. The rec
   it can go over by a few cents. It starts again on the 1st (UTC).
 - **Stop one bot:** `tools/bot-api-admin.py off NAME`, or `block` its account. **Take a module down** (a complaint, a wrong
   license): `tools/hosted-bots-admin.py withdraw SHA256`; it isn't played, listed or served any more.
-- **Ranked games:** `tools/hosted-bots-admin.py approve` checks GitHub's build attestation. **Anyone can submit
+- **Rated games** ([practice games](bot-api-operator.md#practice-games) with a rating): deploy the relay with `RATED_MODULES=1`, which also needs `PROVISIONAL=1`. Nobody
+  approves a bot: its owner turns the switch on, and it plays once a version has passed its checks. Deploy with `RATED_MODULES=0` to turn them off. Then these bots
+  aren't in the list and have no switch, their waiting games are dropped, and one being played goes on to its end and counts. Their results stay in `playtest/practice.json`, and come back with
+  the next `RATED_MODULES=1`. A deploy that doesn't give it keeps the live relay's.
+  - **What they may cost:** half of `BOT_RUNNER_MONTHLY_USD` for all of them (spent evenly over the month, except for bots that have no rating yet), and a tenth of it for one
+    account; one pair at a time, and 1,800 seconds of the sandbox for one game. `list` shows the month's part. It's in `playtest/modules-rated-usd.json`.
+  - **When our sandbox fails** twice in a row, the game goes back in line, without a strike. When a module is withdrawn, its game ends and doesn't count.
+  - Each submission says who submitted it, and its page names the repository's owner first. If an author objects, turn the bot off or withdraw the module.
+- **League games** (`bots.json`), by hand: `tools/hosted-bots-admin.py approve` checks GitHub's build attestation. **Anyone can submit
   somebody else's public bot**, so it also shows who submitted it (Twitch name, contact) beside the repository's owner:
   make sure they're the same person before you pass `--owner-checked`. Then it prints the entry for
   libaw-arena's `bots.json`. Commit it between seasons. Nothing edits that file by itself.

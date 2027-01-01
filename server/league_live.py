@@ -136,7 +136,7 @@ class Live:
         for x in rows:
             i = x.get("entry") if x.get("entry") in public else None
             r = {**{k: x.get(k) for k in ("name", "author", "page", "kind", "badges", "league", "rating", "pm", "games", "placement", "provisional")}, "off": bool(x.get("off")), "inactive": bool(x.get("inactive")),
-                 **{k: x[k] for k in ("proven", "repo") if x.get(k)}, "key": f"league:{i}" if i else f"{'own' if x['kind'] == 'own' else 'ours'}:{x['name']}",
+                 **{k: x[k] for k in ("proven", "repo", "submitted") if x.get(k)}, "key": f"league:{i}" if i else f"{'own' if x['kind'] == 'own' else 'ours'}:{x['name']}",
                  "picture": self.picture(x["page"].rsplit("/", 1)[-1]) if x["page"] else None}
             who = own.get(x["name"]) if x["kind"] == "own" else ours.get(x["name"])
             if i == "greedy" or who == L.ANCHOR:

@@ -180,12 +180,6 @@ class Profiles:
         return {"kind": "league", "history": d["history"], "changes": d["changes"], "record": tally.record(r, named), "log": d["log"], "recent": recent}, d
 
     # the page ---------------------------------------------------------------
-    def _module(self, b):
-        """The badges of a bot that runs here as a module, from a release on GitHub (modules.py)."""
-        m = self.pt.runner.modules
-        here = bool(m and m.playing(b["name"], b.get("account")))
-        return badges.of(hosted=here, open=here, web=here)
-
     def find(self, name, uid, operator):
         """("bot", its record) | ("house", its page's name) | ("league", an entrant's id) | None."""
         n = bot_id(name)
@@ -219,7 +213,7 @@ class Profiles:
             return None
         kind, x = got
         ranks = self.practice.lists(uid, operator)
-        d = {"ours": kind == "house", "hidden": False, "mine": False, "own": False, "about": None, "picture": None, "source": None, "state": None, "playing": None, "verified": None, "pick": None, "rating": None, "commitment": None, "badges": []}
+        d = {"ours": kind == "house", "hidden": False, "mine": False, "own": False, "submitted": False, "about": None, "picture": None, "source": None, "state": None, "playing": None, "verified": None, "pick": None, "rating": None, "commitment": None, "badges": []}
         practice = None
         if kind == "bot":
             e = self.reg.get(x["name"]) or {}
@@ -232,7 +226,9 @@ class Profiles:
             if pr:
                 d.update(rating=pr.get("rating"), playing=pr["on"], version=pr["versions"][0]["label"] if pr["versions"] else None, commitment=pr["versions"][0].get("commitment") if pr["versions"] else None,
                          note=pr["versions"][0]["note"] if pr["versions"] else None, verified={"kind": "own", "proven": pr["proven"]} if pr.get("proven") else None)
-            d["badges"] = self._module(x) if x.get("module") else self.practice.badges(x, rated=bool(pr) and self.practice.shows(x, uid, operator))
+            d["badges"] = self.practice.badges(x, rated=bool(pr) and self.practice.shows(x, uid, operator))
+            if x.get("module"):
+                d.update(submitted=True, verified={"kind": "open"} if "hosted" in d["badges"] else None)
             key = x["id"]
         else:
             h = self.house.get(x) or {}

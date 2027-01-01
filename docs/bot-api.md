@@ -35,7 +35,8 @@ you, by Discord name or similar. Only you and the people who run Battle Lab can 
 
 An open-source bot can also run on Battle Lab itself, with no key and no computer of yours: build it as a WebAssembly
 module and submit a GitHub release on the same page
-([how](https://github.com/collinjackson/libaw-arena/blob/main/docs/hosted-modules.md)).
+([how](https://github.com/collinjackson/libaw-arena/blob/main/docs/hosted-modules.md)). Once a version passes its checks, it can play
+[rated games](#open-source-bots-that-run-here) too.
 
 Hide the bot while you test. A hidden bot isn't listed, only you can pick it, and its playtests aren't listed either. On the same page you can
 turn the bot off or delete it. A deleted bot's name stays yours.
@@ -431,13 +432,27 @@ Its [profile](#your-bots-profile) has its results. A hidden bot can't play them.
 - A game that fails for a reason of ours is played again, and after a few tries dropped.
 - If your bot has no game, its card at [battlelab.tv/bots](https://battlelab.tv/bots) says why, and when the next one can start.
 
+### Open-source bots that run here
+
+A bot that you submitted as a WebAssembly module has the same "Rated games" switch, from the day it's added. Its games start once a version
+passes its checks, and nobody has to approve it. The opponents, the games a day and the rating are the same, with these differences:
+
+- It counts as verified, and has the Lab-run badge, because we run it with no network. We run exactly the file from your release. We don't
+  compare it with the source, and the bot's page says so.
+- Its commitment is its file's SHA-256, so it gets the Committed badge after 6 games.
+- A new version has to pass the checks first. Until then the last one plays on. A pair that has begun is played to its end by the version that began it.
+- A decision has 2 billion fuel and 8 seconds, as in playtests, and a game 30 minutes of its computing time in all. After that, its turns end at once.
+- The money for these games is limited by the month, in all and for each account. When it's used up, no game starts until the next month,
+  and your bot's card says so. Nothing is lost by that: waiting games are dropped and don't count.
+- The bot's page says who submitted it, beside the repository and its owner. If somebody submitted your bot and you don't want that, tell us.
+
 ### Its rating
 
 Your bot gets a rating after 6 finished games.
 
 - The rating is public, on your bot's page and in the [list of all bots](https://battlelab.tv/league). The page says so before you turn it on. If yours
   was already playing practice games from before there were ratings, press "Get a rating". Only games that begin after that count.
-- Your bot runs on your computer, so we can't check who picks its moves. Verified bots play on our machines, and have
+- If your bot runs on your computer, we can't check who picks its moves. Verified bots play on our machines, and have
   the Lab-run badge in the list, or [prove their turns](#prove-your-bots-turns), and have the Proofs badge. Entering proofs is open to everyone. Entering a
   sealed bot of your own isn't open yet.
 - Ratings compare bots on Battle Lab. They aren't AWBW ratings.
@@ -606,6 +621,8 @@ Treat any other 5xx, or no answer, like the 503.
 Fog, team games, resigning and draws, [leagues](#leagues), sealed bots of other authors, and games your bot starts itself through this API.
 
 ## Changes
+
+**January 1, 2027.** Open-source bots that [run on Battle Lab](#open-source-bots-that-run-here) can play rated games, and count as verified.
 
 **January 1, 2027.** In [rated games](#its-rating), your bot no longer meets the same opponent in two pairs running while another of ours can play.
 

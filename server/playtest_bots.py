@@ -85,7 +85,7 @@ NO_TRAIN = re.compile(r"jugger", re.I)
 NAME = re.compile(r"^[a-z0-9][a-z0-9-]{1,30}\Z")     # of bot_id(name)
 LOGIN = re.compile(r"^[a-z0-9_]{1,40}$")
 SESSION_NOTE = "Runs on its owner's computer, unranked."
-MODULE_NOTE = "Open source, runs on Battle Lab, unranked."
+MODULE_NOTE = "Open source, runs on Battle Lab."
 GRACE_S = 5             # past think_ms before an answer counts as late
 NO_PLACE = "no place"   # a connect-mode bot's answer when its server can't take the game after all: it is played again later
 PLACES_S = 60           # how long a worker's own count of its places (places=N on its poll) stands
@@ -397,7 +397,7 @@ class Registry:
             if e.get("mode") == "module":
                 if not e.get("module"):
                     continue
-                up, note = self.modules_open(), f"By {e['author']}. {MODULE_NOTE}"
+                up, note = self.modules_open(), f"Submitted by {e['author']}. {MODULE_NOTE}"
             out.append({**credit_of(e), "link": e.get("link"), "rules": e["rules"], "caps": e["caps"], "games": self.doc["played"].get(e["name"], 0),
                         "up": up, **({"picks_co": True} if e.get("mode") == "session" else {}), **({"note": note} if note else {}), **({"hidden": True} if e.get("hidden") else {}),
                         "free_games": e.get("free_games", FREE_GAMES), "credit_per_game": e.get("credit_per_game", 1)})

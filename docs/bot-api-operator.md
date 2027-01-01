@@ -145,6 +145,7 @@ server/practice.py: unranked games between an API bot and our own bots, for bots
 - **Version history** on a bot's page comes from `changes` in its row: each game adds to the line of the version that played it.
 - To open the ratings after a trial: POST `{"start_over": true}` to `/playtest/admin/practice`, then deploy with `PROVISIONAL=1`. Nobody's games from the trial count for a rating.
   It works only during a trial.
+- **Open-source bots that run here** play rated games too with `RATED_MODULES=1` ([hosted-bots-operator.md](hosted-bots-operator.md)).
 - To take the ratings off: deploy with `PROVISIONAL=0`. Their games stay in `playtest/practice.json`, and the practice games go on unrated.
 - Everything is in `playtest/practice.json`.
 

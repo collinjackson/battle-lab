@@ -456,7 +456,7 @@ function bots(me) {
   const about = (id) => {
     const o = list.find((b) => b.name === id) ?? HOUSE.find((x) => x.id === id);
     if (!o) return [];
-    const by = o.author ? `by ${o.author}` : '';
+    const by = o.author ? `${o.module ? 'submitted ' : ''}by ${o.author}` : '';
     const link = o.awbw ? el('a', { href: AWBW_PROFILE + encodeURIComponent(o.awbw), target: '_blank', rel: 'noopener', title: by, textContent: 'AWBW profile ↗' })
       : o.link ? el('a', { href: o.link, target: '_blank', rel: relOf(o), title: by, textContent: `${o.license ? `${o.license} source` : 'Source'} ↗` }) : null;
     return [o.note ? `${o.note} ` : '', link].filter(Boolean);
@@ -890,14 +890,14 @@ const relOf = (b) => (b.session || b.module ? 'nofollow ugc noopener' : 'noopene
 const AWBW_PROFILE = 'https://awbw.amarriner.com/profile.php?username=';
 function botLink(b) {
   const href = b.awbw ? AWBW_PROFILE + encodeURIComponent(b.awbw) : b.session ? null : b.link;
-  const title = [b.author && `by ${b.author}`, b.version && `version ${b.version}`].filter(Boolean).join(', ') || b.note || '';
+  const title = [b.author && `${b.module ? 'submitted ' : ''}by ${b.author}`, b.version && `version ${b.version}`].filter(Boolean).join(', ') || b.note || '';
   return href ? el('a', { href, target: '_blank', rel: 'noopener', textContent: b.label, title }) : el('span', { textContent: b.label, title });
 }
 // A bot's note and credit: "Commander Wars AI: <note> By Robosturm · LGPL-3.0 · Source ↗".
 function botCredit(b) {
   const name = b.awbw || b.label || b.name;
   const by = [b.author && `By ${b.author}`, b.license].filter(Boolean).join(' · ');
-  if (b.session || b.module || !b.link) return [el('strong', { textContent: name }), ` by ${b.author}`, b.session ? '. Runs on its owner’s computer, unranked.' : b.module ? `. Open source (${b.license}), version ${b.version}. Runs on Battle Lab, unranked.` : '',
+  if (b.session || b.module || !b.link) return [el('strong', { textContent: name }), `${b.module ? ', submitted' : ''} by ${b.author}`, b.session ? '. Runs on its owner’s computer, unranked.' : b.module ? `. Open source (${b.license}), version ${b.version}. Runs on Battle Lab.` : '',
     ...(b.link ? [' ', el('a', { href: b.link, target: '_blank', rel: relOf(b), textContent: 'Source ↗' })] : [])];
   return [el('strong', { textContent: `${name}: ` }), b.note ? `${b.note} ` : '', by,
     b.link ? el('span', {}, by ? ' · ' : '', el('a', { href: b.link, target: '_blank', rel: 'noopener', textContent: 'Source ↗' })) : ''];

@@ -2073,7 +2073,7 @@ class Playtests:
             for o in outside_of(rec):
                 self._kept.pop(o, None)
             s.update(state="claimed", by=worker, at=now, begun=True)   # begun: kept if it goes back in the queue (_uncount)
-            for k in ("cuts", "struck", "step"):   # an earlier try's
+            for k in ("cuts", "struck", "step", "sandbox_s"):   # an earlier try's
                 s.pop(k, None)
             if self.ladder_of(rec):
                 s["versions"] = self.ladder_of(rec).versions(rec)
@@ -2401,6 +2401,8 @@ class Playtests:
                 return None, why    # its worker asked anew meanwhile: not the bot's doing
             if self.ladder_of(rec) and s["state"] == "claimed":
                 self.ladder_of(rec).heard(rec, s, entry["name"], body, self.seat_seeds(s), action)
+        elif entry.get("mode") == "module" and (rec.get("ladder") or {}).get("rated") and self.practice:
+            action, why = await self.practice.ask_module(rec, s, modules.Modules.pinned(entry, rec), playtest_bots.act_body(body, game_key(pid, n, s), entry["think_ms"]))
         else:
             again = {"ask": ask, "handed": handed} if ask else {}
             action, why = await self.runner.ask(modules.Modules.pinned(entry, rec), playtest_bots.act_body(body, game_key(pid, n, s), entry["think_ms"]), **again)

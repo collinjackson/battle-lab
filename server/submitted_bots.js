@@ -95,7 +95,7 @@ function row(id, ...buttons) {
 const STATUS = { queued: 'Waiting for its test', checking: 'Being tested', passed: 'Passed its test', failed: 'Failed its test', error: 'Couldn’t be tested', dropped: 'Replaced before its test', withdrawn: 'Withdrawn' };
 function version(b, v) {
   const name = `${b.name} ${v.tag}`;
-  const approval = v.approved ? `Approved ${day(v.approved)}` : v.playing ? 'Waiting for approval' : '';
+  const approval = v.approved ? `Approved for League games ${day(v.approved)}` : '';
   return el('div', { className: 'version' },
     el('div', { className: 'top' }, el('strong', {}, 'Version ', outside(`${v.repo}/releases/tag/${encodeURIComponent(v.tag)}`, v.tag)), tag(STATUS[v.status] ?? v.status, { passed: 'up', failed: 'bad', error: 'bad', withdrawn: 'bad' }[v.status]),
       approval && tag(approval), v.playing && tag('Current'), v.retired && tag('Retired'), fresh(v) && tag('New', 'new')),

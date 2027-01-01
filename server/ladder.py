@@ -570,8 +570,16 @@ class Ladder:
         """Whether the bot is on the ladder: its owner's switch, and nothing that keeps it off."""
         import playtest_bots
         e = b and self.reg.get(b["name"])
-        return bool(e and (b.get("ladder") or {}).get("on") and b["enabled"] and not (b.get("hidden") and not self.trial or b.get("held") or b.get("deleted") or b.get("module"))
-                    and e.get("mode") == "session" and not any(playtest_bots.NEVER_ARENA.search(str(x or "")) for x in (b["name"], e.get("awbw"), b.get("owner"))))
+        return bool(e and (b.get("ladder") or {}).get("on") and b["enabled"] and not (b.get("hidden") and not self.trial or b.get("held") or b.get("deleted"))
+                    and self.takes(b, e) and not any(playtest_bots.NEVER_ARENA.search(str(x or "")) for x in (b["name"], e.get("awbw"), b.get("owner"))))
+
+    def takes(self, b, e=None):
+        """Whether bots of this one's kind play here: those that connect over the bot API. e: its registry entry, where the kind it plays as counts too."""
+        return not b.get("module") and (e is None or e.get("mode") == "session")
+
+    def away(self, b, rec):
+        """Whether the bot has been gone too long for a game that waits for it."""
+        return self.api.silent(b["name"]) >= AWAY_S
 
     def today(self, who):
         r = self.doc["bots"].get(who)
@@ -774,7 +782,7 @@ class Ladder:
                 continue
             for who in rec["ladder"]["who"]:
                 b = None if ours(who) else self.bot(who)
-                if not ours(who) and (not b or not self.joined(b) or self.api.silent(b["name"]) >= AWAY_S):
+                if not ours(who) and (not b or not self.joined(b) or self.away(b, rec)):
                     await self.pt.drop_waiting(pid, "A bot left or went offline before this game.")
                     break
 
@@ -949,7 +957,7 @@ class Ladder:
     def seen(self, b):
         """Whether the bot has a public page."""
         r = self.doc["bots"].get(b["id"])
-        return not (b.get("hidden") and not self.trial or b.get("deleted") or b.get("module") or b.get("held") or b.get("account") in (self.bots.doc.get("blocked") or {})) and (self.joined(b) or bool(r and (r["games"] or r.get("proven"))))
+        return not (b.get("hidden") and not self.trial or b.get("deleted") or not self.takes(b) or b.get("held") or b.get("account") in (self.bots.doc.get("blocked") or {})) and (self.joined(b) or bool(r and (r["games"] or r.get("proven"))))
 
     def _line(self, who):
         r, house, b = self.doc["bots"].get(who) or self.fresh(who), ours(who), self.bot(who)
@@ -1008,7 +1016,7 @@ class Ladder:
 
     def mine(self, b):
         """For its owner's /bots."""
-        if not self.public_on or b.get("module"):
+        if not self.public_on or not self.takes(b):
             return None
         x = self._line(b["id"])
         return {"on": bool((b.get("ladder") or {}).get("on")), "today": self.today(b["id"]), **{k: x[k] for k in ("rating", "pm", "league", "placement", "games", "version")}}

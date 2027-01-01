@@ -126,7 +126,7 @@ def test_from_a_release_to_a_playtest(tmp_path):
         e = w.reg.get("my-bot")
         assert (e["module"], e["version"], e["license"], e["link"], e["arena"]) == (SHA, "v1", "MIT", MOD["repo"], False)
         pub = w.reg.public()[0]
-        assert pub["up"] and pub["note"] == "By ann. Open source, runs on Battle Lab, unranked." and pb.arena_ok(e) is False
+        assert pub["up"] and pub["note"] == "Submitted by ann. Open source, runs on Battle Lab." and pb.arena_ok(e) is False
         # Its moves: by hash, through the same shape check as every outside bot's.
         assert await w.runner.ask(e, {"state": {}}) == ({"type": "end_turn"}, None)
         for said, why in (({"action": {"type": "end_turn"}, "fault": "fuel"}, "out of fuel"), ({"action": {"type": "end_turn"}, "fault": "<script>"}, "the module failed"),

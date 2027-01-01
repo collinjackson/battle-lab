@@ -71,7 +71,7 @@ const moduleFields = (m) => {
   s.value = m?.license ?? '';
   return [line('repo', 'Public GitHub repository', m?.repo, { inputMode: 'url', maxLength: 200, placeholder: 'https://github.com/you/your-bot' }),
     line('tag', 'Release tag', m?.tag, { maxLength: 80, placeholder: 'v1' }), line('file', 'The .wasm file in that release', m?.file, { maxLength: 110, placeholder: 'your-bot.wasm' }),
-    el('label', {}, 'License', s), el('p', { className: 'muted', textContent: 'We test it, then it can be picked for playtests, unranked. A version that passes is listed publicly with its source and hash, and anyone can download it.' })];
+    el('label', {}, 'License', s), el('p', { className: 'muted', textContent: `We test it, then it can be picked for playtests${D.rated_modules ? ' and play rated games' : ', unranked'}. We run exactly this file, and don’t compare it with the source. A version that passes is listed publicly with its source and hash, and anyone can download it.` })];
 };
 const moduleOf = (f) => Object.fromEntries(['repo', 'tag', 'file', 'license'].map((k) => [k, f.elements[k].value]));
 
@@ -87,7 +87,7 @@ function versions({ playing, last }) {
 function versionForm(b) {
   const no = el('button', { className: 'btn', type: 'button', textContent: 'Cancel' });
   no.onclick = () => { EDIT = null; ERR.textContent = ''; draw(); };
-  const f = el('form', { className: 'f edit' }, ...moduleFields(TRIED ?? b.module.last), el('div', { className: 'row' }, el('button', { className: 'btn go', type: 'submit', textContent: 'Submit version' }), no));
+  const f = el('form', { className: 'f edit' }, ...moduleFields(TRIED ?? b.module.last), b.practice?.rated ? before(b.practice) ?? '' : '', el('div', { className: 'row' }, el('button', { className: 'btn go', type: 'submit', textContent: 'Submit version' }), no));
   f.onsubmit = async (e) => {
     e.preventDefault();
     TRIED = moduleOf(f);
@@ -218,23 +218,25 @@ const rules = (m) => [warnText(m), updatesText(m)];
 const before = (m) => (updateText(m) ? el('p', { textContent: updateText(m) }) : null);
 
 // Why it has no game now, and when it can have one. w: server/practice.py, waits().
-function whyIdle(w) {
+function whyIdle(w, module) {
   const from = w?.from ? `The next one can start at 00:00 UTC on ${new Date(w.from * 1000).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'long', day: 'numeric' })}.` : '';
-  return { offline: 'Your bot is offline. Its games start once it connects.', day: `It has had its games for today. ${from}`, budget: `The money set aside for these games is used up for now. ${from}`, line: 'Waiting for a free place. Games that people ask for come first.' }[w?.why] ?? '';
+  if (module && w?.why === 'offline') return module.playing ? 'It’s paused.' : 'Its games start once a version passes its checks.';
+  return { share: `Your account’s part of the money set aside for these games is used up. ${from}`, closed: 'Battle Lab has paused the bots that run here. Ratings stay as they are.', offline: 'Your bot is offline. Its games start once it connects.', day: `It has had its games for today. ${from}`, budget: `The money set aside for these games is used up for now. ${from}`, line: 'Waiting for a free place. Games that people ask for come first.' }[w?.why] ?? '';
 }
 
 // Practice games (server/practice.py): the switch, and the rating they give. Not there while they're closed.
 function practiceBox(b) {
   const L = D.practice, l = b.practice;
   if (!L || !l) return null;
-  const rates = l.rated != null && !l.verified, asks = rates && !l.rated, shut = b.hidden && !l.hidden_ok;
+  const rates = l.rated != null && !l.verified, asks = rates && !l.rated, here = !!b.module, shut = b.hidden && !l.hidden_ok;
+  if (here && !rates) return null;
   const turn = (on) => change({ do: 'practice', name: b.name, on, ...(on && rates ? { rated: true } : {}) });
   const x = el('input', { type: 'checkbox', checked: l.on, disabled: shut && !l.on });
   x.onchange = async () => { if (!await turn(x.checked)) x.checked = !x.checked; };
   const r = l.rating, rating = !r ? '' : r.placement ? `${r.placement[0]} of ${r.placement[1]} games until it has a rating` : `Rating ${r.rating} ±${r.pm}${r.provisional ? ', provisional' : ''}${r.league ? `, ${r.league}` : ''}`;
   const today = [`${l.today} of ${L.per_day} games today`, !l.version ? 'version not given' : /^v\d/.test(l.version) ? l.version : `version ${l.version}`].join(' · ');
-  const means = `Its results and rating are public. ${l.proofs ? 'It’s verified by proofs of its turns.' : 'It runs on your computer, so we can’t check who picks its moves, and it isn’t verified.'}`;
-  const off = rates ? `Up to ${L.per_day} rated games a day against Battle Lab’s bots while it’s online. ${means}` : `Up to ${L.per_day} unranked games a day against Battle Lab’s bots while it’s online. Its results are public.`;
+  const means = `Its results and rating are public. ${here ? 'It counts as verified, because Battle Lab runs it.' : l.proofs ? 'It’s verified by proofs of its turns.' : 'It runs on your computer, so we can’t check who picks its moves, and it isn’t verified.'}`;
+  const off = rates ? `Up to ${L.per_day} rated games a day against Battle Lab’s bots${here ? '' : ' while it’s online'}. ${means}` : `Up to ${L.per_day} unranked games a day against Battle Lab’s bots while it’s online. Its results are public.`;
   const get = el('button', { className: 'btn', type: 'button', textContent: 'Get a rating' });
   get.setAttribute('aria-label', `Get a rating: ${b.name}`);
   get.onclick = () => turn(true);
@@ -243,12 +245,12 @@ function practiceBox(b) {
     rating && !shut ? el('p', {}, el('strong', { textContent: rating })) : null,
     ...(shut ? [] : [needsText(r), backText(r), ...rules(l)].filter(Boolean).map((t) => el('p', { textContent: t }))),
     el('p', { className: 'muted', textContent: shut ? 'List it first: its games and results are public.' : l.on ? today : off }),
-    l.on && !shut && whyIdle(l.waits) ? el('p', { textContent: whyIdle(l.waits) }) : null,
+    l.on && !shut && whyIdle(l.waits, b.module) ? el('p', { textContent: whyIdle(l.waits, b.module) }) : null,
     asks && !shut && turnsOff(b, '') ? el('p', { textContent: turnsOff(b, l.on ? 'Getting a rating for this one' : 'Turning this on') }) : null,
     l.on && asks && !shut ? el('div', {}, el('p', { className: 'muted', textContent: `Its games can count for a rating. ${means}` }), get) : null,
     l.on || l.games ? el('p', {}, el('a', { href: `/bots/${encodeURIComponent(b.name)}`, textContent: 'Its results' }), ...(l.rated ? [' · ', el('a', { href: '/league', textContent: 'All ratings' })] : [])) : null,
     l.on && rates && c ? el('p', {}, `Committed on ${when(c.at)}: `, codeId(c.value)) : null,
-    l.on && rates && !shut && EDIT !== b.name ? edit(b, c ? 'New commitment' : 'Commit to this version', 'commit') : null);
+    l.on && rates && !here && !shut && EDIT !== b.name ? edit(b, c ? 'New commitment' : 'Commit to this version', 'commit') : null);
 }
 
 // A commitment (server/practice.py): which bot plays, without showing it.
@@ -415,6 +417,7 @@ libaw-arena/sealed/author check my-folder --start "node bot.js"`)),
 
 function card(b) {
   const act = (text, body, sure, cls = '') => { const x = el('button', { className: `btn ${cls}`, type: 'button', textContent: text }); x.setAttribute('aria-label', `${text}: ${b.name}`); x.onclick = () => change({ name: b.name, ...body }, sure); return x; };
+  const ends = b.module && b.practice?.rated ? 'A rated game it’s playing goes on to its end, and counts.' : 'A game it’s playing ends.';
   return el('div', { className: 'card' },
     el('div', { className: 'top' }, b.picture ? pictureBox(b.picture, b.name) : null, el('h3', { textContent: b.name }), el('span', { className: `state ${stateOf(b) === 'Online' ? 'up' : ''}`, textContent: stateOf(b) })),
     el('p', { className: 'muted', textContent: [b.hidden ? 'Hidden: only you can pick it' : b.module && !b.module.playing ? 'Anyone can pick it once it passes its checks' : 'Listed: anyone can pick it', b.key ? `key ending ${b.key.hint}, made ${when(b.key.issued)}` : ''].filter(Boolean).join(' · ') }),
@@ -438,11 +441,11 @@ function card(b) {
       b.held || b.module || !b.key || !b.enabled ? null : act('Test connection', { do: 'test' }),
       b.held || b.module ? null : act('Replace key', { do: 'rotate' }, b.key ? `Replace ${b.name}’s key? The old one stops working at once.` : ''),
       act(b.hidden ? 'List it' : 'Hide it', { do: b.hidden ? 'show' : 'hide' }),
-      b.held ? null : act(b.enabled ? 'Turn off' : 'Turn on', { do: b.enabled ? 'off' : 'on' }, b.enabled && b.state === 'up' ? `Turn ${b.name} off? A game it’s playing ends.` : ''),
+      b.held ? null : act(b.enabled ? 'Turn off' : 'Turn on', { do: b.enabled ? 'off' : 'on' }, b.enabled && b.state === 'up' ? `Turn ${b.name} off? ${ends}` : ''),
       ...(EDIT === b.name ? [] : b.module ? [b.held ? null : edit(b, 'New version', 'version'), edit(b, 'Edit contact', 'contact')] : [edit(b, 'Edit details')]),
       EDIT === b.name || b.held || D.unwritten ? null : edit(b, 'Edit profile', 'profile'),
       EDIT === b.name || b.held ? null : edit(b, 'Rename', 'name'),
-      act('Delete', { do: 'delete' }, b.module ? `Delete ${b.name}? A game it’s playing ends. Versions that passed their checks stay in the public record. Only you can use the name again.` : `Delete ${b.name}? Its key stops working and a game it’s playing ends. Only you can use the name again.`, 'danger')));
+      act('Delete', { do: 'delete' }, b.module ? `Delete ${b.name}? ${ends} Versions that passed their checks stay in the public record. Only you can use the name again.` : `Delete ${b.name}? Its key stops working and a game it’s playing ends. Only you can use the name again.`, 'danger')));
 }
 
 function edit(b, text, which = '') {
@@ -460,25 +463,28 @@ function addForm() {
   const contact = contactField(), go = el('button', { className: 'btn go', type: 'submit' });
   const reach = el('label', {}, 'How can we reach you? Your Discord name or similar (optional)', contact, el('span', { className: 'muted', textContent: 'Only you and the people who run Battle Lab can see this.' }));
   const mine = el('div', {}, el('label', {}, 'Is your bot open source? Link to its code (optional)', sourceField())), here = el('div', {});
+  const shown = el('p', { className: 'muted' });
   const where = (value, text, disabled = false) => el('label', { className: 'opt' }, el('input', { type: 'radio', name: 'where', value, disabled, checked: value === 'mine' }), text);
   const f = el('form', { className: 'card f add' }, el('h3', { textContent: 'Add a bot' }),
-    el('p', { className: 'muted', textContent: `Its author is shown as ${D.user.login}.` }),
+    shown,
     el('label', {}, 'Name (letters, digits and dashes)', name),
     D.modules ? el('fieldset', {}, el('legend', { textContent: 'Where it runs' }), where('mine', 'On my computer, with an API key'), where('here', 'On Battle Lab: open source, as a WebAssembly module'), D.signup ? null : where('sealed', 'On Battle Lab: private code (coming soon)', true)) : null,
     mine, here, reach,
     el('label', { className: 'opt' }, hidden, 'Hidden: only you can pick it'),
     el('div', { className: 'row' }, go));
   const runs = () => f.elements.where?.value === 'here';
-  const pick = () => { mine.hidden = runs(); here.replaceChildren(...(runs() ? moduleFields() : [])); go.textContent = runs() ? 'Submit for checks' : 'Add and get its key'; };
+  const rated = () => [el('label', { className: 'opt' }, el('input', { type: 'checkbox', name: 'rated' }), 'Rated games, once it passes its checks'),
+    el('p', { className: 'muted', textContent: `Up to ${D.practice.per_day} a day against Battle Lab’s bots. Its results and rating are public. It counts as verified, because Battle Lab runs it. ${turnsOff({}, 'This')}` })];
+  const pick = () => { mine.hidden = runs(); shown.textContent = runs() ? `It’s shown with its repository’s owner, as submitted by ${D.user.login}.` : `Its author is shown as ${D.user.login}.`; here.replaceChildren(...(runs() ? [...moduleFields(), ...(D.rated_modules ? rated() : [])] : [])); go.textContent = runs() ? 'Submit for checks' : 'Add and get its key'; };
   f.onchange = (e) => { if (e.target.name === 'where') pick(); };
   pick();
   f.onsubmit = async (e) => {
     e.preventDefault();
-    const v = { name: name.value, hidden: hidden.checked, contact: contact.value, ...(runs() ? { module: moduleOf(f) } : { source: f.elements.source.value }) };
+    const v = { name: name.value, hidden: hidden.checked, contact: contact.value, ...(runs() ? { module: moduleOf(f), ...(f.elements.rated?.checked ? { rated: true } : {}) } : { source: f.elements.source.value }) };
     if (await change({ do: 'add', ...v })) { if (EDIT) document.querySelector('form.edit .row')?.before(ERR); return; }
     const g = document.querySelector('form.add');   // refused: what was typed stays
     if (!g) return;
-    if (v.module) { g.elements.where.value = 'here'; g.querySelector('[value=here]').dispatchEvent(new Event('change', { bubbles: true })); for (const k in v.module) g.elements[k].value = v.module[k]; }
+    if (v.module) { g.elements.where.value = 'here'; g.querySelector('[value=here]').dispatchEvent(new Event('change', { bubbles: true })); for (const k in v.module) g.elements[k].value = v.module[k]; if (v.rated) g.elements.rated.checked = true; }
     else g.elements.source.value = v.source;
     g.querySelector('.row').before(ERR); g.elements.bot.value = v.name; g.elements.hidden.checked = v.hidden; g.elements.contact.value = v.contact; g.elements.bot.focus();
   };
@@ -497,6 +503,7 @@ function draw() {
   CARDS = new Map(D.user && !NEW ? D.bots.map((b) => [b.name, card(b)]) : []);
   $('app').replaceChildren(...(D.user ? [account(), ...CARDS.values(), addForm(), ...(NEW && D.bots.length ? [el('p', {}, el('a', { href: '/bots', textContent: 'Your bots' }))] : [])]
     : [el('p', {}, el('a', { className: 'btn go', href: `/auth/twitch/start?back=${NEW ? '%2Fbots%2Fnew' : '%2Fbots'}`, textContent: 'Sign in with Twitch' }))]));
+  if (D.rated_modules) $('here-plays').textContent = 'Once it passes its checks, it can play rated games, and it counts as verified.';
   follow();
 }
 

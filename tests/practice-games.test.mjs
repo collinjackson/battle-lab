@@ -130,3 +130,43 @@ test('what the league’s rules mean for a bot, in words', () => {
   assert.equal(warnText({ warn: [4, 3] }), 'Keep it online: without 4 more rated games in the next 3 days it becomes inactive and loses its league.');
   assert.deepEqual([warnText({ warn: null }), backText({ back: 1 }), backText({})], ['', 'Inactive. After 1 more rated game it has a league again.', '']);
 });
+
+test('a bot that runs on Battle Lab', { skip }, () => site(async (browser, at) => {
+  const v = (tag, sha, status = 'passed') => ({ repo: 'https://github.com/nellfan/tank-rush', tag, file: 'tank-rush.wasm', license: 'MIT', commit: 'ab12cd34'.repeat(5), sha256: sha.repeat(64), status, why: null });
+  const P0 = { rated: false, rating: null, verified: null, hidden_ok: false, on: false, today: 0, games: 0, version: null, commitment: null, waits: null }, C = { value: `sha256:${'f'.repeat(64)}`, kind: 'open', at: T };
+  const mine = (practice, module, more = {}) => ({ user: { login: 'saturday' }, open: true, max: 3, max_games: 4, modules: true, rated_modules: true, licenses: ['MIT'], ladder: null, practice: { per_day: 12 },
+    bots: practice ? [{ name: 'tank-rush', hidden: false, enabled: true, held: false, state: module.playing ? 'up' : 'down', key: null, module, source: null, contact: null, games: 1, renamed: null, test: null, ladder: null, practice }] : [], ...more });
+  const posts = [];
+  let now = mine();
+  const answer = (q) => { if (q.method() === 'POST') { posts.push(q.postDataJSON()); now = mine({ ...P0, on: true, rated: true, waits: { why: 'offline', from: null } }, { playing: null, last: { ...v('v1', 'f', 'queued'), ahead: 0 } }); } return now; };
+  const { p, bad } = await open(browser, at, '/bots', PHONE, answer);
+  await p.getByText('Once it passes its checks, it can play rated games, and it counts as verified.').waitFor();
+  // The form asks for everything at once.
+  await p.getByLabel('On Battle Lab: open source').click();
+  await p.getByText('We run exactly this file, and don’t compare it with the source.').waitFor();
+  for (const [label, text] of [['Name (letters', 'tank-rush'], ['Public GitHub repository', 'https://github.com/nellfan/tank-rush'], ['Release tag', 'v1'], ['The .wasm file', 'tank-rush.wasm']]) await p.getByLabel(label).fill(text);
+  await p.getByLabel('License').selectOption('MIT');
+  await p.getByLabel('Rated games, once it passes its checks').check();
+  await fits(p); await shot(p, 'module-form');
+  await p.getByRole('button', { name: 'Submit for checks' }).click();
+  await p.getByText('Its games start once a version passes its checks.').waitFor();
+  assert.deepEqual(posts, [{ do: 'add', name: 'tank-rush', hidden: false, contact: '', module: { repo: 'https://github.com/nellfan/tank-rush', tag: 'v1', file: 'tank-rush.wasm', license: 'MIT' }, rated: true }]);
+  // Off, and how it goes on.
+  const passed = { playing: v('v1', 'f'), last: v('v1', 'f') };
+  for (const [name, practice, text, view = PHONE] of [['off', P0, 'Up to 12 rated games a day against Battle Lab’s bots. Its results and rating are public. It counts as verified, because Battle Lab runs it.'],
+    ['on', { ...P0, on: true, rated: true, today: 4, games: 30, version: 'v1', commitment: C, rating: { rating: 1012, pm: 90, games: 30, placement: null, provisional: false } }, 'Rating 1012 ±90', WIDE],
+    ['share', { ...P0, on: true, rated: true, waits: { why: 'share', from: Date.UTC(2027, 1, 1) / 1000 } }, 'Your account’s part of the money set aside for these games is used up. The next one can start at 00:00 UTC on February 1.'],
+    ['closed', { ...P0, on: true, rated: true, waits: { why: 'closed', from: null } }, 'Battle Lab has paused the bots that run here. Ratings stay as they are.']]) {
+    const x = await open(browser, at, '/bots', view, () => mine(practice, passed));
+    await x.p.getByText(text).waitFor();
+    assert.equal(await x.p.getByText(/runs on your computer|Commit to this version|New commitment|Get a rating|Practice games/).count(), 0);
+    await fits(x.p); await shot(x.p, `module-${name}`); assert.deepEqual(x.bad, []);
+  }
+  // While the setting is off there is no word of it.
+  const shut = await open(browser, at, '/bots', PHONE, () => mine(null, null, { rated_modules: false }));
+  await shut.p.getByLabel('On Battle Lab: open source').click();
+  await shut.p.getByText('it can be picked for playtests, unranked.').waitFor();
+  assert.equal(await shut.p.getByLabel('Rated games').count(), 0);
+  await shut.p.getByText('Rated games are coming soon.').waitFor();
+  assert.deepEqual([...bad, ...shut.bad], []);
+}));

@@ -1,5 +1,5 @@
 """Practice games: unranked games between a bot that connects over the bot API and Battle Lab's own bots, for as long as its owner's
-switch at /bots is on. Each bot's page (/bots/NAME) has its results against each of ours, version by version.
+switch at /bots is on. With RATED_MODULES=1 also rated games of bots that run here, open-source modules that passed their checks (server/modules.py). Each bot's page (/bots/NAME) has its results against each of ours, version by version.
 
 Off unless PRACTICE=1. PRACTICE=trial: only the operator sees it and puts bots on it, hidden ones too, in its own files.
 
@@ -21,11 +21,16 @@ accepted that its rating is public ("rated" on its record's "practice": when) ge
   - its games are played one at a time, and one that it left is lost;
   - one bot of an owner at a time (server/one_bot.py); one that is turned off keeps its rating, without a league, and is
     "inactive" once it has played too little (league_needs.owed). Once the bot has a rating in the league, it has none here.
+Bots that run here (RATED_MODULES=1; else they are as if they weren't there, and their results stay in the store): rated games only, one pair of theirs at a time.
+  - A game's version is the module that it was set up with (the set's credit), so one that passes meanwhile doesn't change who is playing. Its sha256 is its commitment,
+    from when the module passed its checks; so a new module is an update.
+  - When our sandbox doesn't answer, the game is played again (ask_module()). What the sandbox costs: modules.rated_room(), GAME_S.
+  - We run them, so they are verified (league_needs.facts(run=True)). Nobody compared a module to its source.
 Commitments: a bot may say which bot it is without showing it (ladder.COMMITMENTS), by the Bot-Commitment header or at /bots. A game has the one in force when it
 began, with its version ("versions" on the game), and nothing is filled in later. Another commitment makes another version.
 Leagues: while the league is open, a bot here is in the highest one that its rating reaches and that it qualifies for (league_needs.py). For a league that
 asks for a commitment, only games played under one count. A lost check moves it down once the game it plays is over (_place()).
-ratings() is the list of everyone: these bots ("kind": "own", on their authors' computers) and the league's ("sealed", "open").
+ratings() is the list of everyone: these bots ("kind": "own", on their authors' computers, or with "submitted" modules that run here) and the league's ("sealed", "open").
 
 Store: playtest/practice.json {"config", "bots": {BOT ID: ladder.row(), its versions with "against": {OURS + variant: [won, drawn, lost, unfinished]}, "rated": {"r", "rd", "games", "stretches", "results", "anchors", "since", "last" (its last game), "times" (its last games), "league", "season", "played", "ended": [season, the league it finished it in], "updates" (this season's),
 "again" (its games once an update is placed), "replaced", "away" (games since it was inactive, or null), "was" (its league before), "begin", "days", "looked" (league_needs.seen),
@@ -40,6 +45,8 @@ import ladder as L
 import league as LG
 import league_needs as N
 import league_rules as R
+import modules as M
+import my_bots
 import one_bot
 import pictures
 import playtest as P
@@ -77,6 +84,7 @@ class Practice(L.Ladder):
         self.doc["config"] = {**CONFIG, "quiet_every": 0}
         self.since = {}     # _wait(); a restart begins it again
         self.rating_on, self.rating_trial = self.on and provisional in ("1", "trial"), provisional == "trial"
+        self.modules_on = self.rating_on and M.RATED_ON
 
     def load(self):
         super().load()
@@ -84,6 +92,77 @@ class Practice(L.Ladder):
 
     def heard(self, *a):
         pass        # no version is compared with itself here
+
+    # bots that run here ----------------------------------------------------
+    @property
+    def mods(self):
+        return self.pt.runner.modules
+
+    async def reread(self):
+        """Reads the modules' records again when they're old. Without an answer the last copy serves on."""
+        if self.modules_on:
+            try:
+                await self.mods.load()
+            except Exception as e:
+                self.log(f"practice: modules: {type(e).__name__}: {str(e)[:120]}")
+
+    async def tick(self):
+        await self.reread()
+        await super().tick()
+
+    def takes(self, b, e=None):
+        return super().takes(b, e) or bool(b.get("module") and self.modules_on and (e is None or e.get("mode") == "module" and self.asked(b) and self.mods.playing(b["name"], b.get("account"))))
+
+    def state(self, b):
+        """A bot's "up", "down" or "off", wherever it runs."""
+        return my_bots.state_of(b, self.api, self.mods)
+
+    def away(self, b, rec):
+        """A module doesn't go away, but one may be withdrawn."""
+        return self.mods.withdrawn((rec.get("outside") or {}).get("module")) if b.get("module") else super().away(b, rec)
+
+    def _room(self, b):
+        """What is used up for a bot that runs here: None, "month" or "share" (modules.rated_room). Always None for one that doesn't."""
+        return self.mods.rated_room(b.get("account")) if b.get("module") else None
+
+    def _paced(self, b, at):
+        """Whether the month's money for this bot's games, spent evenly, lasts on that day."""
+        return paced(self.pt.cloud.ladder_usd(), P.LADDER_USD, at) and (not b.get("module") or paced(self.mods.rated_spent(), self.mods.cap * M.RATED_PART, at))
+
+    def _crowded(self, b):
+        """Whether another bot that runs here has its pair now: the sandbox is small, and checks and playtests need it too."""
+        return bool(b.get("module")) and any((self.bot(w) or {}).get("module") for x in self.doc["sets"].values() for w in (x["a"], x["b"]) if not L.ours(w))
+
+    def _module_said(self, sha, tag, at):
+        return {"label": str(tag or "")[:40] or None, "note": None, "at": at, "commitment": {"value": "sha256:" + sha, "kind": "open", "at": at}}
+
+    def plays_as(self, b):
+        """What a bot says it is, or the version of a module that plays now."""
+        if not b.get("module"):
+            return (self.doc["bots"].get(b["id"]) or {}).get("said")
+        s = self.mods.playing(b["name"], b.get("account"))
+        return s and self._module_said(s["sha256"], s["tag"], self.mods.passed_at(s["sha256"]))
+
+    def versions(self, rec):
+        out, c = super().versions(rec), rec.get("outside") or {}
+        return {w: self._module_said(c["module"], c.get("version"), self.mods.passed_at(c["module"])) if c.get("module") else v for w, v in out.items()}
+
+    async def ask_module(self, rec, s, entry, body):
+        """A decision of a bot that runs here, in a rated game: (action, why), as modules.ask(). Nothing of ours that fails is a strike: when the sandbox doesn't
+        answer twice, the game is played again, and with a withdrawn module it stops and doesn't count."""
+        import playtest_bots
+        if s.get("sandbox_s", 0) >= M.GAME_S:
+            return None, "it used up its time for the game"
+        def took(seconds):
+            s["sandbox_s"] = round(s.get("sandbox_s", 0) + seconds, 1)
+        b = next((b for w in rec["ladder"]["who"] if not L.ours(w) and (b := self.bot(w))), {})
+        for _ in range(2):
+            action, why = await self.mods.ask(entry, body, rated=b.get("account"), took=took)
+            if why != "unreachable":
+                break
+        if why == "withdrawn":
+            await self.pt.cancel(rec["id"])
+        return (None, playtest_bots.NO_PLACE) if why == "unreachable" else (action, why)
 
     def joined(self, b):
         return super().joined(b and {**b, "ladder": b.get("practice"), "hidden": b.get("hidden") and not (self.rating_trial and self.asked(b))})
@@ -265,7 +344,7 @@ class Practice(L.Ladder):
 
     def _how(self, who):
         b = self.bot(who)
-        return "proven" if b and self.badge(b) else None
+        return "open" if b and b.get("module") else "proven" if b and self.badge(b) else None
 
     def badge(self, b):
         """{"proven", "asked"}: its random turns, once they make it a verified bot; or None."""
@@ -289,15 +368,18 @@ class Practice(L.Ladder):
     def facts(self, b, x):
         """What this bot has done for a league (league_needs.py)."""
         ended = x.get("ended") or [None, None]
-        return N.facts(committed=self.committed(b), proven=bool(self.badge(b)), games=x["games"], last=ended[1], updates=x.get("updates", ()))
+        return N.facts(run=bool(b.get("module")), committed=self.committed(b), proven=bool(self.badge(b)), games=x["games"], last=ended[1], updates=x.get("updates", ()))
 
     def committed(self, b):
         """Whether its commitment is in force now, and was for its placement games."""
         r = self.doc["bots"].get(b["id"]) or {}
-        return bool((r.get("said") or {}).get("commitment")) and ((r.get("rated") or {}).get("committed") or {}).get("games", 0) >= L.PLACEMENT
+        return bool((self.plays_as(b) or {}).get("commitment")) and ((r.get("rated") or {}).get("committed") or {}).get("games", 0) >= L.PLACEMENT
 
     def badges(self, b, rated=True):
-        """Of a bot that plays from its author's computer (badges.py). rated: whether the viewer may see what is its rated games'."""
+        """Of an author's bot (badges.py). rated: whether the viewer may see what is its rated games'."""
+        if b.get("module"):     # from a release of a public repository on GitHub
+            here = bool(self.mods.playing(b["name"], b.get("account")))
+            return badges.of(hosted=here, committed=here and rated and self.modules_on and self.committed(b), open=here, web=here)
         proofs = rated and bool(self.badge(b))
         return badges.of(proofs=proofs, committed=rated and self.committed(b), open=self.bots.on_github(b), web=proofs)
 
@@ -355,7 +437,7 @@ class Practice(L.Ladder):
         """Notes which rated bots are there to play (league_needs.seen)."""
         for b in list(self.bots.bots.values()):
             x = (self.doc["bots"].get(b["id"]) or {}).get("rated")
-            if x and not b.get("deleted") and N.seen(x, self.asked(b) and self.joined(b) and self.api.state(b["name"]) == "up", self.clock()):
+            if x and not b.get("deleted") and N.seen(x, self.asked(b) and self.joined(b) and self.state(b) == "up" and not self._room(b), self.clock()):
                 self.dirty = True
 
     async def start_over(self):
@@ -440,12 +522,18 @@ class Practice(L.Ladder):
         h, e = P.HOUSE_BOTS.get(variant, {}), self.entry(variant)
         return badges.of(**{b: True for b in {*badges.house(h), *(badges.entrant(e) if e else ())}})
 
+    def repo(self, b):
+        """{"repo": a link} to an author's bot's public repository on GitHub, or {}."""
+        if b.get("module"):
+            return badges.repo((self.mods.playing(b["name"], b.get("account")) or {}).get("repo"))
+        return badges.repo(b["source"]) if self.bots.on_github(b) else {}
+
     def ratings(self, uid=None, operator=False):
         """Everyone with a rating, or on the way to one, by rating. kind: "own" (not verified), "open" or "sealed"; to split the list, filter by it."""
         league, out = getattr(self.api, "league", None), []
         for b in self.bots.bots.values():
             if (self.joined(b) and self.asked(b) or self.idle(b)) and self.shows(b, uid, operator) and (self.seen(b) or self.rating_trial) and (x := self.rating(b)):
-                out.append({"kind": "own", "badges": self.badges(b), **(badges.repo(b["source"]) if self.bots.on_github(b) else {}), "name": self.name(b["id"]), "author": b.get("owner"), "page": f"/bots/{self.name(b['id'])}", "league": x.pop("league", None), "version": ((self.doc["bots"].get(b["id"]) or {}).get("said") or {}).get("label"), **{k: v for k, v in x.items() if k not in ("needs", "back")}, **({"proven": p} if (p := self.badge(b)) else {})})
+                out.append({"kind": "own", "badges": self.badges(b), **self.repo(b), "name": self.name(b["id"]), "author": b.get("owner"), "page": f"/bots/{self.name(b['id'])}", "league": x.pop("league", None), "version": (self.plays_as(b) or {}).get("label"), **({"submitted": True} if b.get("module") else {}), **{k: v for k, v in x.items() if k not in ("needs", "back")}, **({"proven": p} if (p := self.badge(b)) else {})})
         if league and league.public_on:
             out += [{**{k: x[k] for k in ("kind", "badges", "repo", "name", "league", "version") if k in x}, "author": wrote(x["id"]) or x["author"], "entry": x["id"], "page": f"/bots/{x['id']}" if x.get("page", True) else None, "off": x["off"], **self._shown(x["rating"], x["pm"], x["games"], x["placement"]), "inactive": x["inactive"]} for x in league.public()["rows"]]
         else:
@@ -500,9 +588,9 @@ class Practice(L.Ladder):
     def _could(self, b):
         """Whether a rated game of this bot could be next, but for the playtests people ask of it."""
         slots = self._rated_slots(b)
-        if not (self.on and self.rating_on and self.config["on"] and self.joined(b) and self.rated(b) and self.api.online(b["name"]) and self.pt.cloud.ladder_room()) or any(s["state"] == "claimed" for s in slots) or self.proving(b["id"]):
+        if not (self.on and self.rating_on and self.config["on"] and self.joined(b) and self.rated(b) and self.state(b) == "up" and not self._room(b) and self.pt.cloud.ladder_room()) or any(s["state"] == "claimed" for s in slots) or self.proving(b["id"]):
             return False
-        return any(s["state"] == "pending" for s in slots) or self.today(b["id"]) + 2 <= self.config["per_day"] and (self._placing(b) or paced(self.pt.cloud.ladder_usd(), P.LADDER_USD, self.clock()))
+        return any(s["state"] == "pending" for s in slots) or self.today(b["id"]) + 2 <= self.config["per_day"] and not self._crowded(b) and self._day_lasts(b)
 
     def _wait(self):
         """Since when the next rated game of each bot has been waiting."""
@@ -531,28 +619,36 @@ class Practice(L.Ladder):
     def ready(self, b, games=2):
         """As on the ladder, or its turn has come (due()), and the day's money lasts. A bot on its way to a rating doesn't wait for that, only for the month's."""
         there = super().ready(b, games) or self.due(b) and not any(b["id"] in (x["a"], x["b"]) for x in self.doc["sets"].values())
-        return there and not (self.rated(b) and self.proving(b["id"])) and (self._placing(b) or paced(self.pt.cloud.ladder_usd(), P.LADDER_USD, self.clock()))
+        return there and not (self.rated(b) and self.proving(b["id"])) and not self._room(b) and not self._crowded(b) and self._day_lasts(b)
+
+    def _day_lasts(self, b):
+        """Whether the day's money lasts for this bot. One on its way to a rating doesn't wait for it, only for the month's."""
+        return self._placing(b) or self._paced(b, self.clock())
 
     def _placing(self, b):
         """Whether the bot is to have a rating and doesn't yet."""
         return self.rated(b) and ((self.doc["bots"].get(b["id"]) or {}).get("rated") or {"games": 0})["games"] < L.PLACEMENT
 
     def waits(self, b):
-        """Why this bot has no game now, for its owner: {"why": "offline" | "day" (its own games today) | "budget" | "line" (others' games), "from": when the next can start, or null};
+        """Why this bot has no game now, for its owner: {"why": "offline" | "day" (its own games today) | "budget" | "share" (its account's part of the sandbox's money) | "closed" (the sandbox is turned off) | "line" (others' games), "from": when the next can start, or null};
         None when it plays, is turned off, or is about to play."""
         now, t = self.clock(), time.gmtime(self.clock())
         if not self.joined(b) or not self.config["on"] or self.rated(b) and self.proving(b["id"]) or any(b["id"] in (x["a"], x["b"]) for x in self.doc["sets"].values()):
             return None
-        if self.api.state(b["name"]) != "up":
+        midnight, days = lambda n: calendar.timegm((t.tm_year, t.tm_mon, t.tm_mday + n, 0, 0, 0)), calendar.monthrange(t.tm_year, t.tm_mon)[1]
+        if b.get("module") and not self.mods.on:
+            return {"why": "closed", "from": None}
+        if full := self._room(b):
+            return {"why": "share" if full == "share" else "budget", "from": midnight(days - t.tm_mday + 1)}
+        if self.state(b) != "up":
             return {"why": "offline", "from": None}
-        midnight = lambda n: calendar.timegm((t.tm_year, t.tm_mon, t.tm_mday + n, 0, 0, 0))
         if self.today(b["id"]) + 2 > self.config["per_day"]:
             return {"why": "day", "from": midnight(1)}
-        days, cloud = calendar.monthrange(t.tm_year, t.tm_mon)[1], self.pt.cloud
+        cloud = self.pt.cloud
         if not cloud.ladder_room() and not cloud.in_flight():
             return {"why": "budget", "from": midnight(days - t.tm_mday + 1)}
-        if not self._placing(b) and not paced(cloud.ladder_usd(), P.LADDER_USD, now):
-            return {"why": "budget", "from": midnight(next((n for n in range(1, days - t.tm_mday + 1) if paced(cloud.ladder_usd(), P.LADDER_USD, now + n * 86400)), days - t.tm_mday + 1))}
+        if not self._day_lasts(b):
+            return {"why": "budget", "from": midnight(next((n for n in range(1, days - t.tm_mday + 1) if self._paced(b, now + n * 86400)), days - t.tm_mday + 1))}
         return {"why": "line", "from": None} if not self.ready(b) or len(self.doc["sets"]) >= self.config["sets"] or cloud.in_flight() + 2 > P.CLOUD_MAX else None
 
     async def _rate(self, rec, s):
@@ -626,14 +722,14 @@ class Practice(L.Ladder):
         if not b or not (self.seen(b) or show and self.rating_trial and self.asked(b) and self.joined(b)):
             return None
         r = self.doc["bots"].get(b["id"]) or self.fresh(b["id"])
-        said, versions = r["said"], list(r["versions"])
+        said, versions = self.plays_as(b), list(r["versions"])
         if said and not any(L.same(v, said) for v in versions):
             versions.append({**said, "games": 0})
         order = {w: i for i, w in enumerate(self.ours()[::-1])}
         results = lambda v: [{"name": self.name(w), **dict(zip(("won", "drawn", "lost", "unfinished"), x))} for w, x in sorted((v.get("against") or {}).items(), key=lambda x: order.get(x[0], 99))]
         # The one it plays as now, or last played as, comes first.
         now = said or (r["changes"][-1] if r["changes"] else None)
-        return {"name": self.name(b["id"]), "author": b.get("owner"), "source": b.get("source"), "on": self.joined(b), "state": self.api.state(b["name"]), "games": r["games"], **({"rating": x, **({"proven": p} if (p := self.badge(b)) else {})} if show and (x := self.rating(b)) else {}),
+        return {"name": self.name(b["id"]), "author": b.get("owner"), "source": b.get("source"), "on": self.joined(b), "state": self.state(b), "games": r["games"], **({"rating": x, **({"proven": p} if (p := self.badge(b)) else {})} if show and (x := self.rating(b)) else {}),
                 "versions": [{**{k: v[k] for k in ("label", "note", "at", "games")}, **({"commitment": v["commitment"]} if show and v.get("commitment") else {}), "against": results(v)} for v in sorted(versions, key=lambda v: (not L.same(v, now), -v["at"]))],
                 "log": [x if show else {**x, "start": None, "end": None, "commitment": None} for x in L.lines(r, self.name)],
                 "recent": [{**{k: g[k] for k in ("id", "n", "map", "at", "day", "winner", "left")}, "seats": [{"name": self.name(x["who"]), "co": x["co"], "version": x["version"], "ours": L.ours(x["who"])} for x in g["seats"]]} for g in r["recent"]]}
@@ -648,11 +744,11 @@ class Practice(L.Ladder):
 
     def mine(self, b):
         """For its owner's /bots."""
-        if not self.public_on or b.get("module"):
+        if not self.public_on or not self.takes(b):
             return None
-        r = self.doc["bots"].get(b["id"]) or {}
-        return {**({"rated": self.asked(b), "rating": self.rating(b), **self._author(b), "verified": self.verified(b), "commitment": (r.get("said") or {}).get("commitment"), "hidden_ok": self.rating_trial, "proofs": bool(self.badge(b))} if self.rates(b.get("account")) else {}),
-                "on": bool((b.get("practice") or {}).get("on")), "today": self.today(b["id"]), "waits": self.waits(b), "games": r.get("games", 0), "version": (r.get("said") or {}).get("label")}
+        r, said = self.doc["bots"].get(b["id"]) or {}, self.plays_as(b) or {}
+        return {**({"rated": self.asked(b), "rating": self.rating(b), **self._author(b), "verified": self.verified(b), "commitment": said.get("commitment"), "hidden_ok": self.rating_trial, "proofs": bool(self.badge(b))} if self.rates(b.get("account")) else {}),
+                "on": bool((b.get("practice") or {}).get("on")), "today": self.today(b["id"]), "waits": self.waits(b), "games": r.get("games", 0), "version": said.get("label")}
 
 
 def routes(app, practice, worker_token=None, session=lambda r: None):
@@ -666,6 +762,7 @@ def routes(app, practice, worker_token=None, session=lambda r: None):
         d = None
         if practice.public_on or practice.on and operator(r):
             await practice.bots.all()
+            await practice.reread()
             d = practice.page(r.match_info["name"], (session(r) or {}).get("id"), operator(r))
         return answer(d) if d else answer({"error": "no such bot"}, 404)
 
@@ -674,6 +771,7 @@ def routes(app, practice, worker_token=None, session=lambda r: None):
         if not practice.lists(uid, operator(r)):
             return answer({"error": "not open"}, 404)
         await practice.bots.all()
+        await practice.reread()
         return answer(practice.ratings(uid, operator(r)))
 
     async def admin(r):
