@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { groups, placing, replayOf, resultText } from '../web/league.js';
+import { groups, lateText, placing, replayOf, resultText } from '../web/league.js';
 import { BOT as OLD } from './ladder-fixture.mjs';
 import { PHONE, WEB, shot, site, skip } from './playtest-browser.mjs';
 
@@ -31,6 +31,8 @@ test('words', () => {
   assert.deepEqual([at(2, [19, 26]), at(1, [26, 19]), at(null, [20, 20]), at(2, null)], ['Sami-Rush won on properties at the day limit (26-19)', 'JakeMan won on properties at the day limit (26-19)',
     'draw at the day limit: same number of properties (20-20)', 'Sami-Rush won on properties at the day limit']);
   assert.equal(resultText({ ...GAMES[1], unsigned: true }), 'Sami-Rush won: Old Bot failed (Battle Lab’s word: its loader signed no proof)');
+  assert.equal(resultText({ ...GAMES[1], failed: 'no_answer' }), 'Sami-Rush won: Old Bot stopped answering');
+  assert.deepEqual([GAMES[0], { ...GAMES[0], late: {} }, { ...GAMES[0], late: { 1: 5, 2: 1 } }].map(lateText), [[], [], ['JakeMan gave no answer on 5 of its turns', 'Sami-Rush gave no answer on 1 of its turns']]);
   assert.equal(resultText({ ...GAMES[0], fuel: true }), 'Sami-Rush won: JakeMan ran out of fuel');
   assert.equal(resultText({ ...GAMES[0], time: 60 }), 'Sami-Rush won: JakeMan ran out of time (60 minutes)');
   assert.equal(replayOf(GAMES[1]), '/replay?game=%2Fleague%2Fapi%2Fgame%2F40-2%2Freplay.json&kind=arena');

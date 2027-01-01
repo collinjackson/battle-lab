@@ -385,6 +385,24 @@ def test_a_loss_on_fuel(tmp_path):
     world(test, tmp_path)
 
 
+def test_turns_without_an_answer(tmp_path):
+    async def test(w):
+        await w.g.tick()
+        job = await w.claim()
+        for bad in (5, {"3": 1}, {"1": 0}, {"1": True}, {"1": "5"}, {"1": 1001}):
+            assert (await w.play(job, late=bad))[0] == 409
+        for bad in ({"failed": "no_answer"}, {"failed": "<b>", "status": "forfeit"}):
+            assert (await w.play(job, **bad))[0] == 409
+        assert (await w.play(job, winner=2, late={"2": 5}))[0] == 200       # the winner's count too
+        assert (await w.play(await w.claim(), winner=2, status="forfeit", failed="no_answer"))[0] == 200
+        assert (await w.call("GET", "/api/league.json"))[1]["games"][1]["late"] == {"2": 5}
+        assert any(g["late"] == {"2": 5} for r in w.g.doc["bots"].values() for g in r["recent"])
+        for g in w.g.doc["games"][1:]:      # a game from before
+            del g["late"], g["failed"]
+        assert [(g["late"], g["failed"]) for g in (await w.call("GET", "/api/league.json"))[1]["games"]] == [({}, "no_answer"), ({}, None)]
+    world(test, tmp_path)
+
+
 def test_a_loss_on_time(tmp_path):
     async def test(w):
         await w.g.tick()

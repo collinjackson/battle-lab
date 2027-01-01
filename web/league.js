@@ -8,7 +8,7 @@ export const replayOf = (g) => `/replay?game=${encodeURIComponent(`${API}/game/$
 /** "Bramble won on day 14", "Bramble won on properties at the day limit (26-19)", "Bramble won: copper-kettle failed". */
 export function resultText(g) {
   const name = (n) => g.seats[n - 1].name;
-  if (g.forfeit) return `${name(g.winner)} won: ${name(g.forfeit)} failed${g.unsigned ? ' (Battle Lab’s word: its loader signed no proof)' : ''}`;
+  if (g.forfeit) return `${name(g.winner)} won: ${name(g.forfeit)} ${g.failed === 'no_answer' ? 'stopped answering' : 'failed'}${g.unsigned ? ' (Battle Lab’s word: its loader signed no proof)' : ''}`;
   if (g.fuel) return `${name(g.winner)} won: ${name(3 - g.winner)} ran out of fuel`;
   if (g.time) return `${name(g.winner)} won: ${name(3 - g.winner)} ran out of time (${g.time} minutes)`;
   if (g.limit) {
@@ -17,6 +17,8 @@ export function resultText(g) {
   }
   return `${g.winner ? `${name(g.winner)} won` : 'draw'}${g.day ? ` on day ${g.day}` : ''}`;
 }
+/** ["copper-kettle gave no answer on 5 of its turns"], for each bot whose loader had to end turns for it, the winner too. */
+export const lateText = (g) => Object.entries(g.late ?? {}).map(([n, turns]) => `${g.seats[n - 1].name} gave no answer on ${turns} of its turns`);
 /** The list in the groups it is shown in, from the top: a bot placed for the first time comes last, one placed again stays in its league. */
 export function groups(d) {
   const out = d.leagues.map((x) => ({ ...x, rows: d.rows.filter((r) => r.rating != null && r.league === x.name) })), first = d.rows.filter((r) => r.rating == null);
@@ -27,7 +29,7 @@ export const placing = (r) => (r.placement ? `placement ${r.placement[0]} of ${r
 
 const page = (x) => `/league/${encodeURIComponent(x.id)}`;
 const named = (x) => (x.gone ? x.name : link(page(x), x.name));
-const gameItem = (g) => el('li', {}, link(replayOf(g), g.map), `: ${resultText(g)}`, el('br'),
+const gameItem = (g) => el('li', {}, link(replayOf(g), g.map), `: ${[resultText(g), ...lateText(g)].join('. ')}`, el('br'),
   el('small', {}, ...g.seats.flatMap((s, i) => [i ? ' vs ' : '', named(s), ` (${s.co}, ${s.version})`]), ` · ${short(g.at)}`));
 const games = (list) => el('ul', { className: 'games' }, ...list.map(gameItem));
 const table = (...bodies) => el('table', {}, el('thead', {}, el('tr', {}, el('th', { className: 'rank', textContent: '#' }), el('th', { textContent: 'Bot' }), el('th', { className: 'num', textContent: 'Rating' }), el('th', { className: 'num', textContent: 'Games' }))), ...bodies);
