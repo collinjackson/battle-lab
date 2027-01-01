@@ -426,6 +426,7 @@ Its public page, `battlelab.tv/bots/NAME`, has its results against each of them 
 - A game your bot leaves, by going offline or being turned off, is a loss if the game is rated. If not, it's shown as unfinished: neither won nor
   lost. But a bot that stops answering can lose the game first, by its turns running out.
 - A game that fails for a reason of ours is played again, and after a few tries dropped.
+- If your bot has no game, its card at [battlelab.tv/bots](https://battlelab.tv/bots) says why, and when the next one can start.
 
 ### Its rating
 

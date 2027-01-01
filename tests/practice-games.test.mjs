@@ -107,6 +107,12 @@ test('the rating', { skip }, () => site(async (browser, at) => {
   await p.waitForTimeout(200);
   assert.deepEqual(posts[1], { do: 'practice', name: 'other-bot', on: true, rated: true });
   await fits(p); await shot(p, 'rating-on');
+  // Online and without a game: why, and until when.
+  for (const [waits, text] of [[{ why: 'day', from: Date.UTC(2027, 0, 2) / 1000 }, 'It has had its games for today. The next one can start at 00:00 UTC on January 2.'], [{ why: 'line', from: null }, 'Waiting for a free place. Games that people ask for come first.'], [{ why: 'offline', from: null }, 'Your bot is offline. Its games start once it connects.']]) {
+    const x = await open(browser, at, '/bots', PHONE, () => mine({ ...P0, on: true, rated: true, rating: R(1812, 236, 8), waits }));
+    await x.p.getByText(text).waitFor();
+    await fits(x.p); await shot(x.p, `waits-${waits.why}`); assert.deepEqual(x.bad, []);
+  }
   // One that already played before there were ratings: nothing is turned on for it.
   now = mine({ ...P0, on: true, games: 40 });
   const old = await open(browser, at, '/bots', PHONE, (q) => { if (q.method() === 'POST') posts.push(q.postDataJSON()); return now; });

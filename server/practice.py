@@ -8,7 +8,7 @@ How a set is made, played, counted and let go is the ladder's (server/ladder.py,
   - a game the bot left (offline, or turned off) is "unfinished": neither won nor lost. One that failed for a reason of ours isn't counted;
   - a playtest somebody asked for never waits for a practice game: one in its way stops at once and isn't counted (_make_way);
   - no ratings, seasons, or replays of old games to compare versions;
-  - the ladder's part of Cloud Run's month (LADDER_USD) is shared out by the day, so that a few busy bots don't use it up in the first week.
+  - the ladder's part of Cloud Run's month (LADDER_USD) is shared out by the day, so that a few busy bots don't use it up in the first week. Placement games don't wait for a day's share.
 The records are playtests with "ladder": {"practice": true, "who", ...} on them, so everything that sets the ladder's games apart from people's playtests holds.
 
 Ratings (PROVISIONAL=1; trial: only signup's testers and the operator see them, and a tester's hidden bot may have one): a bot whose owner
@@ -47,14 +47,16 @@ PROVISIONAL = os.environ.get("PROVISIONAL", "0")    # "1": open; "trial": signup
 START = {"greedy": (1500, 0), "commanderwars-normal": (1730, 92), "commanderwars-counterpoint": (1846, 108), "jakeman": (1937, 107), "search": (2005, 137)}
 LEAGUE_ID = {"search": "search-ai"}     # the league's ids of ours, where they aren't the variant's
 KEYS = ("on", "ours", "per_day", "sets", "max_days", "pool", "cos")     # ladder.CONFIG's that mean something here
+AHEAD = 3               # days of the month's money that may be spent before their time (paced())
 KEPT_TIMES = 200        # when a bot's last rated games ended
 CONFIG = {**{k: L.CONFIG[k] for k in KEYS}, "ours": [{"bot": b} for b in ("greedy", "commanderwars-normal", "jakeman", "commanderwars-counterpoint", "search")]}
 
 
 def paced(spent, month_usd, now):
-    """Whether the month's money lasts, spent evenly: today's share is there from midnight (UTC)."""
+    """Whether the month's money lasts, spent evenly: each day's share is there from midnight (UTC), and AHEAD days' more, so that a busy day isn't cut short."""
     t = time.gmtime(now)
-    return spent < month_usd * t.tm_mday / calendar.monthrange(t.tm_year, t.tm_mon)[1]
+    days = calendar.monthrange(t.tm_year, t.tm_mon)[1]
+    return spent < month_usd * min(days, t.tm_mday + AHEAD) / days
 
 
 class Practice(L.Ladder):
@@ -422,8 +424,33 @@ class Practice(L.Ladder):
     async def _start(self):
         if await self._make_way() or self.pt.cloud.in_flight() + 2 > P.CLOUD_MAX:
             return
-        if paced(self.pt.cloud.ladder_usd(), P.LADDER_USD, self.clock()):
-            await super()._start()
+        await super()._start()
+
+    def ready(self, b, games=2):
+        """As on the ladder, and the day's money lasts. A bot on its way to a rating doesn't wait for that, only for the month's."""
+        return super().ready(b, games) and (self._placing(b) or paced(self.pt.cloud.ladder_usd(), P.LADDER_USD, self.clock()))
+
+    def _placing(self, b):
+        """Whether the bot is to have a rating and doesn't yet."""
+        return self.rated(b) and ((self.doc["bots"].get(b["id"]) or {}).get("rated") or {"games": 0})["games"] < L.PLACEMENT
+
+    def waits(self, b):
+        """Why this bot has no game now, for its owner: {"why": "offline" | "day" (its own games today) | "budget" | "line" (others' games), "from": when the next can start, or null};
+        None when it plays, is turned off, or is about to play."""
+        now, t = self.clock(), time.gmtime(self.clock())
+        if not self.joined(b) or not self.config["on"] or any(b["id"] in (x["a"], x["b"]) for x in self.doc["sets"].values()):
+            return None
+        if self.api.state(b["name"]) != "up":
+            return {"why": "offline", "from": None}
+        midnight = lambda n: calendar.timegm((t.tm_year, t.tm_mon, t.tm_mday + n, 0, 0, 0))
+        if self.today(b["id"]) + 2 > self.config["per_day"]:
+            return {"why": "day", "from": midnight(1)}
+        days, cloud = calendar.monthrange(t.tm_year, t.tm_mon)[1], self.pt.cloud
+        if not cloud.ladder_room() and not cloud.in_flight():
+            return {"why": "budget", "from": midnight(days - t.tm_mday + 1)}
+        if not self._placing(b) and not paced(cloud.ladder_usd(), P.LADDER_USD, now):
+            return {"why": "budget", "from": midnight(next((n for n in range(1, days - t.tm_mday + 1) if paced(cloud.ladder_usd(), P.LADDER_USD, now + n * 86400)), days - t.tm_mday + 1))}
+        return {"why": "line", "from": None} if not self.ready(b) or len(self.doc["sets"]) >= self.config["sets"] or cloud.in_flight() + 2 > P.CLOUD_MAX else None
 
     async def _rate(self, rec, s):
         """Counts one game: here only for the version the bot played it as."""
@@ -483,7 +510,7 @@ class Practice(L.Ladder):
             return None
         r = self.doc["bots"].get(b["id"]) or {}
         return {**({"rated": self.asked(b), "rating": self.rating(b), **self._author(b), "verified": self.verified(b), "commitment": (r.get("said") or {}).get("commitment"), "hidden_ok": self.rating_trial} if self.rates(b.get("account")) else {}),
-                "on": bool((b.get("practice") or {}).get("on")), "today": self.today(b["id"]), "games": r.get("games", 0), "version": (r.get("said") or {}).get("label")}
+                "on": bool((b.get("practice") or {}).get("on")), "today": self.today(b["id"]), "waits": self.waits(b), "games": r.get("games", 0), "version": (r.get("said") or {}).get("label")}
 
 
 def routes(app, practice, worker_token=None, session=lambda r: None):

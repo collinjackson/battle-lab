@@ -35,8 +35,8 @@ def practice(test, tmp_path, monkeypatch, bots=("ann-bot",), on="1", config=ONE,
 def test_a_months_money_is_shared_out_by_the_day():
     day = 86400
     first = JAN - 9 * day       # January 1, noon
-    assert PR.paced(0, 5, first) and PR.paced(0.16, 5, first) and not PR.paced(0.17, 5, first)
-    assert not PR.paced(2.5, 5, first + 14 * day) and PR.paced(2.5, 5, first + 15 * day) and not PR.paced(5, 5, first + 30 * day)
+    assert PR.paced(0, 5, first) and PR.paced(0.64, 5, first) and not PR.paced(0.65, 5, first)      # four days' worth on the first
+    assert not PR.paced(2.5, 5, first + 11 * day) and PR.paced(2.5, 5, first + 12 * day) and not PR.paced(5, 5, first + 30 * day)
 
 
 def test_off_by_default(tmp_path, monkeypatch):
@@ -65,7 +65,7 @@ def test_results_by_version_and_opponent(tmp_path, monkeypatch):
             assert sum(x["won"] for x in v["against"]) == v["games"] and all(x["lost"] == x["drawn"] == x["unfinished"] == 0 for x in v["against"])
         assert {x["name"] for v in d["versions"] for x in v["against"]} == {"Greedy", "FlakBot 53", "Counterpoint"}
         assert d["on"] and d["games"] == 8 and len(d["recent"]) == 8 and not {"rating", "league", "pm"} & set(d) and ann not in json.dumps(d)
-        assert w.P.mine(w.P.bot(ann)) == {"on": True, "today": 8, "games": 8, "version": "v2"} and (await w.bots["ann-bot"].ok("GET", "/me"))["practice"]["on"]
+        assert w.P.mine(w.P.bot(ann)) == {"on": True, "today": 8, "games": 8, "version": "v2", "waits": {"why": "day", "from": JAN // N.DAY * N.DAY + N.DAY}} and (await w.bots["ann-bot"].ok("GET", "/me"))["practice"]["on"]
         await w.go()
         assert w.p.recs == {}       # its games for the day are played
         assert w.L.doc["bots"] == {} and w.p.store.read("playtest/ladder.json") is None and w.p.store.read("playtest/practice.json")
@@ -103,7 +103,7 @@ def test_the_switch(tmp_path, monkeypatch):
 
 def test_money(tmp_path, monkeypatch):
     async def test(w):
-        monkeypatch.setattr(w.p.cloud, "ladder_usd", lambda: pt.LADDER_USD * 10 / 31)       # January 10: all of its share so far
+        monkeypatch.setattr(w.p.cloud, "ladder_usd", lambda: pt.LADDER_USD * (10 + PR.AHEAD) / 31)       # January 10: all of its share so far, and of the days ahead
         await w.go()
         assert w.p.recs == {}
         w.late[0] += 86400
@@ -697,3 +697,31 @@ def test_ratings_start_over_when_they_open(tmp_path, monkeypatch):
             assert r["rated"]["games"] == 6
     rated(test, tmp_path / "trial", monkeypatch, provisional="trial", testers=["77"])
     rated(test, tmp_path / "open", monkeypatch)
+
+
+def test_why_a_bot_waits(tmp_path, monkeypatch):
+    async def test(w):
+        bot, spent = lambda: w.P.bot(w.ids["ann-bot"]), [0.0]
+        w.p.cloud.ladder_usd = lambda: spent[0]
+        waits = lambda: w.P.mine(bot())["waits"]
+        assert waits() is None      # it isn't turned on
+        await w.ask()
+        assert waits() == {"why": "offline", "from": None}
+        await w.online()
+        assert waits() is None
+        # Today's money is used up: a bot on its way to a rating plays all the same.
+        spent[0] = pt.LADDER_USD * (10 + PR.AHEAD) / 31      # January 10
+        await w.games("wlwlwl")
+        assert w.row()["games"] == 6
+        await w.go()
+        assert not w.P.doc["sets"] and waits() == {"why": "budget", "from": JAN // N.DAY * N.DAY + N.DAY}
+        spent[0] = pt.LADDER_USD
+        assert waits() == {"why": "budget", "from": JAN // N.DAY * N.DAY + 22 * N.DAY}        # nor for a new bot, once the month's is
+        spent[0] = 0.0
+        w.P.config["per_day"] = 6
+        x = waits()
+        assert x["why"] == "day" and 0 < x["from"] - w.P.clock() <= 86400 and x["from"] % 86400 == 0
+        w.P.config["per_day"] = 12
+        w.P.config["sets"] = 0
+        assert waits() == {"why": "line", "from": None}
+    rated(test, tmp_path, monkeypatch)

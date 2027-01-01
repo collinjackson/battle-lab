@@ -193,6 +193,12 @@ const turnsOff = (b, when) => { const x = inGames(b); return x ? `You can have o
 const rules = (m) => [warnText(m), updatesText(m)];
 const before = (m) => (updateText(m) ? el('p', { textContent: updateText(m) }) : null);
 
+// Why it has no game now, and when it can have one. w: server/practice.py, waits().
+function whyIdle(w) {
+  const from = w?.from ? `The next one can start at 00:00 UTC on ${new Date(w.from * 1000).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'long', day: 'numeric' })}.` : '';
+  return { offline: 'Your bot is offline. Its games start once it connects.', day: `It has had its games for today. ${from}`, budget: `The money set aside for these games is used up for now. ${from}`, line: 'Waiting for a free place. Games that people ask for come first.' }[w?.why] ?? '';
+}
+
 // Practice games (server/practice.py): the switch, and the rating they give. Not there while they're closed.
 function practiceBox(b) {
   const L = D.practice, l = b.practice;
@@ -213,6 +219,7 @@ function practiceBox(b) {
     rating && !shut ? el('p', {}, el('strong', { textContent: rating })) : null,
     ...(shut ? [] : [needsText(r), backText(r), ...rules(l)].filter(Boolean).map((t) => el('p', { textContent: t }))),
     el('p', { className: 'muted', textContent: shut ? 'List it first: its games and results are public.' : l.on ? today : off }),
+    l.on && !shut && whyIdle(l.waits) ? el('p', { textContent: whyIdle(l.waits) }) : null,
     asks && !shut && turnsOff(b, '') ? el('p', { textContent: turnsOff(b, l.on ? 'Getting a rating for this one' : 'Turning this on') }) : null,
     l.on && asks && !shut ? el('div', {}, el('p', { className: 'muted', textContent: `Its games can count for a rating. ${means}` }), get) : null,
     l.on || l.games ? el('p', {}, el('a', { href: `/bots/${encodeURIComponent(b.name)}`, textContent: 'Its results' }), ...(l.rated ? [' · ', el('a', { href: '/league', textContent: 'All ratings' })] : [])) : null,
