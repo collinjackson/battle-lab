@@ -289,3 +289,88 @@ def test_a_trials_answer_is_its_testers_own(tmp_path, monkeypatch):
             assert (await get(path))[0] == (await get(path, "88"))[0] == 404        # right after a tester's
         assert "ann-bot" in json.dumps((await get(uid="77"))[1]) and "ann-bot" not in json.dumps((await get(uid="66"))[1]) and not (await get(uid="66"))[1]["playing"]
     home(test, tmp_path, monkeypatch, provisional="trial", testers=["77", "66"])
+
+
+def test_a_turn_is_played_to_its_end():
+    unit = lambda i, x, y, owner=1, kind="Infantry", **more: {"id": i, "x": x, "y": y, "owner": owner, "kind": kind, "carried_by": None, "cargo": [], **more}
+    units = [unit(1, 0, 0), unit(2, 1, 0, 2), unit(3, 1, 1, kind="APC"), unit(4, 0, 1)]
+    t = {**turn(), "turn": 8, "start": {**turn()["start"], "units": {str(u["id"]): u for u in units}}}
+    before = json.dumps(t)
+    seen = lambda *steps: league_live.scene(league_live.after({**t, "steps": list(steps)}))
+    assert seen()["u"] == [[0, "os", "Infantry"], [1, "bm", "Infantry"], [3, "os", "APC"], [2, "os", "Infantry"]] and seen()["o"] == [[2, "os"]]
+    dies = {"type": "fire", "attacker": {"unit_id": 1, "display_hp": 9}, "defender": {"unit_id": 2, "display_hp": 0}}
+    assert seen(dies, {"type": "move", "unit_id": 1, "path": [[0, 0], [1, 0]]}, {"type": "end", "next": 2})["u"] == [[1, "os", "Infantry"], [3, "os", "APC"], [2, "os", "Infantry"]]
+    assert seen({"type": "capture", "at": [0, 1], "done": True, "new_owner": "2"})["o"] == [[2, "bm"]] and seen({"type": "capture", "at": [0, 1], "done": False, "new_owner": None})["o"] == [[2, "os"]]
+    load = {"type": "load", "unit_id": 4, "transport_id": 3}
+    assert len(seen(load)["u"]) == 3 and len(seen(load, {"type": "delete", "unit_id": 3})["u"]) == 2 and seen(load, {"type": "unload", "unit_id": 4, "transport_id": 3, "to": [0, 1]}) == seen()
+    assert seen({"type": "build", "unit": unit(9, 0, 1, kind="Tank")})["u"][-1] == [2, "os", "Tank"] and seen({"type": "something new"}) == seen() and json.dumps(t) == before
+
+
+async def picture(live, g, uid=None):
+    """(status, Cache-Control, the answer) of a result's picture."""
+    site = web.Application()
+    league_live.routes(site, live, worker_token=ADMIN, session=lambda r: uid and {"id": uid})
+    async with TestClient(TestServer(site)) as c:
+        r = await c.get(g if isinstance(g, str) else g["final"])
+        return r.status, r.headers["Cache-Control"], await r.json()
+
+
+def test_a_league_results_last_position(tmp_path):
+    async def test(w, get):
+        await w.g.tick()
+        job = await w.claim()
+        last = {**turn(9), "turn": 17, "steps": [{"type": "capture", "at": [0, 1], "done": True, "new_owner": "2"}]}
+        assert (await w.call("POST", f"/work/file?id={job['id']}&attempt=1&name=replay.json", data=json.dumps({"turns": [turn(), last], "meta": {"secret": "x"}}).encode(), key=KEY))[0] == 200
+        await w.play(job, 1)
+        g = (await get())[1]["games"][0]
+        assert "replay.json" not in json.dumps({**g, "href": None}) and "scene" not in g
+        status, cache, d = await picture(w.live, g)
+        assert status == 200 and cache == "private, max-age=86400" and set(d) == {"board", "scene"} and d["board"].startswith("data:image/png") and d["scene"]["o"] == [[2, "bm"]] and d["scene"]["turn"] == 17
+        reads, read = [], w.p.store.read_bytes
+        w.p.store.read_bytes = lambda name: reads.append(name) or read(name)
+        assert (await picture(w.live, g))[2] == d and not reads      # made once
+        w.live.finals.clear()
+        assert (await picture(w.live, g))[2] == d and len(reads) == 1      # as after a restart
+        assert (await picture(w.live, "/league/api/final/league-999.json"))[:2] == (404, "no-store")
+        w.g.doc["config"]["entrants"] = [e for e in w.g.config["entrants"] if e["id"] != next(x["bot"] for x in job["seats"].values() if x["bot"] != "greedy")]
+        w.late[0] += league_live.FRESH_S
+        assert not (await get())[1]["games"] and (await picture(w.live, g))[0] == 404      # its bot is held: nobody gets it, though it's in memory
+        assert w.live.finals
+    league(test, tmp_path)
+
+
+def test_a_result_without_a_replay_has_no_picture_and_memory_has_a_limit(tmp_path, monkeypatch):
+    async def test(w, get):
+        await w.g.tick()
+        for _ in range(3):
+            await w.play(await w.claim(), 1)
+        games, reads, read = (await get())[1]["games"], [], w.p.store.read_bytes
+        w.p.store.read_bytes = lambda name: reads.append(name) or read(name)
+        assert len(games) == 3 and [(await picture(w.live, g))[0] for g in (games[0], games[0])] == [404, 404] and len(reads) == 1
+        w.late[0] += league_live.AGAIN_S
+        assert (await picture(w.live, games[0]))[0] == 404 and len(reads) == 2      # it may have come since
+        monkeypatch.setattr(league_live, "FINALS", 2)
+        for g in games:
+            await picture(w.live, g)
+        assert len(w.live.finals) == 2
+    league(test, tmp_path)
+
+
+def test_a_home_results_last_position_and_a_hidden_bots(tmp_path, monkeypatch):
+    async def test(w, get):
+        await w.ask()
+        await w.games("w")
+        w.late[0] += league_live.FRESH_S
+        g = (await get())[1]["games"][0]
+        pid, n = g["key"].removeprefix("home:").rsplit("-", 1)
+        name = f"playtest/g/{pid}-{n}.json.gz"
+        w.p.store.write_bytes(name, gzip.compress(json.dumps({"turns": [turn()], "meta": {"live": True}}).encode()))
+        assert (await picture(w.live, g))[0] == 404      # as far as it had got
+        w.p.store.write_bytes(name, gzip.compress(json.dumps({"turns": [turn()], "meta": {}}).encode()))
+        w.late[0] += league_live.AGAIN_S
+        status, _, d = await picture(w.live, g)
+        assert status == 200 and d["scene"]["w"] == 2
+        await w.change("hide", "ann-bot", "test")
+        w.late[0] += league_live.FRESH_S
+        assert (await picture(w.live, g))[0] == 404
+    home(test, tmp_path, monkeypatch)

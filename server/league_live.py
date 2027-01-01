@@ -1,8 +1,9 @@
 """The League page's feed: everyone with a rating, who is playing now, the latest results with what they did to the ratings, and the games waiting, in one answer.
 
   GET /league/api/live.json   {"at", "season", "seasons", "leagues", "closed", "rows", "playing", "arena", "games", "next", "mine"}
+  GET /league/api/final/ID.json   {"board", "scene"}: a result's last position. Its address is "final" of a game in the feed, and it is there only for who has the game in theirs
   GET /league/api/open.json   {"open": true} for who may see the League page (web/nav.js puts it in the menu then)
-Both are 404 for everyone else: may().
+All are 404 for everyone else: may().
 
 With ARENA_RATED=1 the feed also has "featured": the key of the one game in "playing" that the Arena shows (web/rated.js), or null. It's chosen only from what
 everyone may see, and stays until that game ends. Without it each page picks for itself, by the same rule (web/rated-core.js).
@@ -17,7 +18,7 @@ The Arena's own game, while it plays one, is a card among them: two bots, each o
 
 Boards are in the feed twice: as PNGs of a pixel a tile (server/previews.py), and as a scene that web/board-picture.js draws in AWBW's art. A league game's comes from its runner (League.progress()), a practice game's from its worker
 (Playtests.on_turn). Until the first one it is the map as the game starts on it."""
-import asyncio, base64, hmac, json, os, time
+import asyncio, base64, copy, gzip, hmac, json, os, time
 from pathlib import Path
 from urllib.parse import quote
 
@@ -32,6 +33,7 @@ from league import who_of
 from playtest_bots import NEVER_ARENA
 
 FRESH_S, GAMES, NEXT = 5, 12, 8
+FINALS, AGAIN_S = 60, 60        # how many last positions are kept in memory, and how long a missing one isn't looked for again
 ARENA_RATED = os.environ.get("ARENA_RATED", "0") == "1"
 ARENA_OLD_S = 600       # the Arena's board is no game being played once it is this old
 ARENA = {("house", None), ("open", None), ("hosted", "search-ai")}      # (bot, registry) of a seat on the Arena's boards: who may be named here. Anyone else, and there is no card
@@ -56,6 +58,49 @@ def scene(turn):
             "u": [[u["y"] * w + u["x"], code(u["owner"]), u["kind"]] for u in (s.get("units") or {}).values() if u.get("carried_by") is None and code(u["owner"])]}
 
 
+def after(turn):
+    """A turn with its steps played: the board as it ends, as applyStep() of libaw's story.js has it. Only what scene() and the previews show: where units are, and who owns what."""
+    start = copy.deepcopy(turn["start"])
+    units, own = start["units"], {(x, y): b for x, y, b in start.get("buildings") or []}
+
+    def drop(i):
+        for c in (units.pop(str(i), None) or {}).get("cargo") or []:
+            units.pop(str(c), None)
+
+    def put(i, **to):
+        if str(i) in units:
+            units[str(i)].update(to)
+    for s in turn.get("steps") or []:
+        kind = s["type"]
+        if kind == "move":
+            x, y = s["path"][-1]
+            put(s["unit_id"], x=x, y=y)
+        elif kind == "fire":
+            for side in (s.get("attacker"), s.get("defender")):
+                if side and side.get("display_hp") is not None and side["display_hp"] <= 0:
+                    drop(side["unit_id"])
+        elif kind == "capture" and s.get("done") and s.get("new_owner") is not None and tuple(s["at"]) in own:
+            own[tuple(s["at"])]["owner"] = int(s["new_owner"])
+        elif kind in ("build", "power"):
+            units.update({str(u["id"]): copy.deepcopy(u) for u in ([s["unit"]] if kind == "build" else s.get("spawned") or [])})
+        elif kind == "join":
+            drop(s["from"])
+            units[str(s["into"])] = copy.deepcopy(s["unit"])
+        elif kind == "load":
+            put(s["unit_id"], carried_by=s["transport_id"])
+            if t := units.get(str(s["transport_id"])):
+                t["cargo"] = [*(t.get("cargo") or []), s["unit_id"]]
+        elif kind == "unload":
+            put(s["unit_id"], x=s["to"][0], y=s["to"][1], carried_by=None)
+            if t := units.get(str(s["transport_id"])):
+                t["cargo"] = [c for c in t.get("cargo") or [] if c != s["unit_id"]]
+        elif kind in ("delete", "explode"):
+            drop(s["unit_id"])
+        elif kind == "launch" and tuple(s["silo"]) in own:
+            own[tuple(s["silo"])]["terrain"] = 112      # Missile Silo Empty
+    return {**turn, "start": start}
+
+
 def worth(g, rows):
     """How much a game is worth showing on the Arena, or -1: score() of web/rated-core.js."""
     two, (a, b) = [rows.get(s["key"]) for s in g["seats"]], [s["rating"] for s in g["seats"]]
@@ -76,6 +121,8 @@ class Live:
         self.maps = {}          # {(map, version): the same of its start}
         self.made = {}          # {viewer: (when, {mine: bytes})}
         self.lock = asyncio.Lock()
+        self.finals = {}        # {a game's file: (its last position as JSON or None, when)}, the newest asked for last
+        self.reading = asyncio.Lock()       # one file at a time: half a MB each
         league.listed = self.listed
         league.on_turn = lambda key, turn: self.saw(key, turn)
         pt.on_turn = lambda rec, n, turn: self.saw((rec["id"], n), turn) if (rec.get("ladder") or {}).get("rated") else None
@@ -196,8 +243,8 @@ class Live:
             self.pt.log(f"league: no card of the Arena: {type(e).__name__}: {str(e)[:80]}")
             return None
 
-    def doc(self, uid=None, operator=False):
-        """What this viewer may see. feed() has the maps drawn first."""
+    def doc(self, uid=None, operator=False, files=None):
+        """What this viewer may see. feed() has the maps drawn first. files: gets {"final" of each result: its game's file}."""
         lg, pr = self.league, self.practice
         rows, leagued, home = self.rows(uid, operator)
         playing, games, waiting = [], [], []
@@ -217,7 +264,7 @@ class Live:
             for g in lg.doc["games"][:GAMES]:
                 two = [leagued.get(bare(s["who"])) for s in g["seats"]]
                 if all(two) and (lg.public_on or lg.seen([s["who"] for s in g["seats"]])):
-                    games.append({**{k: v for k, v in lg._game(g).items() if k not in ("id", "attempt", "round")}, "key": f"league:{g['id'] if lg.public_on else lg.code(g['id'])}", "href": at(g),
+                    games.append({**{k: v for k, v in lg._game(g).items() if k not in ("id", "attempt", "round")}, "key": f"league:{g['id'] if lg.public_on else lg.code(g['id'])}", "href": at(g), "final": (f"{lg.dir}/g/{g['id']}-{g['attempt']}/replay.json", None),
                                   "seats": [self._seat(r, s["co"], c) for r, s, c in zip(two, g["seats"], g.get("rated") or [None, None])]})
         if self.rates(uid, operator):
             for pid in pr.doc["sets"]:
@@ -240,14 +287,19 @@ class Live:
                 for g in r["recent"]:
                     two = [home.get(s["who"]) for s in g["seats"]]
                     if g.get("rated") and all(two):
-                        games.append({"key": f"home:{g['id']}-{g['n']}", "map": g["map"], "at": g["at"], "day": g["day"], "winner": g["winner"], "forfeit": 3 - g["winner"] if g["left"] and g["winner"] else None, "failed": "left" if g["left"] else None, "late": {},
+                        games.append({"key": f"home:{g['id']}-{g['n']}", "map": g["map"], "at": g["at"], "day": g["day"], "winner": g["winner"], "forfeit": 3 - g["winner"] if g["left"] and g["winner"] else None, "failed": "left" if g["left"] else None, "late": {}, "final": (f"playtest/g/{g['id']}-{g['n']}.json.gz", g["id"]),
                                       "href": f"/replay?game=%2Fplaytest%2Fapi%2Fp%2F{g['id']}%2Fgame%2F{g['n']}.json&kind=arena", "seats": [self._seat(x, s["co"], c) for x, s, c in zip(two, g["seats"], g["rated"])]})
         now = {key for key, _ in self.under_way()}
         self.turns = {k: v for k, v in self.turns.items() if k in now}
+        games = sorted(games, key=lambda g: -g["at"])[:GAMES]
+        for g in games:
+            file, g["final"] = g["final"], f"/league/api/final/{g['key'].replace(':', '-')}.json"
+            if files is not None:
+                files[g["final"]] = file
         names = {x["name"] for x in lg.doc["leagues"]}
         return {"at": int(self.clock()), "season": lg.doc["season"] if lg.public_on else None, "seasons": lg.doc["seasons"][::-1] if lg.public_on else [], "leagues": lg.doc["leagues"] if lg.public_on else [],
                 "closed": [{"name": x, "bots": lg.config["opens_with"], "need": (N.TABLE.get(x) or {}).get("check", "every_game")} for x in lg.config["leagues"] if x not in names] if lg.public_on else [],
-                "rows": rows, "playing": playing, "arena": self.arena_game(), "games": sorted(games, key=lambda g: -g["at"])[:GAMES], "next": waiting[:NEXT]}
+                "rows": rows, "playing": playing, "arena": self.arena_game(), "games": games, "next": waiting[:NEXT]}
 
     def feature(self, d):
         """The featured game's key, or None. d: what everyone may see."""
@@ -263,6 +315,38 @@ class Live:
 
     async def feed(self, uid=None, operator=False):
         """The answer for this viewer, as JSON."""
+        return (await self._made(uid, operator))[1][bool(uid and self.practice.bots.of(uid))]
+
+    def _last(self, file, pid):
+        """A finished game's last position as JSON, or None. Blocking, and slow."""
+        try:
+            if pid and (not (rec := self.pt.get(pid)) or not P.may_see(rec, None)):       # as its replay
+                return None
+            raw = self.pt.store.read_bytes(file)
+            d = raw and json.loads(gzip.decompress(raw) if raw[:2] == b"\x1f\x8b" else raw)
+            if not d or (d.get("meta") or {}).get("live"):       # it has no end
+                return None
+            return json.dumps(self._as_sent(self._drawn(after(d["turns"][-1]))), separators=(",", ":")).encode()
+        except Exception as e:      # a result is shown without it
+            self.pt.log(f"league: no last position of {file}: {type(e).__name__}: {str(e)[:80]}")
+            return None
+
+    async def final(self, address, uid=None, operator=False):
+        """The last position of a game in this viewer's feed, as JSON, or None."""
+        file = (await self._made(uid, operator))[2].get(address)
+        if not file:
+            return None
+        async with self.reading:
+            had = self.finals.pop(file[0], None)
+            if not had or not had[0] and not 0 <= self.clock() - had[1] < AGAIN_S:
+                had = (await asyncio.get_running_loop().run_in_executor(None, self._last, *file), self.clock())
+            self.finals[file[0]] = had
+            while len(self.finals) > FINALS:
+                del self.finals[next(iter(self.finals))]
+        return had[0]
+
+    async def _made(self, uid, operator):
+        """(when, {mine: the feed as JSON}, {"final" of its results: their files}) for this viewer."""
         who = "operator" if operator else f"u{uid}" if uid and self.practice.rating_trial and self.practice.rates(uid) else "all"       # only in a trial does it matter who asks
         async with self.lock:
             had = self.made.get(who)
@@ -271,28 +355,34 @@ class Live:
                 for key, m in self.under_way():
                     if key not in self.turns and (m.get("id"), m.get("v")) not in self.maps:
                         await asyncio.get_running_loop().run_in_executor(None, self.start, m)
-                d = self.doc(uid, operator)
+                files = {}
+                d = self.doc(uid, operator, files)
                 if self.arena_rated:
                     d["featured"] = self.feature(d if who == "all" else self.doc()) if self.may(None) else None
-                had = (self.clock(), {mine: json.dumps({**d, "mine": mine}, separators=(",", ":")).encode() for mine in (False, True)})
+                had = (self.clock(), {mine: json.dumps({**d, "mine": mine}, separators=(",", ":")).encode() for mine in (False, True)}, files)
                 self.made = {**{k: v for k, v in self.made.items() if 0 <= self.clock() - v[0] < FRESH_S}, who: had}
-        return had[1][bool(uid and self.practice.bots.of(uid))]
+        return had
 
 
 def routes(app, live, worker_token=None, session=lambda r: None):
     def viewer(r):
         return (session(r) or {}).get("id"), bool(worker_token) and hmac.compare_digest(r.headers.get("Authorization", "").encode(), f"Bearer {worker_token}".encode())
 
-    def answer(body, status=200):
-        out = web.Response(body=body, status=status, content_type="application/json", headers={"Cache-Control": "no-store"})       # testers' answers differ: kept nowhere on the way
+    def answer(body, status=200, cache="no-store"):
+        out = web.Response(body=body, status=status, content_type="application/json", headers={"Cache-Control": cache})       # testers' answers differ: kept nowhere on the way
         out.enable_compression()
         return out
 
     async def feed(r):
         return answer(await live.feed(*viewer(r))) if live.may(*viewer(r)) else answer(b'{"error":"not open"}', 404)
 
+    async def final(r):
+        d = await live.final(r.path, *viewer(r)) if live.may(*viewer(r)) else None
+        return answer(d, cache="private, max-age=86400") if d else answer(b'{"error":"no picture"}', 404)
+
     async def may(r):
         return answer(b'{"open":true}') if live.may(*viewer(r)) else answer(b'{"error":"not open"}', 404)
 
     app.router.add_get("/league/api/live.json", feed)
+    app.router.add_get("/league/api/final/{id}.json", final)
     app.router.add_get("/league/api/open.json", may)
