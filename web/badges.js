@@ -50,7 +50,7 @@ export const badgeKey = () => el('div', { className: 'badge-key' }, ...lines(bad
 export function repoLink(url, name, size = SIDE) {
   if (!/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/.test(url ?? '')) return '';
   return el('a', { className: 'repo', href: url, target: '_blank', rel: 'nofollow ugc noopener', title: `${name} on GitHub`, ariaLabel: `${name} on GitHub` },
-    ...mark(size));
+    ...mark(Math.round(size * (SIDE - 2) / SIDE)));      // as tall as a badge without its dark edge, which can't be seen on a dark page
 }
 
 /** Whose bot it is. For one that runs here, whoever submitted it may not have written it: its repository's owner comes first. "ann", or "cat, submitted by ann". */
