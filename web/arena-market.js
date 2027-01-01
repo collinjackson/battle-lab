@@ -19,15 +19,19 @@ const $ = (id) => document.getElementById(id);
 const API = RELAY + '/market/v1';
 const KEY = 'battle-lab-market-session';
 const CODE = 'battle-lab-agent-code';
+const BACK = 'battle-lab-market-back';   // the tab a sign-in began on, to come back to
 const M = { state: null, me: null, session: null, view: 'bet', lb: 'gold', amount: 50, busy: false, msg: '', ws: null, key: null,
   out: null, side: 'buy', price: '', shares: 100, agent: null, grants: null };
 
 // A session handed back by the sign-in (or its error), then out of the address bar.
 {
   const h = new URLSearchParams(location.hash.slice(1));
-  if (h.get('market_session')) { try { localStorage.setItem(KEY, h.get('market_session')); } catch {} M.view = 'bet'; }
+  if (h.get('market_session')) { try { localStorage.setItem(KEY, h.get('market_session')); } catch {} }
   if (h.get('market_error')) M.msg = 'Signing in didn’t work. Try again.';
-  if (h.get('market_session') || h.get('market_error')) history.replaceState(null, '', location.pathname + location.search);
+  if (h.get('market_session') || h.get('market_error')) {
+    history.replaceState(null, '', location.pathname + location.search);
+    try { const v = sessionStorage.getItem(BACK); if (['bet', 'trade', 'api'].includes(v)) M.view = v; sessionStorage.removeItem(BACK); } catch {}
+  }
   try { M.session = localStorage.getItem(KEY); } catch {}
 }
 
@@ -397,7 +401,7 @@ function draw(full = false) {
         (M.key ? `<p class="mk-key"><code>${esc(M.key)}</code></p><p class="credit">Shown once: copy it now. Send it as <code>Authorization: Bearer …</code>.</p>` : '') +
         `<button class="mk-buy" id="mk-key">${k ? 'Make a new key (the old one stops working)' : 'Make a key'}</button>` +
         (M.msg ? `<p class="mk-msg" role="status">${esc(M.msg)}</p>` : '') + grantsHtml()
-        : '<p class="credit">Sign in with Twitch (on Bet) to make a key.</p>');
+        : `<p class="mk-signin"><a class="mk-buy" href="${esc(RELAY)}/market/auth/twitch">Sign in with Twitch to make a key</a></p>` + (M.msg ? `<p class="mk-msg" role="status">${esc(M.msg)}</p>` : ''));
   }
   box.innerHTML = tabs + body;
   drawStageBand();
@@ -445,6 +449,7 @@ setInterval(() => {
 $('xbet')?.addEventListener('click', (e) => {
   const px = e.target.closest('tr[data-px]');
   if (px) { M.price = px.dataset.px; M.side = px.classList.contains('ask') ? 'buy' : 'sell'; draw(true); return; }
+  if (e.target.closest('.mk-signin a')) { try { sessionStorage.setItem(BACK, M.view); } catch {} return; }
   const t = e.target.closest('button'); if (!t) return;
   if (t.dataset.view) { M.view = t.dataset.view; M.msg = ''; if (M.view === 'boards') boards(); if (M.view === 'api') getGrants(); draw(true); return; }
   if (t.dataset.agent) { agentDecide(t.dataset.agent === 'approve'); return; }
@@ -511,7 +516,7 @@ setInterval(async () => {
     }
   } catch {}
 }, document.documentElement.classList.contains('stream') ? 15000 : 45000);
-getMe().then(() => { draw(); agentLoad(); });
+getMe().then(() => { draw(); agentLoad(); if (M.view === 'api') getGrants(); });
 // An agent's code waiting: open Bet, after any tab the page remembers (web/tab-memory.js) has opened.
 if (M.agent) { M.view = 'bet'; document.getElementById('xt-bet')?.click(); addEventListener('load', () => setTimeout(() => document.getElementById('xt-bet')?.click(), 200)); }
 draw();
