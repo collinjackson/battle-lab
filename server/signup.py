@@ -44,7 +44,8 @@ UNHEARD_S = 300         # an entry that was offered to the runner and that it ha
 PASTED, LOG = 8000, 100     # characters
 ASKED = 20                  # submissions a day by an account, taken or not
 # The loaders a bot may be sealed for (libaw-arena's sealed/LOADERS). Not the first one: it signs no times, and a sealed bot has a time limit.
-LOADERS = ("sha256:94e37e9c3e618765af3788af04c234af1bf66306b56bb8ff4e1ca04823f0889b",)
+LOADERS = ("sha256:94e37e9c3e618765af3788af04c234af1bf66306b56bb8ff4e1ca04823f0889b",       # v2
+           "sha256:9885e5fa970a68452ba32bdb259a8e6d7c752be4e4369cb59d615ec3f831f185")       # v3
 # operator: the account sealing needs. testers: Twitch ids. per_owner, per_day: tests a day. allow: commitments that may sit in the operator's own project.
 CONFIG = {"operator": None, "testers": [], "per_owner": 3, "per_day": 8, "allow": []}
 SEALED_NAME = re.compile(r"(?!gcp-)[a-z][a-z0-9-]{1,18}[a-z0-9]")              # libaw-arena sealed/kit: checkName

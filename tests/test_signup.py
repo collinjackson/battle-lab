@@ -155,6 +155,12 @@ def test_what_an_owner_may_not_enter(tmp_path):
     ranked(test, tmp_path)
 
 
+def test_every_approved_loader_will_do():
+    assert len(S.LOADERS) == len(set(S.LOADERS)) == 2
+    for x in S.LOADERS:
+        assert S.sealed_blocks(paste(*blocks(loader=x)), "my-bot", 1798761600)[1]["loader"] == x
+
+
 def test_a_loader_change_is_the_same_version(tmp_path, monkeypatch):
     async def test(w):
         await w.do("71", "add")
