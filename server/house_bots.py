@@ -44,7 +44,7 @@ class Records:
 
     def __init__(self, store, code, flakbot, was, usd, clock, log=print, fixed=()):
         self.store, self.code, self.flakbot, self.first, self.usd, self.clock, self.log = store, code, flakbot, was, usd, clock, log
-        self.fixed = frozenset(fixed)
+        self.fixed, self.lost = frozenset(fixed), {}     # lost: what missing() found
         self.doc, self.picture, self.others = {"bots": {}, "changes": []}, lambda v: v, lambda: []
 
     # the file --------------------------------------------------------------
@@ -119,10 +119,19 @@ class Records:
     def known(self, i):
         return i not in self.fixed and (i in self.code[0] or i in self.code[1])
 
+    def missing(self, ids):
+        """Of these bots of ours in a stored playtest, those that neither the code nor the file knows: added once, by a file that is gone. Each is called by its ID from
+        here on, and is off. Whether there were any."""
+        new = {i for i in ids if isinstance(i, str) and i not in self.code[0] and i not in self.code[1] and i not in self.doc["bots"] and i not in self.lost}
+        for i in sorted(new):
+            self.log(f"playtest: ALERT: a stored playtest has {i[:40]}, a bot that house-bots.json doesn't: it is off, and called by its ID")
+            self.lost[i] = self._stub(i, {})
+        return bool(new)
+
     def bots(self):
         """(HOUSE_BOTS, FLAKBOTS) with what the file says, each bot with its "on"."""
         house, flak = copy.deepcopy(self.code[0]), copy.deepcopy(self.code[1])
-        for i, x in self.doc["bots"].items():
+        for i, x in {**self.lost, **self.doc["bots"]}.items():
             x = {k: tuple(v) if k == "rules" else v for k, v in x.items() if k != "was"}
             if i in flak:
                 flak[i].update(x)

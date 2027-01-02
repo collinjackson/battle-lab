@@ -1221,6 +1221,8 @@ class Playtests:
     def load(self):
         """The active records, and every record's summary. Again (reopen): a record that was finished stays as it was read."""
         self.cloud.months = {}      # another relay may have counted since
+        self.records.load()     # first: what follows calls our bots by their names now
+        use_records(self.records)
         over = {k for k, x in self.index.items() if x["status"] not in ("queued", "running")}
         recs = {}
         for name in self.store.list("playtest/p/"):
@@ -1232,6 +1234,8 @@ class Playtests:
                 continue
             if not (isinstance(r, dict) and ID.match(str(r.get("id")))):
                 continue
+            if self.records.missing(x.get("house") for x in lineup_of(r)):
+                use_records(self.records)
             self.index[r["id"]] = summary_of(r)
             if r.get("status") in ("queued", "running"):
                 recs[r["id"]] = r
@@ -1247,8 +1251,6 @@ class Playtests:
             w = None
         if isinstance(w, dict) and isinstance(w.get("bots"), list):
             self.worker = {"bots": w["bots"], "at": w.get("at") or 0}
-        self.records.load()
-        use_records(self.records)
         if self.recs:
             self.log(f"playtest: {len(self.recs)} active")
 
@@ -1283,7 +1285,7 @@ class Playtests:
         out = self.records.keep(*plan)
         use_records(self.records)
         for x in list(self.index.values()):
-            x["lineup"] = [name_now(n) for n in x["lineup"]]
+            x["lineup"] = [called(n) if n in self.records.lost else name_now(n) for n in x["lineup"]]
         if any(c["bot"] in HOME_BOTS for c in out):
             self.store.write("playtest/home-bots.json", json.dumps({b: b in self.home for b in HOME_BOTS if b in CODE_BOTS[0]}))       # for a relay from before the records, if one has to come back
         return out

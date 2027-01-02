@@ -1,9 +1,9 @@
 """The operator's records of our bots (server/house_bots.py): what one can change, what it can't whatever it says, undo, a bad file, and that nobody else sees what they may cost."""
-import copy, gzip, json
+import asyncio, copy, gzip, json
 from types import SimpleNamespace
 
 import pytest
-from aiohttp import web
+from aiohttp import ClientSession, web
 from aiohttp.test_utils import TestServer
 
 from test_my_bots import ADMIN, world
@@ -264,3 +264,104 @@ def test_a_picture_of_chat_kept_elsewhere_is_left_there(tmp_path):
     async def go(w):
         assert pt.HOUSE_BOTS["chat"] == pt.CODE_BOTS[0]["chat"] and w.p.records.doc["bots"] == {}
     relay(go, tmp_path, store)
+
+
+def kept(pid, *house):
+    """A finished playtest of two of ours, as it is stored."""
+    return {"id": pid, "created": 1, "status": "done", "games": 1, "cos": ["Andy", "Andy"], "map": {"id": 1, "name": "M"}, "lineup": [{"house": h} for h in house], "slots": [{"n": 0, "state": "done", "seed": 1}]}
+
+
+def started(store):
+    """A relay that starts on this store."""
+    return appmod.make_app(store=store, background=False)["playtest"]
+
+
+def test_a_relay_that_starts_again_knows_the_names_and_the_added_bots(tmp_path):
+    store = appmod.LocalStore(tmp_path)
+    store.write(HB.NAME, json.dumps({"bots": {"wrench": {**NEW, "version": "1"}, "greedy": {"name": "Grabby", "was": ["Greedy"]}}, "changes": []}))
+    store.write("playtest/p/aaaaaaaaaa.json", json.dumps(kept("aaaaaaaaaa", "wrench", "greedy")))
+    p = started(store)
+    assert p.index["aaaaaaaaaa"]["lineup"] == ["Spanner", "Grabby"]
+
+
+@pytest.mark.parametrize("raw", [None, "{"])
+def test_a_bot_that_nothing_knows_any_more_stops_nothing(tmp_path, raw):
+    store = appmod.LocalStore(tmp_path)
+    if raw:
+        store.write(HB.NAME, raw)
+    store.write("playtest/p/aaaaaaaaaa.json", json.dumps(kept("aaaaaaaaaa", "wrench", "greedy")))
+    p = started(store)
+    assert p.index["aaaaaaaaaa"]["lineup"] == ["wrench", "Greedy"] and not pt.HOUSE_BOTS["wrench"]["on"] and not p.offers("wrench")
+    p.change_bots(p.records.plan({"wrench": {**NEW, "version": "1"}}))       # the operator adds it again
+    assert p.index["aaaaaaaaaa"]["lineup"] == ["Spanner", "Greedy"] and pt.label_of({"house": "wrench"}) == "Spanner" and "wrench" in json.loads(store.read(HB.NAME))["bots"]
+
+
+PIC = {"kind": "co", "name": "Sami"}
+CHANGES = {"name": {"greedy": {"name": "Grabby"}}, "name of a FlakBot": {"flakbot-13": {"name": "Thirteen"}}, "name of the default": {"flakbot": {"name": "Boom"}}, "author": {"tinker": {"author": "someone"}},
+           "note": {"jakeman": {"note": "Another note."}}, "version": {"flakbot": {"version": "54"}}, "link": {"greedy": {"link": "https://example.com/x"}}, "games": {"tinker": {"max_games": 3}},
+           "minutes and lanes": {"greedy": {"minutes": 9, "lanes": 3}}, "month": {"tinker": {"on": True, "month_usd": 1.25}}, "picture": {"greedy": {"picture": PIC}}, "cloud on": {"tinker": {"on": True}},
+           "VM off": {"flakbot-13": {"on": False}}, "browser off": {"greedy": {"on": False}}, "added": {"wrench": {**NEW, "version": "1", "on": True}}, "rules": {"greedy": {"rules": ["funds"]}}}
+
+
+async def answers(store, change=None, undo=False):
+    """What a relay that starts on this store says of our bots, after this change if there is one."""
+    async with TestServer(appmod.make_app(store=store, background=False), host="127.0.0.1") as server, ClientSession() as http:
+        base, out = str(server.make_url("")).rstrip("/"), {}
+        for body in ([change] if change else []) + ([{"undo": 1}] if undo else []):
+            async with http.post(base + "/playtest/admin/house-bots", json=body, headers=H) as r:
+                assert r.status == 200, await r.text()
+        names = {"flakbot", "flakbot-13", "tinker", "greedy", "jakeman", "grabby", "thirteen", "boom", "spanner", "wrench"}
+        for path in ("/playtest/admin/house-bots", "/playtest/api/recent", "/playtest/api/our-names.json", "/playtest/api/p/aaaaaaaaaa.json", "/playtest/api/p/bbbbbbbbbb.json", "/playtest/api/me", *(f"/playtest/api/profile/{n}.json" for n in sorted(names))):
+            async with http.get(base + path, headers=H) as r:
+                out[path] = r.status, await r.text()
+        p = server.app["playtest"]
+        out["offered"] = {b: p.offers(b) for b in pt.HOUSE_BOTS}
+        out["tables"] = repr((pt.HOUSE_BOTS, pt.FLAKBOTS, sorted(p.home), pt.FORMER, sorted(pt.OUR_AUTHORS)))
+        return out
+
+
+def stored(tmp_path, monkeypatch):
+    monkeypatch.setattr(appmod, "EXHIBITION_TOKEN", ADMIN)
+    monkeypatch.setattr(pt.time, "time", lambda: 1798900000.0)
+    store = appmod.LocalStore(tmp_path)
+    store.write("playtest/p/aaaaaaaaaa.json", json.dumps(kept("aaaaaaaaaa", "tinker", "greedy")))
+    store.write("playtest/p/bbbbbbbbbb.json", json.dumps({**kept("bbbbbbbbbb", "flakbot", "flakbot"), "lineup": [{"house": "flakbot", "name": "FlakBot"}, {"house": "flakbot", "name": "FlakBot 13"}]}))
+    return store
+
+
+@pytest.mark.parametrize("what", CHANGES)
+def test_a_restart_changes_nothing_after_any_change(tmp_path, monkeypatch, what):
+    store = stored(tmp_path, monkeypatch)
+
+    async def go():
+        first = await answers(store)
+        before = await answers(store, CHANGES[what])
+        assert before != first
+        if what == "added":     # and it has a playtest since
+            store.write("playtest/p/cccccccccc.json", json.dumps(kept("cccccccccc", "wrench", "greedy")))
+            assert '"Spanner"' in (await answers(store))["/playtest/api/recent"][1]
+            store.write("playtest/p/cccccccccc.json", "null")
+        assert await answers(store) == before
+        undone = await answers(store, undo=True)
+        assert await answers(store) == undone
+    asyncio.run(go())
+
+
+@pytest.mark.parametrize("raw", [None, "{"])
+def test_a_restart_without_either_copy_of_the_file(tmp_path, monkeypatch, raw):
+    store = stored(tmp_path, monkeypatch)
+
+    async def go():
+        first = await answers(store)
+        await answers(store, {"wrench": {**NEW, "version": "1", "on": True}, "greedy": {"name": "Grabby", "on": False}, "flakbot-13": {"name": "Thirteen"}})
+        store.write("playtest/p/cccccccccc.json", json.dumps(kept("cccccccccc", "wrench", "greedy")))
+        for name in (HB.NAME, HB.GOOD):
+            if raw is None:
+                (tmp_path / name).unlink()
+            else:
+                store.write(name, raw)
+        now = await answers(store)
+        assert now["/playtest/api/p/aaaaaaaaaa.json"] == first["/playtest/api/p/aaaaaaaaaa.json"] and now["/playtest/api/profile/greedy.json"][0] == 200
+        assert '"wrench"' in now["/playtest/api/recent"][1] and not now["offered"]["wrench"] and "Grabby" not in now["/playtest/api/recent"][1]
+        assert await answers(store) == now
+    asyncio.run(go())
