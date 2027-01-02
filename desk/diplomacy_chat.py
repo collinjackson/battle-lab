@@ -14,6 +14,9 @@ and a debate of the council, whose entries have a "tag":
     [Against motion 3 · Honorbot] You only say that because you can't reach it.
     [Council] Motion 3, "Leave the island alone", fails: 22% yes, 78% no, by income.
 
+Only the talk of the game on the stream is posted (Stream.game()), and only what is said while it's on: the rest is
+dropped, never saved up. When nobody can say what the stream shows, nothing is posted.
+
 Paced for Twitch: at most one line every PACE seconds (shared with anything else sent through the
 same `say`, such as the model desk's picks). A debate goes before other chat. When too many lines
 wait, pact lines are dropped first, then the oldest chat, then the oldest speeches; a motion or its
@@ -31,10 +34,15 @@ import time
 import urllib.request
 from pathlib import Path
 
+import rated_desk
+
 PACE = 2.5          # seconds between lines
 POLL = 3.0
 STALE = 180.0       # seconds: older entries are not posted
 QUEUE_MAX = 10      # past this, lines are dropped (RANK)
+LOOK = 10.0         # how often to ask what the stream shows
+OLD = 120.0         # seconds: a League feed made longer ago says nothing about now
+LINGER = 900.0      # seconds after a rated game: the stream's page may be minutes behind, then shows the result (web/rated.js)
 TAGS = {"motion": "Motion", "second": "Second", "for": "For", "against": "Against", "change": "Change", "taken": "Change accepted",
         "kept": "Change refused", "call": "Vote"}
 NUMBERED = {"motion": "Motion {}", "second": "Second for motion {}", "for": "For motion {}", "against": "Against motion {}", "change": "Change to motion {}",
@@ -75,13 +83,41 @@ def line(e):
     return out if len(out) <= MAX_LEN else out[:MAX_LEN - 1] + "…"
 
 
+class Stream:
+    """The game on the stream, by the rules of its page (web/rated.js): a featured AWBW game, else a rated League game, else the Arena's own.
+    The page doesn't report it, so this is careful: the Arena's own game counts only once no rated game could still be up."""
+
+    def __init__(self, get, clock=time.time):
+        self.get, self.clock = get, clock
+        self.rated, self.busy = None, clock()      # the last rated game to show; when one may last have been up. At a start: now
+
+    def game(self):
+        """Its number as the relay has it, or None: another game, Battleground, or unknown."""
+        mode = self.get("/stream-mode.json")
+        now = self.clock()
+        feed = self.get("/league/api/live.json")
+        up = rated_desk.pick(feed)
+        if up:
+            self.rated = up["key"]
+        if up or not 0 <= now - feed["at"] + OLD / 2 <= OLD * 1.5 or any(g["key"] == self.rated for g in feed["playing"]):
+            self.busy = now
+        if mode["mode"] == "featured":
+            return str(mode["game"])
+        if mode["mode"] != "arena" or now - self.busy < LINGER:
+            return None
+        own = self.get("/exhibition.json")
+        return str(own["game"]) if own.get("live") and own.get("game") is not None else None
+
+
 class Follower:
-    def __init__(self, relay, say, state_path=None, clock=time.time, sleep=time.sleep, fetch=None, log=None):
+    def __init__(self, relay, say, state_path=None, clock=time.time, sleep=time.sleep, fetch=None, log=None, shown=None):
         self.relay = relay.rstrip("/")
         self.say, self.clock, self.sleep = say, clock, sleep
         self.state_path = Path(state_path) if state_path else None
         self.fetch = fetch or self._fetch
         self.log = log or (lambda *a: print("diplomacy_chat:", *a, file=sys.stderr, flush=True))
+        self.shown = shown or Stream(self._get, clock).game
+        self.on, self.since, self.looked = None, 0.0, -LOOK      # the game on the stream, from when, and when that was asked
         self.q = collections.deque()
         self.game, self.seq = None, None
         self.seen = {}      # game -> the last entry handled: a relay that starts up may name another game for a moment
@@ -94,11 +130,28 @@ class Follower:
         self.last_sent = 0.0
         self.sent = 0
 
-    def _fetch(self, game=None, after=0):
-        q = f"?game={game}&after={after}" if game is not None else ""
-        req = urllib.request.Request(self.relay + "/exhibition-diplomacy.json" + q, headers={"User-Agent": "battle-lab-diplomacy-chat/1"})
+    def _get(self, path):
+        req = urllib.request.Request(self.relay + path, headers={"User-Agent": "battle-lab-diplomacy-chat/1"})
         with urllib.request.urlopen(req, timeout=20) as r:
             return json.load(r)
+
+    def _fetch(self, game, after=0):
+        return self._get(f"/exhibition-diplomacy.json?game={game}&after={after}")
+
+    def look(self):
+        """Which game is on the stream now. A change, or not knowing, drops what waits."""
+        now = self.clock()
+        if now - self.looked < LOOK:
+            return
+        self.looked = now
+        try:
+            on = self.shown()
+        except Exception as e:
+            self.log(f"what the stream shows is unknown ({type(e).__name__}: {str(e)[:120]}); nothing posted")
+            on = None
+        if on != self.on:
+            self.on, self.since = on, now
+            self.q.clear()
 
     def _save(self):
         if self.state_path:
@@ -107,9 +160,9 @@ class Follower:
             tmp.replace(self.state_path)
 
     def poll(self):
-        """New entries into the queue. The newest game is followed; its entries from where we were."""
-        d = self.fetch()
-        g = d.get("game")
+        """New entries of the game on the stream into the queue: those since it came on."""
+        self.look()
+        g = self.on
         if g is None:
             return
         if str(g) != str(self.game):
@@ -118,11 +171,14 @@ class Follower:
             self.game, self.seq = g, self.seen.get(str(g), 0)
         if self.seq is None:
             self.seq = 0
+        d = self.fetch(self.game, self.seq)
+        if str(d.get("game")) != str(self.game):
+            return
         new = [e for e in d.get("entries") or [] if e.get("seq", 0) > self.seq]
         now = self.clock()
         for e in sorted(new, key=lambda e: e["seq"]):
             self.seq = e["seq"]
-            if now - (e.get("at") or now) > STALE:
+            if now - (e.get("at") or now) > STALE or (e.get("at") or 0) < self.since or str(e.get("game", g)) != str(g):
                 continue
             t = line(e)
             if t:
@@ -197,7 +253,6 @@ if __name__ == "__main__":
     if "--dry" in args:
         say = print
     else:
-        sys.path.insert(0, str(Path(__file__).parent))
         import twitch_chat
         say = twitch_chat.say
     Follower([a for a in args if not a.startswith("--")][0], say).run()

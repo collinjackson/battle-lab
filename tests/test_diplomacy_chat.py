@@ -34,7 +34,7 @@ def test_follow_pace_and_new_game(tmp_path):
     clock, sent = Clock(), []
     docs = [{"game": 5, "entries": [e(1, at=500.0), e(2), e(3)]}]
     f = dc.Follower("http://relay", lambda t: sent.append((clock.t, t)), tmp_path / "s.json", clock, clock.sleep,
-                    fetch=lambda: docs[-1], log=lambda *a: None)
+                    fetch=lambda g, n: docs[-1], log=lambda *a: None, shown=lambda: docs[-1]["game"])
     f.poll()
     while f.send_one():
         pass
@@ -43,21 +43,145 @@ def test_follow_pace_and_new_game(tmp_path):
     f.poll()
     assert not f.q   # nothing twice
     # A restart resumes where it was.
-    g = dc.Follower("http://relay", lambda t: None, tmp_path / "s.json", clock, clock.sleep, fetch=lambda: docs[-1])
+    g = dc.Follower("http://relay", lambda t: None, tmp_path / "s.json", clock, clock.sleep, fetch=lambda g, n: docs[-1], shown=lambda: docs[-1]["game"])
     g.poll()
     assert not g.q
+    clock.t += dc.LOOK
     docs.append({"game": 6, "entries": [e(1, at=clock.t)]})
     f.poll()
     assert [t for *_, t in f.q] == ["[Copterbot → all] text 1"]
-    docs.append(docs[0])     # and back, as while the relay is replaced: nothing twice
+    clock.t += dc.LOOK
+    docs.append(docs[0])     # and back: nothing twice, and what waited from the other game is gone
     f.poll()
-    assert len(f.q) == 1 and f.seq == 3
+    assert not f.q and f.seq == 3
+
+
+class Relay:
+    """The relay's pages: a house game 5 with its talk, and the League feed."""
+
+    def __init__(self, clock):
+        self.clock, self.mode, self.playing, self.featured, self.talk, self.down, self.age = clock, {"mode": "arena"}, [], None, {"5": [], "1784322": []}, set(), 0
+        self.own = {"game": 5, "live": True}
+
+    def __call__(self, path):
+        path, _, q = path.partition("?")
+        if path in self.down:
+            raise OSError("502")
+        if path == "/stream-mode.json":
+            return self.mode
+        if path == "/exhibition.json":
+            return self.own
+        if path == "/league/api/live.json":
+            return {"at": int(self.clock() - self.age), "rows": [], "playing": [{"key": k, "href": "/replay?game=x"} for k in self.playing], "featured": self.featured}
+        g, after = (x.split("=")[1] for x in q.split("&"))
+        lst = [x for x in self.talk[g] if x["seq"] > int(after)]
+        return {"game": int(g), "entries": lst, "seq": len(self.talk[g])}
+
+    def say(self, game, text):
+        lst = self.talk[str(game)]
+        lst.append(e(len(lst) + 1, at=self.clock(), game=game, text=text))
+
+
+def follower(tmp_path=None):
+    clock, sent = Clock(), []
+    clock.t = 1.8e9
+    relay = Relay(clock)
+    f = dc.Follower("http://relay", lambda t: sent.append(t.split("] ")[1]), tmp_path and tmp_path / "s.json", clock, clock.sleep, log=lambda *a: None)
+    f._get = relay
+    f.shown = dc.Stream(relay, clock).game
+
+    def run(s):
+        end = clock.t + s
+        while clock.t < end:
+            f.poll()
+            while f.send_one():
+                pass
+            clock.t += dc.POLL
+    return clock, relay, sent, run
+
+
+def test_the_house_game_is_silent_while_a_rated_game_is_on(tmp_path):
+    clock, relay, sent, run = follower(tmp_path)
+    relay.playing, relay.featured = ["league:a"], "league:a"
+    for i in range(20):
+        relay.say(5, f"during {i}")
+        run(60)
+    assert not sent
+    relay.playing, relay.featured = [], None       # over: the page may still be replaying it
+    relay.say(5, "just after")
+    run(dc.LINGER - 60)
+    relay.say(5, "a minute early")
+    run(120)
+    assert not sent                                 # nothing was saved up
+    relay.say(5, "now")
+    run(10)
+    assert sent == ["now"]
+    relay.playing, relay.featured = ["league:b"], "league:b"
+    run(dc.LOOK)
+    relay.say(5, "too late")
+    run(300)
+    assert sent == ["now"]
+
+
+def test_a_rated_game_stays_up_until_it_ends_though_the_feed_features_none():
+    clock, relay, sent, run = follower()
+    relay.playing, relay.featured = ["league:a"], "league:a"
+    run(30)
+    relay.featured = None
+    for _ in range(30):
+        relay.say(5, "no")
+        run(60)
+    assert not sent
+
+
+def test_after_a_start_nothing_until_it_is_sure():
+    clock, relay, sent, run = follower()
+    relay.say(5, "no")
+    run(dc.LINGER - 30)
+    assert not sent
+    run(60)
+    relay.say(5, "yes")
+    run(10)
+    assert sent == ["yes"]
+
+
+def test_not_knowing_posts_nothing():
+    for breaks in ("/stream-mode.json", "/league/api/live.json", "/exhibition.json", "old feed", "battleground", "not live", "another game"):
+        clock, relay, sent, run = follower()
+        run(dc.LINGER + 30)
+        relay.say(5, "fine")
+        run(10)
+        assert sent == ["fine"], breaks
+        if breaks.startswith("/"):
+            relay.down.add(breaks)
+        elif breaks == "old feed":
+            relay.age = 600
+        elif breaks == "battleground":
+            relay.mode = {"mode": "battleground", "game": "1789393"}
+        elif breaks == "not live":
+            relay.own = {"game": 5, "live": False}
+        else:
+            relay.own, relay.talk["6"] = {"game": 6, "live": True}, []
+        run(dc.LOOK)
+        relay.say(5, "no")
+        run(60)
+        assert sent == ["fine"], breaks
+
+
+def test_a_featured_game_has_its_own_talk_and_not_the_house_games():
+    clock, relay, sent, run = follower()
+    relay.mode = {"mode": "featured", "game": "1784322"}
+    run(30)
+    relay.say(5, "house")
+    relay.say(1784322, "theirs")
+    run(30)
+    assert sent == ["theirs"]
 
 
 def test_a_burst_drops_pact_lines_first():
     clock = Clock()
     ents = [e(i, "pacts" if i % 2 else "message") for i in range(1, 17)]
-    f = dc.Follower("http://relay", lambda t: None, None, clock, clock.sleep, fetch=lambda: {"game": 1, "entries": ents})
+    f = dc.Follower("http://relay", lambda t: None, None, clock, clock.sleep, fetch=lambda g, n: {"game": 1, "entries": ents}, shown=lambda: 1)
     f.poll()
     assert len(f.q) == dc.QUEUE_MAX and sum(1 for r, *_ in f.q if r == 1) == 8
 
@@ -103,7 +227,7 @@ def test_a_debate_reads_by_itself_and_outlives_the_chatter():
     chat = [e(i, at=1000.0) for i in range(1, 12)]
     talk = [e(20, tag="motion", name="Copterbot", text='"Leave the island alone." Nobody lands there until day 9.'), e(21, tag="second", name="Roadbot"),
             e(22, tag="against", name="Honorbot"), e(23, tag="result", name="The council", text='"Leave the island alone" fails: 22% yes, 78% no, by income.')]
-    f = dc.Follower("http://relay", sent.append, None, clock, clock.sleep, fetch=lambda: {"game": 1, "entries": chat + talk}, log=lambda *a: None)
+    f = dc.Follower("http://relay", sent.append, None, clock, clock.sleep, fetch=lambda g, n: {"game": 1, "entries": chat + talk}, log=lambda *a: None, shown=lambda: 1)
     f.poll()
     while f.send_one():
         pass
@@ -115,7 +239,7 @@ def test_a_debate_reads_by_itself_and_outlives_the_chatter():
 def test_motions_and_results_are_never_dropped_for_room_but_nothing_is_posted_late():
     clock, sent = Clock(), []
     ents = [e(i, tag=("motion", "for", "result")[i % 3]) for i in range(1, 31)]
-    f = dc.Follower("http://relay", sent.append, None, clock, clock.sleep, fetch=lambda: {"game": 1, "entries": ents}, log=lambda *a: None)
+    f = dc.Follower("http://relay", sent.append, None, clock, clock.sleep, fetch=lambda g, n: {"game": 1, "entries": ents}, log=lambda *a: None, shown=lambda: 1)
     f.poll()
     assert len(f.q) == 20
     clock.t += dc.STALE + 1
