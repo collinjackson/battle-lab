@@ -10,13 +10,16 @@ const load = (async () => {
   return { module: await WebAssembly.compile(wasm), tables: tablesOf(terrain, units) };
 })();
 load.catch(() => {});   // each job says so
-const bots = {};
+const bots = {}, EACH = 8;   // games for one referee: its memory never shrinks, and a new one for every game would pile up (meter.rs)
+let table = null, played = 0;
 const bot = (ref, id, label) => (bots[id] ??= get(`/workshop/bots/${id}.wasm`).then((r) => r.arrayBuffer()).then((b) => loadBot(ref, label, new Uint8Array(b), FUEL)));
 
 onmessage = async ({ data: job }) => {
   let step = 'load';
   try {
-    const { module, tables } = await load, ref = await referee(module);   // a new one for each game: a WebAssembly memory never shrinks
+    const { module, tables } = await load;
+    if (!table || played++ % EACH === 0) table = await referee(module);
+    const ref = table;
     const two = [await bot(ref, job.bots[0], job.labels[0]), await bot(ref, job.bots[1], job.labels[1])];
     step = 'play';
     const doc = playGame(ref, job, two, ({ day, odds }) => postMessage({ n: job.n, day, odds })), fault = doc.meta.bot_fault ?? null;

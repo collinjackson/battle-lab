@@ -6,11 +6,19 @@
 //!
 //! The count is a mutable i64 global, exported as `FUEL`: it starts at minus the budget and the
 //! bot is out of fuel once it reaches 0.
+//!
+//! The module's memory becomes an import, libaw.memory, so that the page can wipe one and use it again. A browser reserves gigabytes
+//! of addresses for each memory and gives them back late: with a new one for every decision they run out within a hundred games.
+//! The bot can't tell: memory.size and memory.grow go by a count of its own (exported as `PAGES`), which starts at the
+//! module's size each time. Only a bot that reads past the end of its memory could: it may find zeros there instead of trapping.
 
 use std::ops::Range;
 use wasmparser::{BinaryReader, Operator, Parser, Payload, TypeRef};
 
 pub const FUEL: &str = "__fuel";
+pub const PAGES: &str = "__pages";
+/// The custom section with the pages a bot starts with, a u32.
+pub const START: &str = "pages";
 /// 64 MiB in wasm pages.
 const MAX_PAGES: u64 = 1024;
 
@@ -64,6 +72,8 @@ fn cost(op: &Operator) -> i64 {
 
 struct Code<'a> {
     fuel: u32,
+    /// The most pages the module may have.
+    most: u64,
     out: Vec<u8>,
     places: Places,
     wasm: &'a [u8],
@@ -91,6 +101,34 @@ impl Code<'_> {
         self.places.push((self.out.len() as u32, r.start as u32));
         self.out.extend_from_slice(&self.wasm[r]);
     }
+    /// The bot's own page count: its global is the one after the fuel's.
+    fn pages(&mut self, op: u8) {
+        self.out.push(op);
+        leb(self.fuel as u64 + 1, &mut self.out);
+    }
+    /// memory.grow by what's in local `n`, on the bot's own count; the memory itself grows only when it isn't that big yet.
+    fn grow(&mut self, n: u32) {
+        let most = self.most;
+        let sum = |c: &mut Self| {
+            c.pages(0x23);
+            c.local(0x20, n);
+            c.out.push(0x6a); // i32.add
+        };
+        self.local(0x20, n);
+        self.out.push(0x41); // i32.const
+        sleb(most as i64, &mut self.out);
+        self.pages(0x23);
+        self.out.extend([0x6b, 0x4b, 0x04, 0x7f, 0x41, 0x7f, 0x05]); // i32.sub, i32.gt_u, if i32: i32.const -1, else
+        sum(self);
+        self.out.extend([0x3f, 0, 0x4b, 0x04, 0x7f]); // memory.size, i32.gt_u, if i32
+        sum(self);
+        self.out.extend([0x3f, 0, 0x6b, 0x40, 0, 0x41, 0x7f, 0x46, 0x05, 0x41, 0, 0x0b]); // memory.size, i32.sub, memory.grow, i32.const -1, i32.eq, else i32.const 0, end
+        self.out.extend([0x04, 0x7f, 0x41, 0x7f, 0x05]); // if i32: i32.const -1, else
+        self.pages(0x23);
+        sum(self);
+        self.pages(0x24);
+        self.out.extend([0x0b, 0x0b]);
+    }
     fn local(&mut self, op: u8, i: u32) {
         self.out.push(op);
         leb(i as u64, &mut self.out);
@@ -106,9 +144,9 @@ impl Code<'_> {
     }
 }
 
-fn body(wasm: &[u8], b: &wasmparser::FunctionBody, params: u32, fuel: u32) -> Result<(Vec<u8>, Places), String> {
+fn body(wasm: &[u8], b: &wasmparser::FunctionBody, params: u32, fuel: u32, most: u64) -> Result<(Vec<u8>, Places), String> {
     let e = |x: wasmparser::BinaryReaderError| x.to_string();
-    let mut c = Code { fuel, out: vec![], places: vec![], wasm };
+    let mut c = Code { fuel, most, out: vec![], places: vec![], wasm };
     let mut locals = vec![];
     let mut n_locals = params as u64;
     for l in b.get_locals_reader().map_err(e)? {
@@ -221,15 +259,20 @@ fn body(wasm: &[u8], b: &wasmparser::FunctionBody, params: u32, fuel: u32) -> Re
                 c.charge_local(len);
             }
             MemoryGrow { .. } if live => {
-                c.local(0x22, len);
-                c.copy(at..end);
-                c.local(0x21, got); // local.set
+                c.local(0x21, len); // local.set
+                c.places.push((c.out.len() as u32, at as u32));
+                c.grow(len);
+                c.local(0x21, got);
                 c.charge(&mut pend);
                 c.local(0x20, got);
                 c.out.extend([0x41, 0x7f, 0x47, 0x04, 0x40]); // i32.const -1, i32.ne, if
                 c.charge_local(len);
                 c.out.push(0x0b);
                 c.local(0x20, got);
+            }
+            MemorySize { .. } if live => {
+                c.places.push((c.out.len() as u32, at as u32));
+                c.pages(0x23);
             }
             _ => c.copy(at..end),
         }
@@ -248,6 +291,7 @@ pub fn meter(wasm: &[u8], budget: i64) -> Result<(Vec<u8>, Places), String> {
     let e = |x: wasmparser::BinaryReaderError| format!("not a module this page can read: {x}");
     let (mut params_of, mut funcs) = (vec![], vec![]);
     let (mut globals, mut exports, mut memories) = (0u32, 0u32, vec![]);
+    let (mut imports, mut import_body): (u32, &[u8]) = (0, &[]);
     let (mut global_body, mut export_body): (&[u8], &[u8]) = (&[], &[]);
     let mut bodies = vec![];
     let mut raw: Vec<(u8, Range<usize>)> = vec![];
@@ -261,6 +305,10 @@ pub fn meter(wasm: &[u8], budget: i64) -> Result<(Vec<u8>, Places), String> {
                 }
             }
             Payload::ImportSection(s) => {
+                imports = s.count();
+                let mut r = BinaryReader::new(&wasm[us(s.range())], s.range().start);
+                r.read_var_u32().map_err(e)?;
+                import_body = &wasm[us(r.original_position()..s.range().end)];
                 for i in s.clone().into_imports() {
                     let i = i.map_err(e)?;
                     if (i.module, i.name) != ("libaw", "ask") {
@@ -312,13 +360,20 @@ pub fn meter(wasm: &[u8], budget: i64) -> Result<(Vec<u8>, Places), String> {
             }
         }
     }
+    let [memory] = memories[..] else {
+        return Err("the bot has no memory, or more than one".into());
+    };
+    if memory.initial > MAX_PAGES {
+        return Err("the bot starts with more than 64 MiB of memory".into());
+    }
+    let most = memory.maximum.unwrap_or(MAX_PAGES).min(MAX_PAGES);
     let mut head = vec![];
     let mut code = vec![];
     leb(bodies.len() as u64, &mut code);
     let mut places = vec![];
     for (i, b) in bodies.iter().enumerate() {
         let params = funcs.get(i).and_then(|t| params_of.get(*t as usize)).copied().ok_or("a function has no type")?;
-        let (f, ps) = body(wasm, b, params, globals)?;
+        let (f, ps) = body(wasm, b, params, globals, most)?;
         leb(f.len() as u64, &mut code);
         let base = code.len() as u32;
         places.extend(ps.into_iter().map(|(a, z)| (a + base, z)));
@@ -327,39 +382,49 @@ pub fn meter(wasm: &[u8], budget: i64) -> Result<(Vec<u8>, Places), String> {
     // wasmtime 50 sets a module up in a function of its own: a call, each data segment with its bytes, and the start call.
     let start = -budget + if segments + start_fn > 0 { 1 + segments + data_bytes + start_fn } else { 0 };
     let mut glob = vec![];
-    leb(globals as u64 + 1, &mut glob);
+    leb(globals as u64 + 2, &mut glob);
     glob.extend_from_slice(global_body);
     glob.extend([0x7e, 1, 0x42]); // mutable i64
     sleb(start, &mut glob);
     glob.push(0x0b);
+    glob.extend([0x7f, 1, 0x41]); // mutable i32
+    sleb(memory.initial as i64, &mut glob);
+    glob.push(0x0b);
     let mut exp = vec![];
-    leb(exports as u64 + 1, &mut exp);
+    leb(exports as u64 + 2, &mut exp);
     exp.extend_from_slice(export_body);
-    leb(FUEL.len() as u64, &mut exp);
-    exp.extend_from_slice(FUEL.as_bytes());
-    exp.push(3);
-    leb(globals as u64, &mut exp);
-    let mut mem = vec![];
-    leb(memories.len() as u64, &mut mem);
-    for m in &memories {
-        if m.initial > MAX_PAGES {
-            return Err("the bot starts with more than 64 MiB of memory".into());
-        }
-        mem.push(1);
-        leb(m.initial, &mut mem);
-        leb(m.maximum.unwrap_or(MAX_PAGES).min(MAX_PAGES), &mut mem);
+    let name = |n: &str, out: &mut Vec<u8>| {
+        leb(n.len() as u64, out);
+        out.extend_from_slice(n.as_bytes());
+    };
+    for (n, at) in [(FUEL, globals), (PAGES, globals + 1)] {
+        name(n, &mut exp);
+        exp.push(3);
+        leb(at as u64, &mut exp);
     }
+    let mut imp = vec![];
+    leb(imports as u64 + 1, &mut imp);
+    imp.extend_from_slice(import_body);
+    name("libaw", &mut imp);
+    name("memory", &mut imp);
+    imp.extend([2, 1]); // a memory with a maximum
+    leb(memory.initial, &mut imp);
+    leb(MAX_PAGES, &mut imp);
+    let mut first = vec![];
+    name(START, &mut first);
+    first.extend((memory.initial as u32).to_le_bytes());
 
     head.extend_from_slice(b"\0asm\x01\0\0\0");
-    // Sections in the order the format wants; global (6) and export (7) are there even if they weren't.
+    // Sections in the order the format wants; import (2), global (6) and export (7) are there even if they weren't.
     let order = |id: u8| [1u8, 2, 3, 4, 5, 13, 6, 7, 8, 9, 12, 10, 11].iter().position(|x| *x == id).unwrap_or(99);
-    let mut ids: Vec<u8> = raw.iter().map(|r| r.0).chain([6, 7]).collect();
+    let mut ids: Vec<u8> = raw.iter().map(|r| r.0).filter(|i| *i != 5).chain([2, 6, 7]).collect();
     ids.sort_by_key(|i| order(*i));
     ids.dedup();
     let mut out = head;
+    section(&mut out, 0, &first);
     for id in ids {
         match id {
-            5 => section(&mut out, 5, &mem),
+            2 => section(&mut out, 2, &imp),
             6 => section(&mut out, 6, &glob),
             7 => section(&mut out, 7, &exp),
             10 => {

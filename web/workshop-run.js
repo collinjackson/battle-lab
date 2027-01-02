@@ -34,7 +34,9 @@ export async function loadBot(ref, name, wasm, fuel = FUEL) {
   const has = new Map(WebAssembly.Module.exports(module).map((e) => [e.name, e.kind]));
   for (const [n, k] of [['memory', 'memory'], ['arena_alloc', 'function'], ['arena_pick', 'function']])
     if (has.get(n) !== k) throw new Error(`The module has no ${n}.`);
-  return { name, wasm, module, limit: fuel };
+  // Its one memory (meter.rs): wiped before each decision, so that every decision starts as new.
+  const [first] = WebAssembly.Module.customSections(module, 'pages'), pages = new DataView(first).getUint32(0, true);
+  return { name, wasm, module, limit: fuel, memory: new WebAssembly.Memory({ initial: pages, maximum: 1024 }), used: 0 };
 }
 
 /** An AssemblyScript string in the bot's memory. */
@@ -59,8 +61,10 @@ export function decide(ref, bot, seat) {
     return BigInt.asIntN(64, (BigInt(at) << 32n) | BigInt(len));
   };
   const out = { pick: -1, fault: 0, fuel: 0, log: '', error: null };
+  new Uint8Array(bot.memory.buffer, 0, bot.used).fill(0);
+  bot.used = bot.memory.buffer.byteLength;
   try {
-    x = new WebAssembly.Instance(bot.module, { libaw: { ask } }).exports;
+    x = new WebAssembly.Instance(bot.module, { libaw: { ask, memory: bot.memory } }).exports;
     out.pick = x.arena_pick(seat);
   } catch (e) {
     out.fault = x && x.__fuel.value >= 0n ? 1 : 2;
@@ -72,6 +76,7 @@ export function decide(ref, bot, seat) {
   const tell = (f) => { try { if (!x?.[f]) return ''; x.__fuel.value = -1_000_000n; return text(x.memory, x[f]()); } catch { return ''; } };
   if (out.fault === 2) out.message = tell('arena_error');
   out.log = tell('arena_log');
+  if (x) bot.used = x.__pages.value * 65536;
   return out;
 }
 
