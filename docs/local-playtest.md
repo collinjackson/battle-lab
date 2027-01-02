@@ -8,7 +8,7 @@ ratings, and nobody else can open them.
 | File | What it does |
 |---|---|
 | `web/map-playtest.js` | The form's choice of where to play, and the report (the same one for both) |
-| `web/local-playtest.js` | The sets kept in the browser (IndexedDB `battle-lab-playtests`, the last 50), and the workers |
+| `web/local-playtest.js` | The sets kept in the browser (IndexedDB `battle-lab-playtests`, the last 50; each finished game is saved by itself), and the workers |
 | `web/local-playtest-worker.js` | Plays games, one at a time, with a new referee every eight |
 | `web/local-playtest-game.js` | One game: who plays which player, and the bots' answers |
 | `web/local-playtest-report.js` | The report's numbers. The same as `game_stats` and `report` in `server/playtest.py`: change both |
@@ -21,7 +21,7 @@ When both bots are open ones, "In this browser" is picked and "On our servers" i
 is hidden. Signed out, the form starts with Counterpoint, and a bot of ours asks for a sign-in. Everything else on the form
 works in both places: 1v1, teams, free-for-all, COs, funds, bans, Lab units and luck seeds, and fog when the form offers it. Differences:
 
-- Up to 100 games are free.
+- Up to 1,000 games are free (1,008 in a mix).
 - "Mix of open bots" is a choice here, for 1v1.
 - A set of more than 8 games has random openings, and its report gives no 95% interval.
 - There's no bot seed. The open bots don't use one.
@@ -34,7 +34,7 @@ The open bots play a map nearly the same way every time. On Caustic Finale (18×
 and JakeMan the first player 91 of 95: that's how each bot plays the map, not how fair the map is. So:
 
 - **Mix of open bots**: each of the four plays every one, itself too, as the first and as the second player. That's 16 pairings, and a set is 1,
-  2, 3 or 6 rounds of them. Signed out it's the default above 8 games. The report has the first player's wins for each pairing.
+  2, 3, 6, 13, 31 or 63 rounds of them. Signed out it's the default above 8 games. The report has the first player's wins for each pairing.
 - **Random openings** in every set above 8 games: on days 1 and 2, one action in ten is a random legal one, from the game's luck seed
   (`OPENING` in `web/local-playtest-game.js`). A rerun with the same seeds plays the same games. Ours don't have them.
 - **No 95% interval**, in any set played here: it would take each game as a new one, and be far too narrow.

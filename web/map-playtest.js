@@ -1,7 +1,6 @@
 import { choiceOf, listFor, offered, openSides, TIERS, TIERS_PAGE, tierOf } from './co-choice.js';
 import { portrait } from './co-portrait.js';
 import * as local from './local-playtest.js';
-import { tablesOf } from './local-playtest-report.js';
 import { baseOf, botName, CW, CW_LABEL, formatNote, formatOf, formatsFor, lineupName, sidesAndBots, startTeams, styleOf } from './playtest-format.js';
 // The map playtest page (/maps/playtest; server/playtest.py). Without ?id: the request form (Twitch
 // sign-in needed to play on our servers; the open bots also play in the browser, docs/local-playtest.md,
@@ -286,14 +285,15 @@ const canGo = (part, bad) => { if (part) BLOCKED[part] = !!bad; $('go').disabled
 // takes per-game pairs only as whole numbers), or null when all are blank (the server picks).
 const SEED_MAX = 2 ** 31;
 function seedRows() {
-  const box = $('seed-rows'), sel = document.querySelector('select[name=games]'), rows = [];
+  const box = $('seed-rows'), sel = document.querySelector('select[name=games]'), rows = [], MOST = 100;
+  let rest = [];   // a rerun's seeds past the last row
   const field = (n, k) => { const i = el('input', { type: 'number', min: 0, max: SEED_MAX - 1, step: 1, inputMode: 'numeric', enterKeyHint: 'done', placeholder: 'random' }); i.setAttribute('aria-label', `Game ${n + 1} ${k} seed`); return i; };
   const sync = () => {
-    const n = Number(sel.value) || 0;
+    const games = Number(sel.value) || 0, n = Math.min(games, MOST);
     while (rows.length < n) { const i = rows.length; const r = [el('span', { className: 'gn', textContent: `Game ${i + 1}` }), field(i, 'luck'), field(i, 'bot')]; r[2].classList.add('bot-seed'); rows.push(r); box.append(...r); }
     rows.forEach((r, i) => r.forEach((e) => { e.hidden = i >= n; e.disabled = i >= n; }));
-    const set = rows.slice(0, n).filter((r) => r[1].value !== '' || r[2].value !== '').length;
-    $('seeds-sum').textContent = set ? `· ${set} of ${n} games set` : '';
+    const set = rows.slice(0, n).filter((r) => r[1].value !== '' || r[2].value !== '').length + Math.min(rest.length, games - n);
+    $('seeds-sum').textContent = set ? `· ${num(set)} of ${num(games)} games set` : games > n ? `· the first ${MOST} games` : '';
   };
   sel.addEventListener('change', sync);
   box.addEventListener('input', sync);
@@ -301,10 +301,11 @@ function seedRows() {
   const rand = () => crypto.getRandomValues(new Uint32Array(1))[0] % SEED_MAX;
   return {
     get() {
-      const live = rows.slice(0, Number(sel.value) || 0).map((r) => [r[1].value, r[2].value].map((v) => (v.trim() === '' ? null : Number(v))));
+      const games = Number(sel.value) || 0, live = rows.slice(0, games).map((r) => [r[1].value, r[2].value].map((v) => (v.trim() === '' ? null : Number(v))));
+      for (let i = rows.length; i < games; i++) live.push(rest[i - rows.length] ?? [null, null]);
       return live.some((p) => p.some((x) => x !== null)) ? live.map((p) => p.map((x) => x ?? rand())) : null;
     },
-    set(pairs) { sync(); pairs.forEach((p, i) => { if (rows[i] && p) { rows[i][1].value = p[0] ?? ''; rows[i][2].value = p[1] ?? ''; } }); sync(); },
+    set(pairs) { rest = pairs.slice(MOST).map((p) => p ?? [null, null]); sync(); pairs.forEach((p, i) => { if (rows[i] && p) { rows[i][1].value = p[0] ?? ''; rows[i][2].value = p[1] ?? ''; } }); sync(); },
   };
 }
 
@@ -353,7 +354,7 @@ function eta(me) {
   const show = () => {
     if (PLACE === 'here') {
       const s = HERE_MAP && hereSeconds(Number(sel.value));
-      $('eta').textContent = s ? `About ${s < 50 ? `${Math.max(10, Math.ceil(s / 10) * 10)} seconds` : dur(roundMin(s / 60))} for ${sel.value} games on a laptop, longer on a phone.${s > 300 && !serversCant() ? ' Our servers play on without this page open.' : ''}` : '';
+      $('eta').textContent = s ? `About ${s < 50 ? `${Math.max(10, Math.ceil(s / 10) * 10)} seconds` : dur(roundMin(s / 60))} for ${num(sel.value)} games on a laptop, longer on a phone.${s > 300 && sel.value <= 100 && !serversCant() ? ' Our servers play on without this page open.' : ''}` : '';
       return;
     }
     const h = pace();
@@ -398,8 +399,8 @@ function bigGames(me) {
   let ask = null;
   const draw = () => {
     const { free, rate } = price(me), keep = sel.value;
-    const mix = pickedBots()[0] === 'mix' && LOCAL.find((b) => b.id === 'mix').mix, plain = (n) => el('option', { value: n, textContent: n });
-    const opts = mix ? [...(sel.form.dataset.mixed ? base : []), ...local.mixSizes(mix).map(plain)] : PLACE === 'here' ? [...base, ...BIG_SHOWN.map(plain)] : [...base];
+    const mix = pickedBots()[0] === 'mix' && LOCAL.find((b) => b.id === 'mix').mix, plain = (n) => el('option', { value: n, textContent: num(n) });
+    const opts = mix ? [...(sel.form.dataset.mixed ? base : []), ...local.mixSizes(mix).map(plain)] : PLACE === 'here' ? [...base, ...BIG_SHOWN.map(plain), ...[200, 500, 1000].map(plain)] : [...base];
     if (ask) ask.hidden = PLACE === 'here';
     for (let n = 10; PLACE !== 'here' && n <= free; n += 2) opts.push(el('option', { value: n, textContent: `${n} (free with this bot)` }));
     if (PLACE === 'here') { /* as many as you like */ } else if (me.credits && me.big_games) {
@@ -524,8 +525,9 @@ function bots(me) {
   };
   // A bot's note and where to find it: its AWBW profile (JuggerMaster_BOT, FlakBot), else its source and license.
   const about = (id) => {
-    const o = list.find((b) => b.name === id) ?? HOUSE.find((x) => x.id === id);
+    const o = (PLACE === 'here' && LOCAL.find((b) => b.id === id)) || (list.find((b) => b.name === id) ?? HOUSE.find((x) => x.id === id));
     if (!o) return [];
+    if (o.mix) return [`${o.note} Source: `, ...o.mix.flatMap((b, i) => [i ? ', ' : '', el('a', { href: b.link, target: '_blank', rel: 'noopener', textContent: `${b.label} (${b.license})` })])];
     const by = o.author ? `${o.module ? 'submitted ' : ''}by ${o.author}` : '';
     const link = o.awbw ? el('a', { href: AWBW_PROFILE + encodeURIComponent(o.awbw), target: '_blank', rel: 'noopener', title: by, textContent: 'AWBW profile ↗' })
       : o.link ? el('a', { href: o.link, target: '_blank', rel: relOf(o), title: by, textContent: `${o.license ? `${o.license} source` : 'Source'} ↗` }) : null;
@@ -561,7 +563,6 @@ function bots(me) {
     });
     sels[1].hidden = a === 'mix'; form.dataset.mixed = a === 'mix' && !chosen[0] ? '1' : '';
     const ab = pickedBots(), differ = ab[0] !== ab[1];
-    $('bot-about').replaceChildren(...[...new Set(ab)].map((id) => [id, about(id)]).filter(([, t]) => t.length).map(([id, t]) => el('div', {}, el('b', { textContent: nameOf(id) }), ' ', ...t)));
     $('swap-note').hidden = !differ;
     $('swap-note').textContent = FORMAT === '1v1' ? 'The bots trade sides and COs in even games.' : 'The bots swap sides in even games.';
     coChoices(me.co_tiers, labelOf);
@@ -571,6 +572,7 @@ function bots(me) {
     $('bot-err').textContent = bad.join(' '); $('bot-err').hidden = !bad.length;
     canGo('bots', bad.length);
     drawPlace(me);
+    $('bot-about').replaceChildren(...[...new Set(ab)].map((id) => [id, about(id)]).filter(([, t]) => t.length).map(([id, t]) => el('div', {}, el('b', { textContent: nameOf(id) }), ' ', ...t)));
     const now = String([ab, ARMIES, PLACE]);
     if (form.dataset.botsShown !== now) { form.dataset.botsShown = now; document.dispatchEvent(new Event('playtest-bot')); }
   };
@@ -1106,7 +1108,7 @@ function render(p) {
       b ? stat(partial ? 'Wins so far' : 'Wins', `${b.A.wins}–${b.B.wins}`, `${b.A.label} – ${b.B.label}${dr ? `, ${dr} drawn` : ''}`) : el('div', { className: 'stat' }, el('div', { className: 'k', textContent: partial ? 'Wins so far' : 'Wins' }),
         el('div', { className: 'v wins' }, ...sidesOf(p).flatMap((k, i) => [i ? el('span', { className: 'sep', textContent: '–' }) : null, el('span', {}, sideBadge(p, k), `${r.wins[k]}`)]).filter(Boolean)),
         dr ? el('div', { className: 's', textContent: `${dr} drawn` }) : null),
-      stat('Average ending day', String(r.avg_day), `days: ${r.days.join(', ')}`));
+      stat('Average ending day', String(r.avg_day), p.local && r.days.length > 16 ? `from day ${Math.min(...r.days)} to day ${Math.max(...r.days)}` : `days: ${r.days.join(', ')}`));
   }
   parts.push(row, ...extra, cancelBox(p), ...(p.local ? [hereBox(p)] : []));
   if (r?.bots) parts.push(botsCard(p, r, names, partial));
@@ -1126,7 +1128,9 @@ function render(p) {
     el('th', { className: 'seed', textContent: 'Luck seed' }), ...(p.local ? [] : [el('th', { className: 'seed', textContent: 'Bot seed' })]), el('th', { className: 'go', 'aria-label': 'Replay' })));
   games.classList.add('games');
   if (two) games.classList.add('two-bots');
-  for (const s of p.slots) {
+  const pages = p.local ? Math.ceil(p.slots.length / PAGE) : 1;
+  GAMES_PAGE = Math.min(GAMES_PAGE, pages - 1);
+  for (const s of pages > 1 ? p.slots.slice(GAMES_PAGE * PAGE, (GAMES_PAGE + 1) * PAGE) : p.slots) {
     // Two different bots: a result names the bot, whose side is in its own column.
     const who = two ? sides.map((k) => botOn(p, s, k).label) : names;
     // The reason only when it adds something (a day limit, say), not "X wins" or a bot's seat name.
@@ -1152,7 +1156,7 @@ function render(p) {
     // The form filled in from this run (map, rules, bots, every game's seeds), to edit and start.
     gamesHead.append(el('a', { className: 'btn', href: `/maps/playtest?rerun=${p.local ? `local:${p.id}` : encodeURIComponent(p.id)}`, textContent: 'Rerun', style: 'font-size:.8rem;padding:4px 10px' }));
   }
-  parts.splice(gamesAt, 0, el('div', { className: 'card', style: 'margin-top:12px' }, gamesHead, games, ...(cutLine ? [cutLine] : [])));
+  parts.splice(gamesAt, 0, el('div', { className: 'card', style: 'margin-top:12px' }, gamesHead, games, pages > 1 ? gamesPager(p, pages) : null, ...(cutLine ? [cutLine] : [])));
   parts.push(el('p', { className: 'muted pt-foot' }, el('a', { href: '/maps/playtest', textContent: 'Playtest another map' })));
   const focused = CANCEL.box.contains(document.activeElement) ? document.activeElement : null;   // moving it loses that
   out.replaceChildren(...parts);
@@ -1160,7 +1164,20 @@ function render(p) {
 }
 
 // ---------- a set played in this browser ----------
-const HERE = { rec: null, game: null, kinds: null, elsewhere: false };   // game: this tab's, from local.play
+const PAGE = 100;   // games in the table at once
+let GAMES_PAGE = 0;
+function gamesPager(p, pages) {
+  const show = (to) => { GAMES_PAGE = to; render(HERE.rec ? local.shown(HERE.rec) : p); if (p.status !== 'running') document.querySelector('.games-pager select').focus(); };
+  const go = (to, text, label) => {
+    const b = el('button', { type: 'button', className: 'btn', textContent: text, disabled: to < 0 || to >= pages, onclick: () => show(to) });
+    b.setAttribute('aria-label', label); return b;
+  };
+  const sel = el('select', { onchange: (e) => show(Number(e.target.value)) },
+    ...Array.from({ length: pages }, (_, i) => el('option', { value: i, selected: i === GAMES_PAGE, textContent: `Games ${num(i * PAGE + 1)} to ${num(Math.min(p.slots.length, (i + 1) * PAGE))}` })));
+  sel.setAttribute('aria-label', 'Games shown');
+  return el('div', { className: 'games-pager', style: 'display:flex;gap:8px;justify-content:center;margin-top:10px' }, go(GAMES_PAGE - 1, '←', 'Earlier games'), sel, go(GAMES_PAGE + 1, '→', 'Later games'));
+}
+const HERE = { rec: null, game: null, elsewhere: false };   // game: this tab's, from local.play
 /** What can be done with it: play the rest, download the report, delete it. */
 function hereBox(p) {
   const button = (text, onclick, go) => el('button', { type: 'button', className: `btn${go ? ' go' : ''}`, textContent: text, onclick });
@@ -1174,26 +1191,26 @@ function hereBox(p) {
     : [...(p.status === 'stopped' ? [button('Play the rest', () => playHere(), true)] : []), ...(p.report ? [button('Download report', save)] : []), button('Delete', gone)]));
 }
 /** A game's day and odds, without drawing the page again (an open table or tooltip stays). */
-function drawDays(p) {
-  for (const s of p.slots) {
-    const tr = s.state === 'claimed' && document.getElementById(`game-${s.n}`);
-    if (!tr) continue;
-    const who = twoBots(p) ? sidesOf(p).map((k) => botOn(p, s, k).label) : sidesOf(p).map((k) => sideName(p, k));
-    tr.querySelector('.res').textContent = `Playing${oddsText(s.live_odds, who)}`; tr.querySelector('.day').textContent = s.live_day ?? '';
-  }
+function drawDay(rec, game) {
+  const tr = document.getElementById(`game-${game.n}`);
+  if (!tr) return;
+  const p = { ...rec, slots: [] }, s = local.shownGame(rec, game), who = twoBots(p) ? sidesOf(p).map((k) => botOn(p, s, k).label) : sidesOf(p).map((k) => sideName(p, k));
+  tr.querySelector('.res').textContent = `Playing${oddsText(s.live_odds, who)}`; tr.querySelector('.day').textContent = s.live_day ?? '';
 }
 const warn = (e) => { e.preventDefault(); e.returnValue = ''; };
 async function playHere() {
   const { rec } = HERE;
-  HERE.kinds ??= await fetch('/libaw/data/terrain.json').then((r) => r.json()).then((t) => tablesOf(t, {}).kind);
   sessionStorage.setItem(PLAYING, rec.id);
   addEventListener('beforeunload', warn);
   // While it plays, the page is drawn again at most every 2 seconds: on a small map games end faster than anyone can click.
   let drawn = 0, timer = null;
-  const draw = () => { clearTimeout(timer); timer = null; drawn = Date.now(); render(local.shown(rec)); };
-  HERE.game = await local.play(rec, HERE.kinds, (r, small) => {
+  const draw = () => {
+    clearTimeout(timer); timer = null;
+    if (rec.status === 'running' && document.activeElement?.closest('.games-pager select')) { timer = setTimeout(draw, 2000); return; }   // its list may be open
+    drawn = Date.now(); render(local.shown(local.reported(rec))); };
+  HERE.game = await local.play(rec, (r, game) => {
     if (r.status !== 'running') draw();
-    else if (small) { if (!timer) drawDays(local.shown(r)); } else timer ??= setTimeout(draw, Math.max(0, drawn + 2000 - Date.now()));
+    else if (game) { if (!timer) drawDay(r, game); } else timer ??= setTimeout(draw, Math.max(0, drawn + 2000 - Date.now()));
   });
   if (!HERE.game) { removeEventListener('beforeunload', warn); return watchHere(); }
   await HERE.game.over;

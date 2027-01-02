@@ -165,6 +165,7 @@ test('a big set signed out is a mix of the open bots, and a small one is one bot
   const rec = await p.evaluate(async () => (await (await import('/local-playtest.js')).all())[0]);
   assert.deepEqual(rec.report.pairings.wins.map((r) => r.map(([, n]) => n)), Array(4).fill([1, 1, 1, 1]));
   assert.equal(rec.report.pairings.wins.flat().reduce((t, [w]) => t + w, 0), rec.report.wins['1']);
+  assert.match(await p.locator('main').innerHTML(), /commanderwars-rs\/tree\/90db225b8db8326b4125a10bb986a8662d240ad5/);   // the source of the file served here
   // Game 2's first player is the first bot, as the table says, in the replay too.
   const doc = await p.evaluate(async (id) => (await import('/local-playtest.js')).gameOf(`${id}/1`), rec.id);
   assert.deepEqual(doc.meta.players.map((x) => x.name.replace(/ \(.*/, '')), ['Greedy', 'JakeMan']);
@@ -173,6 +174,37 @@ test('a big set signed out is a mix of the open bots, and a small one is one bot
   assert.match(text, /one action in ten is random/); assert.match(text, /No 95% interval/); assert.ok(await fits(p));
   await p.getByRole('link', { name: 'Rerun' }).click();
   await p.waitForFunction(() => document.querySelector('select[name=bot]')?.value === 'mix' && document.querySelector('select[name=games]').value === '16');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+}));
+
+test('1,000 games: pages of 100, a closed tab, and the last replay', { skip }, () => site(async (browser, at) => {
+  const { ctx, p, errors } = await open(browser, at, {});
+  await p.locator('input[name=map]').fill('12345');
+  await p.getByRole('link', { name: 'Test Map' }).waitFor();
+  await p.locator('select[name=bot]').selectOption('greedy');
+  await p.locator('select[name=games]').selectOption('1000');
+  assert.match(await p.locator('#eta').textContent(), /for 1,000 games/);
+  await p.locator('#go').click();
+  await p.waitForURL(/local=/);
+  await p.waitForFunction(() => Number(/^[\d,]+/.exec(document.querySelector('.status-stat .s')?.textContent ?? '')?.[0].replace(',', '')) >= 100, null, { timeout: 90000 });
+  const url = p.url();
+  await p.close();
+  const two = await ctx.newPage();
+  await two.goto(url);
+  await two.getByRole('button', { name: 'Play the rest' }).waitFor();
+  assert.ok(Number((await two.locator('.status-stat .s').textContent()).split(' ')[0]) >= 100);   // kept one by one
+  await two.getByRole('button', { name: 'Play the rest' }).click();
+  await over(two);
+  assert.equal(await two.locator('tr[id^=game-]').count(), 100);
+  await two.getByLabel('Games shown').selectOption('9');
+  assert.ok(await fits(two));
+  await two.locator('#game-999 a').click();
+  await two.waitForFunction(() => document.querySelector('#r-kind')?.textContent === 'Playtest in this browser');
+  await two.goto(url);
+  await two.getByRole('link', { name: 'Rerun' }).click();
+  await two.waitForFunction(() => document.querySelector('select[name=games]')?.value === '1000' && /1,000 of 1,000/.test(document.querySelector('#seeds-sum').textContent));
+  assert.equal(await two.locator('#seed-rows .gn').count(), 100);
   assert.deepEqual(errors, []);
   await ctx.close();
 }));

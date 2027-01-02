@@ -1,12 +1,12 @@
 // Map playtests played in this browser (docs/local-playtest.md): who can, the games' workers, and the sets kept here
 // (IndexedDB). Nothing is sent anywhere. The page is web/map-playtest.js; the replay page reads a game with gameOf().
 import { OPPONENTS } from './workshop-bots.js';
-import { pairings, report } from './local-playtest-report.js';
+import { pairings, report, tablesOf } from './local-playtest-report.js';
 
 const KEEP = 50;   // sets kept in this browser; the oldest finished one goes first
 const MATCHUP = 'These wins compare the two bots, not the map’s sides. To check balance, playtest one bot against itself.';
 const FAULT = { illegal: 'made an illegal move', timeout: 'ran out of compute', crash: 'crashed' };   // as server/playtest.py's FAULT_KINDS
-const HERE = new Set(OPPONENTS.map((b) => b.id));
+const HERE = new Map(OPPONENTS.map((b) => [b.id, b.source]));   // source: at the commit of the module that's served here
 /** A choice beside the bots: every one of them against every one, itself too, so each has each side equally often. */
 export function mixOf(bots) {
   const r = bots.map((b) => b.rules ?? {}), least = (k) => Math.min(...r.map((x) => x[k] || Infinity));
@@ -14,10 +14,10 @@ export function mixOf(bots) {
     rules: { ...Object.fromEntries(['fog', 'funds', 'units', 'ghosts'].map((k) => [k, r.every((x) => x[k])])), teams: false, ffa: false, max_side: least('max_side'), max_area: least('max_area') } };
 }
 /** A mix's sizes: whole rounds of its pairings. */
-export const mixSizes = (mix) => [1, 2, 3, 6].map((k) => k * mix.length ** 2);
+export const mixSizes = (mix) => [1, 2, 3, 6, 13, 31, 63].map((k) => k * mix.length ** 2);
 const OPENINGS_FROM = 9;   // a set this big has random openings; a smaller one plays exactly the servers' games
 /** Of the relay's open bots, those this site has a module of. */
-export const localBots = (me) => (me.local_bots ?? []).filter((b) => HERE.has(b.id));
+export const localBots = (me) => (me.local_bots ?? []).filter((b) => HERE.has(b.id)).map((b) => ({ ...b, link: HERE.get(b.id) }));
 export const canPlay = () => typeof WebAssembly === 'object' && typeof Worker === 'function' && typeof CompressionStream === 'function' && typeof indexedDB === 'object' && !!indexedDB;
 /** Games at once: a core stays free, and a small device plays fewer. */
 export const lanes = (cores = navigator.hardwareConcurrency || 2, memory = navigator.deviceMemory ?? 8) => Math.min(memory < 4 ? 2 : 4, Math.max(1, cores - 1));
@@ -26,8 +26,9 @@ export const lanes = (cores = navigator.hardwareConcurrency || 2, memory = navig
 let opened = null;
 function open() {
   return opened ??= new Promise((ok, no) => {
-    const r = indexedDB.open('battle-lab-playtests', 1);
-    r.onupgradeneeded = () => { r.result.createObjectStore('sets', { keyPath: 'id' }); r.result.createObjectStore('games'); };
+    const r = indexedDB.open('battle-lab-playtests', 2);
+    // sets: a set without its games. results: each finished game's numbers, and games: its replay, both by "ID/N".
+    r.onupgradeneeded = () => { for (const [n, o] of [['sets', { keyPath: 'id' }], ['games'], ['results']]) if (!r.result.objectStoreNames.contains(n)) r.result.createObjectStore(n, o); };
     r.onsuccess = () => ok(r.result); r.onerror = () => { opened = null; no(r.error); };
   });
 }
@@ -35,11 +36,19 @@ async function tx(stores, mode, fn) {
   const t = (await open()).transaction(stores, mode), r = fn(...[stores].flat().map((s) => t.objectStore(s)));
   return new Promise((ok, no) => { t.oncomplete = () => ok(r?.result); t.onabort = t.onerror = () => no(t.error); });
 }
-export const load = (id) => tx('sets', 'readonly', (s) => s.get(id));
+let kinds = null;   // tablesOf()
+export async function load(id) {
+  kinds ??= tablesOf(await fetch('/libaw/data/terrain.json').then((r) => r.json()), {});
+  const rec = await tx('sets', 'readonly', (s) => s.get(id));
+  if (!rec) return rec;
+  const [keys, values] = await Promise.all([tx('results', 'readonly', (r) => r.getAllKeys(games(id))), tx('results', 'readonly', (r) => r.getAll(games(id)))]);
+  keys.forEach((k, i) => Object.assign(rec.slots[Number(k.split('/')[1])], values[i]));
+  return rec.status === 'done' ? rec : reported(rec);
+}
 export const all = async () => (await tx('sets', 'readonly', (s) => s.getAll())).sort((a, b) => b.created - a.created);
-const save = (rec) => tx('sets', 'readwrite', (s) => { s.put(rec); });
+const save = (rec) => tx('sets', 'readwrite', (s) => { s.put({ ...rec, slots: rec.slots.map(({ stats, day, odds, ...s }) => s) }); });
 const games = (id) => IDBKeyRange.bound(`${id}/`, `${id}/~`);
-export const remove = (id) => tx(['sets', 'games'], 'readwrite', (s, g) => { s.delete(id); g.delete(games(id)); });
+export const remove = (id) => tx(['sets', 'games', 'results'], 'readwrite', (s, g, r) => { s.delete(id); g.delete(games(id)); r.delete(games(id)); });
 /** A game's storyboard, from its address "ID/N" (the replay page's &game=local:ID/N). null when it isn't kept here. */
 export async function gameOf(at) {
   const b = await tx('games', 'readonly', (g) => g.get(at));
@@ -60,19 +69,29 @@ export async function create({ map, cos, teams, rules, lineup, games: n, seeds, 
 }
 /** A game's two bots, bot A first: bot A is the second player in every other game. A mix's game says who the first player is. */
 const pairOf = (rec, s) => { const two = s.pair ? s.pair.map((i) => rec.mix[i]) : rec.lineup; return s.pair && s.n % 2 ? [two[1], two[0]] : two; };
+/** The set with its report from the games finished so far. */
+export function reported(rec) {
+  rec.report = report(rec, kinds) ?? undefined;
+  if (rec.mix && rec.report) rec.report.pairings = pairings(rec);
+  return rec;
+}
+/** A game as the page shows one. */
+export function shownGame(rec, s) {
+  const who = (seat) => pairOf(rec, s)[(teamsOf(rec)[seat - 1] !== '1') !== s.n % 2 > 0 ? 1 : 0].label;
+  return { n: s.n, state: s.state, swap: s.n % 2 === 1, seeds: { luck: s.luck }, kept: s.kept, ...(s.pair ? { bots: s.pair.map((i) => ({ label: rec.mix[i].label })) } : {}),
+    ...(s.stats ? { winner: s.stats.winner, day: s.stats.day, reason: s.stats.reason } : {}), ...(s.state === 'claimed' ? { live_day: s.day, live_odds: s.odds } : {}),
+    ...(s.fault ? { fault: { ...s.fault, text: `${who(s.fault.seat)} ${FAULT[s.fault.kind]} on day ${s.fault.day}` } } : {}) };
+}
 /** The set as the page shows one: the relay's shape (server/playtest.py public()), with local: true. */
 export function shown(rec) {
-  const who = (s, seat) => pairOf(rec, s)[(teamsOf(rec)[seat - 1] !== '1') !== s.n % 2 > 0 ? 1 : 0].label;
   const { board, ...r } = rec;
-  return { ...r, teams: rec.teams ?? undefined, local: true, can_cancel: rec.status === 'running', slots: rec.slots.map((s) => ({ n: s.n, state: s.state, swap: s.n % 2 === 1, seeds: { luck: s.luck }, kept: s.kept, ...(s.pair ? { bots: s.pair.map((i) => ({ label: rec.mix[i].label })) } : {}),
-    ...(s.stats ? { winner: s.stats.winner, day: s.stats.day, reason: s.stats.reason } : {}), ...(s.state === 'claimed' ? { live_day: s.day, live_odds: s.odds } : {}),
-    ...(s.fault ? { fault: { ...s.fault, text: `${who(s, s.fault.seat)} ${FAULT[s.fault.kind]} on day ${s.fault.day}` } } : {}) })) };
+  return { ...r, teams: rec.teams ?? undefined, local: true, can_cancel: rec.status === 'running', slots: rec.slots.map((s) => shownGame(rec, s)) };
 }
 const teamsOf = (rec) => rec.teams ?? ['1', '2'];
 
-/** Plays the games that are left. changed(rec, small): after each change (small: a game's day only). One tab plays a set: null when
+/** Plays the games that are left. changed(rec, slot): after each change (slot: the game whose day it is, when that's all). One tab plays a set: null when
  *  another one does. Returns {over (a promise), cancel()}. */
-export async function play(rec, kinds, changed) {
+export async function play(rec, changed) {
   const free = navigator.locks ? await new Promise((ok) => { navigator.locks.request(`playtest-${rec.id}`, { ifAvailable: true }, (lock) => (lock ? new Promise((done) => ok(done)) : ok(null))); }) : () => {};
   if (!free) return null;
   const workers = [], left = rec.slots.filter((s) => ['pending', 'claimed', 'failed'].includes(s.state));
@@ -90,6 +109,7 @@ export async function play(rec, kinds, changed) {
     for (const w of workers) w.terminate();
     for (const s of rec.slots) if (s.state === 'claimed' || (s.state === 'pending' && status === 'cancelled')) s.state = status === 'cancelled' ? 'cancelled' : 'pending';
     document.removeEventListener('visibilitychange', awake); wake?.release().catch(() => {});
+    reported(rec);
     await keep(); free(); changed(rec); end();
   };
   const start = (tries = {}) => {
@@ -114,13 +134,12 @@ export async function play(rec, kinds, changed) {
     w.onmessage = async ({ data: d }) => {
       if (rec.status !== 'running') return;
       if (d.error) { if (d.step === 'load') finish('stopped', 'The games couldn’t be loaded. Check your connection.'); else broke(); return; }
-      if (!d.done) { s.day = d.day; s.odds = d.odds; changed(rec, true); return; }
+      if (!d.done) { s.day = d.day; s.odds = d.odds; changed(rec, s); return; }
       const mine = s;
       Object.assign(mine, { state: d.fault ? 'fault' : 'done', stats: d.stats, fault: d.fault, day: undefined, odds: undefined });
-      mine.kept = await tx('games', 'readwrite', (g) => { g.put(d.game, `${rec.id}/${mine.n}`); }).then(() => true, () => { full = true; return false; });
-      rec.report = report(rec, { kind: kinds });
-      if (rec.mix && rec.report) rec.report.pairings = pairings(rec);
-      await keep();
+      // Only this game is saved: a set of 1,000 is too big to write again each time.
+      const at = `${rec.id}/${mine.n}`, result = { state: mine.state, stats: mine.stats, fault: mine.fault, kept: true };
+      mine.kept = await tx(['games', 'results'], 'readwrite', (g, r) => { g.put(d.game, at); r.put(result, at); }).then(() => true, () => { full = true; return false; });
       if (rec.status !== 'running') return;
       if (full) rec.error = 'This browser’s storage is full or off, so some of this won’t be kept.';
       next(); changed(rec);
