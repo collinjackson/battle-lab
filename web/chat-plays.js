@@ -6,6 +6,7 @@ import { keyOf } from './chat-plays-notation.js';
 import { $, el, sleep, viewer, showTurn, shown, newBoard, clear, header as drawHeader, list as drawList, clock, history } from './chat-plays-screen.js';
 import { Picker, hand } from './chat-plays-pick.js';
 import { OPPONENTS } from './workshop-bots.js';
+import { Outside } from './chat-plays-outside.js';
 import { timeline, shots, applyStep } from '/libaw/web/js/story.js';
 
 const CHANNEL = 'battlelabtv';
@@ -23,7 +24,7 @@ const db = new Promise((ok, no) => { const r = indexedDB.open('battle-lab-chat-p
 const kept = async (mode, f) => { const t = (await db).transaction('kv', mode, { durability: 'strict' }), r = f(t.objectStore('kv')); return new Promise((ok, no) => { t.oncomplete = () => ok(r.result); t.onerror = t.onabort = () => no(t.error); }); };
 const load = () => kept('readonly', (s) => s.get('game')).catch(() => null);
 let G = null;       // the game: {game, opponent, map, seed, keys, table, tally, ended, result}
-const save = () => { if (G) { G.table = table?.toJSON() ?? G.table; const copy = JSON.parse(JSON.stringify(G)); kept('readwrite', (s) => s.put(copy, 'game')).catch((e) => console.warn('not saved', e)); } };
+const save = () => { if (G) { G.table = table?.toJSON() ?? G.table; if (them) G.ask = them.toJSON(); const copy = JSON.parse(JSON.stringify(G)); kept('readwrite', (s) => s.put(copy, 'game')).catch((e) => console.warn('not saved', e)); } };
 
 // ---- The controls: a file that only we can write (docs/chat-plays.md). One that is missing or broken changes nothing. ----
 let control = null;
@@ -31,7 +32,9 @@ async function readControl() {
   try {
     const r = await fetch('/chat-plays/control.json', { cache: 'no-store', signal: AbortSignal.timeout(4000) }), c = r.ok ? await r.json() : null;
     if (!c || !Number.isSafeInteger(c.game) || c.game < 1) return;
-    control = { game: c.game, paused: c.paused === true, ended: c.ended === true, opponent: OPPONENTS.some((o) => o.id === c.opponent) ? c.opponent : CONTROL.opponent, map: Object.hasOwn(MAPS, c.map) ? c.map : CONTROL.map };
+    const api = c.opponent === 'api';
+    if (api && !(/^[0-9a-f]{10}$/.test(c.playtest) && typeof c.name === 'string' && /^[\p{L}\p{N} .,'’()+_-]{1,24}$/u.test(c.name.trim()))) return;
+    control = { game: c.game, paused: c.paused === true, ended: c.ended === true, opponent: api || OPPONENTS.some((o) => o.id === c.opponent) ? c.opponent : CONTROL.opponent, map: Object.hasOwn(MAPS, c.map) ? c.map : CONTROL.map, ...(api ? { name: c.name.trim(), playtest: c.playtest } : {}) };
   } catch { /* as it was */ }
 }
 
@@ -131,7 +134,7 @@ function write() {
   clearTimeout(soon); soon = null;
   if (!live?.turn) return;
   const on = live.phase === 'vote' && voting && since == null, end = on ? table.closes() : null;
-  const doc = { ...live, v: 1, game: G.game, n: G.keys.length, names: G.names, paused: since != null, result: G.result, closes: end && Math.round(Date.now() + 1000 * (end.at - now())),
+  const doc = { ...live, v: 1, game: G.game, n: G.keys.length, names: G.names, paused: since != null, result: G.result, left: !!G.left, closes: end && Math.round(Date.now() + 1000 * (end.at - now())),
     options: on ? table.options.slice(0, 6).map(({ key, letter, text: says, votes }) => ({ key, letter, text: says, votes })) : [], past: past.map(({ bot, text: says, result: r }) => ({ bot, text: says, result: r })) };
   wrote = Date.now(); window.__chatPlaysLive = text = JSON.stringify({ at: wrote, ...doc });
   if (test) fetch('/chat-plays/live.json', { method: 'POST', body: text }).catch(() => {});
@@ -163,13 +166,45 @@ async function vote(state, at, run) {
   voting = false;
   return null;
 }
+// A bot that plays over the bot API (chat-plays-outside.js): the program on the stream machine reads the question and hands in the answer.
+let them = null;
+const inPage = () => (G.opponent === 'api' ? null : G.opponent);
+window.__chatPlaysAnswer = (id, answer) => them?.take(id, answer) ?? false;
+function outside() {
+  them = G.opponent !== 'api' ? null : new Outside({ about: { game: G.game, playtest: G.playtest }, now, save, saved: G.ask, show: (t) => { window.__chatPlaysAsk = t; }, wait: fast ? { silent: 5, again: 0.3, most: 6 } : {} });
+  if (!them) window.__chatPlaysAsk = null;
+}
+setInterval(() => them?.write(), 20_000);
+/** Its turn, shown as its answers come. Null when the game stops here. */
+async function theirs(state, run) {
+  const name = G.names[1], began = now();
+  let r = state, moving = Promise.resolve(), busy = 0, off = null;
+  voting = false; waiting = []; header(state.position); played(null); clock(`${name}’s turn`);
+  const tick = ({ away, left }) => {
+    if (away !== off) { off = away; publish('them', { away }); if (!away) note('away'); }
+    if (away) { clock(since != null ? 'Paused' : `${name} is offline`); note('away', `Without it the game ends in ${Math.max(1, Math.ceil(left / 60))} min`); } else if (busy || since != null) clock(since != null ? 'Paused' : `${name}’s turn`);
+    else clock(`Waiting for ${name}`, now() - began, (now() - began) / them.wait.turn);
+  };
+  do {
+    const said = await them.ask(G.keys.length, JSON.parse(await ask('question')), { run, tick });
+    note('away');
+    if (!said || said.left) { if (said) { G.left = true; G.ended = true; save(); } return null; }
+    r = await ask('answer', { action: said.action ?? null });
+    G.keys.push(r.key); if (r.ended) table.turn();
+    save(); off = false; publish('them', { ...at(r), away: false });
+    busy++; moving = moving.then(() => animate(r.turn, r.from, SPEED.them, run)).finally(() => { busy--; }); moving.catch(startOver);
+  } while (!r.ended);
+  clock(`${name}’s turn`);
+  await moving; await until(now() + BREATH, run);
+  return r;
+}
 async function play(run) {
-  let state = await ask('start', { map: G.map, title: MAPS[G.map], seat: 1, names: G.names, seed: G.seed, keys: G.keys, bots: IDEAS, opponent: G.opponent });
+  let state = await ask('start', { map: G.map, title: MAPS[G.map], seat: 1, names: G.names, seed: G.seed, keys: G.keys, bots: IDEAS, opponent: inPage() });
   G.keys.length = state.keys;
   table = new Table({ clock: fast ? { window: 2, quiet: 0.3, alone: 0.2, asleep: 0.02 } : {}, saved: G.table });
   header(state.position); how(state.position);
   await showTurn(state.turn, 1e9);
-  publish(state.position.seat === 1 ? 'vote' : 'them', at(state));
+  publish(state.position.seat === 1 ? 'vote' : 'them', { ...at(state), away: false });
   let from = now();
   while (!state.position.over && run()) {
     if (state.position.seat === 1) {
@@ -187,6 +222,9 @@ async function play(run) {
       if (next.ended) { await moving; history(past); await until(now() + BREATH, run); } else moving.catch(startOver);
       state = next; if (!next.ended) continue;
       played(null);
+    } else if (them) {
+      state = await theirs(state, run); from = now();
+      if (!state) return;
     } else {
       // The opponent's turn: worked out first, then shown as one.
       clock(`${G.names[1]}’s turn`); voting = false; waiting = []; header(state.position);
@@ -205,11 +243,12 @@ async function play(run) {
 function finished() {
   const w = G.result, won = w?.winner === 1 ? `${G.names[0]} wins` : w?.winner === 2 ? `${G.names[1]} wins` : w ? 'A draw' : 'Game ended';
   const t = G.tally, chat = (t.chat ?? 0) + (t.tie ?? 0), bot = (t.bot ?? 0) + (t.finish ?? 0);
-  $('over').replaceChildren(el('b', { textContent: won, className: w?.winner === 1 ? 'a' : w?.winner === 2 ? 'b' : '' }), ...(w ? [`${w.message ? `${w.message} · ` : ''}Day ${w.day} · `] : []), `${chat} ${chat === 1 ? 'action' : 'actions'} by chat, ${bot} by the bot`);
+  const gone = G.left ? `${G.names[1]} went offline · ` : '';
+  $('over').replaceChildren(el('b', { textContent: won, className: w?.winner === 1 ? 'a' : w?.winner === 2 ? 'b' : '' }), ...(w ? [`${w.message ? `${w.message} · ` : ''}Day ${w.day} · `] : []), `${gone}${chat} ${chat === 1 ? 'action' : 'actions'} by chat, ${bot} by the bot`);
   publish('over'); picker?.set(null);
   $('over').hidden = false; clock('Game over'); played(null); $('list').replaceChildren(); clear();
 }
-const newGame = (c) => ({ v: 1, game: c.game, opponent: c.opponent, map: c.map, names: ['Chat', OPPONENTS.find((o) => o.id === c.opponent).name], seed: 1 + Math.floor(Math.random() * 1e9), keys: [], table: null, tally: {}, ended: false, result: null, paused: c.paused });
+const newGame = (c) => ({ v: 1, game: c.game, opponent: c.opponent, map: c.map, names: ['Chat', c.name ?? OPPONENTS.find((o) => o.id === c.opponent).name], ...(c.playtest ? { playtest: c.playtest, ask: null } : {}), seed: 1 + Math.floor(Math.random() * 1e9), keys: [], table: null, tally: {}, ended: false, result: null, paused: c.paused });
 async function host() {
   $('host').hidden = false;
   if (!test) document.documentElement.classList.add('stream-size');
@@ -221,15 +260,16 @@ async function host() {
   setInterval(async () => { await readControl(); if (control) pause(control.paused); }, 5000);
   for (;;) {
     const mine = G.game, run = () => (!control || (control.game <= mine && !control.ended)) && !G.ended;
-    $('over').hidden = true; save();
+    $('over').hidden = true; outside(); save();
     if (!G.result && !G.ended) await play(run);
     voting = false; waiting = [];
     const next = () => control && control.game > mine;
     if (!next()) {
       if (!G.result) G.ended = true;
       save();
-      if (!shown()) { const s = await ask('start', { map: G.map, title: MAPS[G.map], seat: 1, names: G.names, seed: G.seed, keys: G.keys, bots: [], opponent: G.opponent }); live = at(s); header(s.position); how(s.position); await showTurn(s.turn, 1e9); }
+      if (!shown()) { const s = await ask('start', { map: G.map, title: MAPS[G.map], seat: 1, names: G.names, seed: G.seed, keys: G.keys, bots: [], opponent: null }); live = at(s); header(s.position); how(s.position); await showTurn(s.turn, 1e9); }
       finished();
+      if (them && !G.told) { const told = G; ask('whole').then((story) => them.over(told.result ? story : null, () => G === told)).then((ok) => { if (ok) { told.told = true; if (G === told) save(); } }).catch((e) => console.error('chat plays', e)); }
       while (!next()) await sleep(500);
     }
     G = newGame(control); table = null; examples = {}; past = []; history(past); feed.length = 0; $('feed').replaceChildren(); newBoard();

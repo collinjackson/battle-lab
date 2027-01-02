@@ -41,14 +41,14 @@ async function show(d) {
   history(d.past.map((x) => ({ ...x, who: x.bot ? 'Bot' : 'Chat' })));
   drawn = { game: d.game, n: d.n, phase: d.phase };
   $('over').hidden = d.phase !== 'over';
-  if (d.phase === 'over') $('over').replaceChildren(el('b', { textContent: ending(d.result) }));
+  if (d.phase === 'over') $('over').replaceChildren(el('b', { textContent: ending(d.result) }), ...(d.left ? [`${d.names[1]} went offline`] : []));
   check(); tick();
 }
 function tick() {
   if (!D) return;
   const old = now() - D.at > OLD, left = D.closes && (D.closes - now()) / 1000;
   if (old) { clock('No live game'); picker.set(null); drawn = null; D = null; return; }
-  if (D.phase === 'over') clock('Game over'); else if (D.paused) clock('Paused'); else if (D.phase === 'them') clock(`${D.names[1]}’s turn`);
+  if (D.phase === 'over') clock('Game over'); else if (D.paused) clock('Paused'); else if (D.phase === 'them') clock(D.away ? `${D.names[1]} is offline` : `${D.names[1]}’s turn`);
   else if (left > 0) clock(D.options.some((o) => o.votes) ? 'Votes close' : 'Chat’s move', left, left / 45); else clock('Chat’s move');
 }
 let busy = false, tag = '';

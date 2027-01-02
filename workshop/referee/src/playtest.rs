@@ -5,7 +5,7 @@
 
 use crate::game::MAX_ACTIONS;
 use libaw::actions::{is_legal, Action, Then};
-use libaw::awbw::{map_countries, state_from, COUNTRIES};
+use libaw::awbw::{action_from_contract, map_countries, state_from, to_turn_json, COUNTRIES};
 use libaw::data::{tables, BuildingKind, Co, UnitType};
 use libaw::{co, fog, sim, storyboard, State};
 use serde_json::{json, Map, Value};
@@ -98,6 +98,8 @@ pub fn first_turn(ask: &Value) -> Result<Value, String> {
 }
 
 pub struct Playtest {
+    /// Day 1 as a turn file: what the engine's state leaves out of one (to_turn_json).
+    first: Value,
     s: State,
     luck: Luck,
     max_days: u32,
@@ -133,7 +135,7 @@ impl Playtest {
         let mut g = Playtest {
             luck: Luck(ask["seed"].as_u64().ok_or("no seed")?.max(1)), max_days: ask["max_days"].as_u64().unwrap_or(30) as u32, names, countries,
             show: json!({"kind": "bot exhibition", "map": ask["title"], "seats": seats}), board: Value::Null, turns: vec![], this_turn: 0,
-            view: s.clone(), legal: vec![], resign: Resign::default(), plays_on: ask["plays_on"].as_str().map(String::from), odds: BTreeMap::new(), over: false, s,
+            view: s.clone(), legal: vec![], resign: Resign::default(), plays_on: ask["plays_on"].as_str().map(String::from), odds: BTreeMap::new(), over: false, s, first: turn,
         };
         g.begin();
         Ok(g)
@@ -260,6 +262,27 @@ impl Playtest {
         let hit = |roll| sim::damage(&s, &att, &def, roll, false);
         Some((hit(0), hit(9)))
     }
+    /// The position as the servers' referee asks an outside bot about it (libaw's match runner), without the game's seed. Null when it's over.
+    pub fn question(&self) -> Value {
+        if self.over {
+            return Value::Null;
+        }
+        let s = &self.view;
+        json!({"player_id": s.current, "powers": s.powers, "dives": s.dives, "seams": s.seams, "banned": s.banned, "state": to_turn_json(s, &self.first)})
+    }
+    /// The place in the legal list of an outside bot's answer, -1 for the turn's end; None when it isn't legal here.
+    pub fn place(&self, answer: &Value) -> Option<i32> {
+        let said = action_from_contract(&self.view, answer).ok()?;
+        if said == Action::EndTurn {
+            return Some(-1);
+        }
+        // Another way to the same tile is the same action.
+        let same = |a: &Action| match (a, &said) {
+            (Action::Move { unit: u, path: p, then: t }, Action::Move { unit, path, then }) => u == unit && p.last() == path.last() && t == then,
+            _ => *a == said,
+        };
+        self.legal.iter().position(same).map(|i| i as i32)
+    }
     /// The whole game as a libaw game storyboard, once.
     pub fn story(&mut self) -> Value {
         json!({"format": "libaw-game", "turns": std::mem::take(&mut self.turns)})
@@ -372,6 +395,34 @@ mod tests {
         let g = Playtest::new(&ask).unwrap();
         let hits: Vec<_> = (0..g.legal.len()).filter_map(|i| g.damage(i)).collect();
         assert!(!hits.is_empty() && hits.iter().all(|(lo, hi)| *lo > 40 && hi > lo && *hi < 70), "{hits:?}");
+    }
+
+    #[test]
+    fn an_outside_bot_s_question_and_answer() {
+        let mut g = Playtest::new(&small(3000)).unwrap();
+        for _ in 0..4 {
+            let q = g.question();
+            assert_eq!((q["player_id"].as_u64().unwrap() as u32, q["state"]["gameState"]["currentTurnPId"].as_u64().unwrap() as u32), (g.seat(), g.seat()));
+            assert!(!q.to_string().contains("seed"));
+            let mut read = state_from(&q["state"]);
+            (read.powers, read.dives, read.seams, read.banned) = (true, true, true, g.s.banned.clone());
+            assert_eq!(arena_abi::legal(&read), g.legal);   // the same choices, read from the question
+            for (i, a) in g.legal.iter().enumerate().filter(|(_, a)| **a != Action::EndTurn) {
+                assert_eq!(g.place(&libaw::awbw::action_to_contract(a)), Some(i as i32));
+            }
+            assert_eq!(g.place(&json!({"type": "end_turn"})), Some(-1));
+            for bad in [json!(null), json!("end_turn"), json!({"type": "build", "at": [0, 0], "unit": "Tank"}), json!({"type": "move", "unit_id": 99, "path": [[0, 0]], "then": {"type": "wait"}}), json!({"type": "build", "at": [0, 1], "unit": "Mech"})] {
+                assert_eq!(g.place(&bad), None, "{bad}");
+            }
+            if let Some(i) = g.legal.iter().position(|a| matches!(a, Action::Build { .. })) {
+                g.play(i as i32);
+            }
+            g.play(-1);
+        }
+        while g.seat() > 0 {
+            g.play(-1);
+        }
+        assert!(g.question().is_null());
     }
 
     #[test]

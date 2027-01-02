@@ -13,9 +13,9 @@ const state = () => ({ position: game.position(), turn: game.story, still: { ...
 
 const DO = {
   async start({ map, title, seat, names, seed, keys, bots: ids, opponent: them }) {
-    for (const id of new Set([...ids, them])) await loaded(id);
+    for (const id of new Set([...ids, ...(them ? [them] : [])])) await loaded(id);
     game = new ChatGame(await ref, bots, applyStep, { info: mapInfo(await (await get(`/workshop/maps/${map}.json`)).text(), await units), title, seat, names, seed }, keys);
-    opponent = browserBot(them, names[2 - seat]);
+    opponent = them && browserBot(them, names[2 - seat]);
     return state();
   },
   state,
@@ -23,6 +23,15 @@ const DO = {
   play: ({ key }) => { const r = game.play(key); return { ...r, ...state(), turn: r.turn }; },
   /** The opponent's next action, played. */
   async reply() { const key = await nextOf(opponent, game); return { key, ...DO.play({ key }) }; },
+  /** An opponent over the bot API: what it's asked, and its answer played. One that isn't legal, or none, ends its turn. */
+  question: () => game.question(),
+  answer({ action }) { const key = (action && game.answer(action)) ?? 'end'; return { key, ...DO.play({ key }) }; },
+  /** The game's storyboard, gzipped, in base64. */
+  async whole() {
+    const b = new Uint8Array(await new Response(new Blob([JSON.stringify(game.whole)]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
+    let s = ''; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192));
+    return btoa(s);
+  },
 };
 let last = Promise.resolve();
 onmessage = ({ data }) => {

@@ -13,6 +13,7 @@ import { Table, CLOCK } from '../web/chat-plays-table.js';
 import { parse, listen, shownName } from '../web/chat-plays-twitch.js';
 import { ChatGame, browserBot, nextOf, mapInfo } from '../web/chat-plays-core.js';
 import { referee, loadBot } from '../web/workshop-run.js';
+import { Outside, read } from '../web/chat-plays-outside.js';
 import { launch } from './playtest-browser.mjs';
 
 const ROOT = resolve(fileURLToPath(import.meta.url), '../..'), V = join(ROOT, 'vendor'), skip = !existsSync(join(V, 'workshop/referee.wasm')) && 'run tools/vendor_workshop.sh';
@@ -165,6 +166,33 @@ test('every legal action can be typed, a game goes on from its actions, and a fa
   for (const next of [async () => 'z9 z8', () => { throw new Error('no'); }, () => new Promise(() => {})]) assert.equal(await nextOf({ next }, again, 20), 'end');
 });
 
+test('what a bot over the bot API is asked, and its answers', { skip }, async () => {
+  const { game } = await load(), g = game(); g.play('end');
+  for (let i = 0; i < 40 && !(g.seat === 2 && g.position().actions.some((x) => x.kind === 'build')); i++) g.play(g.hint('jakeman'));
+  const q = JSON.parse(g.question()); assert.deepEqual([q.player_id, q.state.gameState.currentTurnPId, q.powers, q.banned], [2, 2, true, []]); assert.equal(JSON.stringify(q).includes('seed'), false);
+  const a = g.position().actions.find((x) => x.kind === 'build'), at = [a.from.charCodeAt(0) - 97, Number(a.from.slice(1)) - 1];
+  assert.equal(g.answer({ type: 'build', at, unit: a.unit }), keyOf(a)); assert.equal(g.answer({ type: 'end_turn' }), 'end');
+  for (const no of [null, 7, 'end', {}, [], { type: 'build', at, unit: 'Nonsense' }, { type: 'build', at: [99999, -1], unit: 'Infantry' }, { type: 'move', unit_id: 1e12, path: [[0, 0]], then: { type: 'wait' } }]) assert.equal(g.answer(no), null, JSON.stringify(no));
+  assert.equal(g.whole.turns.length, g.turns + 1); assert.equal(g.seat, 2);
+});
+test('only an answer to the open question gets in, once', async () => {
+  for (const t of [null, 5, '', 'x', '[]', '{}', '{"kept":true}', '{"late":1}', '{"action":"end"}', '{"action":[]}', '{"late":true,"gone":true}', `{"action":{"type":"${'x'.repeat(5000)}"}}`]) assert.equal(read(t, 'act'), null, String(t).slice(0, 40));
+  assert.equal(read('{"late":true}', 'over'), null);
+  const shown = [], now = () => performance.now() / 1000, o = new Outside({ about: { game: 1, playtest: 'a' }, now, show: (t) => shown.push(JSON.parse(t)), wait: { silent: 0.3, again: 0.05, most: 0.6 } }), asked = () => shown.at(-1).ask, until = async (f) => { for (let i = 0; i < 100 && !f(); i++) await new Promise((ok) => setTimeout(ok, 10)); assert.ok(f()); };
+  assert.equal(asked(), null); assert.equal(o.take(undefined, '{"late":true}'), false);
+  let p = o.ask(3, { x: 1 }); const first = asked(); assert.match(first.id, /^[0-9a-f]{32}$/); assert.deepEqual([first.kind, first.n, first.body], ['act', 3, { x: 1 }]);
+  assert.equal(o.take('0'.repeat(32), '{"late":true}'), false); assert.equal(o.take(first.id, 'junk'), false);
+  assert.equal(o.take(first.id, '{"action":{"type":"end_turn"}}'), true); assert.equal(o.take(first.id, '{"late":true}'), false);
+  assert.deepEqual(await p, { action: { type: 'end_turn' } }); assert.equal(asked(), null); assert.equal(o.take(first.id, '{"late":true}'), false); assert.equal(o.toJSON(), null);
+  // Offline: another id each time, and back again.
+  const away = []; p = o.ask(4, {}, { tick: (t) => away.push(t.away) }); const a = asked(); o.take(a.id, '{"gone":true}'); await until(() => asked() && asked().id !== a.id);
+  assert.equal(o.take(a.id, '{"late":true}'), false); assert.ok(away.at(-1)); o.take(asked().id, '{"late":true}'); assert.deepEqual(await p, { late: true });
+  // A reload asks the same again.
+  let go = true; p = o.ask(5, {}, { run: () => go }); const b = asked().id, kept = JSON.parse(JSON.stringify(o)); go = false; assert.equal(await p, null);
+  const again = new Outside({ about: {}, now, saved: kept, show: (t) => shown.push(JSON.parse(t)), wait: { silent: 0.1, again: 0.05, most: 0.3 } }); p = again.ask(5, {}); assert.equal(asked().id, b);
+  assert.deepEqual(await p, { left: true });   // nobody there at all
+});
+
 const PW = process.env.PLAYWRIGHT, noPage = skip || (!PW && 'set PLAYWRIGHT');
 /** The page on a server of its own, with made-up chat. control: what the controls' file says; change it as the game goes on. */
 async function page(run) {
@@ -211,6 +239,50 @@ test('pause, end, and another game', { skip: noPage, timeout: 200_000 }, () => p
   control.ended = true; await p.waitForFunction(() => !document.querySelector('#over').hidden, null, { timeout: 30_000 }); assert.match(await p.locator('#over').innerText(), /Game ended|wins/);
   Object.assign(control, { game: 2, ended: false, opponent: 'greedy', map: 'valley' }); await p.waitForFunction(() => window.__chatPlays.game.game === 2, null, { timeout: 15_000 }); await voting(p);
   assert.match(await p.locator('.vs').innerText(), /^Chat\s*vs\s*Greedy$/);
+}));
+/** The stream machine's program, with a bot that builds Infantry. how(ask): another answer, or null for none. */
+const program = (p, how = () => undefined) => {
+  const seen = []; let on = true;
+  const done = (async () => {
+    while (on) {
+      try {
+        const d = JSON.parse(await p.evaluate(() => window.__chatPlaysAsk ?? 'null')), a = d?.ask;
+        if (a && !seen.some((x) => x.id === a.id && x.took)) {
+          const gs = a.body?.state.gameState, me = a.body?.player_id, used = new Set(Object.values(gs?.units ?? {}).map((u) => `${u.units_x},${u.units_y}`));
+          const base = Object.values(gs?.buildings ?? {}).flatMap((c) => Object.values(c)).find((b) => b.buildings_players_id === me && /Base/.test(b.terrain_name) && !used.has(`${b.buildings_x},${b.buildings_y}`));
+          const own = a.kind === 'over' ? { kept: true } : { action: base && gs.players[me].players_funds >= 1000 ? { type: 'build', at: [base.buildings_x, base.buildings_y], unit: 'Infantry' } : { type: 'end_turn' } };
+          const said = how(a, d); if (said !== null) seen.push({ ...a, playtest: d.playtest, took: await p.evaluate(([id, t]) => window.__chatPlaysAnswer(id, t), [a.id, JSON.stringify(said ?? own)]) });
+        }
+      } catch { /* the page is loading */ }
+      await new Promise((ok) => setTimeout(ok, 30));
+    }
+  })();
+  return { seen, stop: () => { on = false; return done; } };
+};
+const API = { opponent: 'api', name: 'Some Bot', playtest: '0123456789' };
+test('a bot over the bot API: a reload, a slow one, an illegal answer, and the result', { skip: noPage, timeout: 200_000 }, () => page(async ({ open, control }) => {
+  Object.assign(control, API); const p = await open(); await voting(p); assert.match(await p.locator('.vs').innerText(), /^Chat\s*vs\s*Some Bot$/);
+  const theirs = (s) => p.waitForFunction((t) => t === (JSON.parse(window.__chatPlaysAsk).ask !== null), s, { timeout: 60_000 }), asked = () => p.evaluate(() => JSON.parse(window.__chatPlaysAsk).ask);
+  await p.evaluate(() => window.__chatPlays.line({ name: 'ann', text: 'finish' })); await theirs(true); await p.waitForFunction(() => document.querySelector('#phase').textContent === 'Waiting for Some Bot');
+  const before = await asked(), n = (await keysOf(p)).length; await p.reload(); await p.waitForFunction(() => window.__chatPlaysAsk && JSON.parse(window.__chatPlaysAsk).ask, null, { timeout: 60_000 });
+  assert.equal((await asked()).id, before.id); assert.deepEqual((await asked()).body, before.body);
+  let k = 0; const bot = program(p, () => [{ action: { type: 'build', at: [0, 0], unit: 'Tank' } }, undefined, { late: true }][k++]); await voting(p);
+  const keys = await keysOf(p); assert.equal(keys[n], 'end'); assert.equal(bot.seen[0].playtest, API.playtest);   // what isn't legal ends the turn
+  await p.evaluate(() => setInterval(() => window.__chatPlays.line({ name: 'ann', text: 'end' }), 50)); await p.waitForFunction(() => window.__chatPlays.game.told, null, { timeout: 150_000 }); await bot.stop();
+  const over = bot.seen.at(-1); assert.equal(over.kind, 'over'); const { gunzipSync } = await import('node:zlib'), doc = JSON.parse(gunzipSync(Buffer.from(over.story, 'base64')));
+  assert.equal(doc.format, 'libaw-game'); assert.ok(doc.turns.length > 10 && doc.turns.at(-1).over); assert.ok((await keysOf(p)).some((x) => / infantry$/.test(x)));
+  const acts = bot.seen.filter((x) => x.kind === 'act'); assert.equal(new Set(acts.map((x) => x.n)).size, acts.length);   // each action asked and answered once
+  await p.reload(); await p.waitForFunction(() => !document.querySelector('#over').hidden, null, { timeout: 60_000 }); await p.waitForTimeout(500); assert.equal(await asked(), null);
+}));
+test('a bot over the bot API that goes offline: back in time, then gone for good', { skip: noPage, timeout: 200_000 }, () => page(async ({ open, control }) => {
+  Object.assign(control, API); const p = await open(); await voting(p); let gone = true; const bot = program(p, (a) => (gone && a.kind === 'act' ? { gone: true } : undefined));
+  const offline = () => p.waitForFunction(() => document.querySelector('#phase').textContent === 'Some Bot is offline' && JSON.parse(window.__chatPlaysLive).away === true, null, { timeout: 60_000 });
+  const finish = () => p.evaluate(() => window.__chatPlays.line({ name: 'ann', text: 'finish' }));
+  await finish(); await offline(); gone = false; await voting(p); assert.ok(await p.locator('#note').isHidden());
+  gone = true; await finish(); await offline(); await p.waitForFunction(() => window.__chatPlays.game.told, null, { timeout: 60_000 }); await bot.stop();
+  assert.match(await p.locator('#over').innerText(), /Game ended\s*Some Bot went offline/); assert.equal(bot.seen.at(-1).story, null); assert.equal(JSON.parse(await p.evaluate(() => window.__chatPlaysLive)).left, true);
+  Object.assign(control, { game: 2, opponent: 'jakeman' }); await p.waitForFunction(() => window.__chatPlays.game.game === 2, null, { timeout: 15_000 }); await voting(p); assert.equal(await p.evaluate(() => window.__chatPlaysAsk), null);
+  Object.assign(control, { game: 3, opponent: 'api', name: '<b>x</b>' }); await p.waitForTimeout(6000); assert.equal(await p.evaluate(() => window.__chatPlays.game.game), 2);   // not a name
 }));
 /** Clicks a tile of the board. */
 const click = async (p, t) => p.mouse.click(...await p.evaluate((t) => { const f = document.querySelector('#view iframe'), m = f.contentDocument.getElementById('board').getScreenCTM(), r = f.getBoundingClientRect(); return [r.left + m.e + m.a * 40 * (t.charCodeAt(0) - 96.5), r.top + m.f + m.d * 40 * (Number(t.slice(1)) - 0.5)]; }, t));

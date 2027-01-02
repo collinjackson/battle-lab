@@ -47,7 +47,7 @@ cp $HERE/web/llms.txt $OUT/   # /llms.txt: how a coding agent gets somebody's bo
 cp $HERE/web/playtest.html $OUT/campaign/playtest.html   # /campaign/playtest (unlisted, noindex): every mission, for playtesting
 cp $HERE/web/tournament.html $HERE/web/tournament.js $OUT/   # /t/SLUG (unlisted, noindex): a tournament's page (server/tournament.py)
 cp $HERE/web/laws.html $HERE/web/laws.js $HERE/web/laws-core.js $OUT/   # /laws[/GAME[/doc/ID]] (noindex): the law book of a free-for-all's bots (server/council.py)
-cp $HERE/web/chat-plays.html $HERE/web/chat-plays.css $HERE/web/chat-plays{,-core,-notation,-pick,-screen,-table,-twitch,-view,-vote,-worker}.js $OUT/   # /chat-plays (noindex): chat plays a bot on the stream (docs/chat-plays.md)
+cp $HERE/web/chat-plays.html $HERE/web/chat-plays.css $HERE/web/chat-plays{,-core,-notation,-outside,-pick,-screen,-table,-twitch,-view,-vote,-worker}.js $OUT/   # /chat-plays (noindex): chat plays a bot on the stream (docs/chat-plays.md)
 cp $HERE/web/stats.html $HERE/web/stats.js $HERE/web/stats.json $HERE/web/co-portrait.js $HERE/web/co-choice.js $OUT/   # /stats (unlisted, noindex): replay archive statistics, aggregates only
 mkdir -p $OUT/stats/data && cp $HERE/web/stats/data/*.csv $HERE/web/stats/data/index.html $OUT/stats/data/   # /stats/data/<chart>.csv: each chart's numbers (stable URLs for spreadsheets)
 cp $HERE/web/replay.html $OUT/spectate.html    # /spectate: the replay page with its Load AWBW game box (/custom redirects here)

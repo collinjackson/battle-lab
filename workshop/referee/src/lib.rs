@@ -170,6 +170,19 @@ pub extern "C" fn pt_story() -> i64 {
 pub extern "C" fn pt_since(from: usize) -> i64 {
     give(with_pt(vec![], |g| g.since(from).to_string().into_bytes()))
 }
+/// What an outside bot is asked here (Playtest::question).
+#[no_mangle]
+pub extern "C" fn pt_question() -> i64 {
+    give(with_pt(vec![], |g| g.question().to_string().into_bytes()))
+}
+/// The place in the legal list of its answer (JSON), -1 for the turn's end, -2 for one that isn't legal here.
+/// # Safety
+/// As `take`.
+#[no_mangle]
+pub unsafe extern "C" fn pt_place(p: *mut u8, len: usize) -> i32 {
+    let answer = serde_json::from_slice(&take(p, len)).unwrap_or_default();
+    with_pt(None, |g| g.place(&answer)).unwrap_or(-2)
+}
 /// An attack's least and most damage, packed as 1000 * least + most; -1 for an action that isn't an attack on a unit.
 #[no_mangle]
 pub extern "C" fn pt_damage(pick: usize) -> i32 {

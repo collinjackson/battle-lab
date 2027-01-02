@@ -36,6 +36,7 @@ or as "a viewer" when it has a slur in it.
   plays its idea. A tie goes to that bot's idea if it's among the tied, else to another bot's, else to the first typed.
 - A vote lasts 45 seconds at most, and that long when nobody votes: picking a move on the board takes a while. It closes after 10 seconds
   without a new vote, after 3 with only one person voting, and at once when more than half want the same. With `asleep` set (`CLOCK`), after two
+  empty votes and a minute of silence the votes are that short until somebody writes.
 - After 10 minutes of votes in one turn, the bot plays the rest.
 
 The numbers are `CLOCK` in `web/chat-plays-table.js`. `tools/chat_plays_sim.mjs` plays whole games with simulated
@@ -79,7 +80,35 @@ A move picked on the viewers' page goes to the clipboard, and people paste it in
   again and goes on. The browser's profile has to be kept between starts.
 - Chat is read over Twitch's public connection, without an account or a token. It reconnects by itself.
 - The rules and all bots run in one worker. A bot that fails or answers with an illegal action ends its turn.
-- An opponent is `{name, next(game)}` (`web/chat-plays-core.js`), asked only on its own turn. So a bot that plays over the
-  [bot API](bot-api.md) could take the place of one that runs in the page; that isn't built.
+
+## An opponent over the bot API
+
+With `"opponent": "api"` in the controls, the other side is a bot that plays over the [bot API](bot-api.md):
+
+```json
+{"game": 2, "opponent": "api", "name": "Some Bot", "playtest": "0123456789", "map": "airfield"}
+```
+
+`name` is what the screen calls it and `playtest` the id of the playtest it plays in. Without both, the controls change nothing.
+
+The page still holds the game, and has no key. On the bot's turn it puts a question in `window.__chatPlaysAsk`, a JSON string:
+
+```json
+{"v": 1, "at": 1798761600000, "game": 2, "playtest": "0123456789", "ask": {"id": "32 hex digits", "kind": "act", "n": 41, "body": {}}}
+```
+
+`body` is the relay's act request, without the game's seed. A program on the stream machine sends it to the relay and hands the answer over with
+`window.__chatPlaysAnswer(id, text)`, which returns whether the page took it. The page takes one answer a question, only with that question's id, and only these:
+
+| Kind | Answer | What happens |
+|---|---|---|
+| `act` | `{"action": {...}}` | The rules check it again and play it. One that isn't legal ends the bot's turn |
+| `act` | `{"late": true}` | The bot's turn ends where it stands: its 300 seconds are up |
+| `act` | `{"gone": true}` | The bot is offline. The page asks again after 30 seconds, with a new id |
+| `over` | `{"kept": true}` | The result is passed on. `story` is the game's storyboard (gzipped, in base64), or null for a game without a result |
+
+- `ask` is null while Chat plays. `at` is never more than 20 seconds old while the page is alive.
+- After a reload the page asks the same question with the same id.
+- No answer for 330 seconds counts as offline. After 15 minutes offline the game ends without a winner. A pause stops both clocks.
 
 Tests: `PLAYWRIGHT=/path/to/playwright-core node --test tests/chat-plays.test.mjs`.

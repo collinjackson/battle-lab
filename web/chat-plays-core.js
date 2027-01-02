@@ -85,6 +85,19 @@ export class ChatGame {
     const a = this.#list()[d.pick];
     return a ? keyOf(a) : null;
   }
+  /** What a bot over the bot API is asked about its next action: the relay's act request (docs/bot-api.md), as JSON. */
+  question() { return new TextDecoder().decode(this.ref.read(this.w.pt_question())); }
+  /** The key of such a bot's answer, or null when it isn't legal now. */
+  answer(action) {
+    const w = this.w, text = new TextEncoder().encode(JSON.stringify(action ?? null)), at = w.alloc(text.length);
+    new Uint8Array(w.memory.buffer, at, text.length).set(text);
+    const i = w.pt_place(at, text.length);
+    if (i === -1) return 'end';
+    const a = i < 0 ? null : this.#list()[i];
+    return a ? keyOf(a) : null;
+  }
+  /** The whole game so far as a libaw game storyboard, as playtests keep it. */
+  get whole() { const { turns, now } = this.ref.json(this.w.pt_since(0)); return { format: 'libaw-game', turns: now && !this.over ? [...turns, now] : turns }; }
   /** The position for a vote: {seat, day, actions, units: {tile: {kind, mine, moved}}, players: [{id, funds, units, properties, name}], over}. */
   position() {
     const { seat, state: s } = this, g = this.over ? null : this.ref.read(this.w.pt_answer(3, 0)).slice(), funds = {};
@@ -96,8 +109,8 @@ export class ChatGame {
   }
 }
 
-/** Who Chat plays against: {name, next(game)}, where next promises the key of its next action, 'end' to end its turn. It's asked only on its own turn and waits
- *  for as long as Chat decides, so it may be a bot that plays over the bot API. This is one of the open bots, in this browser. */
+/** Who Chat plays against: {name, next(game)}, where next promises the key of its next action, 'end' to end its turn. It's asked only on its own turn.
+ *  This is one of the open bots, in this browser; one that plays over the bot API is chat-plays-outside.js's. */
 export const browserBot = (id, name) => ({ name, next: async (game) => game.hint(id) });
 /** An opponent's next action. An answer that isn't legal, a failure and no answer in `wait` ms all end its turn. */
 export async function nextOf(opponent, game, wait = 60_000) {
