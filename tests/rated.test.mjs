@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { boardOf, finished, listed, liveText, modelPicks, pick, pickNumber, pickResult, replayOf, speedFor, standings, startAt } from '../web/rated-core.js';
+import { boardOf, finished, listed, liveText, modelPicks, modelStandings, pick, pickNumber, pickResult, replayOf, speedFor, standings, startAt } from '../web/rated-core.js';
 import { PHONE, WEB, shot, site, skip } from './playtest-browser.mjs';
 
 const row = (key, kind, rating, more = {}) => ({ key, name: key.toUpperCase(), page: `/bots/${key.toUpperCase()}`, kind, rating, pm: 80, provisional: false, ...more });
@@ -56,6 +56,13 @@ test('the AI models’ picks on a game', () => {
   assert.deepEqual(of(null).map(pickResult), Array(3).fill('Draw, stake back'));
   assert.deepEqual(modelPicks(SAID(), null, game('k', 'a', 'c')), []);       // another game's
   assert.deepEqual(modelPicks(null, null, g), []);
+});
+
+test('the AI models\u2019 standing: most gold first, and only what reads as a record', () => {
+  const r = (username, side, reason) => ({ username, label: username + ' 1', side, reason, price: 0.5 });
+  assert.deepEqual(modelStandings([r('Claude', '18 of 26', '+685'), r('GPT', '3 of 9', '-120'), r('Gemini', '17 of 26', '+1135'), r('X', '0 of 0', '+0'), r('Y', '1 of 2', 'hello')]).map((m) => [m.id, m.right, m.games, m.gold]),
+    [['Gemini', 17, 26, 1135], ['Claude', 18, 26, 685], ['GPT', 3, 9, -120]]);
+  assert.deepEqual(modelStandings(null), []);
 });
 
 test('the site serves its files', () => {
@@ -179,7 +186,8 @@ test('the models’ picks beside a rated game, and who was right', { skip: no },
     await until(box, /Helium/);
     const first = await text(box);
     assert.match(first, /AI models’ picks, in play gold[^]*Sonnet 5\.5[^]*60 on OUT[^]*Its rating is 500 higher[^]*Terra[^]*20 on B[^]*From day 4: <b>more<\/b> units[^]*200 on OUT/);
-    assert.match(first, /7 of 11 right/); assert.doesNotMatch(first, /Right|Wrong/);
+    const standing = async () => assert.match(q ? await text(box) : await text('.xmodels'), q ? /7 of 11 right/ : /1\s+Sonnet 5\.5 Claude\s+7 of 11\s+\+/);     // as the game began, to its end
+    await standing(); assert.doesNotMatch(first, /Right|Wrong/);
     if (q) assert.ok(await p.locator('#sx-pt').evaluate((e) => e.offsetHeight > 10) && await p.getByText('Add your bot').isVisible());
     await shot(p, `arena-picks-${size}`);
     assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
@@ -189,7 +197,7 @@ test('the models’ picks beside a rated game, and who was right', { skip: no },
     S.games.r1 = ended(3); S.feed = feed([], [{ ...game('r1', 'out', 'b'), winner: 1 }]);
     await until(box, /Right/);
     const last = await text(box);
-    assert.match(last, /Right, \+60[^]*Wrong, −20[^]*Right, \+200/); assert.match(last, /7 of 11 right/);
+    assert.match(last, /Right, \+60[^]*Wrong, −20[^]*Right, \+200/); await standing();
     await shot(p, `arena-picks-${size}-after`);
     await until(q ? '#sx-seats' : '#players', /Fangbot/);
     if (!q) assert.equal(await p.locator('.xpicks').isVisible(), false);

@@ -819,7 +819,7 @@ a.person, a.person:visited { color: inherit; white-space: nowrap; }
 .xpicks { display: grid; gap: 8px; margin-bottom: 12px; font-size: 13px; }
 .xpicks p { margin: 0; } .xpicks div { border-left: 3px solid var(--line); padding-left: 9px; overflow-wrap: anywhere; } .xpicks small { color: var(--muted); }
 .xleague { width: 100%; font-size: 13px; }
-.xleague small { color: var(--muted); }
+.xleague small { color: var(--muted); } .xmodels { margin-bottom: 16px; }
 .xleague tr.on td { font-weight: 700; background: color-mix(in srgb, var(--accent) 12%, transparent); }
 #xt-league { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 21V9h6v12M3 21v-7h6M15 13h6v8M2 21h20'/%3E%3C/svg%3E"); }
 .seat .who .bot-pic { margin-right: 6px; border-radius: 5px; }

@@ -242,10 +242,13 @@ const choseBet = () => { try { return window.arenaHolds || /[?&]code=/.test(loca
 function picksHtml() {
   const color = (n) => (window.arenaSeats?.teams ?? []).flatMap((t) => t.players).find((p) => p.username === n)?.army ?? 'var(--line)';
   return !rated.picks.length ? '' : `<section class="xpicks" aria-label="AI models’ picks"><p class="meta">AI models’ picks, in play gold</p>${rated.picks.map((p) => `<div style="border-color:${esc(color(p.name))}"><p><b>${esc(p.label)}</b> <small>${esc(p.id)}</small>: ${p.gold} on <b>${esc(p.name)}</b>` +
-    `${p.result ? ` <b class="${p.result === 'right' ? 'up' : p.result === 'wrong' ? 'down' : ''}">${esc(pickResult(p))}</b>` : ''}</p>${p.reason ? `<p>${esc(p.reason)}</p>` : ''}${p.record ? `<small>${esc(p.record)} right before this game</small>` : ''}</div>`).join('')}</section>`;
+    `${p.result ? ` <b class="${p.result === 'right' ? 'up' : p.result === 'wrong' ? 'down' : ''}">${esc(pickResult(p))}</b>` : ''}</p>${p.reason ? `<p>${esc(p.reason)}</p>` : ''}</div>`).join('')}</section>`;
 }
+/** The AI models' standing, as this game began. */
+const modelsHtml = () => !rated.models.length ? '' : `<table class="xleague xmodels" aria-label="AI models’ standing"><thead><tr><th>#</th><th>AI model</th><th class="num">Right</th><th class="num">Gold</th></tr></thead><tbody>${rated.models.map((m, i) =>
+  `<tr><td>${i + 1}</td><td class="who">${esc(m.label)} <small>${esc(m.id)}</small></td><td class="num">${m.right} of ${m.games}</td><td class="num">${m.gold < 0 ? '−' : '+'}${Math.abs(m.gold).toLocaleString('en-US')}</td></tr>`).join('')}</tbody></table>`;
 function leagueDraw() {
-  const rows = rated.standings?.(25) ?? [], html = `${picksHtml()}<table class="xleague"><thead><tr><th>#</th><th>Bot</th><th class="num">Rating</th></tr></thead><tbody>${rows.map((r) => `<tr${r.on ? ' class="on"' : ''}><td>${r.place ?? ''}</td>` +
+  const rows = rated.standings?.(25) ?? [], html = `${picksHtml()}${modelsHtml()}<table class="xleague"><thead><tr><th>#</th><th>Bot</th><th class="num">Rating</th></tr></thead><tbody>${rows.map((r) => `<tr${r.on ? ' class="on"' : ''}><td>${r.place ?? ''}</td>` +
     `<td class="who">${r.page ? `<a href="${esc(pageOf(r.page))}">${esc(r.name)}</a>` : esc(r.name)}${r.on ? ' <small>playing</small>' : ''}</td><td class="num">${esc(r.rating ?? '–')}${r.pm ? ` <small>±${esc(r.pm)}</small>` : ''}</td></tr>`).join('')}</tbody></table><p class="credit"><a href="/league">League</a></p>`;
   if (leagueDraw.had !== html) { leagueDraw.had = html; $('xleague').innerHTML = html; }
 }

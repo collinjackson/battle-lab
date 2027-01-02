@@ -2,7 +2,7 @@
 // The game comes from the public League feed and its public replay; lab.js draws it. The Arena's own game and its market go on underneath.
 // ?game=KEY: that game, if it's being played. ?rated=0: only the Arena's own games.
 import { RELAY, rated, showRated } from './lab.js';
-import { boardOf, finished, listed, liveText, modelPicks, pick, pickNumber, replayOf, speedFor, standings, startAt } from './rated-core.js';
+import { boardOf, finished, listed, liveText, modelPicks, modelStandings, pick, pickNumber, replayOf, speedFor, standings, startAt } from './rated-core.js';
 
 const FEED = '/league/api/live.json', FEED_MS = 10000, GAME_MS = 8000, GAP_MS = 900, STALL_MS = 360000, STUCK_MS = 180000;
 const STREAM = document.documentElement.classList.contains('stream');
@@ -34,7 +34,7 @@ async function askPicks() {
   const g = R.g, now = Date.now();
   if (!g) return;
   if (P.key !== g.key) Object.assign(P, { key: g.key, picks: [], records: null, asked: 0 });
-  if (P.picks.length > 2 || R.over && !waiting() || now - P.asked < PICKS_MS) return;
+  if (P.picks.length > 2 && P.records?.length || R.over && !waiting() || now - P.asked < PICKS_MS) return;
   P.asked = now;
   const of = async (key) => { try { const d = await get(`${RELAY}/stream-picks.json?game=${pickNumber(key)}`); return Array.isArray(d?.picks) ? d.picks : null; } catch { return null; } };
   const [picks, records] = await Promise.all([of(g.key), P.records?.length ? P.records : of('record')]);
@@ -53,6 +53,7 @@ function winner() {
 function label() {
   if (!R.g) return;
   rated.picks = P.key === R.g.key ? modelPicks(P.picks, P.records, R.g, winner()) : [];
+  rated.models = P.key === R.g.key ? modelStandings(P.records) : [];
   const n = waiting(), next = R.turns[R.at] && Object.keys(R.turns[R.at].names).sort((a, b) => a - b).findIndex((id) => id !== String(R.turns[R.at].player));
   rated.label = R.over && !n ? 'Game over' : liveText(n, Date.now() - (R.came[R.at] ?? 0));
   rated.wait = !R.over && !n && R.idle && Date.now() - R.moved > 15000 ? `waiting for ${R.g.seats[next]?.name}` : '';

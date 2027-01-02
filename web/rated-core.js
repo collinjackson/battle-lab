@@ -76,5 +76,11 @@ export function modelPicks(picks, records, g, winner) {
   }).sort((a, b) => (a.id < b.id ? -1 : 1));
 }
 
+/** The AI models' standing over all rated games they picked on, most gold first: [{id, label, right, games, gold}], from the relay's 'record'. */
+export const modelStandings = (records) => (records ?? []).flatMap((r) => {
+  const m = /^(\d+) of ([1-9]\d*)$/.exec(r.side), gold = Number(r.reason);
+  return m && r.label && /^[+-]\d+$/.test(r.reason) ? [{ id: r.username, label: r.label, right: +m[1], games: +m[2], gold }] : [];
+}).sort((a, b) => b.gold - a.gold || (a.id < b.id ? -1 : 1));
+
 /** How a pick ended, in words. */
 export const pickResult = (p) => ({ right: `Right, +${p.gold}`, wrong: `Wrong, −${p.gold}`, draw: 'Draw, stake back' })[p.result] ?? '';
