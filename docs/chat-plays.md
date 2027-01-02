@@ -107,8 +107,25 @@ The page still holds the game, and has no key. On the bot's turn it puts a quest
 | `act` | `{"gone": true}` | The bot is offline. The page asks again after 30 seconds, with a new id |
 | `over` | `{"kept": true}` | The result is passed on. `story` is the game's storyboard (gzipped, in base64), or null for a game without a result |
 
+- Nobody can build the units that the bot API doesn't have (`BANS` in `server/bot_api.py`).
 - `ask` is null while Chat plays. `at` is never more than 20 seconds old while the page is alive.
 - After a reload the page asks the same question with the same id.
 - No answer for 330 seconds counts as offline. After 15 minutes offline the game ends without a winner. A pause stops both clocks.
+
+### Starting one
+
+The game is an unlisted playtest of one game ("Chat" against the bot, Andy on both sides) with its own page and, at the end, its replay. It's never
+rated. Nobody can pick "Chat" on the form. The bot's author has to agree first.
+
+1. The relay needs `CHAT_PLAYS_TOKEN` (secret `battle-lab-chat-plays-token`). Without it the routes in `server/chat_plays.py` don't exist.
+2. `EXHIBITION_TOKEN=... node tools/chat_plays_game.mjs --relay URL --bot NAME --map airfield --agreed` makes the playtest and prints the controls to write, with the next game's number.
+3. On the stream machine, `deploy/stream/chat_bot.py --token-file F --relay URL` carries questions and answers. It reads the page through the browser's
+   DevTools port on 127.0.0.1 and runs two expressions there: one reads the question, the other answers it. `URL` is the relay's own address.
+
+The token opens that playtest's routes and no others. The bot picks from the relay's legal options, as in any game on the bot API, with 300 seconds a turn.
+The program reports in every 2 minutes, in a pause too. After 20 minutes of silence the relay gives the bot its place back, and the
+program can take the game again. If the bot is playing another game then, it counts as offline here.
+
+Tests of these two: `tests/test_chat_plays.py`.
 
 Tests: `PLAYWRIGHT=/path/to/playwright-core node --test tests/chat-plays.test.mjs`.

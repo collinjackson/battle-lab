@@ -232,7 +232,10 @@ HOUSE_BOTS = {
     # (POST /playtest/admin/home-bots). max_games: of a set.
     "tinker": {"home": True, "author": "claudepicks", "ghosts": False, "label": "Tinker", "rules": ("funds",), "minutes": 1, "lanes": 8, "max_games": 8, "version": "First version",
                "picture": {"kind": "co", "name": "Andy"}, "note": "Plays by weighted formulas and search, with no neural network."},
+    # Twitch chat (server/chat_plays.py): no bot, and nobody can pick it. Only chat_plays.py makes and plays its games.
+    "chat": {"label": "Chat", "rules": (), "minutes": 1, "lanes": 1, "note": "Twitch chat votes on every action."},
 }
+CHAT = "chat"
 HOME_BOTS = tuple(b for b, h in HOUSE_BOTS.items() if h.get("home"))
 OPEN_BOTS = tuple(b for b, h in HOUSE_BOTS.items() if h.get("open"))
 WORKER_FRESH = 15 * 60   # the VM worker's bots are on offer this long after it last asked for a game or sent one's progress
@@ -1339,11 +1342,11 @@ class Playtests:
 
     def waiting(self):
         """Users' playtests waiting to start (the Arena's scheduled sets never fill the queue)."""
-        return sum(1 for r in self.recs.values() if r["status"] == "queued" and not background(r))
+        return sum(1 for r in self.recs.values() if r["status"] == "queued" and not background(r) and not r.get("chat"))
 
     def user_pending(self):
         """Whether any user's playtest has a game waiting to be claimed (idle playtests wait for none)."""
-        return any(r["status"] in ("queued", "running") and not background(r) and any(s["state"] == "pending" for s in r["slots"])
+        return any(r["status"] in ("queued", "running") and not background(r) and not r.get("chat") and any(s["state"] == "pending" for s in r["slots"])
                    for r in self.recs.values())
 
     def stream_tag(self, game):
@@ -1651,7 +1654,7 @@ class Playtests:
                 if x != FLAKBOT and not op and not self.plays(f["variant"]):
                     return None, (503, f"{f['name']} isn't available right now. Try again later.")
                 lineup.append({"house": FLAKBOT, "variant": f["variant"], "name": f["name"]})
-            elif x in OPEN_BOTS or x in HOME_BOTS or x in HOUSE_BOTS and op:   # the other variants, and a home bot that is off: the operator only
+            elif x in OPEN_BOTS or x in HOME_BOTS or x in HOUSE_BOTS and x != CHAT and op:   # the other variants, and a home bot that is off: the operator only
                 if not op and not self.offers(x):
                     return None, (503, f"{HOUSE_BOTS[x]['label']} isn't available right now. Try again later.")
                 lineup.append({"house": x})
@@ -1877,7 +1880,7 @@ class Playtests:
         for rec in self.recs.values():
             for s in rec["slots"]:
                 ttl = CLAIM_TTL.get(s.get("by"), 5400)
-                if s.get("by") in ("offline", "cloudrun", "stream") and outside_of(rec):
+                if s.get("by") in ("offline", "cloudrun", "stream", CHAT) and outside_of(rec):
                     ttl = min(ttl, OUTSIDE_SLOW_TTL if s["by"] == "stream" or rec.get("teams") else OUTSIDE_TTL)
                 if s["state"] == "claimed" and now - max(s.get("at") or 0, s.get("heard") or 0) > ttl:
                     s["tries"] += 1
@@ -2120,6 +2123,8 @@ class Playtests:
             budget_open = self.budget.open() if self.budget else True
             pick = None
             for rec in order:
+                if rec.get("chat"):
+                    continue   # the stream's page plays it (server/chat_plays.py)
                 if bool(rec.get("idle")) != bool(idle):
                     continue   # an idle claim gets idle playtests only, and nothing else ever gets one
                 if rec.get("idle") and not (idle_ok and str(rec["map"].get("id") or rec["map"].get("gen")) not in avoid):
@@ -2496,6 +2501,8 @@ class Playtests:
             return None, "not allowed in the Arena"
         if entry.get("mode") == "session":
             action, why = await self.runner.api.ask(entry, self.session_ctx(rec, s), body)
+            if rec.get("chat") and action is None:
+                return None, why    # the page waits for it (server/chat_plays.py)
             if why == bot_api.GONE:
                 await self.give_up(pid, n, entry["name"])
             elif action is None and why == "asked again":

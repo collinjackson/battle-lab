@@ -12,9 +12,9 @@ const loaded = async (id) => { bots[id] ??= await loadBot(await ref, id, new Uin
 const state = () => ({ position: game.position(), turn: game.story, still: { ...game.story, start: game.state, steps: [] }, keys: game.keys.length });   // still: the board now, without how it came about
 
 const DO = {
-  async start({ map, title, seat, names, seed, keys, bots: ids, opponent: them }) {
+  async start({ map, title, seat, names, seed, keys, bots: ids, opponent: them, banned = [] }) {
     for (const id of new Set([...ids, ...(them ? [them] : [])])) await loaded(id);
-    game = new ChatGame(await ref, bots, applyStep, { info: mapInfo(await (await get(`/workshop/maps/${map}.json`)).text(), await units), title, seat, names, seed }, keys);
+    game = new ChatGame(await ref, bots, applyStep, { info: mapInfo(await (await get(`/workshop/maps/${map}.json`)).text(), await units), title, seat, names, seed, banned }, keys);
     opponent = them && browserBot(them, names[2 - seat]);
     return state();
   },

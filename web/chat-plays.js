@@ -6,7 +6,7 @@ import { keyOf } from './chat-plays-notation.js';
 import { $, el, sleep, viewer, showTurn, shown, newBoard, clear, header as drawHeader, list as drawList, clock, history } from './chat-plays-screen.js';
 import { Picker, hand } from './chat-plays-pick.js';
 import { OPPONENTS } from './workshop-bots.js';
-import { Outside } from './chat-plays-outside.js';
+import { Outside, BANS } from './chat-plays-outside.js';
 import { timeline, shots, applyStep } from '/libaw/web/js/story.js';
 
 const CHANNEL = 'battlelabtv';
@@ -168,6 +168,7 @@ async function vote(state, at, run) {
 }
 // A bot that plays over the bot API (chat-plays-outside.js): the program on the stream machine reads the question and hands in the answer.
 let them = null;
+const banned = () => (G.opponent === 'api' ? BANS : []);
 const inPage = () => (G.opponent === 'api' ? null : G.opponent);
 window.__chatPlaysAnswer = (id, answer) => them?.take(id, answer) ?? false;
 function outside() {
@@ -199,7 +200,7 @@ async function theirs(state, run) {
   return r;
 }
 async function play(run) {
-  let state = await ask('start', { map: G.map, title: MAPS[G.map], seat: 1, names: G.names, seed: G.seed, keys: G.keys, bots: IDEAS, opponent: inPage() });
+  let state = await ask('start', { map: G.map, title: MAPS[G.map], seat: 1, names: G.names, seed: G.seed, keys: G.keys, bots: IDEAS, opponent: inPage(), banned: banned() });
   G.keys.length = state.keys;
   table = new Table({ clock: fast ? { window: 2, quiet: 0.3, alone: 0.2, asleep: 0.02 } : {}, saved: G.table });
   header(state.position); how(state.position);
@@ -267,7 +268,7 @@ async function host() {
     if (!next()) {
       if (!G.result) G.ended = true;
       save();
-      if (!shown()) { const s = await ask('start', { map: G.map, title: MAPS[G.map], seat: 1, names: G.names, seed: G.seed, keys: G.keys, bots: [], opponent: null }); live = at(s); header(s.position); how(s.position); await showTurn(s.turn, 1e9); }
+      if (!shown()) { const s = await ask('start', { map: G.map, title: MAPS[G.map], seat: 1, names: G.names, seed: G.seed, keys: G.keys, bots: [], opponent: null, banned: banned() }); live = at(s); header(s.position); how(s.position); await showTurn(s.turn, 1e9); }
       finished();
       if (them && !G.told) { const told = G; ask('whole').then((story) => them.over(told.result ? story : null, () => G === told)).then((ok) => { if (ok) { told.told = true; if (G === told) save(); } }).catch((e) => console.error('chat plays', e)); }
       while (!next()) await sleep(500);

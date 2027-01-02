@@ -33,12 +33,12 @@ export function actionsIn(bytes, damage = () => -1) {
 }
 
 export class ChatGame {
-  /** ref: workshop-run.js's referee. bots: {id: loadBot's}. setup: {info (mapInfo), title, seat (1 or 2: Chat's), names: [first, second], seed, cos}.
+  /** ref: workshop-run.js's referee. bots: {id: loadBot's}. setup: {info (mapInfo), title, seat (1 or 2: Chat's), names: [first, second], seed, cos, banned: units nobody may build}.
    *  The opponent resigns a lost game, as in playtests; Chat plays on. keys: the actions played so far, to go on from. */
   constructor(ref, bots, apply, setup, keys = []) {
     Object.assign(this, { ref, w: ref.w, bots, apply, setup, keys: [], over: null });
-    const { info, title, seat, names, seed, cos = ['Andy', 'Andy'] } = setup, w = this.w;
-    const text = new TextEncoder().encode(JSON.stringify({ map: info, title, cos, teams: ['1', '2'], names, funds: FUNDS, fog: false, banned: [], lab_units: [], seed, max_days: MAX_DAYS, plays_on: String(seat) }));
+    const { info, title, seat, names, seed, cos = ['Andy', 'Andy'], banned = [] } = setup, w = this.w;
+    const text = new TextEncoder().encode(JSON.stringify({ map: info, title, cos, teams: ['1', '2'], names, funds: FUNDS, fog: false, banned, lab_units: [], seed, max_days: MAX_DAYS, plays_on: String(seat) }));
     const at = w.alloc(text.length);
     new Uint8Array(w.memory.buffer, at, text.length).set(text);
     const wrong = new TextDecoder().decode(ref.read(w.pt_start(at, text.length)));

@@ -2,6 +2,7 @@
 // program on the stream machine reads, and that program hands back an answer (take). One question is open at a time, and only its own id gets an answer in, once.
 // No DOM here. Times are in seconds.
 export const WAIT = { silent: 330, again: 30, most: 900, turn: 300 };   // no answer at all: it counts as offline; between two questions then; the game ends; a turn on the bot API
+export const BANS = ['Black Bomb', 'Mega Tank', 'Piperunner', 'Stealth', 'Carrier'];   // units the bot API doesn't have (server/bot_api.py)
 const LONG = 4000;      // characters in an answer
 const newId = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));

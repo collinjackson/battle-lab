@@ -109,6 +109,13 @@ if has_secret $TOKEN_SECRET; then
     --role roles/secretmanager.secretAccessor
   SECRETS=("EXHIBITION_TOKEN=${TOKEN_SECRET}:latest")
 fi
+# Chat plays against a bot of the bot API (server/chat_plays.py): off until this secret exists. Its token opens that playtest's routes only.
+CHAT_SECRET=battle-lab-chat-plays-token
+if has_secret $CHAT_SECRET; then
+  bg gcloud secrets add-iam-policy-binding $CHAT_SECRET --project $P --member serviceAccount:$SA \
+    --role roles/secretmanager.secretAccessor
+  SECRETS+=("CHAT_PLAYS_TOKEN=${CHAT_SECRET}:latest")
+fi
 # Live commentary on the stream game: the turn-card service (its URL, and its bearer token from
 # Secret Manager), when both exist. Boards then go out 15 s late, so each line is ready in time.
 CARDS_SVC=arena-turn-cards CARD_SECRET=arena-card-token

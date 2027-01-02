@@ -138,6 +138,7 @@ import submitted_bots  # noqa: E402
 import council  # noqa: E402
 import diplomacy  # noqa: E402
 import featured  # noqa: E402
+import chat_plays  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / "web"
@@ -2340,6 +2341,7 @@ def make_app(store=None, background=True):
     app.on_startup.append(start_hosted)
     playtest.routes(app, app["playtest"], session, worker_token=EXHIBITION_TOKEN,
                     signin_ready=lambda: bool(tw_id and tw_secret) and app["playtest"].signin_flag())
+    chat_plays.routes(app, app["playtest"], os.environ.get("CHAT_PLAYS_TOKEN", "").strip(), EXHIBITION_TOKEN)      # Twitch chat against a bot of the bot API: off without the token
     app.router.add_get("/maps/playtest", page_file("map-playtest.html"))
     app.router.add_get("/map-playtest.js", page_file("map-playtest.js"))
     app.router.add_get("/bots", page_file("bots.html"))     # Your bots: keys for the bot API (server/my_bots.py)

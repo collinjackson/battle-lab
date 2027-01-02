@@ -29,7 +29,8 @@ def checked(text):
 class Tab:
     """One page over the DevTools protocol: just enough WebSocket for a request and its answer."""
 
-    def __init__(self, url, timeout=10):
+    def __init__(self, url, timeout=10, limit=4 * MAX):
+        self.limit = limit      # bytes in one message
         u = urllib.parse.urlparse(url)
         self.s, self.n, self.buf = socket.create_connection((u.hostname, u.port), timeout), 0, b""
         key = base64.b64encode(os.urandom(16)).decode()
@@ -64,7 +65,7 @@ class Tab:
             a, b = self._take(2)
             n = b & 127
             n = struct.unpack(">H", self._take(2))[0] if n == 126 else struct.unpack(">Q", self._take(8))[0] if n == 127 else n
-            if n > 4 * MAX:
+            if n > self.limit:
                 raise OSError("DevTools sent too much")
             data, op = self._take(n), a & 15
             if op == 8:
