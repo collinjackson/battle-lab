@@ -138,13 +138,13 @@ function draw() {
   box.style.setProperty('--cols', cols);
   box.style.setProperty('--cell', `${Math.min(18, Math.floor(216 / Math.max(1, cols)))}px`);
   box.classList.toggle('tall', !!cols && top < 3);   // too few people above the bots for the columns' names: the heading makes room
-  box.innerHTML = '<div class="seat hd" style="grid-row:1"><span></span><span></span><span>CO power</span><span>Funds</span><span>Units</span><span>Props</span></div>' + S.map((p, i) => {
+  box.innerHTML = '<div class="seat hd" style="grid-row:1"><span></span><span></span><span>CO power</span><span>Funds</span><span>Units</span></div>' + S.map((p, i) => {
     const src = pic(p.co);
     return `<div class="seat${p.pid === on && !live.over ? ' on' : ''}${p.out ? ' out' : ''}" style="--c:${army(live, p.pid)};grid-row:${i + 2}">` +
       (src ? `<img src="${esc(src)}" alt="">` : '<span class="nopic"></span>') +
       `<span class="n"><b>${esc(p.name)}</b><small>${p.bot ? 'FlakBot' : `${esc(p.co)}${p.team ? ` · Team ${esc(p.team)}` : ''}`}</small></span>` +
       `<span class="pw">${p.out ? '<em>OUT</em>' : meterHtml(p.power, DATA.stars[p.co])}</span>` +
-      `<span class="f">${p.out || p.funds == null ? '' : kGold(p.funds)}</span><span class="r">${p.out ? '' : p.units}</span><span class="r">${p.out ? '' : p.props}</span>` +
+      `<span class="f">${p.out || p.funds == null ? '' : kGold(p.funds)}</span><span class="r">${p.out ? '' : p.units}</span>` +
       (p.bot ? `<span class="al">${G.cells[p.pid].map((c) => `<i class="${c}">${MARK[c] ?? ''}</i>`).join('')}${extra ? `<i class="more">${G.more[p.pid] ? `+${G.more[p.pid]}` : ''}</i>` : ''}</span>` : '') + '</div>';
   }).join('') + (cols ? `<div class="cols" style="grid-row:${top < 3 ? '1' : `2 / ${2 + top}`}"><div class="key">` +
     [['both', 'Pact, both ways'], ['to', 'Only this row’s bot promised'], ['from', 'Only the other bot promised'], ['broke', 'Just broke its pact']]

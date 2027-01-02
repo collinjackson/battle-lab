@@ -975,8 +975,7 @@ function seatsHtml(i, won, state, pic) {
     const all = ps.map((p) => ({ ...seatStats(state, p.id), hidden: p.funds == null }));
     const sum = (k) => all.reduce((n, s) => n + (s[k] ?? 0), 0);
     const seen = all.every((s) => !s.hidden && s.unitCount != null);
-    const line = [seen && all.every((s) => s.armyValue != null) ? `army ${kGold(sum('armyValue'))}` : null, seen ? `${sum('unitCount')} units` : null,
-      all.every((s) => s.properties != null) ? `${sum('properties')} props` : null].filter(Boolean).join(' · ');
+    const line = [seen && all.every((s) => s.armyValue != null) ? `army ${kGold(sum('armyValue'))}` : null, seen ? `${sum('unitCount')} units` : null].filter(Boolean).join(' · ');
     return `<div class="sx-team"><span>${ps.map((p) => `<i style="background:${esc(p.colour)}"></i>`).join('')}<b>${esc(named ? named[ti] : teamName(t, ti))}</b>` +
       `<small>${esc(line)}</small></span></div>` + ps.map(row).join('');
   }).join('') + (alone.length ? `<div class="sx-team"><span><b>No team</b><small>${alone.length} player${alone.length === 1 ? '' : 's'}</small></span></div>` + alone.map(row).join('') : '');

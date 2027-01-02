@@ -7,9 +7,9 @@ assert.equal(kGold(12500), '12.5k');
 assert.equal(kGold(119400), '119k');
 
 // The stats line: each part only if known.
-assert.equal(statsLine({ income: 20000, unitCount: 24, armyValue: 119000, funds: 11600, properties: 21 }), 'funds 11.6k · +20k/day · 21 props');
-assert.equal(statsLine({ income: 3000, unitCount: 1, properties: 1 }), '+3,000/day · 1 unit · 1 prop');
-assert.equal(statsLine({ income: null, unitCount: null, armyValue: null, properties: 13 }), '13 props');
+assert.equal(statsLine({ income: 20000, unitCount: 24, armyValue: 119000, funds: 11600, properties: 21 }), 'funds 11.6k · +20k/day');
+assert.equal(statsLine({ income: 3000, unitCount: 1, properties: 1 }), '+3,000/day · 1 unit');
+assert.equal(statsLine({ income: null, unitCount: null, armyValue: null, properties: 13 }), '');
 
 // The meter: stars up to the Super, and a label only while a power is on.
 assert.equal(meterHtml({ coMaxPower: 0 }, [3, 6]), '');

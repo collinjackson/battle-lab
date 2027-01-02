@@ -635,10 +635,9 @@ function streamSeats() {
     const odds = teamOdds(t.players);
     if (!teamGame) return row(t.players[0], odds);
     const sum = (f) => t.players.reduce((n, p) => n + (f(p) ?? 0), 0);
-    const props = t.players.every((p) => p.properties != null) ? ` · ${sum((p) => p.properties)} props` : '';
     const out = t.players.every((p) => p.eliminated);   // exhibition.js lists these teams (and seats) last
     return `<div class="sx-team${out ? ' out' : ''}"><span>${t.players.map((p) => `<i style="background:${p.army ?? 'var(--muted)'}"></i>`).join('')}<b>Team ${esc(t.team ?? ti + 1)}</b>` +
-      `<small>${out ? '' : `${kGold(sum((p) => p.armyValue))} army · ${sum((p) => p.unitCount)} units${props}`}</small></span>` +
+      `<small>${out ? '' : `${kGold(sum((p) => p.armyValue))} army · ${sum((p) => p.unitCount)} units`}</small></span>` +
       (odds && !out ? `<b class="sx-pct" style="color:${odds.color}">${odds.text}${odds.market ? `<small class="sx-mkt"> · ${odds.market}</small>` : ''}</b>` : '') + '</div>' + t.players.map((p) => row(p, null)).join('');
   }).join('');
   return true;

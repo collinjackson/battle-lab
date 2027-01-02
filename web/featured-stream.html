@@ -33,7 +33,7 @@
   .law b { flex: none; background: var(--gold); color: #14181f; border-radius: 4px; padding: 1px 7px; font-size: 13px; line-height: 18px; } .law i { flex: none; font-style: normal; font-weight: 700; font-variant-numeric: tabular-nums; } .law em { font-style: normal; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   #side { border-left: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; min-height: 0; }
   #seats { flex: 1; min-height: 0; display: grid; grid-template-rows: 17px; grid-auto-rows: minmax(0, 54px); padding: 0 6px 3px 8px; } #seats.tall { grid-template-rows: 140px; }
-  .seat { grid-column: 1; min-height: 0; display: grid; grid-template-columns: 36px minmax(0, 1fr) 128px 50px 30px 32px calc(var(--cols) * var(--cell)); gap: 8px; align-items: center; border-left: 6px solid var(--c); padding: 0 0 0 6px; border-top: 1px solid #222833; font-variant-numeric: tabular-nums; }
+  .seat { grid-column: 1; min-height: 0; display: grid; grid-template-columns: 36px minmax(0, 1fr) 128px 50px 32px calc(var(--cols) * var(--cell)); gap: 8px; align-items: center; border-left: 6px solid var(--c); padding: 0 0 0 6px; border-top: 1px solid #222833; font-variant-numeric: tabular-nums; }
   .seat img, .seat .nopic { width: 36px; height: 36px; object-fit: cover; object-position: top; image-rendering: pixelated; border-radius: 4px; background: color-mix(in srgb, var(--c) 40%, transparent); display: block; }
   .seat .n { min-width: 0; } .seat .n > * { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.15; }
   .seat .n b { font-size: 17px; font-weight: 700; } .seat .n small { color: var(--muted); font-size: 12px; }

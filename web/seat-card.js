@@ -36,11 +36,11 @@ export function meterHtml(p, stars) {
 }
 
 const unitsText = (n) => `${n} unit${n === 1 ? '' : 's'}`;
-// The stats line under the card's army value and unit count: "funds 11,600 · +20k/day · 21 props", each part only
+// The stats line under the card's army value and unit count: "funds 11,600 · +20k/day", each part only
 // if known. Without an army value the card leads with no unit count, so it goes here.
 export function statsLine(p) {
   return [p.funds != null ? `funds ${kGold(p.funds)}` : null, p.income != null ? `+${kGold(p.income)}/day` : null,
-    p.armyValue == null && p.unitCount != null ? unitsText(p.unitCount) : null, p.properties != null ? `${p.properties} prop${p.properties === 1 ? '' : 's'}` : null].filter(Boolean).join(' · ');
+    p.armyValue == null && p.unitCount != null ? unitsText(p.unitCount) : null].filter(Boolean).join(' · ');
 }
 
 // The card. s: {army (colour), on (lit: to move, or a winner), toMove (the ▶ marker), won ("Wins"),

@@ -659,7 +659,7 @@ html.bgstream .sx-cta { flex: none; margin-top: auto; }
 .sx-pnl { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; margin-top: 6px; font-size: 14px; }
 .sx-result p { margin: 8px 0 0; color: #c8ccd6; font-size: 14px; }
 /* The stream's seat panel: one row per bot (army stripe, CO portrait, name and CO, army value and units; CO meter;
-   funds, income, properties), under its team's line in team games; the seat to move lit. */
+   funds, income), under its team's line in team games; the seat to move lit. */
 .sx-seats { display: grid; gap: 3px; padding: 6px 8px !important; }
 .sx-seats[hidden] { display: none; }
 .sx-team { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 3px 4px 0; font-size: 13px; }

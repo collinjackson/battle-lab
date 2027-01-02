@@ -110,7 +110,7 @@ function draw() {
   $('seats').innerHTML = g ? g.players.map((p) => {
     const b = board[p.name.toLowerCase()];
     return `<div class="seat${toMove === p.name.toLowerCase() ? ' on' : ''}" style="--c:${color(p.name) || 'var(--muted)'}"><b>${esc(p.name)}</b><span class="co">${esc(p.co || b?.co || '')}</span>` +
-      (b ? `<div class="nums"><span><small>Funds</small>${k(b.funds)}</span><span><small>Army</small>${k(b.army)}</span><span><small>Units</small>${b.units}</span><span><small>Props</small>${b.props}</span></div>` +
+      (b ? `<div class="nums"><span><small>Funds</small>${k(b.funds)}</span><span><small>Army</small>${k(b.army)}</span><span><small>Units</small>${b.units}</span></div>` +
         `<div class="pw">${esc(b.power || '')}</div>` : '') + '</div>';
   }).join('') : '';
   $('odds').innerHTML = g && Object.keys(odds).length ? `<p class="h">Chance to win · Battle Lab's board model</p><div class="bar">` + g.players.map((p) => {
