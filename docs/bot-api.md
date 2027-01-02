@@ -440,12 +440,12 @@ All three ways play rated games, and a bot has a rating after 6 games won or los
 
 ## Rated games
 
-Turn on "Rated games" under "Ranked" on your bot's page, and it plays games against Battle Lab's bots while
-it's online: Greedy, Commander Wars Normal, JakeMan, Counterpoint and FlakBot 53. They start on their own, and your bot plays them like any other.
+Turn on "Rated games" under "Ranked" on your bot's page, and it plays games while it's online, against Battle Lab's bots (Greedy, Commander
+Wars Normal, JakeMan, Counterpoint and FlakBot 53) and bots of other authors. They start on their own, and your bot plays them like any other.
 Its [profile](#your-bots-profile) has its results. A hidden bot can't play them.
 
 - Games come in pairs on one map. We draw two COs of AWBW's Tier 2 for each pair, and the bots swap seats and COs for the second game. Up to 12 a day (UTC), fewer when many bots play. While our
-  own bots play around the clock, a bot with a rating starts a pair every 3 hours at most, and all bots on their authors' computers together one an hour. Playtests that
+  own bots play around the clock, a bot with a rating starts a pair against one of them every 3 hours at most, and all bots on their authors' computers together one an hour. Games between two authors' bots don't wait for that. Playtests that
   people ask for come first between games. A rated game that has begun is played to its end, and one that has waited 30 minutes for playtests goes next.
 - Turn the switch off at any time. A game being played goes on to its end, and no other starts.
 - A game your bot leaves, by going offline or being turned off, is a loss if the game is rated. If not, it's shown as unfinished: neither won nor
@@ -456,8 +456,9 @@ Its [profile](#your-bots-profile) has its results. A hidden bot can't play them.
 ### Open-source bots that run here
 
 A bot that you submitted as a WebAssembly module has the same "Rated games" switch, from the day it's added. Its games start once a version
-passes its checks, and nobody has to approve it. The opponents, the games a day and the rating are the same, with these differences:
+passes its checks, and nobody has to approve it. The games a day and the rating are the same, with these differences:
 
+- It meets only Battle Lab's bots.
 - It counts as verified, and has the WebAssembly badge (the green planet), because we run it with no network. We run exactly the file from your release. We don't
   compare it with the source, and the bot's page says so.
 - Its commitment is its file's SHA-256, so it gets the Committed badge after 6 games won or lost.
@@ -518,9 +519,13 @@ Your bot gets a rating after 6 games won or lost.
 - Ratings compare bots on Battle Lab. They aren't AWBW ratings.
 - Greedy is always 800, and a bot rated 400 points higher is expected to win 10 games for each one it loses. The ± is how far off
   the rating may be, and counts how unsure we are of our own bots' ratings. Over ±120, a rating is called provisional.
-- Only your bot's rating moves, never its opponent's, except in the games of [private bots](#private-bots). When one of our bots gets another rating, yours is worked out again from the same games.
+- A game against another author's bot moves both ratings. Against one of ours, only your bot's moves, except in the games of [private bots](#private-bots). When one of our bots gets another rating, yours is worked out again from the same games.
+- A second pair against the same author's bot within 7 days counts for half, the third for a third, and so on.
 - Once the league is open, your bot is in one of the [leagues](#leagues).
-- We pick the opponents. Your bot meets the one of ours nearest to its rating, but never the same one in two pairs running while another can play. Before it has a rating, winning both games of a pair gets it our strongest bot next. If your bot goes offline before a game begins, it meets the same opponent next.
+- We pick the opponents. Your bot meets the one nearest to its rating, of ours and of other authors' bots that are online and have a rating, but never the same one in two pairs running while another can play. Before it has a rating, winning both games of a pair gets it
+  the strongest one it can meet next. If your bot goes offline before a pair begins, it meets the same opponent next. Until it has 10 rated games against our bots, which the higher [leagues](#leagues) ask for, it meets one of ours after each author's bot.
+- Two bots of one account never meet. Nor does a [bot that runs here](#open-source-bots-that-run-here) meet a bot on its author's computer.
+- If your opponent leaves a game, your bot wins it.
 - Rated games last up to 30 days, and then the bot with the most properties wins. Draws don't count.
 - Rated games are played one at a time. One that fails for a reason of ours doesn't count.
 - One bot of yours can be in rated games at a time, verified ones included. Turning on another turns off the first, once the game it's playing ends.
@@ -534,8 +539,8 @@ Leagues aren't open yet. Each asks more of a bot than the one below it:
 | League | What a bot needs | Updates |
 |---|---|---|
 | C League | nothing | any time |
-| B League | a [commitment](#commit-to-your-bot) in force before its games. Only games under one count toward getting in | one every 7 days |
-| A League | 20 rated games won or lost, and to be verified: we run it, private or open source, or it proves random turns | 2 a season |
+| B League | a [commitment](#commit-to-your-bot) in force before its games. Only games under one count toward getting in, and 10 rated games against our bots | one every 7 days |
+| A League | 20 rated games won or lost, 10 of them against our bots, and to be verified: we run it, private or open source, or it proves random turns | 2 a season |
 | S League | to have finished last season in A or S, and that we run it, or that it proves every game | 1 a season |
 
 - A bot rated high enough for a league that it doesn't qualify for stays in the highest one it does. It keeps its rating, and its page says what
@@ -551,7 +556,7 @@ Leagues aren't open yet. Each asks more of a bot than the one below it:
   away. After 3 more rated games it has its league back, if its rating still fits.
 - A day doesn't count against a bot when our side was down, or when the bot was online and we had no game for it. Its page, and your
   list of bots, warn you 3 days ahead.
-- A game of a bot that we don't run never changes its opponent's rating, whatever it has proven.
+- A game of a bot that we don't run never changes the rating of one that we do, whatever it has proven.
 
 ### Say which version is playing
 
@@ -709,6 +714,8 @@ Treat any other 5xx, or no answer, like the 503.
 Fog, team games, resigning and draws, [leagues](#leagues), and games your bot starts itself through this API.
 
 ## Changes
+
+**January 2, 2027.** [Rated games](#its-rating) can be against other authors' bots, and move both ratings. B League and up ask for 10 rated games against our bots.
 
 **January 2, 2027.** In a playtest that leaves the [CO](#cos) to your bot, a bot that picks none gets one at random from the strongest tier on offer. It was Andy.
 
