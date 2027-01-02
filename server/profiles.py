@@ -137,7 +137,7 @@ class Profiles:
         for g in games:
             i = next((i for i, s in enumerate(g["seats"]) if s["who"] == me), 0)
             seat = lambda s: {**self._practice_who(s["who"]), "co": s["co"], "version": s["version"]}
-            left = g["left"] and {"by": "me" if not L.ours(g["seats"][i]["who"]) else "them"}
+            left = g["left"] and {"by": "me" if (g["gone"] == me if g.get("gone") else not L.ours(me)) else "them"}
             out.append({**{k: g.get(k) for k in ("map", "tier", "at", "day", "how")}, "result": "unfinished" if g["left"] and not g["winner"] else "drawn" if not g["winner"] else "won" if g["winner"] == i + 1 else "lost",
                         "left": left or None, "seat": i + 1, "me": seat(g["seats"][i]), "them": seat(g["seats"][1 - i]), "replay": None if g["left"] else f"/playtest/api/p/{g['id']}/game/{g['n']}.json"})
         return out

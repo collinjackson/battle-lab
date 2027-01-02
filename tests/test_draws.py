@@ -145,10 +145,10 @@ def test_draws_of_a_bot_from_home(tmp_path, monkeypatch):
         now = r["recent"][0]["rated"]
         assert r["recent"][0]["winner"] is None and [a for a in now if a] and all(a is None or a[0] == a[1] for a in now) and sum(v["n"][1] for v in r["tally"]["versions"].values()) == 3
         # A new version that begins with a draw: the next game is its first.
-        w.P._count_rated(ann, GREEDY, 1, True, True, update=True)
+        await w.P._count_rated(ann, GREEDY, 1, True, True, update=True)
         assert w.row()["fresh"] == "update" and len(w.row()["updates"]) == 1 and len(w.row()["stretches"]) == 1
-        w.P._count_rated(ann, GREEDY, 1, False, True)
-        w.P._count_rated(ann, GREEDY, 0, False, True)
+        await w.P._count_rated(ann, GREEDY, 1, False, True)
+        await w.P._count_rated(ann, GREEDY, 0, False, True)
         x = w.row()
         assert "fresh" not in x and len(x["updates"]) == 1 and len(x["stretches"]) == 2 and x["stretches"][-1]["spread"] == R.AGAIN_SPREAD and x["again"] == n + L.PLACEMENT
     rated(test, tmp_path, monkeypatch)

@@ -480,7 +480,7 @@ def test_a_home_bots_league(tmp_path, monkeypatch):
         show = lambda: w.P.rating(w.P.bot(ann))
         await w.ask()
         await w.games("wwwwww")
-        assert show()["rating"] > 1300 and show()["league"] == "C League" and show()["needs"] == {"league": "B League", "steps": ["commit to your bot"]}
+        assert show()["rating"] > 1300 and show()["league"] == "C League" and show()["needs"] == {"league": "B League", "steps": ["4 more rated games against Battle Lab’s bots", "commit to your bot"]}
         await w.P.commit(w.P.bot(ann), zk)
         for _ in range(3):
             await w.go()
@@ -508,7 +508,7 @@ def test_a_home_bots_league(tmp_path, monkeypatch):
         # Places at a season's end: once it has played enough. A new season places it again.
         assert w.P.placed() == {}
         x["played"] = L.ACTIVE
-        assert w.P.placed() == {"own:" + ann: (x["r"], N.facts(committed=True, games=x["games"], last="B League"))}
+        assert w.P.placed() == {"own:" + ann: (x["r"], N.facts(committed=True, games=x["games"], last="B League", ours=x["games"] - 8))}
         w.api.league.doc.update(season="2027-02", leagues=lines[2:])
         await w.P.tick()
         assert show()["league"] == "C League" and x["played"] == 0 and show()["needs"] is None
@@ -703,6 +703,7 @@ def test_the_history_of_versions(tmp_path, monkeypatch):
 
 
 def test_updates_and_time_away_from_home(tmp_path, monkeypatch):
+    monkeypatch.setitem(N.TABLE["B League"], "ours", 0)
     async def test(w):
         ann = w.ids["ann-bot"]
         bot = lambda: w.P.bot(ann)

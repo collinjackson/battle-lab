@@ -550,7 +550,7 @@ def test_the_practice_switch(tmp_path):
             assert bool(d["practice"]) is open_ and bool(d["bots"][0]["practice"]) is open_
             assert (await w.do("71", "practice", on=True))[0] == (200 if open_ else 409), on
         d = await w.mine("71")
-        assert d["practice"] == {"per_day": 12} and d["bots"][0]["practice"] == {"on": True, "today": 0, "games": 0, "version": None, "waits": {"why": "offline", "from": None}} and d["ladder"] is None
+        assert d["practice"] == {"per_day": 12, "authors": False} and d["bots"][0]["practice"] == {"on": True, "today": 0, "games": 0, "version": None, "waits": {"why": "offline", "from": None}} and d["ladder"] is None
         assert (await w.do("72", "practice", on=False))[0] == 404 and (await w.do("71", "practice", on="yes"))[0] == 400
         await w.do("71", "practice", on=False), await w.do("71", "hide")
         s, d, _ = await w.do("71", "practice", on=True)

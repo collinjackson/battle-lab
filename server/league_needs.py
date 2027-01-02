@@ -5,13 +5,14 @@ A bot rated high enough for a league that it doesn't qualify for stays in the hi
 bot, not by version: an update is placed again, but what the bot has done stays done. One that is deleted and made again is a new bot."""
 import math, time
 
-# From the lowest league up (server/league.py, CONFIG["leagues"]). "check": what shows who picks its moves; "games": rated games it must have; "after": it must have
+OURS = 10           # rated games against bots we run, for B League and up: two accounts can't make a rating between them
+# From the lowest league up (server/league.py, CONFIG["leagues"]). "check": what shows who picks its moves; "games": rated games it must have, "ours": against bots we run; "after": it must have
 # finished the last season in one of these; "updates": how many a "season", or a "week", before it moves down until the next season.
 TABLE = {
     "C League": {},
-    "B League": {"check": "commitment", "updates": (1, "week")},
-    "A League": {"check": "verified", "games": 20, "updates": (2, "season")},
-    "S League": {"check": "every_game", "games": 20, "updates": (1, "season"), "after": ("A League", "S League")},
+    "B League": {"check": "commitment", "ours": OURS, "updates": (1, "week")},
+    "A League": {"check": "verified", "games": 20, "ours": OURS, "updates": (2, "season")},
+    "S League": {"check": "every_game", "games": 20, "ours": OURS, "updates": (1, "season"), "after": ("A League", "S League")},
 }
 STEP = {"commitment": "commit to your bot", "verified": "get verified", "every_game": "let us run it, or prove every game"}
 OPENS_WITH = 6      # bots that qualify for a league before it can open
@@ -21,11 +22,11 @@ GAMES, DAYS, BACK, WARN = 10, 14, 3, 3
 DAY = 86400
 
 
-def facts(run=False, committed=False, proven=False, every_game=False, games=99, last=None, updates=()):
-    """What a bot has done. run: on the arena's machines; proven: its random turns; every_game: every game fully; games: rated ones; last: the league it finished the
+def facts(run=False, committed=False, proven=False, every_game=False, games=99, last=None, updates=(), ours=99):
+    """What a bot has done. run: on the arena's machines; proven: its random turns; every_game: every game fully; games: rated ones; ours: those of them against bots we run; last: the league it finished the
     last season in; updates: when this season's were."""
     checks = {k for k, v in (("commitment", committed or proven or every_game or run), ("verified", proven or every_game or run), ("every_game", every_game or run)) if v}
-    return {"checks": checks, "games": games, "last": last, "updates": list(updates)}
+    return {"checks": checks, "games": games, "ours": ours, "last": last, "updates": list(updates)}
 
 
 def over(league, updates):
@@ -47,6 +48,8 @@ def missing(league, f):
     need, out = TABLE.get(league, {"check": "every_game"}), []
     if (n := need.get("games", 0) - f["games"]) > 0:
         out.append(f"{n} more rated game{'s' if n > 1 else ''}")
+    if (k := need.get("ours", 0) - f["ours"]) > 0:
+        out.append(f"{k} more rated game{'s' if k > 1 else ''} against Battle Lab’s bots")
     if need.get("after") and f["last"] not in need["after"]:
         out.append("finish a season in " + " or ".join(need["after"]))
     if need.get("check") and need["check"] not in f["checks"]:

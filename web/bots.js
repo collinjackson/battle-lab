@@ -318,7 +318,7 @@ function practiceBox(b) {
   const r = l.rating, rating = !r ? '' : r.placement ? `${r.placement[0]} of ${r.placement[1]} games until it has a rating` : `Rating ${r.rating} ±${r.pm}${r.provisional ? ', provisional' : ''}${r.league ? `, ${r.league}` : ''}`;
   const today = [`${l.today} of ${L.per_day} games today`, playsAs(b, l.version)].join(' · ');
   const means = `Its results and rating are public. ${here ? 'It counts as verified, because Battle Lab runs it.' : l.proofs ? 'It’s verified by proofs of its turns.' : 'It runs on your computer, so we can’t check who picks its moves, and it isn’t verified.'}`;
-  const off = rates ? `Up to ${L.per_day} rated games a day against Battle Lab’s bots${here ? '' : ' while it’s online'}. ${means}` : `Up to ${L.per_day} unranked games a day against Battle Lab’s bots while it’s online. Its results are public.`;
+  const off = rates ? `Up to ${L.per_day} rated games a day against Battle Lab’s bots${L.authors && !here ? ' and other authors’' : ''}${here ? '' : ' while it’s online'}. ${means}` : `Up to ${L.per_day} unranked games a day against Battle Lab’s bots while it’s online. Its results are public.`;
   const get = el('button', { className: 'btn', type: 'button', textContent: 'Get a rating' });
   get.setAttribute('aria-label', `Get a rating: ${b.name}`);
   get.onclick = () => turn(true);

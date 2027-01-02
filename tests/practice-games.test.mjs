@@ -69,6 +69,10 @@ test('the rating', { skip }, () => site(async (browser, at) => {
   const { p, bad } = await open(browser, at, '/bots/weekend-bot#ranked', PHONE, (q) => { if (q.method() === 'POST') { posts.push(q.postDataJSON()); now = mine({ ...P0, on: true, rated: true, rating: R(null, null, 3, [3, 6]), games: 3 }, P0); } return now; });
   await p.getByText('Its results and rating are public. It runs on your computer, so we can’t check who picks its moves, and it isn’t verified.').waitFor();
   await fits(p); await shot(p, 'rating-off');
+  await p.getByText('Up to 12 rated games a day against Battle Lab’s bots while it’s online.').waitFor();
+  const others = await open(browser, at, '/bots/weekend-bot#ranked', PHONE, () => ({ ...mine(P0), practice: { per_day: 12, authors: true } }));
+  await others.p.getByText('Up to 12 rated games a day against Battle Lab’s bots and other authors’ while it’s online.').waitFor();
+  await fits(others.p); await shot(others.p, 'rating-off-authors'); assert.deepEqual(others.bad, []);
   // With the Proofs badge it is verified.
   const v = await open(browser, at, '/bots/weekend-bot#ranked', PHONE, () => mine({ ...P0, proofs: true }));
   await v.p.getByText('Its results and rating are public. It’s verified by proofs of its turns.').waitFor();

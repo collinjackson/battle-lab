@@ -245,10 +245,11 @@ def undraw_history(r):
 Q = math.log(10) / 400
 
 
-def fit(first, links, results, start=None):
+def fit(first, links, results, start=None, sure=None):
     """The likeliest ratings given every result, and how sure they are: {node: (rating, standard error)}. A node is a bot over a stretch
     of its games. first: {node: (rating, spread)}, what is known of it without games (spread 0: fixed); links: [(node, node after it,
-    how far they may be apart)]; results: {(node, node): [won, drawn, lost]}, whose draws say nothing here; start: ratings to begin the search from."""
+    how far they may be apart)]; results: {(node, node): [won, drawn, lost]}, whose draws say nothing here; start: ratings to begin the search from;
+    sure: the nodes whose standard error is wanted (None: all), the slowest part with many."""
     r = {n: (start or {}).get(n, m) if sd else m for n, (m, sd) in first.items()}
     for a, b, _ in links:
         r[b] = (start or {}).get(b, r[a])
@@ -283,7 +284,7 @@ def fit(first, links, results, start=None):
         e = [0.0] * len(free)
         e[at[n]] = 1.0
         return math.sqrt(sum(x * x for x in _forward(low, e)))
-    return {n: (r[n], error(n) if n in at else 0.0) for n in r}
+    return {n: (r[n], 0.0 if n not in at else error(n) if sure is None or n in sure else None) for n in r}
 
 
 def _cholesky(a):

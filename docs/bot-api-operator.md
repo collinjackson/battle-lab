@@ -139,11 +139,13 @@ server/practice.py: unranked games between an API bot and our own bots, for bots
 - **COs in rated pairs**, at home and in the League: `{"picks": true}` to `POST /playtest/admin/practice`. Each pair is for AWBW's Tier 2, 3 or 4, drawn at random, and in each game each bot picks its own CO from that tier or a
   weaker one. Off, both games of a pair have the same two random COs of `cos`. A pair that has begun keeps its rule. `{"prefer": ["Kindle", ...]}` is the order in which our bots pick. A bot
   that can't be asked, a module or a League bot, goes by its owner's order (`cos` in its record, set on its page; nobody else is shown it). With nothing on offer there, the CO is drawn from the strongest tier on offer. AWBW's tier lists come with the relay (server/co_pick.py). Without them, `picks` changes nothing.
-- `GET` and `POST /playtest/admin/practice` (bearer `EXHIBITION_TOKEN`) read and change `on`, `ours`, `per_day`, `sets`, `max_days`, `pool` and `cos`.
+- `GET` and `POST /playtest/admin/practice` (bearer `EXHIBITION_TOKEN`) read and change `on`, `ours`, `per_day`, `sets`, `max_days`, `pool`, `cos` and `authors`.
   `{"pictures": {"greedy": {"kind": "co", "name": "Colin"}}}` sets the picture of one of our bots (by its name in playtest.HOUSE_BOTS; `null` takes it away), from the same list that authors pick from (server/pictures.py). `"set": "ds"` picks a CO's Dual Strike portrait; without it, AWBW's `aw2` one comes first. `"on": "Road"` puts a unit on that terrain; without it, it's on Plain, or a ship on Sea.
 - **Ratings:** `PROVISIONAL=1` opens them. `PROVISIONAL=trial` is for signup's testers, each of whom sees only their own bots' (a hidden one may have a rating too), and the
-  operator. A deploy that doesn't give it keeps the live relay's. A bot has one only if its owner asked at /bots; games begun before that never count. Only the bot's own
-  rating moves. Ours have their league ratings once they're placed in the open league, and until then `START` in server/practice.py: change those numbers there.
+  operator. A deploy that doesn't give it keeps the live relay's. A bot has one only if its owner asked at /bots; games begun before that never count. Ours never move
+  here. They have their league ratings once they're placed in the open league, and until then `START` in server/practice.py: change those numbers there.
+- **Authors' bots against each other:** `{"authors": true}`. Both must be online and have a rating, and belong to different accounts. `{"authors": false}` starts no more of these
+  pairs: one under way is finished, and every result stays counted. A relay from before this setting ignores those results until a newer one is back.
 - `GET /playtest/api/ratings.json` is the list at /league: everyone by rating, each with its `kind`: `own` (on its author's computer, not verified), `open` or
   `sealed`. To split the list, filter by it.
 - **What each league needs** is one table, `TABLE` in server/league_needs.py: its check, rated games, last season's league and how many updates. `opens_with` in the league's settings is how many bots must qualify before a league opens.

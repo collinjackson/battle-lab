@@ -291,12 +291,14 @@ class Live:
                         continue
                     day = s.get("live_day")
                     playing.append({**x, "day": day, **self._board((pid, s["n"]), rec["map"]), "href": f"/replay?game=%2Fplaytest%2Fapi%2Fp%2F{pid}%2Fgame%2F{s['n']}.json&kind=arena" if day else None})
+            listed = set()      # a game of two authors' bots is in both their rows
             for who, r in pr.doc["bots"].items():
                 if who not in home:
                     continue
                 for g in r["recent"]:
                     two = [home.get(s["who"]) for s in g["seats"]]
-                    if g.get("rated") and all(two):
+                    if g.get("rated") and all(two) and (g["id"], g["n"]) not in listed:
+                        listed.add((g["id"], g["n"]))
                         games.append({"key": f"home:{g['id']}-{g['n']}", "map": g["map"], "at": g["at"], "day": g["day"], "winner": g["winner"], "forfeit": 3 - g["winner"] if g["left"] and g["winner"] else None, "failed": "left" if g["left"] else None, "late": {}, "final": (f"playtest/g/{g['id']}-{g['n']}.json.gz", g["id"]),
                                       "href": f"/replay?game=%2Fplaytest%2Fapi%2Fp%2F{g['id']}%2Fgame%2F{g['n']}.json&kind=arena", "seats": [self._seat(x, s["co"], c) for x, s, c in zip(two, g["seats"], g["rated"])]})
         now = {key for key, _ in self.under_way()}
