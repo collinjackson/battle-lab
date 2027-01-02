@@ -121,6 +121,7 @@ rated. Nobody can pick "Chat" on the form. The bot's author has to agree first.
 2. `EXHIBITION_TOKEN=... node tools/chat_plays_game.mjs --relay URL --bot NAME --map airfield --agreed` makes the playtest and prints the controls to write, with the next game's number.
 3. On the stream machine, `deploy/stream/chat_bot.py --token-file F --relay URL` carries questions and answers. It reads the page through the browser's
    DevTools port on 127.0.0.1 and runs two expressions there: one reads the question, the other answers it. `URL` is the relay's own address.
+   `battlelab-stream-bot.service` runs it there, one copy only, with the token in `/etc/battlelab-stream-bot.token` (root only). It needs the `live_file.py` of the same commit.
 
 The token opens that playtest's routes and no others. The bot picks from the relay's legal options, as in any game on the bot API, with 300 seconds a turn.
 The program reports in every 2 minutes, in a pause too. After 20 minutes of silence the relay gives the bot its place back, and the

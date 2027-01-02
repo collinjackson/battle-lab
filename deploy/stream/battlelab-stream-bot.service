@@ -1,0 +1,25 @@
+# One copy only, so not a template like the others: two would both hand the page's questions to the relay.
+[Unit]
+Description=Battle Lab stream: carries /chat-plays?host=1's questions to a bot of the bot API (chat_bot.py)
+ConditionPathExists=/etc/battlelab-stream-bot.token
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+DynamicUser=yes
+# The relay's token for that one playtest, readable by root and this service only.
+LoadCredential=token:/etc/battlelab-stream-bot.token
+ExecStart=/usr/bin/python3 -I -u /opt/battlelab-stream/chat_bot.py --token-file %d/token --relay https://battle-lab-yhdhzp5hlq-uc.a.run.app
+Restart=always
+RestartSec=5
+Nice=10
+CPUQuota=40%
+MemoryMax=200M
+MemorySwapMax=0
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target
