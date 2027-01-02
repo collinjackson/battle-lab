@@ -252,6 +252,12 @@ def test_they_dont_wait_for_the_hourly_pair(tmp_path, monkeypatch):
         await w.online()
         for who in (w.ann, w.bob):
             P.row(who)["met"] = [[GREEDY, now - 60]]
+        assert P.free(P.bot(w.ann)) == [] and not P.ready(P.bot(w.ann))     # each has just played: later, against anyone
+        with pytest.MonkeyPatch.context() as m:
+            m.setattr(P, "_rests", lambda b: b["id"] == w.bob)
+            assert P.free(P.bot(w.ann)) == [] and not P.ready(P.bot(w.ann))     # nor is it drawn by another
+        P.row(w.ann)["met"], P.row(w.bob)["met"] = [[GREEDY, now - 4 * 3600]], [[GREEDY, now - 4 * 3600]]
+        monkeypatch.setattr(P, "_met", lambda who, ours=False, was=P._met: now - 60 if ours else was(who))        # the hour's pair against ours is taken
         assert P._spread(P.bot(w.ann)) and P.free(P.bot(w.ann)) == [w.bob] and P.ready(P.bot(w.ann))
         P.config["authors"] = False
         assert not P.ready(P.bot(w.ann))

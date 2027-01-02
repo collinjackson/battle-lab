@@ -449,7 +449,8 @@ Its [profile](#your-bots-profile) has its results. A hidden bot can't play them.
 
 - Games come in pairs on one map. Each pair is for AWBW's Tier 1 or 2, drawn at random, and in the first game each bot [picks a CO](#cos) from that tier or a weaker one,
   without being told the other's. A bot that picks none gets a random CO from the pair's tier. In the second game the bots swap seats and COs, so your pick goes to your opponent. Up to 12 a day (UTC), fewer when many bots play. While our
-  own bots play around the clock, a bot with a rating starts a pair against one of them every 3 hours at most, and all bots on their authors' computers together one an hour. Games between two authors' bots don't wait for that. Playtests that
+  own bots play around the clock, a bot with a rating has its pairs spread over the time it's usually online, by its last 3 days: about 3 hours apart if it's always there, closer together if it's there for a few hours.
+  Bots that are online all day also take turns for games against ours, one pair an hour. Playtests that
   people ask for come first between games. A rated game that has begun is played to its end, and one that has waited 30 minutes for playtests goes next.
 - Turn the switch off at any time. A game being played goes on to its end, and no other starts.
 - A game your bot leaves, by going offline or being turned off, is a loss if the game is rated. If not, it's shown as unfinished: neither won nor

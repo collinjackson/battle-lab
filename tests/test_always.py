@@ -14,7 +14,9 @@ import app as appmod
 import ladder as L
 import league as G
 import league_live
+import league_needs as N
 import league_rules as R
+import playtest as PL
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 import always_sim  # noqa: E402
@@ -305,11 +307,36 @@ def test_home_bots_are_spread_over_the_day(tmp_path, monkeypatch):
         league.config["always"] = True
         assert not P._spread(ann)           # its first games come quicker
         row["rated"] = {"games": L.PLACEMENT}
-        assert P._spread(ann)
-        met(ann, 2 * 3600)
-        assert P._spread(ann)               # 12 games a day: a pair every 3 hours at most
-        met(ann, 3 * 3600 + 1)
+        assert P._spread(ann) and P._rests(ann)
+        w.late[0] += 86400 - P.clock() % 86400      # a day begins
+        H, day = 3600, lambda n, there, looked=24: row["rated"].setdefault("days", {}).update({N.day_of(P.clock() - n * 86400): [there * 3600, looked * 3600]})
+        met(ann, 2 * H)
+        assert P._rests(ann)                # 12 games a day: a pair every 3 hours at most
+        met(ann, 3 * H + 1)
+        assert not P._spread(ann) and not P._rests(ann)
+        # Always there, or unknown: what is left of its games over what is left of the day.
+        day(1, 24)
+        assert P._gap(ann) == 3 * H
+        w.late[0] += 12 * H
+        assert P._gap(ann) == 1.5 * H
+        row.update(today=8, day=PL.today(P.clock()))
+        assert P._gap(ann) == 4.5 * H
+        w.late[0] += 12 * H
+        # There for 4 hours on its days, and not on each: its games fit in that, without the turns of all.
+        row["rated"]["days"].clear()
+        day(1, 4), day(2, 0), day(3, 4)
+        assert P._gap(ann) == 0.5 * H
+        met(ann, 0.5 * H + 1), met(bob, 60)
         assert not P._spread(ann)
+        day(0, 2, 2)
+        assert P._gap(ann) == 0.25 * H
+        day(0, 9, 9)                        # there longer than it used to be
+        assert P._gap(ann) == 0.75 * H / 6
+        day(1, 4, 4)                        # we looked for 4 hours only, and it was there
+        assert P._gap(ann) == 0.75 * H / 6
+        row["rated"]["days"].clear()
+        # A turn for all of them, where one is there all day.
+        met(ann, 3 * H + 1)
         met(bob, 1800)
         assert P._spread(ann)               # one pair an hour for all of them
         met(bob, 3601)

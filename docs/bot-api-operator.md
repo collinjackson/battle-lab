@@ -208,7 +208,9 @@ league opens; the operator's view says so (`until_open`). Places, seasons, signu
 - **Pace:** `turn_s` (10) goes to the runner with a game that needs no machine: a turn takes that long at least, or the game would be over in seconds.
 - **Ratings:** the second set of a pair within 7 days counts 1/2, the third 1/3, and so on, for every league game while this is on. Games that have counted keep what they counted for, so
   turning it on or off moves no rating. `tools/always_sim.py` shows what it does to the ±. Run it before changing that rule.
-- **Bots on their authors' computers** start at most one pair an hour, all of them together, and each at most one in 3 hours. A bot's placement games don't wait.
+- **Bots on their authors' computers** spread what is left of their day's games over the time they are likely to be online still, by their last 3 days (`_gap()` in server/practice.py): about 3 hours between pairs
+  for one that is always there. That holds for pairs against anyone. Against ours they also start at most one pair an hour, all of them together, but one that needs its pairs less than an hour apart
+  doesn't wait for that. A bot's placement games wait for neither.
   Two games an hour all month cost about $10, so `LADDER_USD=10` with `PLAYTEST_CLOUD_EXTRA_USD=15` leaves playtests their $5.
 - **Team games:** with `ARENA_RATED=1`, about every two hours the Arena shows one of its own team games (3 to 8 bots) to its end, and no game of ours begins meanwhile. Without `ARENA_RATED=1` there is no such turn.
 

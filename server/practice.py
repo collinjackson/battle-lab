@@ -732,11 +732,11 @@ class Practice(L.Ladder):
     def _authors(self, b):
         """The other accounts' bots that could play this one for a rating now: each has one already, and neither meets the same opponent again. Not bots that run
         here: our sandbox plays one bot in a game (ask_module())."""
-        if not self.config.get("authors") or b.get("module") or not self.rated(b):
+        if not self.config.get("authors") or b.get("module") or not self.rated(b) or self._rests(b):
             return []
         last, could = self._last(b["id"]), super().ready
         return [x["id"] for x in list(self.bots.bots.values()) if x["id"] not in (b["id"], last) and not x.get("module") and not self.same_owner(b, x) and self.rated(x) and not self._placing(x)
-                and self._last(x["id"]) != b["id"] and not self.proving(x["id"]) and self._day_lasts(x) and could(x)]
+                and self._last(x["id"]) != b["id"] and not self.proving(x["id"]) and not self._rests(x) and self._day_lasts(x) and could(x)]
 
     def _later(self, b):
         """Whether its next pair is for later: one against ours is (_spread()), and there's no author's bot to meet."""
@@ -830,15 +830,35 @@ class Practice(L.Ladder):
         there = super().ready(b, games) or self.due(b) and not any(b["id"] in (x["a"], x["b"]) for x in self.doc["sets"].values())
         return there and not self._later(b) and not (self.rated(b) and self.proving(b["id"])) and not self._room(b) and not self._crowded(b) and self._day_lasts(b)
 
+    def _gap(self, b):
+        """Seconds between the starts of its pairs: what is left of its games today, over the time it is likely to be there still. That is as long as on its last days (league_needs.seen()),
+        or the rest of the day (UTC) for one that we don't know yet or that is always there. A quarter is left over, for the turns it waits."""
+        now = self.clock()
+        days, left = ((self.doc["bots"].get(b["id"]) or {}).get("rated") or {}).get("days", {}), 86400 - now % 86400
+        before = [86400 * d[0] / max(d[1], 43200) for n in range(1, 4) if (d := days.get(N.day_of(now - n * 86400))) and d[0] >= 1800]
+        if before:
+            left = min(left, max(3600, statistics.mean(before) - days.get(N.day_of(now), [0])[0]))
+        return 0.75 * left / max(1, (self.config["per_day"] - self.today(b["id"])) // 2)
+
+    def _met(self, who, ours=False):
+        """When its last pair began, or the last against ours."""
+        return max((at for o, at in (self.doc["bots"].get(who) or {}).get("met", []) if L.ours(o) or not ours), default=0)
+
+    def _rests(self, b):
+        """Whether its next pair, against anyone, is for later (_gap()), while the league's games go around the clock ("always"). A bot on its way to a rating doesn't wait, nor does one that runs here:
+        money paces that."""
+        league = getattr(self.api, "league", None)
+        return bool(not b.get("module") and not self._placing(b) and league and league.config.get("always")) and self.clock() - self._met(b["id"]) < self._gap(b)
+
     def _spread(self, b):
         """Whether this bot's next pair against ours is for later, while the league's games go around the clock ("always"): bots on their authors' computers begin HOME_PAIRS_H of those
-        an hour in all, and each has its own spread over the day. Two authors' bots don't wait for it. A bot on its way to a rating doesn't wait, and nobody waits for its games."""
+        an hour in all, and each has its own spread over the day (_rests()). Two authors' bots don't wait for the first, nor does one that is there too briefly for it. A bot on its way to
+        a rating waits for neither, and nobody waits for its games."""
         league = getattr(self.api, "league", None)
         if b.get("module") or self._placing(b) or not (league and league.config.get("always")):
             return False
-        now, last = self.clock(), lambda w, ours=False: max((at for o, at in (self.doc["bots"].get(w) or {}).get("met", []) if L.ours(o) or not ours), default=0)
-        recent = sum(now - last(x["id"], ours=True) < 3600 for x in self.bots.bots.values() if not x.get("module") and not self._placing(x))
-        return recent >= HOME_PAIRS_H or now - last(b["id"]) < 0.75 * 86400 / max(1, self.config["per_day"] // 2)
+        recent = sum(self.clock() - self._met(x["id"], ours=True) < 3600 for x in self.bots.bots.values() if not x.get("module") and not self._placing(x))
+        return self._rests(b) or recent >= HOME_PAIRS_H and self._gap(b) >= 3600
 
     def _day_lasts(self, b):
         """Whether the day's money lasts for this bot. One on its way to a rating doesn't wait for it, only for the month's."""
