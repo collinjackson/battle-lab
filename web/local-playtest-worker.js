@@ -11,11 +11,12 @@ const load = (async () => {
 })();
 load.catch(() => {});   // each job says so
 const bots = {}, EACH = 8;   // games for one referee: its memory never shrinks, and a new one for every game would pile up (meter.rs)
-let table = null, played = 0;
-/** module: the hash of a submitted bot's version, which the set keeps; the others are the site's own files. */
-const bot = (ref, id, label, module) => (bots[module ?? id] ??= get(module ? `/playtest/api/hosted-bots/${module}.wasm` : `/workshop/bots/${id}.wasm`).then((r) => r.arrayBuffer()).then((b) => loadBot(ref, label, new Uint8Array(b), FUEL)));
+let table = null, played = 0, files = {};
+/** module: the hash of a submitted bot's version, which the set keeps and the page downloads once for all its workers; the others are the site's own files. */
+const bot = (ref, id, label, module) => (bots[module ?? id] ??= (module ? Promise.resolve(files[module]) : get(`/workshop/bots/${id}.wasm`).then((r) => r.arrayBuffer())).then((b) => loadBot(ref, label, new Uint8Array(b), FUEL)));
 
 onmessage = async ({ data: job }) => {
+  if (job.files) { files = job.files; return; }
   let step = 'load';
   try {
     const { module, tables } = await load;

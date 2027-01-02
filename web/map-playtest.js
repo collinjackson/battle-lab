@@ -943,16 +943,16 @@ function stat(k, v, s) { return el('div', { className: 'stat' }, el('div', { cla
 function botsCard(p, r, names, partial) {
   const b = r.bots, of = (x) => (x.games ? `${x.wins} of ${x.games}` : '–');
   const tb = el('table', { className: 't bots' }, el('tr', {}, el('th', { textContent: 'Wins' }), el('th', { textContent: 'Total' }), ...[0, 1].map((i) => el('th', {}, sideBadge(p, String(i + 1)), ` ${names[i]}`)),
-    el('th', { textContent: p.local ? 'Win rate' : 'Win rate (95% interval)' })));
+    el('th', { textContent: alike(p) ? 'Win rate' : 'Win rate (95% interval)' })));
   const n = { 1: 0, 2: 0 };
   for (const k of ['A', 'B']) {
     for (const s of ['1', '2']) n[s] += b[k].as[s].games;
     tb.append(el('tr', {}, el('td', { textContent: b[k].label }), el('td', { textContent: `${b[k].wins} of ${r.games}` }), el('td', { textContent: of(b[k].as['1']) }), el('td', { textContent: of(b[k].as['2']) }),
-      el('td', { textContent: p.local ? pct(b[k].rate) : `${pct(b[k].rate)} (${pct(b[k].lo)}–${pct(b[k].hi)})` })));
+      el('td', { textContent: alike(p) ? pct(b[k].rate) : `${pct(b[k].rate)} (${pct(b[k].lo)}–${pct(b[k].hi)})` })));
   }
   tb.append(el('tr', { className: 'sum' }, el('td', { textContent: 'Either bot' }), el('td'), el('td', { textContent: `${r.wins['1']} of ${n[1]}` }), el('td', { textContent: `${r.wins['2']} of ${n[2]}` }), el('td')));
   const lead = b.a_share[0] > 0.5 ? b.A : b.B;
-  const verdict = !b.decided ? 'No game was decided.' : p.local ? NO_RANGE
+  const verdict = !b.decided ? 'No game was decided.' : alike(p) ? NO_RANGE
     : b.separates ? `${lead.label} won ${lead.wins} of ${b.decided} decided games, more than chance explains.`
     : `${b.decided} decided game${b.decided === 1 ? ' is' : 's are'} too few to say which bot is stronger.`;
   return el('div', { className: 'card', style: 'margin-top:12px' }, el('h3', { textContent: `${b.A.label} vs ${b.B.label}${partial ? ', so far' : ''}`, style: 'margin:0 0 6px;font-size:1rem' }),
@@ -976,11 +976,11 @@ function playersCard(p, r, partial) {
 }
 
 // Big runs of one bot: each seat's win rate with its 95% interval, and whether the sample can tell the seats apart.
-function seatsCard(r, names, partial, here) {
+function seatsCard(r, names, partial, bare) {
   const s = r.seats;
-  const tb = el('table', { className: 't' }, el('tr', {}, ...['Seat', 'Wins', 'Win rate', ...(here ? [] : ['95% interval'])].map((h) => el('th', { textContent: h }))));
-  for (const [i, k] of names.map((_, j) => [j, String(j + 1)])) tb.append(el('tr', {}, el('td', { textContent: names[i] }), el('td', { textContent: s[k].wins }), el('td', { textContent: pct(s[k].rate) }), here ? null : el('td', { textContent: `${pct(s[k].lo)}–${pct(s[k].hi)}` })));
-  const verdict = here ? NO_RANGE : !s.decided ? 'No game was decided, so the seats can’t be compared.'
+  const tb = el('table', { className: 't' }, el('tr', {}, ...['Seat', 'Wins', 'Win rate', ...(bare ? [] : ['95% interval'])].map((h) => el('th', { textContent: h }))));
+  for (const [i, k] of names.map((_, j) => [j, String(j + 1)])) tb.append(el('tr', {}, el('td', { textContent: names[i] }), el('td', { textContent: s[k].wins }), el('td', { textContent: pct(s[k].rate) }), bare ? null : el('td', { textContent: `${pct(s[k].lo)}–${pct(s[k].hi)}` })));
+  const verdict = bare ? NO_RANGE : !s.decided ? 'No game was decided, so the seats can’t be compared.'
     : !s.first_share ? (s.separates ? 'The seats’ wins differ by more than chance explains.' : 'The sample can’t separate the seats.')
     : s.separates ? `${names[s.first_share[0] > 0.5 ? 0 : 1]} wins more often than chance explains: of ${s.decided} decided games, the first seat's share is ${pct(s.first_share[0])}–${pct(s.first_share[1])} (95%).`
     : `The sample can’t separate the seats: of ${s.decided} decided games, the first seat's share is ${pct(s.first_share[0])}–${pct(s.first_share[1])} (95%), which includes 50%.`;
@@ -990,6 +990,7 @@ function seatsCard(r, names, partial, here) {
 
 // The open bots play much alike from game to game, so an interval that takes each game as a new one would be far too narrow.
 const NO_RANGE = 'No 95% interval: these bots play alike from game to game, so it would look surer than it is.';
+const alike = (p) => p.local || !!p.lineup?.length && p.lineup.every((b) => (b.kind === 'outside' ? /^commanderwars/.test(b.name) : b.id in HERE_S));
 // A mix: the first player's wins for each pairing. A map that favors a side shows in most of them, a bot's habit in a row or a column.
 function pairingsCard({ pairings: { bots, wins } }) {
   const same = bots.map((b, i) => [b, ...wins[i][i]]).filter(([, , n]) => n), total = (k) => same.reduce((t, x) => t + x[k], 0);
@@ -1134,7 +1135,7 @@ function render(p) {
   parts.push(row, ...extra, cancelBox(p), ...(p.local ? [hereBox(p)] : []));
   if (r?.bots) parts.push(botsCard(p, r, names, partial));
   if (r?.players) parts.push(playersCard(p, r, partial));
-  if (r?.seats && !r.bots && (p.games > 8 || r.games > 8)) parts.push(seatsCard(r, names, partial, p.local));
+  if (r?.seats && !r.bots && (p.games > 8 || r.games > 8)) parts.push(seatsCard(r, names, partial, alike(p)));
   if (r?.pairings) parts.push(pairingsCard(r));
   let gamesAt = parts.length;   // the Games card goes right under the headline numbers
   if (r) {

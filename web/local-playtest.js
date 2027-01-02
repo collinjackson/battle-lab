@@ -114,6 +114,14 @@ export async function play(rec, changed) {
     reported(rec);
     await keep(); free(); changed(rec); end();
   };
+  // Submitted bots are downloaded once, for all the workers.
+  const modules = [...new Set((rec.mix ?? rec.lineup).map((b) => b.module).filter(Boolean))];
+  const files = Promise.all(modules.map(async (m) => {
+    const r = await fetch(`/playtest/api/hosted-bots/${m}.wasm`);
+    if (!r.ok) throw Object.assign(new Error(), { status: r.status });
+    return [m, await r.arrayBuffer()];
+  })).then(Object.fromEntries);
+  files.catch((e) => finish('stopped', e.status === 404 ? 'This version of the bot isn’t offered any more.' : e.status ? 'The bot can’t be downloaded right now. Try again later.' : 'The games couldn’t be loaded. Check your connection.'));
   const start = (tries = {}) => {
     const w = new Worker(new URL('./local-playtest-worker.js', import.meta.url), { type: 'module' });
     let s = null;
@@ -146,7 +154,7 @@ export async function play(rec, changed) {
       if (full) rec.error = 'This browser’s storage is full or off, so some of this won’t be kept.';
       next(); changed(rec);
     };
-    next();
+    files.then((f) => { if (rec.status !== 'running') return; if (modules.length) w.postMessage({ files: f }); next(); }, () => {});
   };
   for (let i = 0, n = Math.min(lanes(), left.length); i < n; i++) start();
   if (!left.length) finish('done');

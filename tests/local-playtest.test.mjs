@@ -50,8 +50,8 @@ const ME = { signin_ready: true, user: null, left_today: null, daily: 10, waitin
 const SUBMITTED = 'ab'.repeat(32);
 const TYPES = { js: 'text/javascript', wasm: 'application/wasm', json: 'application/json', svg: 'image/svg+xml' };
 
-async function open(browser, at, me, { phone = false, map = MAP, bots = [] } = {}) {
-  const ctx = await browser.newContext({ ...(phone ? PHONE : {}), acceptDownloads: true }), asked = [], errors = [];
+async function open(browser, at, me, { phone = false, map = MAP, bots = [], missing = 0, reply = null } = {}) {
+  const ctx = await browser.newContext({ ...(phone ? PHONE : {}), acceptDownloads: true }), asked = [], errors = [], got = [];
   await ctx.route((u) => u.origin !== at && u.protocol !== 'blob:', (r) => r.abort());
   await ctx.route(/\/(libaw|workshop)\//, (r) => {
     const f = join(VENDOR, new URL(r.request().url()).pathname);
@@ -59,8 +59,9 @@ async function open(browser, at, me, { phone = false, map = MAP, bots = [] } = {
   });
   await ctx.route('**/playtest/api/**', (r) => {
     const api = new URL(r.request().url()).pathname.replace('/playtest/api/', '');
-    if (api === `hosted-bots/${SUBMITTED}.wasm`) return r.fulfill({ path: join(VENDOR, 'workshop/bots/greedy.wasm'), contentType: 'application/wasm' });
+    if (api === `hosted-bots/${SUBMITTED}.wasm`) { if (missing) return r.fulfill({ status: missing, json: {} }); got.push(api); return r.fulfill({ path: join(VENDOR, 'workshop/bots/greedy.wasm'), contentType: 'application/wasm' }); }
     if (api === 'new') { asked.push(r.request().postDataJSON()); return r.fulfill({ status: 429, json: { error: 'stubbed' } }); }
+    if (reply && api === 'p/0123abcdef.json') return r.fulfill({ json: reply });
     if (api === 'map' && !map) return r.fulfill({ status: 401, json: { error: 'Battle Lab doesn’t have this map yet. Sign in to load it from AWBW.' } });
     return r.fulfill({ json: { me: { ...ME, ...me }, map, bots: { bots } }[api] ?? { playtests: [] } });
   });
@@ -69,7 +70,7 @@ async function open(browser, at, me, { phone = false, map = MAP, bots = [] } = {
   p.on('dialog', (d) => d.accept());
   await p.goto(`${at}/maps/playtest`);
   await p.waitForFunction(() => document.querySelector('#go').onclick);
-  return { ctx, p, asked, errors };
+  return { ctx, p, asked, errors, got };
 }
 const over = (p, text = 'Finished') => p.waitForFunction((t) => document.querySelector('.status-stat .v')?.textContent === t, text, { timeout: 90000 });
 const fits = (p) => p.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
@@ -218,13 +219,32 @@ test('1,000 games: pages of 100, a closed tab, and the last replay', { skip }, (
 
 test('a submitted bot plays here too, signed out, as the version it was picked with', { skip }, () => site(async (browser, at) => {
   const mine = { name: 'tank-rush', author: 'ann', note: 'Submitted by ann. Open source, runs on Battle Lab.', version: 'v2', module: SUBMITTED, link: 'https://github.com/ann/tank-rush', license: 'MIT', rules: { ...rules, funds: [1000, 1500, 2000, 2500, 3000] }, caps: {}, games: 0, up: true, free_games: 8, credit_per_game: 1 };
-  const { ctx, p, asked, errors } = await open(browser, at, {}, { bots: [mine, { ...mine, name: 'on-a-laptop', module: undefined, session: true }] });
+  const { ctx, p, asked, errors, got } = await open(browser, at, {}, { bots: [mine, { ...mine, name: 'on-a-laptop', module: undefined, session: true }] });
   await p.locator('select[name=bot]').selectOption('on-a-laptop'); assert.ok(await p.locator('#place').isHidden());
   await p.locator('select[name=bot]').selectOption('tank-rush'); assert.ok(await p.locator('input[name=place][value=here]').isChecked()); assert.ok(await p.locator('input[name=place][value=servers]').isEnabled());
   await p.locator('input[name=map]').fill('12345'); await p.getByRole('link', { name: 'Test Map' }).waitFor();
   await p.locator('#go').click(); await p.waitForURL(/local=/); await over(p);
   assert.match(await p.locator('main').innerText(), /tank-rush, submitted by ann\. Open source \(MIT\), version v2/);
+  assert.equal(got.length, 1);   // one download for all the workers
   assert.deepEqual(asked, []); assert.deepEqual(errors, []); await ctx.close();
+  for (const [missing, why] of [[404, /This version of the bot isn’t offered any more/], [429, /The bot can’t be downloaded right now/]]) {
+    const gone = await open(browser, at, {}, { bots: [mine], missing });
+    await gone.p.locator('select[name=bot]').selectOption('tank-rush'); await gone.p.locator('input[name=map]').fill('12345'); await gone.p.getByRole('link', { name: 'Test Map' }).waitFor();
+    await gone.p.locator('#go').click(); await gone.p.getByText(why).waitFor(); await gone.ctx.close();
+  }
+}));
+
+test('a report from our servers has no 95% interval when its bots play alike', { skip }, () => site(async (browser, at) => {
+  const seat = (wins) => ({ wins, rate: wins / 20, lo: 0.3, hi: 0.7 });
+  const set = (lineup) => ({ id: '0123abcdef', created: 1798800000, status: 'done', games: 20, map: { id: 12345, name: 'Test Map', width: 20, height: 20, armies: [{ code: 'os', country: 'Orange Star' }, { code: 'bm', country: 'Blue Moon' }] }, cos: ['Andy', 'Andy'], rules: { funds: 1000, fog: false }, feature: { state: 'off' }, visibility: 'public', lineup, slots: [],
+    report: { games: 20, wins: { 1: 11, 2: 9, draw: 0 }, avg_day: 14, days: [14], series: { days: [1, 2], all_days: 14, properties: { 1: [3, 3], 2: [3, 3] }, income: { 1: [3000, 3000], 2: [3000, 3000] } }, seats: { 1: seat(11), 2: seat(9), draws: 0, decided: 20, first_share: [0.34, 0.74], separates: false } } });
+  const greedy = { kind: 'house', id: 'greedy', label: 'Greedy' }, other = { kind: 'outside', name: 'tank-rush', label: 'tank-rush' };
+  for (const [b, bare] of [[greedy, true], [other, false]]) {
+    const { ctx, p, errors } = await open(browser, at, {}, { reply: set([b, b]) });
+    await p.goto(`${at}/maps/playtest?id=0123abcdef`); await p.getByRole('heading', { name: 'Seats' }).waitFor();
+    const text = await p.locator('main').innerText();
+    assert.equal(/No 95% interval/.test(text), bare); assert.equal(/30%–70%/.test(text), !bare); assert.deepEqual(errors, []); await ctx.close();
+  }
 }));
 
 test('signed in: our servers on request, and what they can’t play only here', { skip }, () => site(async (browser, at) => {

@@ -89,6 +89,12 @@ tab plays a set (a Web Lock); others show its progress. Phones stop a page that 
 A browser may clear its storage, and Safari does after seven days without a visit. "Download report" saves the numbers as JSON, without
 the replays. There's no link to share, because nobody else could check what it says.
 
+## Submitted bots
+
+The page downloads a submitted bot's module once for a set (`/playtest/api/hosted-bots/SHA.wasm`) and hands it to its workers. The site's host and
+the browser keep copies, so few downloads count toward the relay's limits ([hosted-bots-operator.md](hosted-bots-operator.md)). Past those, or
+when the version was withdrawn, the set stops and says so.
+
 ## Maps
 
 `GET /playtest/api/map?m=ID&full=1` answers with the map itself (`"local"`). Signed out, it gives the copy that Battle Lab has, from an
