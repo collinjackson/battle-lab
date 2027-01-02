@@ -53,7 +53,7 @@ def plain(d):
 def test_without_a_file_everything_is_as_the_code_says(tmp_path):
     async def go(w):
         assert (plain(pt.HOUSE_BOTS), plain(pt.FLAKBOTS)) == pt.CODE_BOTS and not w.p.home and not w.p.store.read(HB.NAME)
-        assert pt.FORMER == {"FlakBot 53": "flakbot"} and [i for i, h in pt.HOUSE_BOTS.items() if not h["on"]] == ["tinker"]
+        assert pt.FORMER == {"FlakBot 53": "flakbot"} and [i for i, h in pt.HOUSE_BOTS.items() if not h.get("on", True)] == ["tinker"]
     relay(go, tmp_path)
 
 
@@ -213,3 +213,54 @@ def test_the_leagues_title_goes_with_the_name(tmp_path, monkeypatch):
             await w.p.apply_bots(w.p.records.plan({"tinker": {"name": "Wrench"}}))
         assert titles() == ["FlakBot", "Tinker", "my-bot"] and entered() == ["Tinker", "Tinker"] and pt.called("tinker") == "Tinker"       # both or neither
     relay(go, tmp_path)
+
+
+def test_chat_is_not_one_of_the_bots(tmp_path):
+    """It is the other side of one game (server/chat_plays.py), in HOUSE_BOTS as the code has it and nowhere in the records."""
+    chat = copy.deepcopy(pt.CODE_BOTS[0][pt.CHAT])
+
+    async def go(w):
+        assert pt.HOUSE_BOTS["chat"] == chat
+        status, d = await w.get("/playtest/admin/house-bots", H)
+        assert status == 200 and "chat" not in d["bots"] and {"flakbot", "greedy", "tinker"} <= set(d["bots"])
+        for x in ({"name": "Talk"}, {"note": "Other."}, {"rules": ["funds"]}, {"on": True}, {"on": False}, {"picture": {"kind": "co", "name": "Sami"}}, NEW):
+            status, d = await w.post({"greedy": {"note": "With it."}, "chat": x})
+            assert status == 400 and "there is no" in d["error"], x
+        assert pt.HOUSE_BOTS["chat"] == chat and pt.HOUSE_BOTS["greedy"]["note"] != "With it." and not w.p.store.read(HB.NAME)
+    relay(go, tmp_path)
+
+
+def test_no_bot_can_be_called_chat(tmp_path):
+    async def go(w):
+        for name in ("chat", "Chat", "CHAT"):
+            for body in ({"spanner": {**NEW, "version": "1", "name": name}}, {"tinker": {"name": name}}, {"flakbot": {"name": name}}):
+                status, d = await w.post(body)
+                assert status == 400 and "could be taken for another bot" in d["error"], body
+        assert (await w.post({"spanner": {**NEW, "version": "1"}}))[0] == 200
+    relay(go, tmp_path)
+
+
+def test_a_file_that_speaks_of_chat_changes_it_in_nothing(tmp_path):
+    store, chat = appmod.LocalStore(tmp_path), copy.deepcopy(pt.CODE_BOTS[0][pt.CHAT])
+    change = {"n": 1, "at": 1, "bot": "chat", "was": None, "now": {"name": "Talk"}}
+    store.write(HB.NAME, json.dumps({"bots": {"chat": {"name": "Talk", "on": True, "was": ["Chat"]}, "greedy": {"note": "Kept."}}, "changes": [change]}))
+
+    async def go(w):
+        said = []
+        w.p.records.log = said.append
+        w.p.load()
+        assert pt.HOUSE_BOTS["chat"] == chat and pt.HOUSE_BOTS["greedy"]["note"] == "Kept." and "Chat" not in pt.FORMER
+        assert len(said) == 1 and "ALERT" in said[0] and "chat is no bot" in said[0]
+        assert (await w.post({"undo": 1}))[0] == 400
+        assert (await w.post({"greedy": {"note": "Again."}}))[0] == 200 and set(json.loads(store.read(HB.NAME))["bots"]) == {"greedy"}
+        assert pt.HOUSE_BOTS["chat"] == chat
+    relay(go, tmp_path, store)
+
+
+def test_a_picture_of_chat_kept_elsewhere_is_left_there(tmp_path):
+    store = appmod.LocalStore(tmp_path)
+    store.write("playtest/practice.json", json.dumps({"config": {"pictures": {"chat": {"kind": "co", "name": "Sami"}}}}))
+
+    async def go(w):
+        assert pt.HOUSE_BOTS["chat"] == pt.CODE_BOTS[0]["chat"] and w.p.records.doc["bots"] == {}
+    relay(go, tmp_path, store)

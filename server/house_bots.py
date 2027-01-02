@@ -40,10 +40,11 @@ def kind_of(h):
 
 class Records:
     """store: the relay's. code: (HOUSE_BOTS, FLAKBOTS) as written there. flakbot: the one who plays when nobody picks. was: {a name one had before there were records: its ID}.
-    usd: the most a bot's month may cost. picture: pictures.clean with the COs. others(): the names of every bot that isn't ours."""
+    fixed: what is in HOUSE_BOTS without being a bot (chat): to the records there is no such bot. usd: the most a bot's month may cost. picture: pictures.clean with the COs. others(): the names of every bot that isn't ours."""
 
-    def __init__(self, store, code, flakbot, was, usd, clock, log=print):
+    def __init__(self, store, code, flakbot, was, usd, clock, log=print, fixed=()):
         self.store, self.code, self.flakbot, self.first, self.usd, self.clock, self.log = store, code, flakbot, was, usd, clock, log
+        self.fixed = frozenset(fixed)
         self.doc, self.picture, self.others = {"bots": {}, "changes": []}, lambda v: v, lambda: []
 
     # the file --------------------------------------------------------------
@@ -57,6 +58,11 @@ class Records:
             self.store.write(NAME + ".bad", raw)
             doc = self._parse(self.store.read(GOOD)) or {"bots": {}, "changes": []}
         for i, x in list(doc["bots"].items()):
+            if i in self.fixed:
+                good = False
+                self.log(f"playtest: ALERT: house-bots.json: {i} is no bot: what it says of it is ignored")
+                del doc["bots"][i]
+                continue
             try:
                 self._check(i, x)
             except ValueError as e:
@@ -96,7 +102,7 @@ class Records:
         config = (read("playtest/practice.json") or read("playtest/practice-trial.json")).get("config")
         pictures = config.get("pictures") if isinstance(config, dict) else None
         for b, p in (pictures if isinstance(pictures, dict) else {}).items():
-            if b in self.code[0] and p:
+            if b in self.code[0] and b not in self.fixed and p:
                 out.setdefault(b, {})["picture"] = p
         return {"bots": out, "changes": []}
 
@@ -111,7 +117,7 @@ class Records:
 
     # as they are now --------------------------------------------------------
     def known(self, i):
-        return i in self.code[0] or i in self.code[1]
+        return i not in self.fixed and (i in self.code[0] or i in self.code[1])
 
     def bots(self):
         """(HOUSE_BOTS, FLAKBOTS) with what the file says, each bot with its "on"."""
@@ -127,7 +133,7 @@ class Records:
             if i not in house:
                 house[i] = {"minutes": 5, "lanes": 2, "rules": ("funds",), "on": False, "added": True, **({FLAG[kind]: True} if FLAG[kind] else {}), **({"max_games": MAX["max_games"]} if kind == "cloud" else {})}
             house[i].update(x)
-        for h in house.values():
+        for h in (h for i, h in house.items() if i not in self.fixed):
             h.setdefault("on", kind_of(h) != "cloud")
         for f in flak.values():
             f.setdefault("on", True)
@@ -148,6 +154,7 @@ class Records:
             if not ok:
                 raise ValueError(f"{i}: {what}")
         number = lambda v, kinds: isinstance(v, kinds) and not isinstance(v, bool)
+        must(i not in self.fixed, "there is no such bot, and there can't be")
         must(isinstance(x, dict), "a JSON object of fields")
         house, flak = self.code[0].get(i), i in self.code[1]
         extra = set(x) - ({*SHOWN, "was"} if flak else {*TEXT, *MAX, "picture", "on", "rules", "was", "month_usd", *(() if house else ("kind",))})

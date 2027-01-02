@@ -1125,7 +1125,7 @@ class Playtests:
         self.stream_bots = None
         # The bots the VM worker said it plays, and when it last did (plays; kept in playtest/worker.json).
         self.worker = {"bots": [], "at": 0}
-        self.records = HB.Records(store, CODE_BOTS, FLAKBOT, {FLAKBOT_WAS: FLAKBOT}, HOME_USD, lambda: self.clock(), log=lambda t: self.log(t))      # what the operator says of our bots
+        self.records = HB.Records(store, CODE_BOTS, FLAKBOT, {FLAKBOT_WAS: FLAKBOT}, HOME_USD, lambda: self.clock(), log=lambda t: self.log(t), fixed=(CHAT,))      # what the operator says of our bots
         self.records.picture = lambda v: pictures.clean(v, self.cos)
         use_records(self.records)
         self.records_lock = asyncio.Lock()
@@ -1304,7 +1304,7 @@ class Playtests:
         """For the operator: every bot of ours with all its fields, and the changes. Blocking: no."""
         kind = lambda i: "vm" if i in FLAKBOTS else HB.kind_of(HOUSE_BOTS[i])
         row = lambda i, h: {**{k: v for k, v in h.items() if k not in ("label", "home", "open", "added")}, "name": called(i), "kind": kind(i), "was": [n for n, w in FORMER.items() if w == i], "changed": sorted(set(self.records.doc["bots"].get(i) or {}) - {"was"})}
-        return {"bots": {i: row(i, h) for i, h in [*FLAKBOTS.items(), *HOUSE_BOTS.items()]}, "changes": self.records.doc["changes"][::-1]}
+        return {"bots": {i: row(i, h) for i, h in [*FLAKBOTS.items(), *HOUSE_BOTS.items()] if i not in self.records.fixed}, "changes": self.records.doc["changes"][::-1]}
 
     def set_home(self, change):
         """Turns home bots on or off ({bot: true or false}). Blocking. ValueError: what is wrong."""
