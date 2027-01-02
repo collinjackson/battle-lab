@@ -69,8 +69,8 @@ const BRAIN_NAMES = { 'flakbot 53': 'FlakBot', 'search ai': 'FlakBot', search: '
 // The names may have changed since this file was made: the relay knows (GET /playtest/api/our-names.json). Asked once a page; what was drawn before the answer has them next time.
 const KEPT = 'battle-lab-our-names';
 const take = (d) => { for (const [k, v] of Object.entries(d ?? {})) if (typeof v === 'string' && v.length <= 30) BRAIN_NAMES[k] = v; };
-export async function askNames(get = globalThis.fetch, kept = globalThis.localStorage) {
-  try { take(JSON.parse(kept?.getItem(KEPT) ?? '{}')); } catch { /* as in this file */ }
+export async function askNames(get = globalThis.fetch, kept) {
+  try { kept ??= globalThis.localStorage; take(JSON.parse(kept?.getItem(KEPT) ?? '{}')); } catch { /* as in this file; where storage is blocked, even reading localStorage throws */ }
   try {
     const r = await get('/playtest/api/our-names.json');
     if (!r.ok) return;

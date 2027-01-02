@@ -65,3 +65,13 @@ console.log('recap-text ok');
   await next.askNames(async () => ({ ok: false }), store);
   assert.equal(next.brainLabel('search'), 'Boom');
 }
+// Where storage is blocked, even reading localStorage throws: the names are asked for all the same.
+{
+  const { brainLabel, askNames } = await import('../web/recap-text.js?blocked');
+  const was = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, get() { throw new Error('SecurityError'); } });
+  try {
+    await askNames(async () => ({ ok: true, json: async () => ({ search: 'Boom' }) }));
+  } finally { if (was) Object.defineProperty(globalThis, 'localStorage', was); else delete globalThis.localStorage; }
+  assert.equal(brainLabel('search'), 'Boom');
+}
