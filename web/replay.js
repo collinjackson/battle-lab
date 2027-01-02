@@ -575,7 +575,9 @@ function boardSrc(at) {
     if (at.speed && at.speed !== 1) p.set('speed', String(at.speed));
   } else {
     for (const k of ['turn', 'step', 'view']) if (q.get(k)) p.set(k, q.get(k));
-    if (r.live && !q.get('turn')) { p.set('turn', '99999'); p.set('step', '99999'); }   // a live game opens at its newest moment
+    // A live game opens at its newest moment, and a finished one opened by its address at its end, as on AWBW: who links to it says who won. Spectate's lists
+    // don't, so their games open at the start.
+    if ((r.live || q.get('game') && !q.get('id')) && !q.get('turn')) { p.set('turn', '99999'); p.set('step', '99999'); }
   }
   return `/libaw/web/replay.html?${p}`;
 }
@@ -871,7 +873,10 @@ function hook(f, w, r) {
   $('r-nextturn').onclick = go(() => nextTurn(G));
   $('r-prev').onclick = go(() => G.prev());
   $('r-next').onclick = go(() => G.next());
-  $('r-play').onclick = go(() => G.play());
+  // Play at the end of a finished game plays it from the start (a game opened by its address starts there).
+  const atEnd = () => { const i = G.info(); return !r.live && !i.playing && i.turn === i.turns - 1 && i.k >= i.actions; };
+  const play = async () => { if (atEnd()) await G.go(G.game.first()); G.play(); };
+  $('r-play').onclick = go(play);
 
   // Zoom: −, + and Fit here; the wheel, a pinch and a drag on the board itself.
   $('z-in').onclick = () => RP.zoomBy(1.5);
@@ -1005,7 +1010,7 @@ function keys(e, w) {
   else if (k === 'ArrowLeft') e.shiftKey ? G.go(G.game.prevTurn(G.at)) : G.prev();
   else if (k === 'Home') G.go(G.game.first());
   else if (k === 'End') G.go(G.game.last());
-  else if (k === ' ' && tag !== 'BUTTON') G.play();
+  else if (k === ' ' && tag !== 'BUTTON') document.getElementById('r-play').click();
   else if (k === '+' || k === '=') RP.zoomBy(1.5);
   else if (k === '-' || k === '_') RP.zoomBy(1 / 1.5);
   else if (k === '0') RP.fit();
