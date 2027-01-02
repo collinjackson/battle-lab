@@ -189,7 +189,7 @@ league opens; the operator's view says so (`until_open`). Places, seasons, signu
   chart, totals and latest games there are of those games alone; the rating is from all.
   Games from before the league noted that (January 2027) were filled in once (`marked` in its file), from the games still listed in it: a version has its date and count if
   everyone could open all of its games then, else neither. Games 57 to 60 count as open: they were on the League page, and their bot was withdrawn later.
-- A bot takes a break with `"off": true`. Removing it from the list also removes its page; its games stay in the ratings of others.
+- A bot takes a break with `"off": true`. One of ours then gets no new pair against the bots from home either, and is listed as on a break; leave it in `ours` of `/playtest/admin/practice`, or ratings with games against it can't be worked out. Set it between pairs: a game that waits for its pair's first is dropped. Removing it from the list also removes its page; its games stay in the ratings of others.
 - Games end after day 30 (`max_days`): most properties wins. `GET /league/admin` counts under `limits` how many got that far and how many of those the side with the
   smaller army won; `ends` has properties and army values of every rated game.
 - `tools/league_sim.py` shows what updating often is worth. Run it before changing server/league_rules.py.

@@ -284,7 +284,7 @@ class Profiles:
                 d.update({k: h[k] for k in ("name", "author", "about", "source", "version")}, badges=self.practice.house_badges(h["variant"]), picture=self._house_picture(x), pick=h["pick"] if h["pick"] == P.FLAKBOT or self.pt.plays(h["variant"]) else None)
             row = next((r for r in self.practice.ratings(uid, operator)["rows"] if r["kind"] != "own" and r["name"] == h["name"]), None) if h and ranks else None
             if row:
-                d.update(rating={"games": None, **{k: row.get(k) for k in ("rating", "pm", "placement", "provisional", "league", "inactive")}}, verified={"kind": row["kind"]})        # its games there may not all be public
+                d.update(rating={"games": None, **{k: row.get(k) for k in ("rating", "pm", "placement", "provisional", "league", "inactive")}}, verified={"kind": row["kind"]}, **({"off": True} if row.get("off") else {}))        # its games there may not all be public
             if h and ranks and (e := self.practice.entry(h["variant"])):       # the ID that its Committed badge is about
                 d.update(commitment={"value": "sha256:" + (e.get("commitment") or e["sha256"]).removeprefix("sha256:")})
             key = h["name"].lower() if h else x

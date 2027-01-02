@@ -275,6 +275,13 @@ def test_practice_games_and_their_rating(tmp_path, monkeypatch):
         assert g["result"] == "lost" and g["me"]["name"] == "ann-bot" and g["them"]["page"] and g["replay"].startswith("/playtest/api/p/") and ann not in json.dumps(d)
         # The other side of them, for ours.
         assert p.page("greedy")["fixed"] and p.page("greedy")["rating"]["rating"] == 800 and not p.page("flakbot-53")["fixed"] and not d["fixed"]
+        # One of ours on a break says so, before the league opens too (Practice.on_break()).
+        fb = lambda: p.page("flakbot-53")
+        had = fb()["rating"]
+        with monkeypatch.context() as m:
+            m.setattr(w.P, "on_break", lambda who: who == L.OURS + "search")
+            assert fb()["off"] is True and fb()["rating"] == had and not p.page("greedy").get("off")
+        assert not fb().get("off")
         name = g["them"]["page"].removeprefix("/bots/")
         ours = p.page(name)["parts"][0]
         assert ours["recent"][0]["result"] == "won" and ours["record"]["all"]["by"]["opponent"][0]["name"] == "ann-bot" and ours["history"] == []

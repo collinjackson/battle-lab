@@ -921,6 +921,22 @@ def test_flakbot_13_is_listed_with_its_league_rating_and_meets_no_ones_bot(tmp_p
         assert L.OURS + "learned" not in w.P.free(w.P.bot(w.ids["ann-bot"]))     # Cloud Run doesn't play it
         monkeypatch.setattr(pt, "CLOUD_RATED", ("learned",))
         assert L.OURS + "learned" in w.P.free(w.P.bot(w.ids["ann-bot"])) and w.P.anchors()[L.OURS + "learned"] == [1200.0, 150.0]
+        # a break in the league is one here too: no new pair, and everything else as it was
+        ann, w13 = w.ids["ann-bot"], L.OURS + "learned"
+        await w.P._count_rated(ann, w13, 0, "1")
+        x = w.P.doc["bots"][ann]["rated"]
+        before = (x["r"], x["rd"], w.P._against_ours(x))
+        assert before[2] == 1 and "off" not in (await names())["FlakBot 13"]
+        entry["off"] = True
+        others = w.P.free(w.P.bot(ann))
+        assert others and w13 not in others and w13 in w.P.ours() and w.P.anchors()[w13] == [1200.0, 150.0]
+        x = (await names())["FlakBot 13"]
+        assert x["off"] and (x["rating"], x["games"], x["page"]) == (1200, 6, "/bots/flakbot-13")
+        await w.P._refitted(w.P._group(ann), w.P.anchors())
+        x = w.P.doc["bots"][ann]["rated"]
+        assert (x["r"], x["rd"], w.P._against_ours(x)) == before
+        entry.pop("off")
+        assert w13 in w.P.free(w.P.bot(ann))
     rated(test, tmp_path, monkeypatch)
 
 
