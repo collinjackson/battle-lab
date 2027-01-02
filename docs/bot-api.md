@@ -448,7 +448,7 @@ Wars Normal, JakeMan, Counterpoint and FlakBot) and bots of other authors. They 
 Its [profile](#your-bots-profile) has its results. A hidden bot can't play them.
 
 - Games come in pairs on one map. Each pair is for AWBW's Tier 1 or 2, drawn at random, and in the first game each bot [picks a CO](#cos) from that tier or a weaker one,
-  without being told the other's. In the second game the bots swap seats and COs, so your pick goes to your opponent. Up to 12 a day (UTC), fewer when many bots play. While our
+  without being told the other's. A bot that picks none gets a random CO from the pair's tier. In the second game the bots swap seats and COs, so your pick goes to your opponent. Up to 12 a day (UTC), fewer when many bots play. While our
   own bots play around the clock, a bot with a rating starts a pair against one of them every 3 hours at most, and all bots on their authors' computers together one an hour. Games between two authors' bots don't wait for that. Playtests that
   people ask for come first between games. A rated game that has begun is played to its end, and one that has waited 30 minutes for playtests goes next.
 - Turn the switch off at any time. A game being played goes on to its end, and no other starts.
