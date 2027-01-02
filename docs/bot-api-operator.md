@@ -221,7 +221,8 @@ server/signup.py: an owner enters a sealed bot in the league at /bots, and the a
 - `RANKED_SIGNUP` for `deploy/relay.sh`: `0` (the default), `trial` (testers and operators only) or `1`. A deploy without it keeps the live value. It does nothing while
   `LEAGUE` is off.
 - `GET` and `POST /playtest/admin/ranked` (bearer `EXHIBITION_TOKEN`) read and change its settings: `operator` (the service account that owners let their key out to; without it the
-  form isn't shown), `testers` (Twitch ids), `per_owner` and `per_day` (tests a day), `allow` (commitments that may sit in the operator's own Google project).
+  form isn't shown), `testers` (Twitch ids), `per_owner` and `per_day` (tests a day), `allow` (commitments that may sit in the operator's own Google project. Later versions of such a bot may keep
+  the first one's key, and the runner keeps every version in this list, so that the bot can go back to one).
 - League games and rehearsals leave room for every entry test the day may still have: two starts each, and the money for the next
   test at its longest (72 cents) or for all of them at what they usually cost, whichever is more. While an entry waits, its owner sees why at /bots, and the first day its test can start. So
   `launches_day` has to be well over twice the signup's `per_day`, or few games are played.

@@ -123,6 +123,15 @@ def test_only_what_the_kit_prints(tmp_path):
     with pytest.raises(S.Refusal):
         good(*ours, ours="our-arena-1")
     assert good(*ours, ours="our-arena-1", allow=[hx("a")])[0] == 1
+    # A later version of ours may keep an earlier one's key, bucket and pool, all three of the same version. Nobody else's may.
+    def kept(project, n=2, k=1, **other):
+        (p, _), (_, q) = blocks(n=n, project=project), blocks(n=k, project=project)
+        return p, {**q, "version": n, "launch": {**q["launch"], **other}}
+    assert good(*kept("our-arena-1"), ours="our-arena-1", allow=[hx("a")])[0] == 2
+    wip = blocks(n=2, project="our-arena-1")[1]["launch"]["wip"]
+    for p, q, allow in ((*kept("our-arena-1"), []), (*kept("our-arena-1", 1, 2), [hx("a")]), (*kept("our-arena-1", wip=wip), [hx("a")]), (*kept("ann-bots-1"), [hx("a")])):
+        with pytest.raises(S.Refusal):
+            good(p, q, ours="our-arena-1", allow=allow)
 
 
 def test_what_an_owner_may_not_enter(tmp_path):
@@ -390,6 +399,13 @@ def test_the_runner_and_the_operator(tmp_path, monkeypatch):
             s, d = await post("/playtest/admin/ranked", go, ADMIN)
             assert s == 200, d
             await w.told(await w.s.entry(), "entered")
+            # Its next version under the same key. The runner keeps the one before, in case it goes back.
+            await post("/playtest/admin/ranked", {"allow": [hx("b"), hx("d")]}, ADMIN)
+            (p, _), (_, q) = blocks("house-bot", 2, "d", project="our-arena-1"), blocks("house-bot", project="our-arena-1")
+            s, d = await post("/playtest/admin/ranked", {**go, "blocks": paste(p, {**q, "version": 2})}, ADMIN)
+            assert s == 200, d
+            await w.told(await w.s.entry(), "entered")
+            assert w.g.entrants()["house-bot"]["version"] == 2 and w.s.keep() == [hx("a"), hx("b"), hx("d")]
             assert w.g.entrants()["house-bot"]["house"] and "house" not in w.g.entrants()["my-bot"]
             assert w.g.entrants()["house-bot"]["note"] == "Our port of a bot." and w.g.page("house-bot")["source"].endswith("abc")
         # The operator's page shows the private block and can block.

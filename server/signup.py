@@ -98,7 +98,8 @@ def title_of(line, bot):
 
 def sealed_blocks(text, name, now, loaders=LOADERS, ours=None, allow=()):
     """(version, verified, launch) of the two blocks `sealed/author seal` prints, for the bot `name`. Refusal with what is wrong, in our words only.
-    ours: the arena's own Google project, where only the commitments in `allow` may be."""
+    ours: the arena's own Google project, where only the commitments in `allow` may be. A bot there may keep an earlier version's key, bucket and pool: each version is
+    encrypted for the same key and replaces the file, and its commitment says which one it is."""
     if not isinstance(text, str) or len(text) > PASTED:
         raise Refusal(400, "That’s too long. Paste only the two blocks.")
     all_ = _objects(text)
@@ -128,9 +129,9 @@ def sealed_blocks(text, name, now, loaders=LOADERS, ours=None, allow=()):
         raise Refusal(400, "The two blocks are from different versions. Paste both from the same run.")
     if v["loader"] not in loaders:
         raise Refusal(400, CODES["loader"])
-    at = re.escape(f"{name}-v{n}")
-    m = re.fullmatch(rf"gs://({PROJECT})-{at}/bundle", x["bundle"], re.A)
-    if not m or x["kms_key"] != f"projects/{m[1]}/locations/us-central1/keyRings/sealed/cryptoKeys/{name}-v{n}" \
+    m = re.fullmatch(rf"gs://({PROJECT})-({re.escape(name)}-v([1-9][0-9]{{0,5}}))/bundle", x["bundle"], re.A)
+    at = m and m[2]
+    if not m or int(m[3]) != n and not (ours and m[1] == ours and int(m[3]) < n) or x["kms_key"] != f"projects/{m[1]}/locations/us-central1/keyRings/sealed/cryptoKeys/{at}" \
             or not re.fullmatch(rf"//iam\.googleapis\.com/projects/[0-9]{{1,20}}/locations/global/workloadIdentityPools/{at}/providers/{at}", x["wip"]):
         raise bad("second")
     if ours and m[1] == ours and v["commitment"] not in allow:
@@ -257,8 +258,9 @@ class Signup:
         return "An unlisted bot" if x and (x["held"] or not self.record(x)) else None
 
     def keep(self):
-        """The commitments whose sealed bundles are still wanted."""
-        return sorted({s["verified"]["commitment"] for x in self.doc["bots"].values() for s in (x["in"], x["next"]) if s and s["launch"]})
+        """The commitments whose sealed bundles are still wanted. Those allowed in the operator's own project stay, so that a bot of ours can go back to a version
+        that passed its test."""
+        return sorted({*self.config["allow"]} | {s["verified"]["commitment"] for x in self.doc["bots"].values() for s in (x["in"], x["next"]) if s and s["launch"]})
 
     # tests -------------------------------------------------------------------
     @staticmethod
