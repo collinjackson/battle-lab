@@ -199,15 +199,21 @@ def test_the_page_is_given_one_of_four_answers_as_a_string():
     for bad in (None, [], {}, {"action": "x"}, {"late": 1}, {"kept": True}, {"late": True, "gone": True}, {"error": "x"}):
         assert cb.answer_of(bad) is None
     nasty = '"); fetch("https://x.example"); ("\\\u2028\u2029</script>\n`${1}'
-    js = cb.call(ID, {"action": {"type": nasty}})
-    head, tail = f'typeof window.__chatPlaysAnswer === \'function\' && window.__chatPlaysAnswer("{ID}", ', ") === true"
+    page = "https://battlelab.tv/chat-plays"
+    js = cb.call(page, ID, {"action": {"type": nasty}})
+    head, tail = f'location.origin + location.pathname === "{page}" && typeof window.__chatPlaysAnswer === \'function\' && window.__chatPlaysAnswer("{ID}", ', ") === true"
     assert js.startswith(head) and js.endswith(tail) and js.isascii() and "\n" not in js
     assert json.loads(json.loads(js[len(head):-len(tail)])) == {"action": {"type": nasty}}      # one string, whatever is in it
     for bad in ("", ID[:-1], ID + "\n", '"' + ID[1:]):
         with pytest.raises(ValueError):
-            cb.call(bad, {"late": True})
+            cb.call(page, bad, {"late": True})
     src = (SRC / "chat_bot.py").read_text()
-    assert src.count("tab.read(") == 2 and "tab.read(READ)" in src and "tab.read(call(*out))" in src and "Runtime" not in src
+    assert src.count("tab.read(") == 2 and "tab.read(reading(a.page))" in src and "tab.read(call(a.page, *out))" in src and cb.reading(page).startswith(head.split(" && ")[0]) and "Runtime" not in src
+
+
+def test_the_token_goes_out_encrypted_or_to_this_machine():
+    assert cb.safe("https://relay.example") and cb.safe("http://127.0.0.1:8874")
+    assert not any(map(cb.safe, ("http://relay.example", "relay.example", "", "ftp://127.0.0.1", "https://", "http://127.0.0.1.example", "http://localhost@evil.example")))
 
 
 class FakeRelay:
@@ -249,3 +255,21 @@ def test_a_game_the_relay_refuses_and_the_end(monkeypatch):
         r = FakeRelay(*answers); c, _, _ = carrier(r, monkeypatch)
         assert c.step(cb.asked(says({"id": ID, "kind": "over", "story": story}))) == (ID, {"kept": True})
         assert [x[0].split("?")[0] for x in r.calls] == paths
+
+
+def test_a_game_taken_back_is_opened_again_and_an_error_is_no_end(monkeypatch):
+    r = FakeRelay((409, {"error": "no such game"}), (200, {"late": True})); c, t, _ = carrier(r, monkeypatch)
+    page = cb.asked(says({"id": ID, "kind": "act", "body": {}}))
+    assert c.step(page) is None and c.job["reopen"]
+    t[0] += cb.AGAIN + 1
+    assert c.step(page) == (ID, {"late": True}) and [x[0].split("?")[0] for x in r.calls] == ["open", "act", "open", "act"]
+    r = FakeRelay((200, {"gone": True})); c, _, said = carrier(r, monkeypatch); post, broken = r.post, [True]
+    monkeypatch.setattr(r, "post", lambda path, *a: (_ for _ in ()).throw(RuntimeError()) if path.startswith("act") and broken and broken.pop() else post(path, *a))
+    assert c.step(page) == (ID, {"gone": True}) and any("RuntimeError" in x for x in said)
+
+
+def test_a_refused_result_waits_longer_each_time(monkeypatch):
+    c, _, said = carrier(FakeRelay(*[(401, {})] * 8, (200, {"ok": True})), monkeypatch); waits = []
+    monkeypatch.setattr(cb.time, "sleep", waits.append)
+    assert c.step(cb.asked(says({"id": ID, "kind": "over", "story": None}))) == (ID, {"kept": True})
+    assert waits == [3, 6, 12, 24, 48, 60, 60, 60] and len(said) == 2
