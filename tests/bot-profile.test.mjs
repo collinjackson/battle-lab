@@ -13,7 +13,7 @@ const T = 1798545600, D = 86400, WIDE = { viewport: { width: 1280, height: 900 }
 const n = (won, lost, drawn = 0, unfinished = 0) => ({ won, lost, drawn, unfinished });
 const row = (name, page, ...x) => ({ name, ...(page ? { page } : {}), ...n(...x) });
 const TANK = { kind: 'unit', name: 'Tank', army: 'os', label: 'Orange Star Tank' }, CO = { kind: 'co', name: 'Sami', label: 'Sami' };
-const by = { opponent: [row('FlakBot 53', '/bots/flakbot-53', 1, 20), row('Counterpoint', '/bots/counterpoint', 8, 13, 1), row('JakeMan', '/bots/jakeman', 12, 9, 0, 2), row('Greedy', '/bots/greedy', 19, 3, 1), row('An unlisted bot', null, 2, 1)],
+const by = { opponent: [row('FlakBot', '/bots/flakbot', 1, 20), row('Counterpoint', '/bots/counterpoint', 8, 13, 1), row('JakeMan', '/bots/jakeman', 12, 9, 0, 2), row('Greedy', '/bots/greedy', 19, 3, 1), row('An unlisted bot', null, 2, 1)],
   seat: [row('1', null, 24, 20, 1, 1), row('2', null, 18, 26, 1, 1)], map: [row('Caustic Finale', null, 22, 24, 1, 2), row('Amber Valley', null, 20, 22, 1)], co: [row('Sami', null, 30, 20, 2, 2), row('Max', null, 12, 26)] };
 const ALL = { ...n(42, 46, 2, 2), by, win_day: 13.4, turn_s: 2.6, lost_by: { time: 3, left: 2 } };
 const version = (n, label, at, to, x) => ({ n, label, at, to, by, lost_by: {}, ...x });
@@ -22,7 +22,7 @@ const history = Array.from({ length: 30 }, (_, i) => [T - 24 * D + i * 0.8 * D, 
 history.push([T, 1771, 74, 92]);       // as the relay sends it: the last point is the rating now
 const game = (i, result, name, map, more) => ({ map, at: T - i * 5400, day: 14, how: null, result, left: null, seat: 1, me: { name: 'weekend-bot', co: 'Sami', version: i < 3 ? 'v0.4.1' : 'v0.3.0', n: i < 3 ? 0 : 1 }, them: { name, page: `/bots/${name.toLowerCase().replace(' ', '-')}`, co: 'Max', version: null },
   replay: `/playtest/api/p/0123456789/game/${i}.json`, ...more });
-const RECENT = [game(1, 'won', 'Greedy', 'Caustic Finale', { how: 'HQ captured' }), game(2, 'lost', 'FlakBot 53', 'Amber Valley', { day: 30, how: 'day limit' }), game(3, 'unfinished', 'JakeMan', 'Celeste', { day: null, replay: null, left: { by: 'me' } })];
+const RECENT = [game(1, 'won', 'Greedy', 'Caustic Finale', { how: 'HQ captured' }), game(2, 'lost', 'FlakBot', 'Amber Valley', { day: 30, how: 'day limit' }), game(3, 'unfinished', 'JakeMan', 'Celeste', { day: null, replay: null, left: { by: 'me' } })];
 const PRACTICE = { kind: 'practice', history, changes: [{ n: 1, label: 'v0.3.0', at: T - 24 * D }, { n: 0, label: 'v0.4.1', at: T - 9 * D }], record: { all: ALL, versions: [V2, V1], since: null }, recent: RECENT,
   log: [{ label: 'v0.4.1', note: 'Buys Anti-Air when it sees a Bomber.', at: T - 9 * D, to: T, start: [1700, 120], end: [1771, 74], ...n(28, 22, 1), how: null, commitment: null, against: [] }] };
 const R = { rating: 1771, pm: 74, games: 92, placement: null, provisional: false, league: null, inactive: false, needs: null };
@@ -32,7 +32,7 @@ const VERSIONS = [{ key: 'v0.4.1|', name: 'v0.4.1', label: 'v0.4.1', at: T - 9 *
   { key: 'v0.2.0|', name: 'Early bird', label: 'v0.2.0', at: T - 30 * D, id: `sha256:${long('7c0e2', 'd318a')}`, kind: 'open', source: 'https://github.com/example/weekend-bot/tree/dddddddddddddddddddddddddddddddddddddddd', current: false, rating: null, games: 2, kept: true, note: 'First open one.', written: T - 2 * D },
   { key: '|', name: null, label: null, at: T - 40 * D, id: null, kind: null, current: false, rating: null, games: null, kept: false, note: null }];
 const BOT = { ours: false, hidden: false, mine: false, own: true, name: 'weekend-bot', author: 'saturday', about: 'Plays Sami and captures early. Loses to Bombers, mostly: https://example.com', picture: TANK, source: 'https://github.com/example/weekend-bot', state: 'up', playing: true, verified: null, pick: 'weekend-bot',
-  version: 'v0.4.1', commitment: null, rating: R, parts: [PRACTICE], versions: VERSIONS.map(({ key, ...v }) => v), playtests: [{ id: '00112233', map: 'Ridge Draft', at: T - 2 * D, games: 2, bots: [{ name: 'weekend-bot', page: '/bots/weekend-bot' }, { name: 'FlakBot 53', page: '/bots/flakbot-53' }] }] };
+  version: 'v0.4.1', commitment: null, rating: R, parts: [PRACTICE], versions: VERSIONS.map(({ key, ...v }) => v), playtests: [{ id: '00112233', map: 'Ridge Draft', at: T - 2 * D, games: 2, bots: [{ name: 'weekend-bot', page: '/bots/weekend-bot' }, { name: 'FlakBot', page: '/bots/flakbot' }] }] };
 const LEAGUE = { ...PRACTICE, kind: 'league', record: { all: { ...ALL, ...n(50, 30), lost_by: { failed: 1 }, by: { opponent: [row('JakeMan', '/bots/jakeman', 30, 22), row('Greedy', '/bots/greedy', 20, 8)], seat: [row('1', null, 26, 14), row('2', null, 24, 16)], map: [row('Celeste', null, 50, 30)], co: [row('Sami', null, 50, 30)] } }, versions: [], since: T - 30 * D }, recent: [game(0, 'won', 'JakeMan', 'Celeste', { forfeit: true, failed: 'no_answer' })], log: [] };
 const COS = ['Andy', 'Jake', 'Jess', 'Max', 'Sami'], UNITS = ['Infantry', 'Mech', 'Recon', 'APC', 'Tank', 'Md.Tank', 'Neotank', 'Mega Tank', 'Artillery', 'Rocket', 'Anti-Air', 'Missile', 'Piperunner', 'B-Copter', 'T-Copter', 'Fighter', 'Bomber', 'Stealth', 'Black Bomb', 'Battleship', 'Carrier', 'Cruiser', 'Sub', 'Lander', 'Black Boat'];
 const CHOICES = { co: COS, two: ['Jess', 'Sami'], unit: UNITS, building: ['HQ', 'City', 'Base', 'Airport', 'Port', 'Lab', 'Com Tower'], armies: { os: 'Orange Star', bm: 'Blue Moon', uw: 'Umber Wilds' },
@@ -152,7 +152,7 @@ test('league and practice games, and bots with little to show', { skip }, () => 
   await shot(e.p, 'profile-empty');
   const greedy = await open(browser, at, '/bots/greedy', PHONE, () => ({ ...empty, ours: true, own: false, name: 'Greedy', rating: { ...R, rating: 1500, pm: 0 }, fixed: true }));
   await greedy.p.getByText('This rating never changes: every other rating is measured from it.').waitFor(); assert.match(await greedy.p.locator('.figures').innerText(), /^1500\s+rating$/);
-  const house = await open(browser, at, '/bots/flakbot-53', PHONE, () => ({ ...both, ours: true, own: false, name: 'FlakBot 53', parts: both.parts.filter((x) => x.kind === 'practice') }));
+  const house = await open(browser, at, '/bots/flakbot', PHONE, () => ({ ...both, ours: true, own: false, name: 'FlakBot', parts: both.parts.filter((x) => x.kind === 'practice') }));
   await house.p.getByRole('heading', { name: 'Games against bots from home' }).waitFor(); assert.equal(await house.p.getByRole('heading', { name: 'Record' }).count(), 0); await fits(house.p);
   const broken = await open(browser, at, '/bots/weekend-bot', PHONE, () => BOT, false);       // AWBW has no such file: the plain default
   await broken.p.waitForTimeout(200); assert.equal(await broken.p.locator('.bot-pic').innerText(), 'W');

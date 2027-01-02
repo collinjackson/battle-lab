@@ -25,7 +25,7 @@ test('Enter, Done, the button and its keys, on a phone and a desktop', { skip },
       if (api === 'new') { asked.push(r.request().postDataJSON()); return r.fulfill({ status: 429, json: { error: 'stubbed' } }); }
       if (api === 'map') looked.push(u.searchParams.get('m'));
       return r.fulfill({ json: { me: { signin_ready: true, user: { login: 'tester' }, left_today: 9, daily: 10, waiting: 0, cap: 12, cos: ['Andy', 'Max'], units: ['Infantry', 'Stealth', 'Black Bomb'],
-        bots: [{ id: 'flakbot', label: 'FlakBot 53', default: true, rules: { fog: true, funds: true, units: true } }] },
+        bots: [{ id: 'flakbot', label: 'FlakBot', default: true, rules: { fog: true, funds: true, units: true } }] },
       map: { id: 12345, name: 'Test Map', width: 20, height: 20, armies: [{ code: 'os', country: 'Orange Star' }, { code: 'bm', country: 'Blue Moon' }] },
       bots: { bots: [] } }[api] ?? { playtests: [] } });
     });
@@ -83,7 +83,7 @@ test('a map larger than a bot plays: off in the list, with why, and said of a bo
   await p.route((u) => u.origin !== at, (r) => r.abort());
   await p.route('**/playtest/api/**', (r) => {
     const u = new URL(r.request().url()), api = u.pathname.replace('/playtest/api/', ''), width = Number(u.searchParams.get('m'));
-    return r.fulfill({ json: { me: { signin_ready: true, user: { login: 'tester' }, left_today: 9, daily: 10, waiting: 0, cap: 12, cos: ['Andy', 'Max'], units: [], two_outside: true, bots: [{ id: 'flakbot', label: 'FlakBot 53', default: true, rules: { fog: true, funds: true, units: true } }] },
+    return r.fulfill({ json: { me: { signin_ready: true, user: { login: 'tester' }, left_today: 9, daily: 10, waiting: 0, cap: 12, cos: ['Andy', 'Max'], units: [], two_outside: true, bots: [{ id: 'flakbot', label: 'FlakBot', default: true, rules: { fog: true, funds: true, units: true } }] },
       map: { id: width, name: `Wide ${width}`, width, height: 20, armies: [{ code: 'os', country: 'Orange Star' }, { code: 'bm', country: 'Blue Moon' }] }, bots: { bots: [outside('small-bot', 28), outside('any-bot', 40)] } }[api] ?? { playtests: [] } });
   });
   await p.goto(`${at}/maps/playtest`);

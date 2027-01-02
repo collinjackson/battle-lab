@@ -9,35 +9,35 @@ import { PHONE, WEB, shot, site, skip } from './playtest-browser.mjs';
 
 const T = 1798800000, WIDE = { viewport: { width: 1280, height: 900 } }, B = 'B League', C = 'C League';
 const row = (key, name, kind, league, rating, pm, more = {}) => ({ key, name, author: 'someone', page: `/bots/${key}`, kind, league, rating, pm, games: 9, placement: null, provisional: pm > 120, badges: { own: [], open: ['hosted', 'committed', 'open', 'web'], sealed: ['hosted', 'committed'] }[kind], off: false, inactive: false, picture: null, ...more });
-const ROWS = [row('flakbot-53', 'FlakBot 53', 'sealed', B, 1990, 74), row('sami-rush', 'Sami-Rush', 'own', C, 2050, 160), row('greedy', 'Greedy', 'open', C, 800, 0, { fixed: true }), row('tag', '<b>tag</b>', 'own', null, null, null, { placement: [2, 6], author: '<i>eve</i>' }),
+const ROWS = [row('flakbot', 'FlakBot', 'sealed', B, 1990, 74), row('sami-rush', 'Sami-Rush', 'own', C, 2050, 160), row('greedy', 'Greedy', 'open', C, 800, 0, { fixed: true }), row('tag', '<b>tag</b>', 'own', null, null, null, { placement: [2, 6], author: '<i>eve</i>' }),
   row('idler', 'Idler', 'own', null, 1700, 90, { inactive: true })];
 const seat = (key, before, after) => { const r = ROWS.find((x) => x.key === key); return { key, name: r.name, page: r.page, picture: null, rating: r.rating, co: 'Andy', ...(after ? { before, after } : {}) }; };
 const game = (key, a, b, more = {}) => ({ key, map: 'Some Field', at: T - 300, day: 17, winner: 1, forfeit: null, late: {}, href: '/replay?game=x', seats: [a, b], ...more });
 const PX = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 const FEED = { at: T, season: '2027-01', seasons: ['2026-12'], mine: false, leagues: [{ name: B, line: 1760 }, { name: C, line: null }], closed: [{ name: 'A League', bots: 6, need: 'verified' }, { name: 'S League', bots: 6, need: 'every_game' }], rows: ROWS,
-  playing: [{ key: 'p1', map: 'Some Field', day: 9, board: PX, href: '/replay?game=live', seats: [seat('flakbot-53'), seat('greedy')] }, { key: 'p2', map: 'Other Field', day: null, board: null, href: null, seats: [seat('sami-rush'), seat('greedy')] }],
-  games: [game('g1', seat('sami-rush', 2030, 2050), seat('greedy', 800, 800)), game('g0', seat('flakbot-53', 2000, 1990), seat('greedy'), { winner: 2, forfeit: 1, failed: 'no_answer' })],
-  next: [{ key: 'n1', map: 'Some Field', seats: [seat('greedy'), seat('flakbot-53')] }] };
+  playing: [{ key: 'p1', map: 'Some Field', day: 9, board: PX, href: '/replay?game=live', seats: [seat('flakbot'), seat('greedy')] }, { key: 'p2', map: 'Other Field', day: null, board: null, href: null, seats: [seat('sami-rush'), seat('greedy')] }],
+  games: [game('g1', seat('sami-rush', 2030, 2050), seat('greedy', 800, 800)), game('g0', seat('flakbot', 2000, 1990), seat('greedy'), { winner: 2, forfeit: 1, failed: 'no_answer' })],
+  next: [{ key: 'n1', map: 'Some Field', seats: [seat('greedy'), seat('flakbot')] }] };
 
 test('a result says each name once', () => {
-  const g = (more) => beat(game('x', seat('greedy'), seat('flakbot-53'), more));
-  assert.deepEqual(g({}), ['Greedy beat FlakBot 53', 'Day 17']);
-  assert.deepEqual(g({ winner: 2, day: 30, limit: { props: [22, 30] } }), ['FlakBot 53 beat Greedy', 'Day limit, 30–22 properties']);
-  assert.deepEqual(g({ winner: null, limit: { props: [9, 9] } }), ['Greedy and FlakBot 53 drew', 'Day limit, 9–9 properties']);
-  assert.deepEqual(g({ forfeit: 2, failed: 'left' }), ['Greedy beat FlakBot 53', 'By forfeit: the other bot left']);
+  const g = (more) => beat(game('x', seat('greedy'), seat('flakbot'), more));
+  assert.deepEqual(g({}), ['Greedy beat FlakBot', 'Day 17']);
+  assert.deepEqual(g({ winner: 2, day: 30, limit: { props: [22, 30] } }), ['FlakBot beat Greedy', 'Day limit, 30–22 properties']);
+  assert.deepEqual(g({ winner: null, limit: { props: [9, 9] } }), ['Greedy and FlakBot drew', 'Day limit, 9–9 properties']);
+  assert.deepEqual(g({ forfeit: 2, failed: 'left' }), ['Greedy beat FlakBot', 'By forfeit: the other bot left']);
   assert.equal(g({ time: 60 })[1], 'The other bot ran out of time (60 minutes)');
 });
 test('the list in leagues', () => {
   const g = groups(FEED);
-  assert.deepEqual(g.map((x) => [x.name, x.rows.map((r) => [r.place, r.name])]), [[B, [[1, 'FlakBot 53']]], [C, [[2, 'Sami-Rush'], [3, 'Greedy']]], ['First games', [[undefined, '<b>tag</b>']]], ['Inactive', [[undefined, 'Idler']]]]);
+  assert.deepEqual(g.map((x) => [x.name, x.rows.map((r) => [r.place, r.name])]), [[B, [[1, 'FlakBot']]], [C, [[2, 'Sami-Rush'], [3, 'Greedy']]], ['First games', [[undefined, '<b>tag</b>']]], ['Inactive', [[undefined, 'Idler']]]]);
   const before = groups({ leagues: [], rows: ROWS.map((r) => ({ ...r, league: null, inactive: false })) });
   assert.deepEqual(before.map((x) => [x.name, x.rows.length]), [[null, 4], ['First games', 1]]);
   assert.deepEqual(groups({ leagues: [], rows: [] }), []);
   // On a break: off the list, unless it still plays.
-  const off = ROWS.map((r) => ({ ...r, league: null, off: r.key === 'flakbot-53' })), names = (d) => groups({ leagues: [], rows: off, ...d }).flatMap((x) => x.rows.map((r) => r.key));
-  assert.ok(!names({}).includes('flakbot-53') && names({}).length === ROWS.length - 1);
-  assert.ok(names({ playing: [{ key: 'p', seats: [seat('flakbot-53'), seat('greedy')] }] }).includes('flakbot-53'));
-  assert.deepEqual(Object.entries(playing(FEED)).map(([k, v]) => [k, v.length]), [['flakbot-53', 1], ['greedy', 2], ['sami-rush', 1]]);
+  const off = ROWS.map((r) => ({ ...r, league: null, off: r.key === 'flakbot' })), names = (d) => groups({ leagues: [], rows: off, ...d }).flatMap((x) => x.rows.map((r) => r.key));
+  assert.ok(!names({}).includes('flakbot') && names({}).length === ROWS.length - 1);
+  assert.ok(names({ playing: [{ key: 'p', seats: [seat('flakbot'), seat('greedy')] }] }).includes('flakbot'));
+  assert.deepEqual(Object.entries(playing(FEED)).map(([k, v]) => [k, v.length]), [['flakbot', 1], ['greedy', 2], ['sami-rush', 1]]);
 });
 
 test('words', () => {
@@ -69,12 +69,12 @@ test('the page', { skip }, () => site(async (browser, at) => {
     const { p, bad } = await open(browser, at, '/league', view, [FEED]);
     await p.getByText('<i>eve</i>').waitFor();
     const bot = (key) => p.locator(`[data-key="${key}"]`);
-    assert.equal(await bot('flakbot-53').getByRole('link', { name: 'Day 9 vs Greedy' }).getAttribute('href'), '/arena?game=p1');        // the featured game: the Arena has it
+    assert.equal(await bot('flakbot').getByRole('link', { name: 'Day 9 vs Greedy' }).getAttribute('href'), '/arena?game=p1');        // the featured game: the Arena has it
     assert.match(await bot('sami-rush').innerText(), /Starting vs Greedy/);
     assert.equal(await bot('sami-rush').getByRole('link').count(), 2);       // its page and its author's: a game that can't be watched yet is no link
-    assert.equal(await p.getByRole('link', { name: 'Watch FlakBot 53 vs Greedy in the Arena, day 9' }).getAttribute('href'), '/arena?game=p1');
+    assert.equal(await p.getByRole('link', { name: 'Watch FlakBot vs Greedy in the Arena, day 9' }).getAttribute('href'), '/arena?game=p1');
     assert.equal(await p.getByText('Watch in the Arena', { exact: true }).count(), 1);
-    assert.match(await bot('g0').innerText(), /^Greedy beat FlakBot 53\s+By forfeit: no answer · Some Field · 5 min ago\s*$/);
+    assert.match(await bot('g0').innerText(), /^Greedy beat FlakBot\s+By forfeit: no answer · Some Field · 5 min ago\s*$/);
     assert.ok(!/[▲▼]/.test(await p.locator('#league').innerText()));       // ratings are the list's
     assert.match(await p.locator('.fixed').getAttribute('title'), /never changes/);
     assert.equal(await p.getByRole('link', { name: 'Create bot' }).getAttribute('href'), '/bots/new');
@@ -121,7 +121,7 @@ test('it follows the games, but not in a hidden tab', { skip }, () => site(async
   await p.evaluate(() => window.hide(false));
   await p.locator('[data-key=g2]').waitFor();
   assert.equal(asked.length, 2);
-  assert.deepEqual(await p.locator('.bot strong a').evaluateAll((l) => l.slice(0, 2).map((a) => a.textContent)), ['Sami-Rush', 'FlakBot 53']);
+  assert.deepEqual(await p.locator('.bot strong a').evaluateAll((l) => l.slice(0, 2).map((a) => a.textContent)), ['Sami-Rush', 'FlakBot']);
   assert.ok(await p.evaluate(() => window.kept === document.querySelector('[data-key=idler]')));
   assert.equal(await p.getByText('Playing now').isVisible(), false);
   assert.equal(await p.getByRole('link', { name: 'Your bots' }).getAttribute('href'), '/bots');
@@ -133,7 +133,7 @@ test('it follows the games, but not in a hidden tab', { skip }, () => site(async
 }));
 
 test('a result has a picture of its last position, if there is one', { skip }, () => site(async (browser, at) => {
-  const pictured = game('g1', seat('sami-rush'), seat('greedy'), { final: '/league/api/final/g1.json' }), gone = game('g0', seat('flakbot-53'), seat('greedy'), { final: '/league/api/final/g0.json' }), old = game('g2', seat('greedy'), seat('flakbot-53'));
+  const pictured = game('g1', seat('sami-rush'), seat('greedy'), { final: '/league/api/final/g1.json' }), gone = game('g0', seat('flakbot'), seat('greedy'), { final: '/league/api/final/g0.json' }), old = game('g2', seat('greedy'), seat('flakbot'));
   let times = 0;
   const { p, bad } = await open(browser, at, '/league', PHONE, [{ ...FEED, games: [pictured, gone, old] }], { '/league/api/final/g1.json': () => { times++; return { board: PX, scene: null }; } });
   await p.locator('[data-key=g1] .last img').waitFor();
@@ -165,7 +165,7 @@ test('what a board is drawn with', { skip: noLibaw }, async () => {
   assert.throws(() => plan({ ...SCENE, t: [1, 1, 1, 9999] }, names, WATER.tiles.clear, art), /no tile/);
 });
 
-const ARENA = { key: 'arena:5', map: 'Third Field', day: 4, href: '/arena', board: PX, scene: { ...SCENE, turn: 2 }, seats: [{ name: 'Fangbot', engine: 'FlakBot 53', co: 'Andy' }, { name: '<u>bot</u>', engine: 'Greedy', co: 'Max' }] };
+const ARENA = { key: 'arena:5', map: 'Third Field', day: 4, href: '/arena', board: PX, scene: { ...SCENE, turn: 2 }, seats: [{ name: 'Fangbot', engine: 'FlakBot', co: 'Andy' }, { name: '<u>bot</u>', engine: 'Greedy', co: 'Max' }] };
 test('boards in AWBW’s art, drawn once a turn, and no Arena game', { skip: skip || noLibaw }, () => site(async (browser, at) => {
   const first = { ...FEED, arena: ARENA, playing: [{ ...FEED.playing[0], scene: SCENE }] }, same = structuredClone(first), next = structuredClone(first);
   same.playing[0].seats[0].rating = 1991; next.playing[0].scene.turn = 8; next.playing[0].day = 10;

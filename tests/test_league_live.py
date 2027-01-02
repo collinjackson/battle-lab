@@ -127,14 +127,14 @@ def test_the_arenas_game_only_of_bots_that_may_be_named(tmp_path):
             a = (await get())[1]["arena"]
             assert bool(a) is shown, (b, at)
             if a:
-                assert (a["day"], a["href"], a["map"]) == (4, "/arena", "Field") and [(s["name"], s["engine"]) for s in a["seats"]] == [("Bot0", "FlakBot 53"), ("Bot1", "Greedy")] and a["board"].startswith("data:image/png") and a["scene"]["turn"] == 9
+                assert (a["day"], a["href"], a["map"]) == (4, "/arena", "Field") and [(s["name"], s["engine"]) for s in a["seats"]] == [("Bot0", "FlakBot"), ("Bot1", "Greedy")] and a["board"].startswith("data:image/png") and a["scene"]["turn"] == 9
     league(test, tmp_path)
 
 
 def test_the_arenas_bots_have_the_leagues_names():
     kind = lambda engine, bot="open", registry=None: league_live.kind_of({"bot": bot, "registry": registry, "engine": engine})
-    assert [kind(x) for x in ("search AI", "learned AI", "greedy AI", "JakeMan \u00b7 DefendPeace port", "Commander Wars AI \u00b7 port", "Counterpoint \u00b7 CW port")] == ["FlakBot 53", "FlakBot 13", "Greedy", "JakeMan", "Commander Wars Normal", "Counterpoint"]
-    assert kind("verified", "hosted", "search-ai") == "FlakBot 53" and kind("another AI") == "another AI"
+    assert [kind(x) for x in ("search AI", "learned AI", "greedy AI", "JakeMan \u00b7 DefendPeace port", "Commander Wars AI \u00b7 port", "Counterpoint \u00b7 CW port")] == ["FlakBot", "FlakBot 13", "Greedy", "JakeMan", "Commander Wars Normal", "Counterpoint"]
+    assert kind("verified", "hosted", "search-ai") == "FlakBot" and kind("another AI") == "another AI"
 
 
 def test_a_bot_that_is_held_or_leaves_while_it_plays_isnt_shown(tmp_path):

@@ -1,7 +1,7 @@
 """A bot's public profile (/bots/NAME, web/bot.js): who it is, its rating over time, its record and its latest games. Its author writes the description and picks the
 picture at /bots (server/my_bots.py); everything else is what the league (server/league.py), practice games (server/practice.py) and public playtests already show.
 
-  GET /playtest/api/profile/NAME.json     NAME: a bot's name, one of ours ("flakbot-53"), or an id in the league -> page(); 404 for anything that isn't there for this viewer
+  GET /playtest/api/profile/NAME.json     NAME: a bot's name, one of ours ("flakbot"), or an id in the league -> page(); 404 for anything that isn't there for this viewer
   GET /playtest/api/pictures              what the picker offers (server/pictures.py)
 
 Who sees what: a bot that is hidden is a 404 to everyone but its owner and the operator; one that is deleted, turned off by Battle Lab, or of a blocked account, and one that
@@ -36,7 +36,7 @@ def house():
     """Our own bots, and the open ones we run: {their page's name: {"who" (their id in the practice games), "league" (and there), "pick" (on the playtest form), ...}}"""
     out = {}
     for i, f in P.FLAKBOTS.items():
-        out[slug(f["name"])] = {"name": f["name"], "author": P.FLAKBOT_AUTHOR, "about": f["note"], "source": None, "version": None, "variant": f["variant"], "pick": i}
+        out[slug(f["name"])] = {"name": f["name"], "author": P.FLAKBOT_AUTHOR, "about": f["note"], "source": None, "version": f.get("version"), "variant": f["variant"], "pick": i}
     for v in P.OPEN_BOTS:
         h = P.HOUSE_BOTS[v]
         out[slug(h["label"])] = {"name": h["label"], "author": h["author"], "about": h["note"], "source": h["link"], "version": h["version"], "variant": v, "pick": v}
@@ -227,6 +227,7 @@ class Profiles:
     def find(self, name, uid, operator):
         """("bot", its record) | ("house", its page's name) | ("league", an entrant's id) | None."""
         n = bot_id(name)
+        n = slug(P.FLAKBOT_LABEL) if n == slug(P.FLAKBOT_WAS) else n        # an old link
         if self.signup.let_in(n) is not None and not any(h["league"] == n for h in self.house.values()):       # the operator's switch let it in, whatever its name
             return ("league", n) if self.in_league(operator) or self.league.games_on else None
         b = self.bots.named(n)

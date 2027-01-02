@@ -46,7 +46,7 @@ const rules = { fog: true, funds: true, units: true, teams: true, ffa: true, gho
 const OPEN = [['greedy', 'Greedy'], ['jakeman', 'JakeMan'], ['commanderwars-normal', 'Commander Wars Normal'], ['commanderwars-counterpoint', 'Counterpoint']]
   .map(([id, label]) => ({ id, label, rules, note: '', author: 'someone', link: 'https://example.com', license: 'MIT' }));
 const ME = { signin_ready: true, user: null, left_today: null, daily: 10, waiting: 0, cap: 12, cos: ['Andy', 'Max'], units: ['Infantry', 'Stealth', 'Black Bomb'], caveat: 'A first look.', local_bots: OPEN,
-  bots: [{ id: 'flakbot', label: 'FlakBot 53', default: true, rules }, ...OPEN] };
+  bots: [{ id: 'flakbot', label: 'FlakBot', default: true, rules }, ...OPEN] };
 const SUBMITTED = 'ab'.repeat(32);
 const TYPES = { js: 'text/javascript', wasm: 'application/wasm', json: 'application/json', svg: 'image/svg+xml' };
 

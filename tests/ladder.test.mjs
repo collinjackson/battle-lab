@@ -32,7 +32,7 @@ test('words', () => {
 test('leagues, seasons and the way up', () => {
   assert.equal(monthText('2027-01'), 'January 2027');
   assert.equal(lastDay('2028-02'), 'Feb 29');
-  assert.deepEqual(groups(LIST).map((g) => [g.name, g.line, g.rows.map((r) => r.name)]), [['A League', 1800, ['Moonlit Pike', 'FlakBot 53', 'copper-kettle', 'Bramble']],
+  assert.deepEqual(groups(LIST).map((g) => [g.name, g.line, g.rows.map((r) => r.name)]), [['A League', 1800, ['Moonlit Pike', 'FlakBot', 'copper-kettle', 'Bramble']],
     ['B League', 1560, ['Sami-Rush', 'Counterpoint', 'paper-tiger', 'Quiet Harbor']], ['C League', null, ['Greedy', 'lost-umbrella', 'Marmalade', 'tin-whistle']], ['Placement', null, ['slow-poke']]]);
   // A bot promoted, or slipping, stays in its league's group whatever its rating.
   assert.equal(groups({ ...LIST, rows: [{ ...LIST.rows[8], league: 'A League' }] })[0].rows.at(-1).name, 'tin-whistle');

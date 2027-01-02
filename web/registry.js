@@ -36,7 +36,8 @@ export function parseRegistry(botsText, loadersText) {
     const v = h.verified;
     const ok = v && v.sealed === true && DIGEST.test(v.commitment ?? '') && loaders.has(v.loader);
     out.set(h.name, {
-      name: h.name, title: h.title || h.name, owner: h.owner ?? '', style: h.style ?? '', source: h.source ?? '', sourceHref: sourceHref(h),
+      name: h.name, title: h.title === 'FlakBot 53' ? 'FlakBot' : h.title || h.name,       // its name until January 2027
+      owner: h.owner ?? '', style: h.style ?? '', source: h.source ?? '', sourceHref: sourceHref(h),
       href: `${REPO}/blob/main/bots.json${at >= 0 ? `#L${at + 1}` : ''}`,
       verified: ok ? { commitment: v.commitment, loader: v.loader, since: v.since ?? '',
         transcripts: https(v.transcripts) ?? `${REPO}/tree/main/sealed/transcripts` } : null,

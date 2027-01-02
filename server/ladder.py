@@ -1088,7 +1088,7 @@ class Ladder:
 
     def page(self, name):
         """One bot's page, or None."""
-        who = next((w for w in {*self.ours(), *filter(ours, self.doc["bots"])} if self.name(w).lower() == name.lower()), None)
+        who = next((w for w in {*self.ours(), *filter(ours, self.doc["bots"])} if self.name(w).lower() == P.name_now(name).lower()), None)
         b = None if who else self.bots.named(name)
         if not who and not (b and self.seen(b)):
             return None

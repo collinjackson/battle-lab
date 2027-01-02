@@ -53,7 +53,7 @@ KINDS = {"search AI": P.FLAKBOTS[P.FLAKBOT]["name"], "learned AI": P.FLAKBOTS[P.
 
 def kind_of(seat):
     """The bot behind a seat of the Arena's, by its name in the League."""
-    return KINDS["search AI"] if (seat.get("bot"), seat.get("registry")) == ("hosted", "search-ai") else KINDS.get(seat.get("engine"), seat.get("engine"))
+    return KINDS["search AI"] if (seat.get("bot"), seat.get("registry")) == ("hosted", "search-ai") else KINDS.get(seat.get("engine"), P.name_now(seat.get("engine")))
 
 
 def scene(turn):

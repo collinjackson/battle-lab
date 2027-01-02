@@ -235,11 +235,11 @@ def records(results):
     """Each bot's wins and games over the recent results, from the market titles."""
     rec = {}
     for g in results:
-        title = g.get("title", "")
+        title = re.sub(r"\bFlakBot 53\b", "FlakBot", g.get("title", ""))      # its name until January 2027
         if ": " not in title or " vs " not in title:
             continue
         sides = title.split(": ", 1)[1].split(" vs ")
-        winner = (g.get("winning_outcome") or {}).get("name")
+        winner = re.sub(r"\bFlakBot 53\b", "FlakBot", (g.get("winning_outcome") or {}).get("name") or "") or None
         for side in sides:
             for bot in side.split(" + "):
                 w, n = rec.get(bot, (0, 0))
@@ -249,7 +249,7 @@ def records(results):
 
 def house_names(text):
     """The house bots as viewers see them named, with what each one is (for the seats)."""
-    text = re.sub(r"\b[Ss]earch AI\b", "FlakBot 53 (a search bot)", text)
+    text = re.sub(r"\b[Ss]earch AI\b", "FlakBot (a search bot)", text)
     return re.sub(r"\b[Ll]earned AI\b", "FlakBot 13 (a neural-network bot)", text)
 
 

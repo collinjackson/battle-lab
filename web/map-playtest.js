@@ -381,7 +381,7 @@ function eta(me) {
       // The bot VM's sets (a map of more than two armies, a FlakBot against another bot) take long, one game at a time.
       ARMIES > 2 && MAP_SIZE && h?.team_minutes ? `About ${dur(roundMin(teamMinutes(h) * n))} for ${n} games once it starts${me.set_minutes && teamMinutes(h) * n > me.set_minutes ? `, over the ${dur(me.set_minutes)} limit` : ''}.`
         : ARMIES <= 2 && MAP_SIZE && vm ? `About ${dur(roundMin(vm * Math.max(0.4, (MAP_SIZE[0] * MAP_SIZE[1]) / 400) * n))} for ${n} games once it starts.` : ''];
-    const os = $('onstream');   // only a 1v1 between FlakBot 53 and itself is ever shown
+    const os = $('onstream');   // only a 1v1 between FlakBot and itself is ever shown
     if (os) os.hidden = ARMIES > 2 || new Set(pickedBots()).size > 1 || pickedBots()[0] !== 'flakbot';
     $('eta').textContent = text.filter(Boolean).join(' ');
   };
@@ -439,7 +439,7 @@ let MAP_GHOSTS = false;   // it has a predeployed unit of a country nobody plays
 let MAP_SIZE = null;   // [width, height] of the map entered, once looked up
 // FlakBot and the open bots the worker plays now (GET /playtest/api/me "bots", each with its rules, credit
 // and pace); a relay from before the choice sends none.
-const HOUSE_FALLBACK = [{ id: 'flakbot', label: 'FlakBot 53', awbw: 'FlakBot', default: true, rules: { fog: true, funds: true, units: true } }];
+const HOUSE_FALLBACK = [{ id: 'flakbot', label: 'FlakBot', awbw: 'FlakBot', default: true, rules: { fog: true, funds: true, units: true } }];
 let HOUSE = HOUSE_FALLBACK;
 // Shown, never selectable: not registered yet.
 const SOON = ['JuggerMaster_BOT'];

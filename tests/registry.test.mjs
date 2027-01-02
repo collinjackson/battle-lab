@@ -86,3 +86,8 @@ test('an older version says so, keeps its badge and names its own commitment', (
   assert.ok(b.includes(B.slice(0, 19)) && !b.includes(C.slice(0, 19)) && !b.includes('since'));   // the entry's date is the current build's
   assert.equal(regBadge(e, { row: now }), regBadge(e));
 });
+
+test('FlakBot, by its title until January 2027 too', () => {
+  const title = (t) => parseRegistry(JSON.stringify({ hosted: [{ name: 'x', title: t }] }), '').get('x').title;
+  assert.deepEqual(['FlakBot 53', 'FlakBot', 'FlakBot 13'].map(title), ['FlakBot', 'FlakBot', 'FlakBot 13']);
+});

@@ -23,7 +23,7 @@ export const sidesLabel = (v) => {
   return [...teams.map((n) => `team of ${n}`), ...(solo ? [`${solo} free-for-all`] : [])].join(' vs ');
 };
 export const teamName = (t, i) => `Team ${t || String.fromCharCode(65 + i)}`;
-// A bot team named for its brain: "FlakBot 53", "Greedy", or "Greedy + FlakBot 53" for a mixed
+// A bot team named for its brain: "FlakBot", "Greedy", or "Greedy + FlakBot" for a mixed
 // team (most common first). Each team's name must differ from the others', else every team falls
 // back to its letter. null when any player has no brain (human games).
 // Open bots' authors, credited wherever their brain is named: the label links to the bot's repo.
@@ -63,8 +63,8 @@ export function brainTag(b, cls = 'tag') {
   return c ? `<a${k} href="${escH(c.url)}" target="_blank" rel="noopener" title="${escH(`${label} by ${c.by}`)}">${escH(label)}</a>`
     : (cls ? `<span class="${cls}">${escH(label)}</span>` : escH(label));
 }
-// A generic engine kind ("search", "greedy") reads "FlakBot 53", "Greedy"; a named bot ("FlakBot", "JuggerMaster_BOT by Eurgg") stays as named.
-const BRAIN_NAMES = { 'search ai': 'FlakBot 53', search: 'FlakBot 53', 'learned ai': 'FlakBot 13', learned: 'FlakBot 13', 'greedy ai': 'Greedy', greedy: 'Greedy',
+// A generic engine kind ("search", "greedy") reads "FlakBot", "Greedy"; a named bot ("FlakBot", "JuggerMaster_BOT by Eurgg") stays as named.
+const BRAIN_NAMES = { 'flakbot 53': 'FlakBot', 'search ai': 'FlakBot', search: 'FlakBot', 'learned ai': 'FlakBot 13', learned: 'FlakBot 13', 'greedy ai': 'Greedy', greedy: 'Greedy',
   'jakeman · defendpeace port': 'JakeMan', 'counterpoint · cw port': 'Counterpoint', 'commander wars ai · port': 'CW Normal' };   // names shown for the feed's names
 export const brainLabel = (b) => { const s = String(b).trim(); if (Object.hasOwn(BRAIN_NAMES, s.toLowerCase())) return BRAIN_NAMES[s.toLowerCase()]; const c = s.charAt(0).toUpperCase() + s.slice(1); return /\bAI$/i.test(c) || s !== s.toLowerCase() ? c : `${c} AI`; };
 export function brainTeamNames(ps, teams, key = 'brain') {

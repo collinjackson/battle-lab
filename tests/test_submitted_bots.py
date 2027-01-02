@@ -188,7 +188,7 @@ def test_public_playtests_only(tmp_path):
         await w.do("71", "rename", to="ReNamed")
 
         def put(pid, bot, vis="public", by="5", at=1):
-            w.p.index[pid] = {"id": pid, "created": at, "visibility": vis, "twitch_id": by, "bot": None, "lineup": [bot, "FlakBot 53"], "map": {"name": f"map {pid}"}}
+            w.p.index[pid] = {"id": pid, "created": at, "visibility": vis, "twitch_id": by, "bot": None, "lineup": [bot, "FlakBot"], "map": {"name": f"map {pid}"}}
         put("old", "my-bot")
         put("new", "ReNamed", at=9)
         put("secret1", "renamed", "private", "71")

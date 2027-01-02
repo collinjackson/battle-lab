@@ -159,7 +159,7 @@ def test_hidden_bots_and_others_without_a_page(tmp_path):
         d = p.page("MY-bot")
         assert "Sami" not in json.dumps([d, p.page("my-bot", "72")])        # the order of its COs is its owner's alone
         assert d["name"] == "my-bot" and d["author"] == "ann" and d["about"] == "Builds Tanks." and d["parts"] == [] and d["rating"] is None and not d["mine"]
-        assert p.picture("my-bot") == d["picture"] and d["picture"]["label"] == "Orange Star Tank" and p.picture("nobody") is p.picture("flakbot-53") is None
+        assert p.picture("my-bot") == d["picture"] and d["picture"]["label"] == "Orange Star Tank" and p.picture("nobody") is p.picture("flakbot") is None
         assert not {"71", "ann#1234"} & set(json.dumps(d).replace('"', " ").split())
         await w.me((await w.do("71", "rotate", login="ann"))[1]["key"])
         assert p.page("my-bot")["pick"] == "my-bot"
@@ -183,8 +183,8 @@ def test_hidden_bots_and_others_without_a_page(tmp_path):
         await w.admin(do="add", name="plain-name", owner="JuggerFan")
         for name in ("juggernaut-x", "plain-name", "nobody", "search", "learned", "guide", "../my-bot"):
             assert p.page(name) is None and p.page(name, None, True) is None, name
-        assert p.page("flakbot-53")["pick"] == P.FLAKBOT and p.page("flakbot-13")["pick"] is None and p.page("greedy")["source"].startswith("https://")
-        assert [p.page(n)["badges"] for n in ("flakbot-53", "flakbot-13", "greedy", "jakeman")] == [["hosted"]] * 2 + [["hosted", "open", "web"]] * 2
+        assert p.page("flakbot")["pick"] == P.FLAKBOT and p.page("flakbot-13")["pick"] is None and p.page("greedy")["source"].startswith("https://")
+        assert [p.page(n)["badges"] for n in ("flakbot", "flakbot-13", "greedy", "jakeman")] == [["hosted"]] * 2 + [["hosted", "open", "web"]] * 2
         # Over the relay, to a visitor and its owner.
         await w.do("72", "add", "bob-bot", hidden=True)
         app = web.Application()
@@ -209,16 +209,16 @@ def test_public_playtests_only(tmp_path):
 
         def add(n, lineup, visibility="public", status="done", by="5"):
             w.p.index[str(n)] = {"id": str(n), "created": n, "status": status, "games": 2, "map": {"id": 1, "name": f"Map {n}"}, "visibility": visibility, "by": "x", "bot": None, "lineup": lineup, "twitch_id": by}
-        add(1, ["my-bot", "FlakBot 53"])
+        add(1, ["my-bot", "FlakBot"])
         add(2, ["my-bot", "bob-bot"])
-        add(3, ["my-bot", "FlakBot 53"], "unlisted")
-        add(4, ["my-bot", "FlakBot 53"], "private")
-        add(5, ["FlakBot 53", "JuggerMaster_BOT"])
-        add(6, ["my-bot", "FlakBot 53"], by="operator")
-        add(7, ["my-bot", "FlakBot 53"], status="running")
+        add(3, ["my-bot", "FlakBot"], "unlisted")
+        add(4, ["my-bot", "FlakBot"], "private")
+        add(5, ["FlakBot", "JuggerMaster_BOT"])
+        add(6, ["my-bot", "FlakBot"], by="operator")
+        add(7, ["my-bot", "FlakBot"], status="running")
         p = made(w)
         ids = lambda name: [x["id"] for x in p.page(name)["playtests"]]
-        assert ids("my-bot") == ["2", "1"] and ids("flakbot-53") == ["1"] and p.page("my-bot")["playtests"][0]["bots"][1] == {"name": "bob-bot", "page": "/bots/bob-bot"}
+        assert ids("my-bot") == ["2", "1"] and ids("flakbot") == ["1"] and p.page("my-bot")["playtests"][0]["bots"][1] == {"name": "bob-bot", "page": "/bots/bob-bot"}
         await w.do("72", "hide", "bob-bot")
         w.late[0] += PF.FRESH_S
         assert ids("my-bot") == ["1"]
@@ -274,9 +274,9 @@ def test_practice_games_and_their_rating(tmp_path, monkeypatch):
         g = part["recent"][0]
         assert g["result"] == "lost" and g["me"]["name"] == "ann-bot" and g["them"]["page"] and g["replay"].startswith("/playtest/api/p/") and ann not in json.dumps(d)
         # The other side of them, for ours.
-        assert p.page("greedy")["fixed"] and p.page("greedy")["rating"]["rating"] == 800 and not p.page("flakbot-53")["fixed"] and not d["fixed"]
+        assert p.page("greedy")["fixed"] and p.page("greedy")["rating"]["rating"] == 800 and not p.page("flakbot")["fixed"] and not d["fixed"]
         # One of ours on a break says so, before the league opens too (Practice.on_break()).
-        fb = lambda: p.page("flakbot-53")
+        fb = lambda: p.page("flakbot")
         had = fb()["rating"]
         with monkeypatch.context() as m:
             m.setattr(w.P, "on_break", lambda who: who == L.OURS + "search")
@@ -347,7 +347,7 @@ def test_ratings_in_a_trial_are_for_testers(tmp_path, monkeypatch):
         for uid, operator, sees in ((None, False, False), ("88", False, False), ("77", False, True), (None, True, True)):
             d = p.page("ann-bot", uid, operator)
             assert bool(d["rating"]) == bool(d["parts"][0]["history"]) == sees and d["badges"] == (["committed"] if sees else []) and d["parts"][0]["record"]["all"]["won"] == 4, uid
-            assert all(bool(x["end"]) == sees for x in d["parts"][0]["log"]) and bool(p.page("flakbot-53", uid, operator)["rating"]) == sees, uid
+            assert all(bool(x["end"]) == sees for x in d["parts"][0]["log"]) and bool(p.page("flakbot", uid, operator)["rating"]) == sees, uid
         link = "https://github.com/ann/bot"
         w.P.bot(w.ids["ann-bot"]).update(source=link, repo={"link": link, "ok": True, "at": 0})
         assert p.page("ann-bot")["badges"] == ["open"] and p.page("ann-bot", "77")["badges"] == ["committed", "open"]

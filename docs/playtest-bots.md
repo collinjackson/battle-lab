@@ -13,10 +13,10 @@ slots (`n` = 0, 2, ...) and player 2 in odd ones (the job's `"swap": true`), so 
 sides. The default is the search AI on both seats, so a request that names no bot is mirrored as
 before.
 
-**In-house and open bots.** The page offers **FlakBot 53** (`"flakbot"`, the default) and, while the VM's worker
+**In-house and open bots.** The page offers **FlakBot** (`"flakbot"`, the default) and, while the VM's worker
 plays it, **FlakBot 13** (`"flakbot-13"`). `FLAKBOTS` maps each to the variant that plays it now
 (`PLAYTEST_FLAKBOT`, default `search`, for the first); the names stay as the bots improve. Records keep the
-name and the variant (`{"house": "flakbot", "variant": "search", "name": "FlakBot 53"}`); one from before the
+name and the variant (`{"house": "flakbot", "variant": "search", "name": "FlakBot"}`); one from before the
 names says "FlakBot". A worker sends which build of each played a game (`builds` on the result: an id and a
 date). The id stays in the record's slot; the report shows the date (`report.built`) and counts only the newest
 build's games (`one_build`, `report.other_build`: how many it left out).

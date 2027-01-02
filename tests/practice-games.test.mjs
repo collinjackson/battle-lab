@@ -10,10 +10,10 @@ import { PHONE, botPages, shot, site, skip } from './playtest-browser.mjs';
 const T = 1798545600, D = 86400, WIDE = { viewport: { width: 1280, height: 900 } };
 const vs = (name, won, lost, drawn = 0, unfinished = 0) => ({ name, won, drawn, lost, unfinished });
 const BOT = { name: 'weekend-bot', author: 'saturday', source: null, on: true, state: 'up', games: 92,
-  versions: [{ label: 'v0.4.1', note: 'Buys Anti-Air when it sees a Bomber.', at: T - 4 * D, games: 70, against: [vs('FlakBot 53', 1, 11), vs('Counterpoint', 5, 8, 1), vs('JakeMan', 8, 6, 0, 2), vs('Commander Wars Normal', 7, 6, 1), vs('Greedy', 12, 2)] },
-    { label: 'v0.3.0', note: '<b>First</b> version', at: T - 20 * D, games: 22, against: [vs('FlakBot 53', 0, 9), vs('Greedy', 7, 5, 1)] }],
-  log: [{ label: 'v0.4.1', note: 'Buys Anti-Air when it sees a Bomber.', at: T - 4 * D, to: T, start: [1700, 180], end: [1812, 120], won: 33, lost: 33, drawn: 2, unfinished: 2, how: null, commitment: { value: 'ab'.repeat(32), kind: 'proof', at: T }, against: [vs('FlakBot 53', 1, 11), vs('Greedy', 12, 2)] },
-    { label: 'v0.3.0', note: '<b>First</b> version', at: T - 20 * D, to: T - 20 * D, start: null, end: [1700, 180], won: 7, lost: 14, drawn: 1, unfinished: 0, how: 'sealed', commitment: null, against: [vs('FlakBot 53', 0, 9), vs('Greedy', 7, 5, 1)] }], };
+  versions: [{ label: 'v0.4.1', note: 'Buys Anti-Air when it sees a Bomber.', at: T - 4 * D, games: 70, against: [vs('FlakBot', 1, 11), vs('Counterpoint', 5, 8, 1), vs('JakeMan', 8, 6, 0, 2), vs('Commander Wars Normal', 7, 6, 1), vs('Greedy', 12, 2)] },
+    { label: 'v0.3.0', note: '<b>First</b> version', at: T - 20 * D, games: 22, against: [vs('FlakBot', 0, 9), vs('Greedy', 7, 5, 1)] }],
+  log: [{ label: 'v0.4.1', note: 'Buys Anti-Air when it sees a Bomber.', at: T - 4 * D, to: T, start: [1700, 180], end: [1812, 120], won: 33, lost: 33, drawn: 2, unfinished: 2, how: null, commitment: { value: 'ab'.repeat(32), kind: 'proof', at: T }, against: [vs('FlakBot', 1, 11), vs('Greedy', 12, 2)] },
+    { label: 'v0.3.0', note: '<b>First</b> version', at: T - 20 * D, to: T - 20 * D, start: null, end: [1700, 180], won: 7, lost: 14, drawn: 1, unfinished: 0, how: 'sealed', commitment: null, against: [vs('FlakBot', 0, 9), vs('Greedy', 7, 5, 1)] }], };
 
 test('words', () => {
   const v = { rating: [1771, 74], games: 51, kept: true };

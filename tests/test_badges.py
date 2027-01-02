@@ -30,7 +30,7 @@ def test_an_outside_bot(tmp_path, monkeypatch):
         repo = lambda name="ann-bot": next(r.get("repo") for r in w.P.ratings()["rows"] if r["name"] == name)
         await w.ask()
         await w.games("wwwwww")
-        assert repo() is None and repo(P.HOUSE_BOTS["greedy"]["label"]) == P.HOUSE_BOTS["greedy"]["link"] and repo("FlakBot 53") is None
+        assert repo() is None and repo(P.HOUSE_BOTS["greedy"]["label"]) == P.HOUSE_BOTS["greedy"]["link"] and repo("FlakBot") is None
         assert has() == [] and has(P.HOUSE_BOTS["greedy"]["label"]) == ["hosted", "open", "web"]
         proven.add(ann)
         assert has() == ["proofs", "web"]

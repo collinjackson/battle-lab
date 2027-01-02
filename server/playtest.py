@@ -242,12 +242,14 @@ OUTSIDE2 = "outside2"   # ... and two of them in one game (it names the seat in 
 FLAKBOT_VARIANT = os.environ.get("PLAYTEST_FLAKBOT", "search")
 if FLAKBOT_VARIANT not in HOUSE_BOTS:
     FLAKBOT_VARIANT = "search"
-FLAKBOT_LABEL = "FlakBot"   # on records from before there were two
+FLAKBOT_LABEL = "FlakBot"   # also of records from before there were two, which name none
 # The two FlakBots anyone may pick: id -> name, the variant that plays it now, one line. The names stay as the
-# bots improve; the build that played a game is in its slot ("builds", private), its date on the report.
+# bots improve; the build that played a game is in its slot ("builds", private), its date on the report. version: as people are told it, until the league tells its own.
 FLAKBOT13 = "flakbot-13"
-FLAKBOTS = {FLAKBOT: {"name": "FlakBot 53", "variant": FLAKBOT_VARIANT, "note": "Plans each whole turn with a search over move sequences."},
+FLAKBOTS = {FLAKBOT: {"name": FLAKBOT_LABEL, "variant": FLAKBOT_VARIANT, "version": "53.1", "note": "Plans each whole turn with a search over move sequences."},
             FLAKBOT13: {"name": "FlakBot 13", "variant": "learned", "note": "Learned by playing itself and studying human games."}}
+# What the first was called until January 2027. Records and replays kept from then say it, and are shown with its name now; none is written again.
+FLAKBOT_WAS = "FlakBot 53"
 FLAKBOT_AUTHOR = "flakintelligence"   # who both are by wherever a bot's author is shown: a Twitch name, as every author's. Shown only: who may do what never asks it
 OUR_AUTHORS = (FLAKBOT_AUTHOR, *sorted({HOUSE_BOTS[b]["author"] for b in HOME_BOTS}))      # every such name of ours: a name that looks like one is refused, each itself is its own account's
 FLAKBOT_AWBW = "FlakBot"   # its AWBW username: reports link its profile
@@ -635,6 +637,23 @@ def flakbot_id(spec):
     return next((i for i, f in FLAKBOTS.items() if f["name"] == spec.get("name")), FLAKBOT)
 
 
+def name_now(name):
+    """A bot's name as it is now: another only for the one of ours that had another (FLAKBOT_WAS)."""
+    return FLAKBOT_LABEL if name == FLAKBOT_WAS else name
+
+
+def names_now(rec, data):
+    """A game storyboard (gzipped) of this record as served, with its bots' names as they are now."""
+    if not any(x.get("name") == FLAKBOT_WAS for x in lineup_of(rec)):
+        return data
+    try:
+        text = gzip.decompress(data)
+    except (OSError, EOFError):
+        return data
+    was = FLAKBOT_WAS.encode()
+    return gzip.compress(re.sub(rb"\b" + was + rb"\b", FLAKBOT_LABEL.encode(), text), 6) if was in text else data
+
+
 def variant_of(spec):
     """The HOUSE_BOTS variant an in-house lineup entry is played by, else None."""
     if "house" not in spec:
@@ -801,7 +820,7 @@ OPERATED = set()
 def label_of(spec):
     if "house" not in spec:
         return OUTSIDE_NAMES.get(str(spec.get("outside")), str(spec.get("outside")))
-    return spec.get("name") or FLAKBOT_LABEL if spec["house"] == FLAKBOT else HOUSE_BOTS[spec["house"]]["label"]
+    return name_now(spec.get("name") or FLAKBOT_LABEL) if spec["house"] == FLAKBOT else HOUSE_BOTS[spec["house"]]["label"]
 
 
 OPEN_CREDIT = ("author", "link", "license", "version")
@@ -832,7 +851,7 @@ def spec_public(spec, credit=None, job=False):
 
 
 def house_bots(lanes=None, minutes=None, plays=(), home=()):
-    """The bots the page offers besides the registered ones (GET /playtest/api/me): FlakBot 53, FlakBot 13
+    """The bots the page offers besides the registered ones (GET /playtest/api/me): FlakBot, FlakBot 13
     when the VM worker plays it, each with its options and a game's minutes and lanes, then the open bots among `plays` (the variants the VM worker plays now), each with its credit and rules, then the home bots in `home` (those that are on)."""
     def one(v, **kw):
         b = HOUSE_BOTS[v]
@@ -3201,7 +3220,7 @@ def routes(app, pt, session, worker_token=None, signin_ready=lambda: False):
         if not data:
             raise web.HTTPNotFound()
         data = await asyncio.get_running_loop().run_in_executor(None, pt.old_notes, rec, sl, data)   # a game stored before replays had notes
-        data = no_train_doc(rec, without_strikes(data))   # a game stored before strikes went private, or before the no-train label
+        data = names_now(rec, no_train_doc(rec, without_strikes(data)))   # a game stored before strikes went private, or before the no-train label
         return web.Response(body=data, content_type="application/json",
                             headers={"Content-Encoding": "gzip", **({"Cache-Control": "private, no-store"} if private else
                                      {"Cache-Control": "no-store"} if live else

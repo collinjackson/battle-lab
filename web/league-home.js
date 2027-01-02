@@ -98,7 +98,7 @@ export function nowPlaying(name) {
   return box;
 }
 
-/** A result with each name once: ["Greedy beat FlakBot 53", "By forfeit: no answer"]. */
+/** A result with each name once: ["Greedy beat FlakBot", "By forfeit: no answer"]. */
 export function beat(g) {
   const name = (n) => g.seats[n - 1].name, w = g.winner, props = g.limit?.props, count = props && (w === 2 ? [props[1], props[0]] : props).join('–');
   const how = g.forfeit ? `by forfeit: ${{ no_answer: 'no answer', left: 'the other bot left' }[g.failed] ?? 'the other bot failed'}${g.unsigned ? ' (Battle Lab’s word: its loader signed no proof)' : ''}`

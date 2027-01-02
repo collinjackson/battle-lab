@@ -13,7 +13,7 @@ const REPO = 'https://github.com/collinjackson/libaw-arena';
 const BARRED = new RegExp('\\bfl' + 'ak', 'i');   // never shown
 const safe = (s) => (BARRED.test(String(s ?? '')) ? '' : String(s ?? ''));
 // A bot's title: the house bots' own names are public, exactly as written.
-const safeBot = (s) => (/^FlakBot (53|13)$/.test(String(s ?? '')) ? String(s) : safe(s));
+const safeBot = (s) => { const n = brainLabel(s ?? ''); return /^FlakBot( 13)?$/.test(n) ? n : safe(s); };
 // One CO has the word for a name: a seat's CO that is exactly that name is shown.
 const safeCo = (s) => (s === 'Fl' + 'ak' ? s : safe(s));
 const esc = (x) => String(x ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

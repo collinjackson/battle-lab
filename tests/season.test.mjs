@@ -11,7 +11,7 @@ const DOC = { rows: [
 
 test('standings: rating with its uncertainty, record, Verified only on sealed seats, names escaped', () => {
   const h = standingsRows(DOC);
-  assert.match(h, /FlakBot 53<\/b> <span class="verified"/);
+  assert.match(h, /FlakBot<\/b> <span class="verified"/);
   assert.match(h, /1712<small class="pm"> ±180/);
   assert.match(h, /9-1-0/);
   assert.match(h, /Random &lt;b&gt;/);
@@ -24,7 +24,7 @@ test('game lines: result, replay and transcript links, voids with their reason',
   const g = { map: 'Celeste', status: 'played', winner: '1', days: 14, ranked: true, replay: 'https://x/replay?game=1',
     seats: { 1: { bot: 'search-ai', co: 'Sami' }, 2: { bot: 'random', co: 'Max' } }, transcripts: { 1: 'https://r/t/1-1.json', 2: 'javascript:alert(1)' } };
   const h = gameLine(g, titles);
-  assert.match(h, /Search AI won/);
+  assert.match(h, /FlakBot won/);
   assert.match(h, /href="https:\/\/x\/replay\?game=1"/);
   assert.equal((h.match(/transcript</g) || []).length, 1);
   assert.doesNotMatch(h, /javascript:/);
@@ -40,4 +40,11 @@ test('a seat\'s CO with the barred name is shown; the word anywhere else is not'
   const h = gameLine(g, { a: 'Alpha', b: word + ' Beta' });
   assert.match(h, new RegExp(`<small class="co">${word}</small>`));
   assert.equal((h.match(new RegExp(word, 'gi')) || []).length, 1);
+});
+
+test('a title kept from when FlakBot was FlakBot 53 says its name now, and FlakBot 13 is another bot', () => {
+  const rows = (title) => standingsRows({ rows: [{ rank: 1, name: 'x', title, kind: 'open', rating: 1, pm: 1, games: 1, wins: 1, draws: 0, losses: 0 }] });
+  for (const t of ['FlakBot 53', 'FlakBot', 'Search AI']) assert.match(rows(t), /<b>FlakBot<\/b>/, t);
+  assert.match(rows('FlakBot 13'), /<b>FlakBot 13<\/b>/);
+  for (const t of ['FlakBot 530', 'FlakBot Pro', 'FlakIntelligence']) assert.match(rows(t), /<b><\/b>/, t);
 });

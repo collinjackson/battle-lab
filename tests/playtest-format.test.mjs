@@ -29,13 +29,13 @@ assert.deepEqual(sidesAndBots('teams', ['2', '1', '2', '1'], ['a', 'b']), { team
 assert.deepEqual(sidesAndBots('ffa', ['1', '2', '1'], ['a', 'b']), { teams: ['1', '2', '3'], bots: ['a', 'a'] });
 
 // The lists name bots as the form does.
-const house = [{ id: 'flakbot', label: 'FlakBot 53', awbw: 'FlakBot' }, { id: 'greedy', label: 'Greedy' }, { id: 'commanderwars-counterpoint', label: 'Counterpoint' }, { id: 'commanderwars-normal', label: 'Commander Wars Normal' }];
+const house = [{ id: 'flakbot', label: 'FlakBot', awbw: 'FlakBot' }, { id: 'greedy', label: 'Greedy' }, { id: 'commanderwars-counterpoint', label: 'Counterpoint' }, { id: 'commanderwars-normal', label: 'Commander Wars Normal' }];
 const outside = [{ name: 'juggermaster', awbw: 'JuggerMaster_BOT' }, { name: 'commanderwars', label: 'Commander Wars AI' }, { name: 'other', label: 'Other Bot' }];
 for (const [raw, name] of [['juggermaster', 'JuggerMaster_BOT'], ['commanderwars', 'Commander Wars Counterpoint'], ['Counterpoint', 'Commander Wars Counterpoint'],
-  ['Commander Wars Normal', 'Commander Wars Normal'], ['FlakBot 53', 'FlakBot 53'], ['flakbot', 'FlakBot 53'], ['FlakBot', 'FlakBot'], ['Greedy', 'Greedy'], ['other', 'Other Bot'], ['gone', 'gone']]) assert.equal(botName(raw, house, outside), name);
+  ['Commander Wars Normal', 'Commander Wars Normal'], ['FlakBot', 'FlakBot'], ['flakbot', 'FlakBot'], ['FlakBot', 'FlakBot'], ['Greedy', 'Greedy'], ['other', 'Other Bot'], ['gone', 'gone']]) assert.equal(botName(raw, house, outside), name);
 assert.equal(botName('juggermaster'), 'JuggerMaster_BOT', 'without the bots list');
 assert.equal(botName('commanderwars'), 'Commander Wars Counterpoint');
 assert.equal(lineupName({ lineup: ['juggermaster', 'juggermaster'] }, house, outside), 'JuggerMaster_BOT');
-assert.equal(lineupName({ lineup: ['FlakBot 53', 'juggermaster'] }, house, outside), 'FlakBot 53 vs JuggerMaster_BOT');
+assert.equal(lineupName({ lineup: ['FlakBot', 'juggermaster'] }, house, outside), 'FlakBot vs JuggerMaster_BOT');
 assert.equal(lineupName({ bot: 'juggermaster' }, house, outside), 'JuggerMaster_BOT');
 console.log('playtest-format: ok');

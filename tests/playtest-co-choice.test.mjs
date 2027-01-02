@@ -59,7 +59,7 @@ test('the menu, what it shows and what it asks for', { skip }, () => site(async 
     assert.match(await box.innerText(), /Player 1 picks from[\s\S]*Tier 2[\s\S]*Tier 4[\s\S]*AWBW’s Standard tier list/);
     assert.ok(!(await box.innerText()).includes('Tier 1'));
     assert.equal(await p.locator('select[name=co2] optgroup').count(), 0);      // one side only, and it says so
-    assert.match(await p.locator('#swap-note').innerText(), /^The bots swap sides every other game, and FlakBot 53 then plays the CO example-bot picked\. So only one side/);
+    assert.match(await p.locator('#swap-note').innerText(), /^The bots swap sides every other game, and FlakBot then plays the CO example-bot picked\. So only one side/);
     assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     await p.locator('#players').scrollIntoViewIfNeeded();
     if (process.env.SHOTS) { await p.waitForTimeout(1500); await shot(p, `co-choice-${phone ? 'phone' : 'desktop'}`); }
@@ -115,7 +115,7 @@ test('a home bot: under "Run by Battle Lab", with Battle Lab alone, and only wha
   const ctx = await browser.newContext({ viewport: { width: 1200, height: 1000 } }), p = await ctx.newPage();
   await p.route((u) => u.origin !== at, (r) => r.abort());
   const rules = { max_side: 40, max_area: 1000, funds: true, fog: false, units: false, teams: false, ffa: false, ghosts: false };
-  const house = [{ id: 'flakbot', label: 'FlakBot 53', rules: { ...rules, fog: true, units: true, teams: true, ghosts: true } }, { id: 'tinker', label: 'Tinker', author: 'claudepicks', note: 'Plays.', max_games: 8, rules }];
+  const house = [{ id: 'flakbot', label: 'FlakBot', rules: { ...rules, fog: true, units: true, teams: true, ghosts: true } }, { id: 'tinker', label: 'Tinker', author: 'claudepicks', note: 'Plays.', max_games: 8, rules }];
   await p.route('**/playtest/api/**', (r) => {
     const api = new URL(r.request().url()).pathname.replace('/playtest/api/', '');
     return r.fulfill({ json: api === 'me' ? { signin_ready: true, user: { login: 'someone' }, left_today: 8, daily: 8, waiting: 0, cap: 60, cos: COS, games: [2, 4, 6, 8], big_games: [10, 20], credits: 100, funds: [1000, 1500, 2000], units: [], default_bans: [], default_lab: [], bots: house } : {} });

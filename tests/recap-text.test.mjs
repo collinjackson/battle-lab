@@ -43,10 +43,13 @@ console.log('recap-text ok');
 // The house bots go by their names.
 {
   const { brainLabel } = await import('../web/recap-text.js');
-  assert.deepEqual(['search AI', 'learned AI', 'greedy AI', 'FlakBot', 'hosted'].map(brainLabel), ['FlakBot 53', 'FlakBot 13', 'Greedy', 'FlakBot', 'Hosted AI']);
+  assert.deepEqual(['search AI', 'learned AI', 'greedy AI', 'FlakBot', 'hosted'].map(brainLabel), ['FlakBot', 'FlakBot 13', 'Greedy', 'FlakBot', 'Hosted AI']);
 }
 // The open ports go by short names; who made them is in the link and its tooltip.
 { const R = await import('../web/recap-text.js');
   for (const [raw, name, by] of [['JakeMan · DefendPeace port', 'JakeMan', 'ThislsAUsername'], ['Counterpoint · CW port', 'Counterpoint', 'TheMasterCreed'], ['Commander Wars AI · port', 'CW Normal', 'Robosturm']]) {
     assert.equal(R.brainLabel(raw), name); const tag = R.brainTag(raw);
     assert.ok(tag.includes(`>${name}</a>`) && tag.includes('href="https://github.com/collinjackson/') && tag.includes(by) && R.brainInfo(raw)); } }
+// FlakBot was FlakBot 53 until January 2027; FlakBot 13 is another bot.
+{ const { brainLabel } = await import('../web/recap-text.js');
+  assert.deepEqual(['FlakBot 53', 'flakbot 53', 'FlakBot', 'FlakBot 13', 'FlakBot 530'].map(brainLabel), ['FlakBot', 'FlakBot', 'FlakBot', 'FlakBot 13', 'FlakBot 530']); }

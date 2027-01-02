@@ -80,6 +80,7 @@ cat > $OUT/vercel.json <<JSON
 { "cleanUrls": true,
   "rewrites": [$OWN_REWRITES${REWRITES:+,}$REWRITES],
   "redirects": [{ "source": "/exhibition", "destination": "/arena", "permanent": true },
+    { "source": "/bots/flakbot-53", "destination": "/bots/flakbot", "permanent": true },
     { "source": "/custom", "has": [{ "type": "query", "key": "practice" }], "destination": "/campaign", "permanent": false },
     { "source": "/practice", "destination": "/campaign", "permanent": false },
     { "source": "/custom", "destination": "/spectate", "permanent": true }],

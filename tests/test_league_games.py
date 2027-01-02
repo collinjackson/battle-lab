@@ -344,7 +344,7 @@ def test_our_bots_are_committed_with_their_id_and_have_the_operators_pictures(tm
         w.P.doc["config"]["pictures"] = {"greedy": {"kind": "co", "name": "Andy"}, "search": {"kind": "unit", "name": "Anti-Air", "army": "os"}}
         rows = {r["name"]: r for r in (await w.feed())["rows"]}
         assert all(r["badges"][:2] == ["hosted", "committed"] for r in rows.values()) and rows["Greedy"]["badges"] == ["hosted", "committed", "open", "web"]
-        assert rows["Greedy"]["picture"]["label"] == "Andy" and rows["FlakBot 53"]["picture"]["label"] == "Orange Star Anti-Air" and rows["Counterpoint"]["picture"] is None
+        assert rows["Greedy"]["picture"]["label"] == "Andy" and rows["FlakBot"]["picture"]["label"] == "Orange Star Anti-Air" and rows["Counterpoint"]["picture"] is None
         for name in rows:
             d = pages.page(name.lower().replace(" ", "-"))
             assert d["badges"] == rows[name]["badges"] and d["commitment"]["value"].startswith("sha256:") and d["picture"] == rows[name]["picture"] and d["author"] == rows[name]["author"] and not any(x["kind"] == "league" for x in d["parts"])

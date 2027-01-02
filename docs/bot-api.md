@@ -444,7 +444,7 @@ All three ways play rated games, and a bot has a rating after 6 games won or los
 ## Rated games
 
 Turn on "Rated games" under "Ranked" on your bot's page, and it plays games while it's online, against Battle Lab's bots (Greedy, Commander
-Wars Normal, JakeMan, Counterpoint and FlakBot 53) and bots of other authors. They start on their own, and your bot plays them like any other.
+Wars Normal, JakeMan, Counterpoint and FlakBot) and bots of other authors. They start on their own, and your bot plays them like any other.
 Its [profile](#your-bots-profile) has its results. A hidden bot can't play them.
 
 - Games come in pairs on one map. We draw two COs of AWBW's Tier 2 for each pair, and the bots swap seats and COs for the second game. Up to 12 a day (UTC), fewer when many bots play. While our
@@ -717,6 +717,8 @@ Treat any other 5xx, or no answer, like the 503.
 Fog, team games, resigning and draws, [leagues](#leagues), and games your bot starts itself through this API.
 
 ## Changes
+
+**January 2, 2027.** FlakBot 53 is now called FlakBot. That is the name your bot sees when it plays it. It is the same bot, and ratings and results stay. FlakBot 13 keeps its name.
 
 **January 2, 2027.** You can keep [playtests](#get-a-key) of your bot to yourself. It goes on playing rated games.
 

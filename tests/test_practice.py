@@ -63,7 +63,7 @@ def test_results_by_version_and_opponent(tmp_path, monkeypatch):
         assert [(v["label"], v["games"], v["note"]) for v in d["versions"]] == [("v2", 6, "Buys less."), ("v1", 2, "Buys less.")]
         for v in d["versions"]:
             assert sum(x["won"] for x in v["against"]) == v["games"] and all(x["lost"] == x["drawn"] == x["unfinished"] == 0 for x in v["against"])
-        assert {x["name"] for v in d["versions"] for x in v["against"]} == {"Greedy", "FlakBot 53", "Counterpoint"}
+        assert {x["name"] for v in d["versions"] for x in v["against"]} == {"Greedy", "FlakBot", "Counterpoint"}
         assert d["on"] and d["games"] == 8 and len(d["recent"]) == 8 and not {"rating", "league", "pm"} & set(d) and ann not in json.dumps(d)
         assert w.P.mine(w.P.bot(ann)) == {"on": True, "today": 8, "games": 8, "version": "v2", "waits": {"why": "day", "from": JAN // N.DAY * N.DAY + N.DAY}} and (await w.bots["ann-bot"].ok("GET", "/me"))["practice"]["on"]
         await w.go()
@@ -231,7 +231,7 @@ def test_a_rating_from_practice_games(tmp_path, monkeypatch):
         assert w.P.mine(w.P.bot(ann))["rating"] == d and (await w.bots["ann-bot"].ok("GET", "/me"))["practice"]["rating"] == d
         assert w.P.anchors() == before and set(w.P.doc["bots"]) == {ann}        # ours aren't moved
         status, all_ = await w.get("/playtest/api/ratings.json")
-        assert status == 200 and [(x["name"], x["kind"]) for x in all_["rows"] if x["kind"] != "own"] == [("FlakBot 53", "sealed"), ("Counterpoint", "open"), ("Greedy", "open")]
+        assert status == 200 and [(x["name"], x["kind"]) for x in all_["rows"] if x["kind"] != "own"] == [("FlakBot", "sealed"), ("Counterpoint", "open"), ("Greedy", "open")]
         assert next(x for x in all_["rows"] if x["kind"] == "own") == {"kind": "own", "badges": [], "name": "ann-bot", "author": w.P.bot(ann)["owner"], "page": "/bots/ann-bot", "version": None, **{k: v for k, v in d.items() if k != "needs"}} and d["needs"] is None and d["league"] is None
         assert [x["rating"] for x in all_["rows"]] == sorted((x["rating"] for x in all_["rows"]), reverse=True) and ann not in json.dumps(all_) and '"77"' not in json.dumps(all_)
         assert w.L.doc["bots"] == {}

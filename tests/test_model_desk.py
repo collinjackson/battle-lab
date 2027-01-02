@@ -280,7 +280,9 @@ def test_seat_lines_from_their_own_account_or_prefixed(monkeypatch):
 
 
 def test_house_bots_named_as_viewers_see_them():
-    assert md.house_names("brain: search AI vs Learned AI; research AI") == "brain: FlakBot 53 (a search bot) vs FlakBot 13 (a neural-network bot); research AI"
+    assert md.house_names("brain: search AI vs Learned AI; research AI") == "brain: FlakBot (a search bot) vs FlakBot 13 (a neural-network bot); research AI"
+    old, new = ({"title": f"Map playtest: {n} vs FlakBot 13", "winning_outcome": {"name": n}} for n in ("FlakBot 53", "FlakBot"))
+    assert md.records([old, new]) == {"FlakBot": "2-0", "FlakBot 13": "0-2"}
 
 
 def test_no_win_model_before_the_game_starts():
