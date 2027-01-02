@@ -216,11 +216,19 @@ function coChoices(tiers, labelOf) {
 }
 // A bot's selects, in the place the format has for them. name: whose bot it is, for a screen reader.
 let BOT_SELS = null;   // kept: a select is out of the page while its row is redrawn
+// What the picked bot is and where to find it, behind an ⓘ beside its select. Filled by bots().
+const BOT_INFO = [0, 1].map(() => {
+  const d = el('details', { className: 'bot-info', hidden: true }, el('summary', { title: 'About this bot' }, '\u24d8'), el('div', { className: 'bot-about' }));
+  d.firstChild.setAttribute('aria-label', 'About this bot');
+  return d;
+});
+document.addEventListener('click', (e) => BOT_INFO.forEach((d) => { if (!d.contains(e.target)) d.open = false; }));
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') BOT_INFO.forEach((d) => { if (d.open) { d.open = false; d.firstChild.focus(); } }); });
 function botCell(i, name) {
-  BOT_SELS ??= ['', '2'].map((x) => [field(`bot${x}`), field(`botstyle${x}`)]);
-  const [bot, style] = BOT_SELS[i];
+  BOT_SELS ??= ['', '2'].map((x) => [field(`bot${x}`), field(`botstyle${x}`), BOT_INFO[+!!x]]);
+  const [bot, style, info] = BOT_SELS[i];
   bot.setAttribute('aria-label', `${name} bot`); style.setAttribute('aria-label', `${name} bot style`);
-  return [bot, style];
+  return [el('div', { className: 'bot-pick' }, bot, info), style];
 }
 function drawPlayers() {
   const rows = ROWS.slice(0, ARMIES);
@@ -527,11 +535,11 @@ function bots(me) {
   const about = (id) => {
     const o = (PLACE === 'here' && LOCAL.find((b) => b.id === id)) || (list.find((b) => b.name === id) ?? HOUSE.find((x) => x.id === id));
     if (!o) return [];
-    if (o.mix) return [`${o.note} Source: `, ...o.mix.flatMap((b, i) => [i ? ', ' : '', el('a', { href: b.link, target: '_blank', rel: 'noopener', textContent: `${b.label} (${b.license})` })])];
-    const by = o.author ? `${o.module ? 'submitted ' : ''}by ${o.author}` : '';
-    const link = o.awbw ? el('a', { href: AWBW_PROFILE + encodeURIComponent(o.awbw), target: '_blank', rel: 'noopener', title: by, textContent: 'AWBW profile ↗' })
-      : o.link ? el('a', { href: o.link, target: '_blank', rel: relOf(o), title: by, textContent: `${o.license ? `${o.license} source` : 'Source'} ↗` }) : null;
-    return [o.note ? `${o.note} ` : '', link].filter(Boolean);
+    if (o.mix) return [el('div', {}, `${o.note} Source: `, ...o.mix.flatMap((b, i) => [i ? ', ' : '', el('a', { href: b.link, target: '_blank', rel: 'noopener', textContent: `${b.label} (${b.license})` })]))];
+    const by = o.author && !o.note?.includes(o.author) ? `${o.module ? 'submitted ' : ''}by ${o.author}` : '';
+    const link = o.awbw ? el('a', { href: AWBW_PROFILE + encodeURIComponent(o.awbw), target: '_blank', rel: 'noopener', textContent: 'AWBW profile ↗' })
+      : o.link ? el('a', { href: o.link, target: '_blank', rel: relOf(o), textContent: `${o.license ? `${o.license} source` : 'Source'} ↗` }) : null;
+    return [o.note, by && by[0].toUpperCase() + by.slice(1), link].filter(Boolean).map((x) => el('div', {}, x));
   };
   // What someone picked for each side: {key: a family, id: its style, or null for the first that can play}, or
   // null. A pick stays when the form asks for something it can't play (Start says why), except a format: that
@@ -572,7 +580,11 @@ function bots(me) {
     $('bot-err').textContent = bad.join(' '); $('bot-err').hidden = !bad.length;
     canGo('bots', bad.length);
     drawPlace(me);
-    $('bot-about').replaceChildren(...[...new Set(ab)].map((id) => [id, about(id)]).filter(([, t]) => t.length).map(([id, t]) => el('div', {}, el('b', { textContent: nameOf(id) }), ' ', ...t)));
+    ab.forEach((id, i) => {
+      const t = about(id), d = BOT_INFO[i];
+      d.hidden = !t.length || (i > 0 && a === 'mix'); d.open &&= !d.hidden;
+      d.lastChild.replaceChildren(el('b', { textContent: nameOf(id) }), ...t);
+    });
     const now = String([ab, ARMIES, PLACE]);
     if (form.dataset.botsShown !== now) { form.dataset.botsShown = now; document.dispatchEvent(new Event('playtest-bot')); }
   };

@@ -52,10 +52,10 @@
   #players { margin-top: 12px; display: grid; gap: 8px; }
   #players select { width: 100%; min-width: 0; box-sizing: border-box; }
   #players select[hidden] { display: none; }
-  #players .player, #players .side-head { display: grid; grid-template-columns: 140px 48px 170px 200px 140px; gap: 6px 12px; align-items: center; }
+  #players .player, #players .side-head { display: grid; grid-template-columns: 140px 48px 170px 234px 140px; gap: 6px 12px; align-items: center; }
   #players .p-label { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; min-width: 0; }
   #players .side { display: grid; gap: 8px; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
-  #players .side-head { grid-template-columns: 140px 200px 140px; }
+  #players .side-head { grid-template-columns: 140px 234px 140px; }
   #players .side-name { font-weight: 700; }
   #players .move { justify-self: start; min-height: 38px; font-size: .85rem; padding: 4px 12px; white-space: nowrap; }
   form.req .co-choice { font-size: .85rem; margin-top: 8px; display: grid; gap: 6px; }
@@ -63,8 +63,12 @@
   form.req .co-choice .tier { display: grid; grid-template-columns: 3.4em minmax(0, 1fr); gap: 0 8px; }
   form.req .co-choice .tn { font-weight: 600; }
   form.req .co-choice a { justify-self: start; }
-  form.req .bot-about { font-size: .85rem; margin-top: 8px; display: grid; gap: 2px; }
-  form.req .bot-about:empty { display: none; }
+  #players .bot-pick { display: flex; align-items: center; gap: 6px; min-width: 0; position: relative; }
+  #players .bot-pick select { flex: 1; min-width: 0; }
+  #players .bot-info summary { list-style: none; cursor: pointer; width: 28px; height: 38px; display: grid; place-items: center; font-size: 1.15rem; color: var(--muted); }
+  #players .bot-info summary::-webkit-details-marker { display: none; }
+  #players .bot-info summary:hover, #players .bot-info[open] summary { color: var(--ink); }
+  #players .bot-about { position: absolute; z-index: 5; right: 0; top: calc(100% + 4px); width: min(300px, 80vw); padding: 10px 12px; display: grid; gap: 4px; font-size: .85rem; font-weight: 400; line-height: 1.4; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 4px 16px rgba(0, 0, 0, .18); }
   @media (max-width: 700px) {
     #players select { font-size: .85rem; }
     #players .player { grid-template-columns: 44px minmax(0, 1fr) 160px; gap: 4px 8px; }
@@ -258,7 +262,6 @@
           <div id="spare-bots" hidden><select name="bot"></select><select name="botstyle" hidden></select><select name="bot2"></select><select name="botstyle2" hidden></select></div>
           <div id="swap-note" class="muted bot-swap" hidden>The bots swap sides in even games.</div>
           <div id="bot-err" class="map-facts bad" role="alert" hidden></div>
-          <div id="bot-about" class="muted bot-about"></div>
           <div class="row" style="margin-top:10px">
             <label>Games<select name="games"><option value="2">2</option><option value="4" selected>4</option><option value="6">6</option><option value="8">8</option></select></label>
             <label>Funds per property<select name="funds"><option value="1000" selected>1,000 (standard)</option><option value="1500">1,500 (medium)</option><option value="2000">2,000 (high)</option></select></label>
