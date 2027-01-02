@@ -6,6 +6,7 @@ import { basename, join } from 'node:path';
 import test from 'node:test';
 import { covered, endText, facts, historyOf, placingText, totals } from '../web/bot.js';
 import { scale, sources, standing } from '../web/bot-picture.js';
+import { versionNow } from '../web/versions.js';
 import { PHONE, WEB, shot, site, skip } from './playtest-browser.mjs';
 
 const T = 1798545600, D = 86400, WIDE = { viewport: { width: 1280, height: 900 } }, DARK = { colorScheme: 'dark' }, LIGHT = { colorScheme: 'light' };
@@ -36,6 +37,15 @@ const LEAGUE = { ...PRACTICE, kind: 'league', record: { all: { ...ALL, ...n(50, 
 const COS = ['Andy', 'Jake', 'Jess', 'Max', 'Sami'], UNITS = ['Infantry', 'Mech', 'Recon', 'APC', 'Tank', 'Md.Tank', 'Neotank', 'Mega Tank', 'Artillery', 'Rocket', 'Anti-Air', 'Missile', 'Piperunner', 'B-Copter', 'T-Copter', 'Fighter', 'Bomber', 'Stealth', 'Black Bomb', 'Battleship', 'Carrier', 'Cruiser', 'Sub', 'Lander', 'Black Boat'];
 const CHOICES = { co: COS, two: ['Jess', 'Sami'], unit: UNITS, building: ['HQ', 'City', 'Base', 'Airport', 'Port', 'Lab', 'Com Tower'], armies: { os: 'Orange Star', bm: 'Blue Moon', uw: 'Umber Wilds' },
   terrain: ['Plain', 'Mountain', 'Wood', 'Road', 'Bridge', 'River', 'Sea', 'Reef', 'Shoal', 'Pipe', 'Pipe Seam', 'Missile Silo', 'Teleport Tile'] };
+
+test('the version in a line about its bot', () => {
+  assert.equal(versionNow({ name: null, label: null, at: T, id: null }), '');       // its author named none: the date is in the history
+  assert.equal(versionNow({ name: null, label: 'awbot-s360000', at: T, id: null }), 'awbot-s360000');
+  assert.equal(versionNow({ name: 'Version 2', label: 'x', at: T, id: null }), 'Version 2');
+  assert.equal(versionNow({ name: null, label: 'x', at: T, id: ID('8') }), 'version 88888…88888');
+  assert.equal(versionNow({ name: 'v0.4.1', at: T, id: ID('8') }), 'v0.4.1 (88888…88888)');
+  assert.equal(versionNow(null, '3'), 'version 3'); assert.equal(versionNow(null, 'a1b2c3d'), 'version a1b2c3d'); assert.equal(versionNow(null, null), '');
+});
 
 test('words', () => {
   assert.deepEqual(RECENT.map(endText), ['HQ captured, day 14', 'day limit, day 30', 'weekend-bot left']);

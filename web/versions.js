@@ -17,6 +17,9 @@ const given = (v) => ('name' in v ? v.name : v.label) || '';
 export const versionShort = (v) => given(v) || (v.id ? shortId(v.id) || v.id : v.label || (v.at ? `Version of ${day(v.at)}` : 'Version not given'));
 /** The same with its ID beside a name, which two versions may share: "v0.4.1 (f2948…cf823)". */
 export const versionLabel = (v) => (given(v) && v.id ? `${given(v)} (${shortId(v.id) || v.id})` : versionShort(v));
+/** The version that plays now, in a line about its bot: as its author named it, "version" before a bare number or ID, "" when all we know is its date.
+ * v: its entry in the history, if any; said: what the bot says it is. */
+export const versionNow = (v, said) => { const t = v ? (given(v) || v.id || v.label ? versionLabel(v) : '') : said || ''; return /^([\d.]+|[0-9a-f]{7,}|\w{5}…\w{5})$/.test(t) ? `version ${t}` : t; };
 const what = (v) => (v.kind === 'open' ? 'SHA-256 of its file' : 'commitment');
 
 /** A note's text, and how much of it is left. most: its longest. The browser won't send one that is longer. */

@@ -6,7 +6,7 @@ import { BADGES, badgeIcon, badges, isVerified } from './badges.js';
 import { picker, pictureBox } from './bot-picture.js';
 import { codeId, copyButton } from './ladder.js';
 import { markdown } from './markdown.js';
-import { backText, needsText, noteInput, titleInput, updatesText, updateText, versionHistory, versionLabel, warnText } from './versions.js';
+import { backText, needsText, noteInput, titleInput, updatesText, updateText, versionHistory, versionLabel, versionNow, warnText } from './versions.js';
 
 const API = '/playtest/api/my-bots';
 const $ = (id) => document.getElementById(id);
@@ -113,7 +113,7 @@ function noteField(value = '') {
 const noteOf = (f) => (f.elements.note?.value.trim() ? { note: f.elements.note.value } : {});
 function setNote(f, value) { const x = f.elements.note; if (x) { x.value = value ?? ''; x.oninput(); } }
 /** The version a bot plays as, for its card. had: what it said it was. */
-const playsAs = (b, had) => { const v = b.notes?.find((x) => x.current), t = v ? versionLabel(v) : had; return !t ? 'version not given' : /^v\d/.test(t) ? t : `version ${t}`; };
+const playsAs = (b, had) => versionNow(b.notes?.find((x) => x.current), had) || 'version not given';
 function noteBox(b, notes) {        // notes: of versions that the history doesn't have yet
   const v = notes[0];
   if (!v || D.unwritten || b.held) return null;
@@ -283,7 +283,7 @@ function ladderBox(b) {
   if (!L || !l) return null;
   const x = el('input', { type: 'checkbox', checked: l.on, disabled: b.hidden && !l.on });
   x.onchange = async () => { if (!await change({ do: 'ladder', name: b.name, on: x.checked })) x.checked = !x.checked; };
-  const today = [l.rating == null ? `Placement ${l.placement[0]} of ${l.placement[1]}` : `Rating ${l.rating} ±${l.pm}`, ...(l.league ? [l.league] : []), !l.version ? 'version not given' : /^v\d/.test(l.version) ? l.version : `version ${l.version}`, `${l.today} of ${L.per_day} games today`].join(' · ');
+  const today = [l.rating == null ? `Placement ${l.placement[0]} of ${l.placement[1]}` : `Rating ${l.rating} ±${l.pm}`, ...(l.league ? [l.league] : []), versionNow(null, l.version) || 'version not given', `${l.today} of ${L.per_day} games today`].join(' · ');
   return el('div', { className: 'ladder' }, el('label', { className: 'opt' }, x, 'Play on the ladder'),
     el('p', { className: 'muted', textContent: b.hidden ? 'A hidden bot can’t play on the ladder: its games and rating are public.' : l.on ? today : `Up to ${L.per_day} rated games a day while it’s online. The rating is public and marked unverified. Turn it off at any time: a game it’s playing goes on to the end.` }),
     l.on || l.games ? el('p', {}, el('a', { href: `/ladder/${encodeURIComponent(b.name)}`, textContent: 'Its ladder page' })) : null);

@@ -2,8 +2,8 @@
 import { author, authorLink, badges, isVerified, repoLink } from './badges.js';
 import { pictureBox } from './bot-picture.js';
 import { nowPlaying } from './league-home.js';
-import { chart, codeId, count, day, el, link, monthText, progress, short, shortId, versionText } from './ladder.js';
-import { backText, needsText, versionHistory, versionLabel, versionShort } from './versions.js';
+import { chart, codeId, count, day, el, link, monthText, progress, short, shortId } from './ladder.js';
+import { backText, needsText, versionHistory, versionLabel, versionNow, versionShort } from './versions.js';
 
 /** "3 of 6 games until it has a rating", or '' once it has one. */
 export const placingText = (r) => (r?.placement && r.rating == null ? `${r.placement[0]} of ${r.placement[1]} games until it has a rating` : '');
@@ -74,7 +74,7 @@ function results(d) {
 }
 
 /** The version that plays now: "v0.4.1 (f2948…cf823)", "version f2948…cf823". The ID stays on one line. */
-const current = (d) => { const v = d.versions?.find((x) => x.current), t = v ? versionLabel(v) : d.version, [, words, id] = /^(.*?)(\(?\w{5}…\w{5}\)?)?$/.exec(t ? versionText(t) : ''); return t ? el('span', {}, words, id ? el('span', { className: 'which', textContent: id }) : '') : ''; };
+const current = (d) => { const v = d.versions?.find((x) => x.current), t = versionNow(v, d.version), [, words, id] = /^(.*?)(\(?\w{5}…\w{5}\)?)?$/.exec(t); return t ? el('span', {}, words, id ? el('span', { className: 'which', textContent: id }) : '') : ''; };
 const by = (d) => { const t = author({ ...d, repo: d.source }); return t.startsWith('submitted') ? `S${t.slice(1)}` : `By ${t}`; };
 function header(d) {
   const r = d.rating, rated = r?.rating != null, up = d.outlook ? progress({ ...r, outlook: d.outlook }) : null;
