@@ -45,7 +45,7 @@ test('copy for an AI, paste its answer, compare, and keep it or go back', { skip
   await setCode(page, LESSONS[1].after); await page.selectOption('#opp', 'hinted');
   await page.click('#copy'); await page.waitForFunction(() => /^Copied/.test(document.getElementById('ask-note').textContent));
   const text = await clip(page);
-  assert.ok(text.includes(LESSONS[1].after.trim())); assert.match(text, /export function matchup\(u: Unit\): i32;/); assert.match(text, /Closures don't exist/);
+  assert.ok(text.includes(LESSONS[1].after.trim())); assert.match(text, /export function canAttack\(u: Unit, x: i32, y: i32\): bool;/); assert.match(text, /\nfunction matchup\(u: Unit\): i32 \{/); assert.doesNotMatch(text, /get gain|Older names/); assert.match(text, /Closures don't exist/);
   assert.match(text, /Against Hinted on Skirmish: won \d+, lost \d+, drew \d+ of 20\./); assert.match(text, /which the bot lost on day/); assert.match(text, /[Tt]he bot built .*Infantry/); assert.match(text, /whole changed bot\.ts/); assert.doesNotMatch(text, /SAY:|GOAL:|REFUSED/);
   await shot(page, 'ai-copied');
   // A better bot.
@@ -68,6 +68,13 @@ test('copy for an AI, paste its answer, compare, and keep it or go back', { skip
   await page.evaluate(() => navigator.clipboard.writeText('hello')); await page.click('#paste'); await page.waitForFunction(() => /no whole bot/.test(document.getElementById('ask-note').textContent)); assert.equal(await code(), mine);
   assert.deepEqual(errors, []); assert.deepEqual(sent, [], 'nothing is sent');
   await ctx.close();
+});
+
+test('a bot with the library’s older names: the prompt says what they are', { skip }, async () => {
+  const { page, ctx } = await open(); await page.selectOption('#opp', 'random');
+  await setCode(page, 'export function score(a: Action): f64 {\n  return a.isAttack ? a.gain : a.isBuild ? 300 + matchup(a.unit) / 10 : 1;\n}\n');
+  await page.click('#copy'); await page.waitForFunction(() => /^Copied/.test(document.getElementById('ask-note').textContent));
+  assert.match(await clip(page), /# Older names in this bot\nThey still work\.\n- a\.gain: i32\. What an attack[^\n]*\n- matchup\(u\): i32\. The funds/); await ctx.close();
 });
 
 test('a browser that wants another press to copy, and one that hides its clipboard', { skip }, async () => {

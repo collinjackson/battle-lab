@@ -11,6 +11,7 @@ import { testReport, toWatch } from './workshop-report.js';
 import { botIn, promptFor, retryFor, showCompare } from './workshop-answer.js';
 import { mountWays } from './workshop-kit.js';
 import { makeEditor, listNames } from './workshop-editor.js';
+import { oldNames } from './workshop-names.js';
 
 const $ = (id) => document.getElementById(id), GAMES = 20;
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
@@ -343,7 +344,10 @@ async function report(b) {
   const stories = []; for (const n of toWatch(played.games)) stories.push((await player.ask({ job: 'play', ...job, n })).game);
   return testReport({ games: played.games, opponent: NAME(), map: mapName(on), stories });
 }
-const guideText = () => fetch('/workshop/lib/guide.txt').then((r) => { if (!r.ok) throw new Error('The prompt can’t be loaded.'); return r.text(); });
+const guideText = async (code) => {
+  const [text, data] = await Promise.all([fetch('/workshop/lib/guide.txt').then((r) => { if (!r.ok) throw new Error('The prompt can’t be loaded.'); return r.text(); }), names]), old = oldNames(data, code);
+  return old.length ? `${text.trimEnd()}\n\n# Older names in this bot\nThey still work.\n${old.map((t) => `- ${t}`).join('\n')}\n` : text;
+};
 async function copyPrompt() {
   const ok = await navigator.clipboard.writeText(prompt.text).then(() => true, () => false);
   $('ask-note').textContent = ok ? 'Copied. Paste it into your AI, and bring its answer back here.' : 'The prompt is ready. Press Copy for AI again.';
@@ -352,7 +356,7 @@ $('copy').onclick = async () => {
   const now = `${$('opp').value} ${$('map').value} ${ed.value}`;
   if (prompt?.now === now) return copyPrompt();
   await run('Playing the games it will see…', async (b) => {
-    const guide = await guideText();
+    const guide = await guideText(b.code);
     prompt = { now, text: promptFor({ guide, code: b.code, report: await report(b), opponent: NAME(), map: mapName($('map').value) }) };
     await copyPrompt();
   });
@@ -373,7 +377,7 @@ function tryCode(code, why) {
     const { up, down } = changed(r);
     if (down > up) {     // written now, so that the button can copy at once
       const lost = r.new.games.find((g, i) => g.outcome === 'loss' && r.old.games[i]?.outcome !== 'loss') ?? r.new.games.find((g) => g.outcome !== 'win');
-      const guide = await guideText().catch(() => null), game = guide && lost && (await player.ask({ job: 'play', wasm: b.wasm, map: b.map, opponent, ...m, name: 'Your bot', n: lost.n })).game;
+      const guide = await guideText(old).catch(() => null), game = guide && lost && (await player.ask({ job: 'play', wasm: b.wasm, map: b.map, opponent, ...m, name: 'Your bot', n: lost.n })).game;
       if (guide) again = retryFor({ guide, was: old, now: code, r, report: testReport({ games: r.new.games, opponent: NAME(), map: mapName(on), stories: game ? [game] : [] }), opponent: NAME(), map: mapName(on) });
     }
     box(r, { onKeep() {}, ...(again ? { async onRetry() {
@@ -438,13 +442,15 @@ $('file').onchange = async () => {
   if (f.size > 500_000) { problems('errors', [{ line: null, text: 'That file is too big to be a bot’s code.' }]); return; }
   setCode(await f.text(), `before ${f.name}`);
 };
-$('reset').onclick = async () => setCode(lesson ? lesson.before : await starter(), 'before starting over');
+$('reset').onclick = () => setCode(lesson ? lesson.before : EXAMPLE, 'before starting over');
 $('wasm').onclick = () => run('Compiling…', async (b) => download('battle-lab-bot.wasm', b.wasm, 'application/wasm'));
-const starter = () => fetch('/workshop/lib/starter.ts').then((r) => { if (!r.ok) throw new Error('The example can’t be loaded.'); return r.text(); }).then((t) => { ours.add(t); return t; });
+const EXAMPLE = LESSONS.at(-1).after;   // free play's code for somebody who has none yet
 
 // ---- Lessons ----
-/** Text with `code` in it. */
-const rich = (t) => t.split('`').map((x, i) => (i % 2 ? el('code', { textContent: x }) : x));
+/** Scrolls to the functions that the lesson added. */
+function showNew() { const at = ed.value.indexOf(lesson.fresh.split('\n').find((l) => /^function/.test(l))); if (at < 0) return; tab('code'); ed.show(ed.value.slice(0, at).split('\n').length); $('editor').scrollIntoView({ block: 'nearest' }); }
+/** Text with `code` in it, and *a name for the lines that are marked as new*, in their color. */
+const rich = (t) => t.split('`').flatMap((x, i) => (i % 2 ? [el('code', { textContent: x })] : x.split('*').map((y, j) => (j % 2 ? el('button', { type: 'button', className: 'new', textContent: y, onclick: showNew }) : y))));
 function steps() {
   const done = store.get().done ?? {};
   $('steps').replaceChildren(...[...LESSONS, { id: 'free', title: 'Free play' }].map((l, i) => {
@@ -459,15 +465,20 @@ const ways = mountWays($('way'), { el, running: () => running, inLesson: () => !
   download, wasm: () => $('wasm').click(),
   async open(text) { if (lesson) await enter('free'); if (botIn(text)) tryCode(text.replace(/\r\n?/g, '\n'), 'before bot.ts'); else problems('errors', [{ line: null, text: 'That file has no score() function.' }]); } });
 $('agent').onclick = () => ways.show('agent');
-let entering = 0;
+/** Lesson code that was saved before its functions moved from the library into the bot. What the lesson says wouldn't compile in it, so the lesson starts again. */
+function outdated() {
+  const was = lesson?.fresh && store.code(lesson.id), name = /function (\w+)/.exec(lesson?.fresh ?? '')?.[1];
+  if (!lesson?.fresh || store.get().moved?.[lesson.id]) return;
+  if (was != null && !new RegExp(`\\bfunction\\s+${name}\\b`).test(was)) { store.keep(was, `lesson ${LESSONS.indexOf(lesson) + 1}, from before it changed`); store.save(lesson.id, lesson.before); }
+  store.patch({ moved: { ...store.get().moved, [lesson.id]: true } });
+}
 async function enter(id) {
   if (running) return;
-  const turn = ++entering, example = LESSONS.some((l) => l.id === id) || store.code('free') != null ? '' : await starter();   // fetched before anything changes: what's typed meanwhile still belongs to the old place
-  if (running || turn !== entering) return;
   if (ed.value) save();
   place = LESSONS.some((l) => l.id === id) ? id : 'free'; lesson = LESSONS.find((l) => l.id === id) ?? null;
   store.patch({ place });
-  const was = store.get(), code = store.code(place) ?? lesson?.before ?? example;
+  outdated();
+  const was = store.get(), code = store.code(place) ?? lesson?.before ?? EXAMPLE;
   ed.value = code; bad = []; checkSoon(); $('errors').replaceChildren(); $('result').replaceChildren(); $('tests').replaceChildren(); $('saved').textContent = '';
   ways.hide(); versions(); tab('code');
   $('opp').value = lesson?.opponent ?? ([...$('opp').options].some((o) => o.value === was.opponent) ? was.opponent : 'greedy');
@@ -484,7 +495,8 @@ async function enter(id) {
     $('show').hidden = lesson.after === lesson.before;
   }
   const at = /\blines? (\d+)(?: to (\d+))?/.exec(lesson?.text ?? '');   // the lines the lesson is about
-  if (at) ed.mark(Array.from({ length: (at[2] ?? at[1]) - at[1] + 1 }, (_, i) => Number(at[1]) + i));
+  const range = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => from + i), start = lesson?.fresh ? code.indexOf(lesson.fresh) : -1, first = code.slice(0, Math.max(0, start)).split('\n').length;
+  if (at || start >= 0) ed.mark(at ? range(Number(at[1]), Number(at[2] ?? at[1])) : [], start < 0 ? [] : range(first, first + lesson.fresh.trimEnd().split('\n').length - 1));
   about();
   startHere();
 }
@@ -493,7 +505,7 @@ function outcome(g, n) {
   const i = LESSONS.indexOf(lesson), next = LESSONS[i + 1], won = n === lesson.n && (lesson.before === lesson.after ? !g.stopped : g.outcome === 'win'), box = el('div', { className: 'outcome' });
   if (won) {
     store.patch({ done: { ...store.get().done, [lesson.id]: true } }); steps();
-    box.append(el('p', { textContent: lesson.done }), el('button', { type: 'button', className: 'btn go', id: 'next', textContent: next ? `Next: ${next.title}` : 'Take this bot to free play', onclick: next ? () => enter(next.id) : toFree }));
+    box.append(el('p', { textContent: lesson.done }), el('button', { type: 'button', className: 'btn go', id: 'next', textContent: next ? `Next: ${next.title}` : 'Take this bot to free play', onclick: async () => { await (next ? enter(next.id) : toFree()); $('steps').scrollIntoView({ block: 'nearest' }); } }));
     if (!next) box.append(el('button', { type: 'button', className: 'btn', id: 'done-add', textContent: 'Add it to Battle Lab', onclick: async () => { await toFree(); ways.show('add'); } }));
   } else if (n === lesson.n) box.append(el('p', { textContent: 'The lesson is done when your bot wins this game.' }), el('button', { type: 'button', className: 'btn', textContent: 'Back to the code', onclick: () => tab('code') }));
   else box.append(el('button', { type: 'button', className: 'btn', textContent: 'Back to the lesson’s game', onclick: () => play(lesson.n) }));
@@ -512,7 +524,6 @@ try {
   const at = store.get().place;
   await enter(/\/bots\/write$/.test(location.pathname) ? 'free' : at ?? LESSONS[0].id);
   marks.code = performance.now() - t0;
-  starter().catch(() => {});   // so that it's known as ours
   await Promise.all([compiler.up, player.up]);
   marks.ready = performance.now();
   if (!running) busy('');

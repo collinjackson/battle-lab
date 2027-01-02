@@ -6,7 +6,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { names } from '../workshop/lib/names.mjs';
-import { makeNames, bare } from '../web/workshop-names.js';
+import { makeNames, bare, oldNames } from '../web/workshop-names.js';
 import { LESSONS } from '../web/workshop-lessons.js';
 
 const ROOT = resolve(fileURLToPath(import.meta.url), '../..'), V = join(ROOT, 'vendor/workshop'), skip = !existsSync(join(V, 'editor/codemirror.js')) && 'run tools/vendor_workshop.sh';
@@ -24,16 +24,16 @@ test('every name a bot can use is there, with a short line of help', () => {
   assert.deepEqual([...Object.keys(data.classes), ...data.functions.map((f) => f.name)].sort(), exported.sort());
   const A = /^export class Action \{([\s\S]*?)^\}/m.exec(lib)[1], fields = [...A.matchAll(/^ {2}(?:get )?(\w+)(?:\(\))?: /gm)].map((m) => m[1]);
   assert.deepEqual(data.classes.Action.members.map((m) => m.name), fields); assert.ok(fields.length > 25);
-  for (const x of [...data.functions, ...Object.values(data.classes).flatMap((c) => c.members)]) assert.ok(x.help.length > 4 && x.help.length < 190 && /^[A-Z]/.test(x.help) && x.help.endsWith('.'), `${x.name}: ${x.help}`);
-  assert.throws(() => names(lib.replace('/** Tiles to the enemy\'s HQ; 99 if there is none. */\n', ''), {}), /enemyHQDistance needs/);
+  for (const x of [...data.functions, ...Object.values(data.classes).flatMap((c) => c.members)]) assert.ok(x.help.length > 4 && x.help.length < 330 && /^[A-Z]/.test(x.help) && x.help.endsWith('.'), `${x.name}: ${x.help}`);
+  assert.throws(() => names(lib.replace('/** How many units of this type you have. */\n', ''), {}), /count needs/);
   assert.equal(data.units[1].help, 'Rocket: 15,000 funds, moves 5, hits 3 to 5 tiles away.');
 });
 
 test('after a dot: what that thing has, and nothing when that isn’t clear', () => {
-  const action = data.classes.Action.members.map((m) => m.name), unit = data.classes.Unit.members.map((m) => m.name), list = data.list.map((m) => m.name);
+  const action = data.classes.Action.members.filter((m) => !m.old).map((m) => m.name), unit = data.classes.Unit.members.map((m) => m.name), list = data.list.map((m) => m.name);
   const cases = [['a.|', action], ['if (a.is|', action], ['a.unit.|', unit], ['a.target.h|', unit], ['const u = a.unit;\n  u.|', unit], ['const all = units();\n  all.|', list], ['const all = units(), n = all.length;\n  all[n - 1].|', unit],
     ['units()[0].|', unit], ['unitAt(a.x, distance(1, 2, 3, 4)).|', unit], ['return units().filter((v) => v.|', unit], ['units().filter((v) => v.isMine).sort((p, q) => q.|', unit], ['buildings()[0].|', data.classes.Building.members.map((m) => m.name)],
-    ['let best: Unit | null = null;\n  best!.|', unit], ['(a.unit as Unit).|', unit], ['a.gain.|', ['toString']], ['const n = a.gain / 2;\n  n.|', ['toString']], ['a.unit.name.|', ['length']], ['log(`worth ${a.|', action], ['Math.|', data.Math.map((m) => m.name)],
+    ['let best: Unit | null = null;\n  best!.|', unit], ['(a.unit as Unit).|', unit], ['a.steps.|', ['toString']], ['const n = a.steps / 2;\n  n.|', ['toString']], ['a.unit.name.|', ['length']], ['log(`worth ${a.|', action], ['Math.|', data.Math.map((m) => m.name)],
     ['3.|', []], ['what.|', []], ['a.nothing.|', []], ['// a.|', []], ['log("a.|")', []], ['log(`a.|`)', []], ['units.|', []]];
   for (const [code, want] of cases) assert.deepEqual(at(score(code)), want, code);
   assert.deepEqual(at(`${score('return pick(a).|')}function pick(a: Action): Unit { return a.unit; }`), unit, 'its own function');
@@ -43,12 +43,12 @@ test('after a dot: what that thing has, and nothing when that isn’t clear', ()
 
 test('a bare name: functions, units, its own variables; never for a new name, a number, a comment or text', () => {
   const all = at(score('const mine = 3;\n  return m|'));
-  for (const n of ['matchup', 'mine', 'a', 'score', 'INFANTRY', 'min', 'myFunds', 'Math']) assert.ok(all.includes(n), n);
+  for (const n of ['canAttack', 'mine', 'a', 'score', 'INFANTRY', 'min', 'myFunds', 'Math']) assert.ok(all.includes(n), n);
   assert.ok(!at(`${score('const inner = 1;\n  return 0;')}function g(): i32 { i|`).includes('inner'), 'another function’s variable');
   assert.deepEqual(at(score('if (a.unit.type == |')), ['INFANTRY', 'ROCKET']); assert.deepEqual(at(score('return count(R|')), ['INFANTRY', 'ROCKET']);
   for (const no of ['const m|', 'let m|', 'return 40|', '// m|', 'log("m|', 'return |']) assert.deepEqual(at(score(no)), [], no);
   assert.ok(at(score('return |'), true).length > 20, 'asked for by a key');
-  assert.deepEqual(at('function foo(m|'), []); assert.ok(at('function foo(m: U|').includes('Unit')); assert.ok(at(score('return a.isMove ? 1 : m|')).includes('matchup'));
+  assert.deepEqual(at('function foo(m|'), []); assert.ok(at('function foo(m: U|').includes('Unit')); assert.ok(at(score('return a.isMove ? 1 : m|')).includes('myFunds'));
 });
 
 test('help for the name under the pointer', () => {
@@ -56,6 +56,15 @@ test('help for the name under the pointer', () => {
   assert.match(on('gain :').help, /funds/); assert.equal(on('gain :').sign, 'gain: i32'); assert.equal(on('enemyDist', 4).sign, 'enemyDistance(x, y): i32'); assert.match(on('ROCKET').help, /15,000/);
   assert.equal(on('u.type').sign, 'u: Unit'); assert.equal(on('far;').sign, 'far: i32'); assert.equal(on('// gain', 4), null); assert.equal(on('return'), null);
   assert.equal(bare('a"b"c').length, 5);
+});
+
+test('older names: not offered or listed, but explained where a bot has them, and told to an AI', () => {
+  const old = [...data.classes.Action.members, ...data.functions].filter((x) => x.old).map((x) => x.name).sort();
+  assert.deepEqual(old, ['captureDistance', 'counter', 'damage', 'danger', 'danger', 'enemyDistance', 'enemyHQDistance', 'gain', 'matchup', 'risk', 'safer']);
+  for (const [w, n] of [['a.', 'gain'], ['', 'matchup'], ['', 'captureDistance']]) assert.ok(!at(score(`return ${w}${n.slice(0, 2)}|`)).includes(n), n);
+  assert.match(N.explain(score('return a.gain;'), score('return a.gain;').indexOf('gain')).help, /older name: it still works/);
+  assert.deepEqual(oldNames(data, score('return a.gain + matchup(a.unit); // a.safer')).map((t) => t.split(':')[0]), ['a.gain', 'matchup(u)']);
+  for (const l of LESSONS) assert.deepEqual(oldNames(data, l.after), [], l.id);
 });
 
 test('the page’s names are made from the library it compiles with', { skip }, () => {

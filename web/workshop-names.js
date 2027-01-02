@@ -3,6 +3,13 @@
 // a type checker: TypeScript's underlines correct AssemblyScript and misses its errors (docs/workshop.md). When it can't
 // tell what something is, it offers nothing. No DOM, so Node runs it in the tests.
 
+/** The older names that a bot uses, for an AI that isn't told about them otherwise. */
+export function oldNames(data, text) {
+  const code = bare(text), own = (n) => new RegExp(`\\bfunction\\s+${n}\\b`).test(code);
+  return [...data.classes.Action.members.filter((m) => m.old && new RegExp(`\\.\\s*${m.name}\\b`).test(code)).map((m) => `a.${m.name}: ${m.type}. ${m.help}`),
+    ...data.functions.filter((f) => f.old && !own(f.name) && new RegExp(`(^|[^\\w$.])${f.name}\\s*\\(`).test(code)).map((f) => `${f.name}(${f.args}): ${f.type}. ${f.help}`)];
+}
+
 /** The code with comments and text blanked out, every other character in its place. What's in a template's ${ } stays. */
 export function bare(code) {
   const out = code.split(''), templates = []; let depth = 0;
@@ -112,7 +119,7 @@ export function makeNames(data) {
     if (/^\d/.test(word)) return null;
     if (/\.\s*$/.test(lead)) {
       if (/(^|[^\w$.])\d+\.$/.test(lead)) return null;
-      const list = members(typeAt(code, lead.trimEnd().length - 1)), last = list.length;
+      const list = members(typeAt(code, lead.trimEnd().length - 1)).filter((m) => !m.old), last = list.length;
       return last ? { from, options: list.map((m, i) => option(m, m.args != null ? 'method' : 'property', last - i)) } : null;
     }
     if (/\b(?:let|const|function|class)\s+$/.test(lead) || /\bfunction\s+[\w$]+\s*\((?:[^)]*,)?\s*$/.test(lead)) return null;   // a new name
@@ -121,7 +128,7 @@ export function makeNames(data) {
     const mine = own(code, from), has = new Set(mine.map((x) => x.name));
     const typing = /:\s*$/.test(lead) && !/\?[^;{]*:\s*$/.test(lead.slice(lead.lastIndexOf('\n') + 1));
     if (typing) return { from, options: [...types.values()].map((t) => option(t, 'type')) };
-    return { from, options: [...mine.map((x) => option(x, kind(x), 3)), ...[...data.functions, ...data.builtins].filter((x) => !has.has(x.name)).map((x) => option(x, 'function', 2)),
+    return { from, options: [...mine.map((x) => option(x, kind(x), 3)), ...[...data.functions, ...data.builtins].filter((x) => !has.has(x.name) && !x.old).map((x) => option(x, 'function', 2)),
       ...data.units.filter((x) => !has.has(x.name)).map((x) => option(x, 'constant')), { label: 'Math', type: 'variable', detail: '', info: 'Rounding and the like.', boost: 0 },
       ...[...types.values()].map((t) => option(t, 'type')), ...KEYWORDS.map((k) => ({ label: k, type: 'keyword', detail: '', info: null, boost: 1 }))] };
   }

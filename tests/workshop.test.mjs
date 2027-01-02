@@ -68,11 +68,13 @@ test('the example plays a whole game on the board, and its module is one that ho
   await ctx.close();
 });
 
-test('changing the line the example points to wins game 1, and twenty games give a rate', { skip }, async () => {
+test('a change that stops the attacks loses game 1, the example wins it, and twenty games give a rate', { skip }, async () => {
   const { ctx, page } = await open();
+  const example = await codeOf(page);
+  await setCode(page, example.replace(/  if \(a\.isAttack\).*\n/, ''));
   await play(page);
   assert.match(await text(page, '#result .say'), /Greedy won/);
-  await setCode(page, (await codeOf(page)).replace('return 100;', 'return 300 + matchup(u) / 20;'));
+  await setCode(page, example);
   await play(page);
   assert.match(await text(page, '#result .say'), /Your bot won/);
   await page.click('#test');
@@ -141,7 +143,7 @@ test('look-ahead: danger, risk and matchup, and nothing breaks off the map or wi
   const wasm = await compile(`export function score(a: Action): f64 {
   if (a.index) return 0;
   const u = unitAt(3, 1), none = unitAt(0, 0), T = unitAt(9, 1);
-  log([danger(u, 3, 1), danger(u, 2, 8), danger(u, 8, 1), danger(u, 7, 2), danger(none, 1, 1), danger(u, 255, 255), danger(u, 0, -1), matchup(none), a.risk].map<string>((v: i32) => v.toString()).join());
+  log([danger(u, 3, 1), danger(u, 2, 8), danger(u, 8, 1), danger(u, 7, 2), danger(none, 1, 1), danger(u, 255, 255), danger(u, 0, -1), matchup(none), a.risk, baseDamage(TANK, INFANTRY), baseDamage(-1, TANK), i32(canAttack(T, 3, 1)), i32(canAttack(T, 2, 8)), i32(canAttack(unitAt(9, 2), 9, 5)), i32(canAttack(unitAt(9, 2), 9, 3)), i32(canAttack(none, 1, 1)), i32(canAttack(T, 255, 255)), i32(canAttack(build(APC), 1, 3))].map<string>((v: i32) => v.toString()).join());
   log([matchup(build(TANK)), matchup(build(APC)), matchup(build(INFANTRY))].map<string>((v: i32) => v.toString()).join());
   return 0;
 }
@@ -154,7 +156,7 @@ function build(type: i32): Unit { const all = actions(); for (let i = 0; i < all
   const [a, b] = r.logs[0].text.split('\n').map((l) => l.split(',').map(Number));
   say('look-ahead', a, b);
   assert.ok(a[0] > 0, 'the Tank reaches'); assert.equal(a[1], 0, 'out of reach');
-  assert.ok(a[3] > 75, 'Tank and Artillery add up'); assert.ok(a.every((x) => x <= 100));
+  assert.ok(a[3] > 75, 'Tank and Artillery add up'); assert.ok(a.every((x) => x <= 100)); assert.deepEqual(a.slice(9), [75, 0, 1, 0, 1, 0, 0, 0, 0], 'the rules on their own');
   assert.deepEqual(a.slice(4, 8), [0, 0, 0, 0]);
   // By hand, against a Tank (7,000) and an Artillery (6,000): a Tank does 55% and 70%, and takes as much; Infantry does 5% and 15%, and takes 75% and 90%.
   assert.deepEqual(b, [-350, -5000, -200]);

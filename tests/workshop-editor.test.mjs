@@ -86,15 +86,15 @@ test('completion: after a dot, for functions and units, with help, and out of th
   const { page, errors, close } = await open({ code: bot('  const u = a.unit;\n  return 0;') });
   await after_(page, 'return 0'); await page.keyboard.press('Backspace');
   await page.keyboard.type('a.');
-  await page.waitForSelector('.cm-tooltip-autocomplete'); assert.equal((await options(page))[0], 'isAttack'); assert.ok((await options(page)).length > 25);
-  await page.keyboard.type('ga'); await page.waitForFunction(() => document.querySelector('.cm-tooltip-autocomplete li[aria-selected]')?.textContent.startsWith('gain'));
-  await page.waitForSelector('.cm-completionInfo'); assert.match(await page.innerText('.cm-completionInfo'), /funds/);
+  await page.waitForSelector('.cm-tooltip-autocomplete'); assert.equal((await options(page))[0], 'isAttack'); assert.ok((await options(page)).length > 15);
+  await page.keyboard.type('st'); await page.waitForFunction(() => document.querySelector('.cm-tooltip-autocomplete li[aria-selected]')?.textContent.startsWith('steps'));
+  await page.waitForSelector('.cm-completionInfo'); assert.match(await page.innerText('.cm-completionInfo'), /tiles/);
   await shot(page, 'completion');
   await page.waitForTimeout(100); await page.keyboard.press('Enter');
-  assert.match(await codeOf(page), /return a\.gain;/);
-  await page.keyboard.type(' + enemyD'); await page.waitForSelector('.cm-tooltip-autocomplete'); await page.waitForTimeout(100); await page.keyboard.press('Tab');
+  assert.match(await codeOf(page), /return a\.steps;/);
+  await page.keyboard.type(' + defe'); await page.waitForSelector('.cm-tooltip-autocomplete'); await page.waitForTimeout(100); await page.keyboard.press('Tab');
   await page.keyboard.type('a.x, a.y)');   // the bracket it put there is typed over
-  assert.match(await codeOf(page), /a\.gain \+ enemyDistance\(a\.x, a\.y\);/);
+  assert.match(await codeOf(page), /a\.steps \+ defense\(a\.x, a\.y\);/);
   await page.keyboard.type(' + u.h'); await page.waitForSelector('.cm-tooltip-autocomplete'); assert.ok((await options(page)).includes('hp'));
   await page.keyboard.type('p'); await page.waitForFunction(() => !document.querySelector('.cm-tooltip-autocomplete'));   // finished
   await page.keyboard.press('Enter'); assert.match(await codeOf(page), /u\.hp\n\s*;/);
@@ -108,17 +108,17 @@ test('completion: after a dot, for functions and units, with help, and out of th
 
 test('what a screen reader hears: a labeled text box, and the choice it is on', { skip }, async () => {
   const { page, close } = await open({ code: bot('  return 0;') }), box = page.getByRole('textbox', { name: 'Your bot’s code' });
-  await box.waitFor(); await after_(page, 'return 0'); await page.keyboard.press('Backspace'); await page.keyboard.type('a.ri'); await page.waitForSelector('.cm-tooltip-autocomplete li[aria-selected]');
+  await box.waitFor(); await after_(page, 'return 0'); await page.keyboard.press('Backspace'); await page.keyboard.type('a.st'); await page.waitForSelector('.cm-tooltip-autocomplete li[aria-selected]');
   const at = await box.evaluate((e) => ({ id: e.getAttribute('aria-activedescendant'), list: e.getAttribute('aria-controls'), auto: e.getAttribute('aria-autocomplete') }));
-  assert.equal(at.auto, 'list'); assert.match(await page.locator(`#${at.id}`).innerText(), /risk/); assert.equal(await page.locator(`#${at.list}`).getAttribute('role'), 'listbox');
+  assert.equal(at.auto, 'list'); assert.match(await page.locator(`#${at.id}`).innerText(), /steps/); assert.equal(await page.locator(`#${at.list}`).getAttribute('role'), 'listbox');
   await page.keyboard.press('Escape'); await page.keyboard.press('Escape'); await page.keyboard.press('Tab');   // and Tab leaves
   assert.ok(!await page.evaluate(() => document.activeElement.closest('.ed'))); await close();
 });
 
 test('mistakes are underlined where they are, soon after typing stops, and go away when they’re fixed', { skip }, async () => {
-  const { page, errors, close } = await open({ code: bot('  const n: i32 = a.gain * 1.5;\n  return n;') });
+  const { page, errors, close } = await open({ code: bot('  const n: i32 = a.steps * 1.5;\n  return n;') });
   await page.waitForFunction(() => !document.getElementById('play').disabled); await page.waitForSelector('.cm-lintRange-error');
-  assert.equal(await page.innerText('.cm-lintRange-error'), 'a.gain * 1.5'); assert.equal(await page.locator('#errors li').count(), 0, 'no list before Play');
+  assert.equal(await page.innerText('.cm-lintRange-error'), 'a.steps * 1.5'); assert.equal(await page.locator('#errors li').count(), 0, 'no list before Play');
   await page.hover('.cm-lintRange-error'); await page.waitForSelector('.cm-diagnostic'); assert.match(await page.innerText('.cm-diagnostic'), /whole number/);
   await shot(page, 'mistake');
   await page.click('#play'); await page.waitForSelector('#errors li'); assert.match(await page.innerText('#errors'), /^Line 2/);
@@ -129,11 +129,11 @@ test('mistakes are underlined where they are, soon after typing stops, and go aw
 });
 
 test('help for a name that’s pointed at', { skip }, async () => {
-  const { page, close } = await open({ code: bot('  if (a.unit.type == ROCKET) return 1;\n  return a.safer;') });
+  const { page, close } = await open({ code: bot('  if (a.unit.type == ROCKET) return 1;\n  return a.steps;') });
   const on = async (word) => { const b = await page.evaluate((w) => { const l = [...document.querySelectorAll('.cm-line')].find((x) => x.textContent.includes(w)), t = document.createTreeWalker(l, NodeFilter.SHOW_TEXT), r = document.createRange(); for (let n = t.nextNode(); n; n = t.nextNode()) { const i = n.data.indexOf(w); if (i >= 0) { r.setStart(n, i); r.setEnd(n, i + w.length); return r.getBoundingClientRect().toJSON(); } } }, word); await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 3 }); };
   await page.mouse.move(5, 5); await on('ROCKET'); await page.waitForSelector('.ed-help'); assert.match(await page.innerText('.ed-help'), /15,000 funds/);
   await page.mouse.move(5, 5); await page.waitForFunction(() => !document.querySelector('.ed-help'));
-  await on('safer'); await page.waitForSelector('.ed-help'); assert.match(await page.innerText('.ed-help'), /safer: i32[\s\S]*staying/); await shot(page, 'help'); await close();
+  await on('steps'); await page.waitForSelector('.ed-help'); assert.match(await page.innerText('.ed-help'), /steps: i32[\s\S]*moves/); await shot(page, 'help'); await close();
 });
 
 test('undo, indenting, search, Play by keyboard, and replaced code can be undone', { skip }, async () => {
@@ -157,12 +157,12 @@ test('the lines a lesson is about are marked, and stay so while typing above the
 test('on a phone: text big enough not to zoom, a list that fits, help under it', { skip }, async () => {
   const { page, errors, close } = await open({ ...PHONE, code: bot('  return 0;') });
   const box = await page.locator('.cm-line', { hasText: 'return 0' }).locator('.n').boundingBox();
-  await page.touchscreen.tap(box.x + box.width - 1, box.y + box.height / 2); await page.keyboard.press('Backspace'); await page.keyboard.type('a.da'); await page.waitForSelector('.cm-completionInfo');
+  await page.touchscreen.tap(box.x + box.width - 1, box.y + box.height / 2); await page.keyboard.press('Backspace'); await page.keyboard.type('a.st'); await page.waitForSelector('.cm-completionInfo');
   assert.ok(await page.evaluate(() => parseFloat(getComputedStyle(document.querySelector('.cm-content')).fontSize)) >= 16);
   const fit = await page.evaluate(() => { const t = document.querySelector('.cm-tooltip-autocomplete').getBoundingClientRect(), i = document.querySelector('.cm-completionInfo').getBoundingClientRect(); return { wide: document.documentElement.scrollWidth <= innerWidth, in: t.left >= 0 && t.right <= innerWidth, below: i.top >= t.top && i.right <= t.right + 1 }; });
   await shot(page, 'phone-completion');
   assert.deepEqual(fit, { wide: true, in: true, below: true });
-  await page.locator('.cm-tooltip-autocomplete li', { hasText: 'danger' }).tap(); assert.match(await codeOf(page), /return a\.danger;/);
+  await page.locator('.cm-tooltip-autocomplete li', { hasText: 'steps' }).tap(); assert.match(await codeOf(page), /return a\.steps;/);
   assert.deepEqual(errors, []); await close();
 });
 
@@ -170,8 +170,8 @@ test('the list of what score() can use: every name, and what it is when it’s p
   for (const [name, opts] of [['wide', {}], ['phone', PHONE]]) {
     const { page, close } = await open(opts); await page.click('#uses summary'); await page.waitForSelector('#names button');
     const all = await page.locator('#names button').allInnerTexts(), data = await page.evaluate(() => fetch('/workshop/lib/names.json').then((r) => r.json()));
-    for (const x of [...data.functions, ...data.units, ...data.classes.Action.members, ...data.classes.Unit.members]) assert.ok(all.some((t) => t.split('(')[0] === x.name), x.name);
-    await page.locator('#names button', { hasText: /^safer$/ }).click(); assert.match(await page.innerText('.names-help:visible'), /^safer: i32 The risk/);
+    for (const x of [...data.functions, ...data.units, ...data.classes.Action.members, ...data.classes.Unit.members]) assert.equal(all.some((t) => t.split('(')[0] === x.name), !x.old, x.name);
+    await page.locator('#names button', { hasText: /^steps$/ }).click(); assert.match(await page.innerText('.names-help:visible'), /^steps: i32 How many tiles/);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); await page.locator('#uses').scrollIntoViewIfNeeded(); if (process.env.SHOTS) await page.locator('#uses').screenshot({ path: join(process.env.SHOTS, `uses-${name}.png`) }); await close();
   }
 });

@@ -25,7 +25,7 @@ It needs git, curl, Python 3, Node, Rust (rustup) and `wasm-bindgen`, and a liba
 | `web/workshop-play.js` | A worker that plays one game or twenty. Stop ends the worker |
 | `web/workshop-run.js` | Loading a module, playing a game, explaining a problem. No DOM, so Node runs it in the tests. Playtests use it too |
 | `workshop/referee/` | The referee, as WebAssembly: libaw's rules, libaw-arena's questions and answers (`arena-abi`), and the fuel meter |
-| `workshop/lib/` | What a bot's code can use (`battlelab.ts`), the entry points (`main.ts`), the example (`starter.ts`), and the unit and damage tables, which `tables.mjs` makes from libaw's data |
+| `workshop/lib/` | What a bot's code can use (`battlelab.ts`), the entry points (`main.ts`), and the unit and damage tables, which `tables.mjs` makes from libaw's data |
 | `tools/vendor_workshop.sh` | Makes `vendor/workshop`, served at `/workshop/` |
 
 The code is in `localStorage` under `battle-lab-workshop`: free play's, each lesson's, and the last 30 versions that were
@@ -59,6 +59,15 @@ A lesson starts from fixed code, fixes the opponent, the map and one game, and i
 first: when it has played). The page never looks at what was typed. Each lesson's answer wins all twenty games, and the
 code it starts from doesn't win the lesson's own: `tests/workshop-lessons.test.mjs` plays them, so a change to the rules,
 a helper, a map or an opponent that breaks a lesson fails there.
+
+**The library has facts and rules, the bot has the judgment.** `battlelab.ts` gives the units, buildings, terrain, legal actions, the damage table
+(`baseDamage`) and who could attack a tile next turn (`canAttack`). Every estimate (`gain`, `damage`, `danger`, `safer`, `matchup`, the distances) is
+ordinary code in the learner's `bot.ts`. A lesson that needs a new one has it written already (`fresh` in `web/workshop-lessons.js`), marked in the editor.
+Free play and the prompt's example start from the last lesson's bot.
+
+The library used to have those estimates (`a.gain`, `a.safer`, `matchup()`...). Bots that people saved or downloaded use them, so they stay and mustn't change what they
+return. A comment that starts with "Old." keeps a name out of the lists, completion and the prompt; **Copy for AI** explains the ones that a bot uses. A lesson whose saved
+code is from before this starts again, with the old code under "Earlier versions".
 
 ## Copy for AI
 

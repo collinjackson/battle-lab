@@ -58,7 +58,7 @@ test('the folder: out, changed, built and tested with Node, and back', { skip, t
   await sh('unzip', ['-q', await save(page, '#folder', 'battle-lab-bot.zip'), '-d', dir]);
   const at = join(dir, 'battle-lab-bot'), lab = (...a) => sh(process.execPath, ['lab.mjs', ...a], { cwd: at }).then((r) => r.stdout, (e) => e.stderr);
   assert.equal(readFileSync(join(at, 'bot.ts'), 'utf8'), LESSONS[2].after);
-  assert.match(readFileSync(join(at, 'AGENTS.md'), 'utf8'), /node lab\.mjs test[\s\S]*Closures don't exist[\s\S]*export function matchup/);
+  assert.match(readFileSync(join(at, 'AGENTS.md'), 'utf8'), /node lab\.mjs test[\s\S]*Closures don't exist[\s\S]*export function canAttack[\s\S]*\nfunction matchup/);
   // The same module and the same games as the page's.
   assert.match(await lab('build'), /^bot\.wasm: \d+ bytes/);
   assert.deepEqual(readFileSync(join(at, 'bot.wasm')), readFileSync(await save(page, '#wasm', 'battle-lab-bot.wasm'))); await idle(page);

@@ -4,7 +4,8 @@
 //   ed.value             the text. Setting it starts a new text: no problems, no marks, nothing to undo
 //   ed.replace(code)     other code in its place, which can be undone
 //   ed.problems(list)    [{line, column, length, text}] underlined; without a column, the whole line
-//   ed.mark(lines)       lines to point out; typing keeps them
+//   ed.mark(lines, fresh) lines to point out, and lines that are new; typing keeps them
+//   ed.show(n)           scrolls there
 //   ed.goLine(n), ed.focus(), ed.line (where the cursor is)
 // onChange is called for what the reader does, undo too, not for value and replace. onPaste(text) says true when it took the text itself.
 import { makeNames } from './workshop-names.js';
@@ -18,7 +19,7 @@ const paint = (code) => { let out = '', at = 0; for (const m of code.matchAll(TO
 export function makeEditor(parent, { label, names, onChange = () => {}, onRun = () => {}, onPaste = () => false }) {
   parent.classList.add('ed');
   const touch = matchMedia('(pointer: coarse)').matches;
-  let now = plain(), big = false, first = '', bad = [], marked = [];   // first: the text before the reader changed it
+  let now = plain(), big = false, first = '', bad = [], marked = [], added = [];   // first: the text before the reader changed it
 
   function plain() {
     const lines = el('div', { className: 'ed-n', ariaHidden: 'true' }), colors = el('pre', { ariaHidden: 'true' });
@@ -38,7 +39,7 @@ export function makeEditor(parent, { label, names, onChange = () => {}, onRun = 
       colors.innerHTML = paint(ta.value);
       const count = ta.value.split('\n').length;
       if (count !== n) { n = count; lines.replaceChildren(...Array.from({ length: n }, (_, i) => el('span', { textContent: i + 1 }))); }
-      [...lines.children].forEach((s, i) => { s.classList.toggle('bad', bad.some((p) => p.line === i + 1)); s.classList.toggle('mark', marked.includes(i + 1)); });
+      [...lines.children].forEach((s, i) => { s.classList.toggle('bad', bad.some((p) => p.line === i + 1)); s.classList.toggle('mark', marked.includes(i + 1)); s.classList.toggle('new', added.includes(i + 1)); });
       fit();
     }
     /** Typed text goes in through the browser, so that undo still works. */
@@ -63,6 +64,7 @@ export function makeEditor(parent, { label, names, onChange = () => {}, onRun = 
       get busy() { return hold || (touch && document.activeElement === ta); },
       get state() { return { from: ta.selectionStart, to: ta.selectionEnd, back: ta.selectionDirection === 'backward', top: ta.scrollTop, focused: document.activeElement === ta }; },
       get line() { return ta.value.slice(0, ta.selectionStart).split('\n').length; },
+      show(n) { ta.scrollTop = Math.max(0, (colors.children[n - 1]?.offsetTop ?? 0) - 4 * parseFloat(getComputedStyle(ta).lineHeight)); },
       goLine(n) {
         const all = ta.value.split('\n'), at = all.slice(0, n - 1).join('\n').length + (n > 1 ? 1 : 0);
         ta.focus(); ta.setSelectionRange(at, at + (all[n - 1]?.length ?? 0));
@@ -76,32 +78,32 @@ export function makeEditor(parent, { label, names, onChange = () => {}, onRun = 
     if (!load || big || now.busy) return;
     const text = now.text, was = now.state;
     big = true;
-    now = full(parent, load.cm, load.names, { label, touch, onChange, onRun, onPaste, first, text, was, bad: () => bad, marked: () => marked });
+    now = full(parent, load.cm, load.names, { label, touch, onChange, onRun, onPaste, first, text, was, bad: () => bad, marked: () => marked, added: () => added });
     now.draw();
   }
   Promise.all([import('/workshop/editor/codemirror.js'), names]).then(([cm, data]) => { load = { cm, names: makeNames(data) }; grow(); }).catch(() => {});   // the textarea stays
 
   return {
     get value() { return now.text; },
-    set value(code) { first = code; bad = []; marked = []; now.set(code); },
-    replace(code) { bad = []; marked = []; now.replace(code); },
+    set value(code) { first = code; bad = []; marked = added = []; now.set(code); },
+    replace(code) { bad = []; marked = added = []; now.replace(code); },
     problems(list) { bad = list.filter((p) => p.line); now.draw(); },
-    mark(lines) { marked = lines; now.draw(); },
-    goLine(n) { now.goLine(n); }, focus() { now.focus(); },
+    mark(lines, fresh = []) { marked = lines; added = fresh; now.draw(); },
+    show(n) { now.show(n); }, goLine(n) { now.goLine(n); }, focus() { now.focus(); },
     get line() { return now.line; }, get full() { return big; },
   };
 }
 
 /** CodeMirror, in the textarea's place. */
-function full(parent, cm, N, { label, touch, onChange, onRun, onPaste, first, text, was, bad, marked }) {
+function full(parent, cm, N, { label, touch, onChange, onRun, onPaste, first, text, was, bad, marked, added }) {
   const { EditorState, EditorView, ViewPlugin, StateField, StateEffect, RangeSet, Decoration, GutterMarker, keymap, tags } = cm;
-  const redraw = StateEffect.define(), badLine = new (class extends GutterMarker { elementClass = 'bad'; })(), markLine = new (class extends GutterMarker { elementClass = 'mark'; })();
+  const redraw = StateEffect.define(), badLine = new (class extends GutterMarker { elementClass = 'bad'; })(), markLine = new (class extends GutterMarker { elementClass = 'mark'; })(), newLine = new (class extends GutterMarker { elementClass = 'new'; })();
   const lineOf = (doc, n) => doc.line(Math.min(Math.max(1, n), doc.lines));
   // Which line numbers stand out, and which lines; both move along with the text.
   const numbers = StateField.define({ create: () => RangeSet.empty, provide: (f) => cm.gutterLineClass.from(f),
-    update: (v, tr) => (tr.effects.some((e) => e.is(redraw)) ? RangeSet.of([...bad().map((p) => badLine.range(lineOf(tr.state.doc, p.line).from)), ...marked().map((n) => markLine.range(lineOf(tr.state.doc, n).from))], true) : v.map(tr.changes)) });
+    update: (v, tr) => (tr.effects.some((e) => e.is(redraw)) ? RangeSet.of([...bad().map((p) => badLine.range(lineOf(tr.state.doc, p.line).from)), ...marked().map((n) => markLine.range(lineOf(tr.state.doc, n).from)), ...added().map((n) => newLine.range(lineOf(tr.state.doc, n).from))], true) : v.map(tr.changes)) });
   const marks = StateField.define({ create: () => Decoration.none, provide: (f) => EditorView.decorations.from(f),
-    update: (v, tr) => (tr.effects.some((e) => e.is(redraw)) ? Decoration.set(marked().map((n) => Decoration.line({ class: 'ed-mark' }).range(lineOf(tr.state.doc, n).from)), true) : v.map(tr.changes)) });
+    update: (v, tr) => (tr.effects.some((e) => e.is(redraw)) ? Decoration.set([...marked().map((n) => [n, 'ed-mark']), ...added().map((n) => [n, 'ed-new'])].map(([n, c]) => Decoration.line({ class: c }).range(lineOf(tr.state.doc, n).from)), true) : v.map(tr.changes)) });
 
   // A long line goes on below, as far in as it starts (--pad, in workshop.html).
   const pads = (view) => { const out = []; for (const { from, to } of view.visibleRanges) for (let at = from; at <= to;) {
@@ -163,6 +165,7 @@ function full(parent, cm, N, { label, touch, onChange, onRun, onPaste, first, te
     },
     focus() { view.focus(); },
     get line() { return view.state.doc.lineAt(view.state.selection.main.from).number; },
+    show(n) { view.dispatch({ effects: EditorView.scrollIntoView(lineOf(view.state.doc, n).from, { y: 'start', yMargin: 80 }) }); },
     goLine(n) { const l = lineOf(view.state.doc, n); view.dispatch({ selection: { anchor: l.from, head: l.to }, effects: EditorView.scrollIntoView(l.from, { y: 'center' }) }); view.focus(); },
   };
 }
@@ -172,7 +175,8 @@ export function listNames(parent, data) {
   const rows = [], grouped = (list) => { const m = new Map(); for (const x of list) { const g = m.get(x.group) ?? []; g.push(x); m.set(x.group, g); } return [...m]; };
   const C = data.classes, head = (text, code) => rows.push(el('h4', {}, text, ...(code ? [' ', el('code', { textContent: code })] : [])));
   let open = null;
-  const row = (name, list) => {
+  const row = (name, every) => {
+    const list = every.filter((x) => !x.old); if (!list.length) return;
     const help = el('p', { className: 'names-help', hidden: true }), box = el('div', { className: 'names-row' }, ...(name ? [el('span', { textContent: name })] : []));
     box.append(el('div', {}, ...list.map((x) => {
       const b = el('button', { type: 'button', textContent: x.args != null ? `${x.name}(${x.args.includes('=>') ? '…' : x.args})` : x.name, ariaExpanded: 'false', onclick: () => {

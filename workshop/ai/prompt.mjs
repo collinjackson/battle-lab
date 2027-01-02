@@ -4,7 +4,7 @@
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
-/** battlelab.ts without its bodies: exported classes with their fields and getters, and exported functions, each with its comment. */
+/** battlelab.ts without its bodies: exported classes with their fields and getters, and exported functions, each with its comment; not the old names. */
 export function declarations(src) {
   const out = [], lines = src.split('\n');
   let doc = [], inClass = false, skip = 0;
@@ -14,8 +14,9 @@ export function declarations(src) {
     if (/^\s*(\/\*\*| \*)/.test(l)) { doc.push(l); continue; }
     if (/^export class /.test(l)) { out.push(...doc, l); doc = []; inClass = true; continue; }
     if (inClass && l === '}') { out.push(l); inClass = false; continue; }
+    const old = doc.join('').includes('/** Old. ');
     const fn = /^(\s*)((?:export function|get) \w+\([^)]*\): [\w\[\]]+) \{/.exec(l);
-    if (fn && !/ _/.test(fn[2]) && (inClass || fn[2].startsWith('export'))) { out.push(...doc, `${fn[1]}${fn[2]};`); doc = []; skip = depth(l); continue; }
+    if (fn && !/ _/.test(fn[2]) && (inClass || fn[2].startsWith('export'))) { if (!old) out.push(...doc, `${fn[1]}${fn[2]};`); doc = []; skip = depth(l); continue; }
     if (inClass && /^\s+\w+: /.test(l) && !/^\s+_/.test(l)) out.push(...doc, l);
     doc = []; skip = /\{/.test(l) ? Math.max(0, depth(l)) : 0;
   }
@@ -57,9 +58,9 @@ Measured with this game's own bots and maps, over hundreds of games. Most change
 - If I didn't ask about building, leave what it builds alone. Nearly every change there lost games: fewer Infantry, saving up for a Tank, putting a different unit first, or a few Artillery, Mechs or Recons first. Look at how it attacks and moves instead.
 - Long lists of lost Infantry are normal, for the winner too. They aren't a reason to build fewer: Infantry capture, and income pays for everything else.
 - Don't refuse attacks. Taking only attacks with a large gain, or with a gain larger than the risk, was the worst change of all. The side that attacks more often wins. Captures still come before attacks.
-- Danger belongs in the score of a move, where it can help a lot: a.safer, weighted so that it's worth about as much as a few tiles (a.safer / 200 to a.safer / 400 when a tile is worth 3).
-- What helped when it was missing: between attacks with about the same gain, preferring the one made from a tile with more defense(a.x, a.y), and the one that leaves the unit safer (a.safer). Keep these small next to the gain.
-- What a number means: gain, risk, safer, cost and matchup are funds (a Tank is 7000), danger, damage and counter are percent, and distances are tiles. Before you add two of them, work out a typical value of each.
+- Danger belongs in the score of a move, where it can help a lot: safer(a) in the example below, weighted so that it's worth about as much as a few tiles (safer(a) / 200 to safer(a) / 400 when a tile is worth 3).
+- What helped when it was missing: between attacks with about the same gain, preferring the one made from a tile with more defense(a.x, a.y), and the one that leaves the unit safer. Keep these small next to the gain.
+- What a number means: cost and value are funds (a Tank is 7000), baseDamage() is percent, and distances are tiles. In the example, gain, danger, safer and matchup are funds and damage is percent. Before you add two of them, work out a typical value of each.
 
 # AssemblyScript isn't TypeScript
 - Every number has a type. i32 is a whole number and f64 has decimals. i32 to f64 converts by itself; f64 to i32 needs a cast: \`<i32>x\`. i32 / i32 drops the decimals.
@@ -80,6 +81,7 @@ ${table(lib)}
 Infantry and Mechs capture. Indirect units (range from 2) can't move and attack in the same turn. Transports have no weapon.
 
 # An example of a bot.ts
+Its estimates (gain, damage, danger, safer, matchup, the distances) are its own functions, not the library's. A bot without them can copy them, and any of them can be changed.
 \`\`\`ts
 ${starter.trim()}
 \`\`\`

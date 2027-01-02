@@ -60,6 +60,8 @@
   .ed textarea::selection { background: color-mix(in srgb, var(--accent) 35%, transparent); }
   .ed .c { color: var(--muted); } .ed .k { color: color-mix(in srgb, var(--link) 60%, #7a5cff); } .ed .n { color: color-mix(in srgb, var(--ink) 35%, #d2691e); } .ed .s { color: var(--up); }
   .ed-n span.mark, .ed .cm-gutterElement.mark { color: var(--ink); font-weight: 700; box-shadow: inset 3px 0 var(--accent); }
+  .ed-n span.new, .ed .cm-gutterElement.new { color: var(--ink); box-shadow: inset 3px 0 var(--fresh); } .ed .ed-new { background: color-mix(in srgb, var(--fresh) 13%, transparent); }
+  .ws { --fresh: #8a6cff; } .lesson .new { padding: 0 3px; border: 0; border-radius: 3px; background: color-mix(in srgb, var(--fresh) 24%, transparent); color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
   .ed .cm-editor { grid-column: 1 / -1; min-width: 0; height: 100%; min-height: 0; color: var(--ink); background: none; } .ed .cm-editor.cm-focused { outline: 0; }
   .ed .cm-scroller { font: 13px/var(--row) ui-monospace, SFMono-Regular, Menlo, monospace; } .ed .cm-content { padding: 8px 0; caret-color: var(--ink); } .ed .cm-editor .cm-line { padding: 0 10px 0 calc(10px + var(--pad, 0ch)); text-indent: calc(-1 * var(--pad, 0ch)); }
   .ed .cm-gutters { background: var(--panel); color: var(--muted); border: 0; border-right: 1px solid var(--line); } .ed .cm-lineNumbers .cm-gutterElement { padding: 0 8px; min-width: calc(2ch + 16px); }

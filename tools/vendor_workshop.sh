@@ -95,7 +95,8 @@ for b in random hinted; do cat "$ARENA/LICENSE-MIT" "$ARENA/LICENSE-APACHE" > "$
 node "$HERE/workshop/maps/make.mjs" "$LIBAW" "$OUT/maps"
 { node "$HERE/workshop/lib/tables.mjs" "$LIBAW"; cat "$HERE/workshop/lib/battlelab.ts"; } > "$OUT/lib/battlelab.ts"
 node "$HERE/workshop/lib/names.mjs" "$OUT/lib/battlelab.ts" "$LIBAW" > "$OUT/lib/names.json"
-cp "$HERE/workshop/lib/main.ts" "$HERE/workshop/lib/starter.ts" "$OUT/lib/"
+cp "$HERE/workshop/lib/main.ts" "$OUT/lib/"
+(cd "$HERE" && node --input-type=module -e "import { LESSONS } from './web/workshop-lessons.js'; process.stdout.write(LESSONS.at(-1).after)") > "$OUT/lib/starter.ts"   # the last lesson's bot, free play's example
 node "$HERE/workshop/ai/prompt.mjs" "$OUT/lib" > "$OUT/lib/guide.txt"   # for Copy for AI
 cp "$HERE/workshop/kit/lab.mjs" "$OUT/kit/" && node "$HERE/workshop/kit/agents.mjs" "$OUT/lib" > "$OUT/kit/AGENTS.md"   # the folder for a coding agent
 echo "made $OUT ($(du -sh "$OUT" | cut -f1))"

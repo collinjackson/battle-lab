@@ -25,26 +25,42 @@ before(async () => {
 });
 after(async () => { for (const b of opened) await b.close().catch(() => {}); server?.kill(); });
 
-test('every lesson: its answer wins all twenty games, and the code it starts from doesn’t win its own', { skip: noVendor }, async () => {
-  const asc = (await import(join(V, 'asc/asc.js'))).default, lib = (f) => readFileSync(join(V, 'lib', f), 'utf8'), units = JSON.parse(readFileSync(join(ROOT, 'vendor/libaw/data/units.json')));
-  const ref = await referee(await WebAssembly.compile(readFileSync(join(V, 'referee.wasm'))));
-  const compile = async (code) => {
+const tools = async () => ({ asc: (await import(join(V, 'asc/asc.js'))).default, lib: (f) => readFileSync(join(V, 'lib', f), 'utf8'), units: JSON.parse(readFileSync(join(ROOT, 'vendor/libaw/data/units.json'))),
+  ref: await referee(await WebAssembly.compile(readFileSync(join(V, 'referee.wasm')))) });
+function compiler(asc, lib, ref) {
+  return async (code) => {
     const files = { 'main.ts': lib('main.ts'), 'bot.ts': code, 'lib/battlelab.ts': lib('battlelab.ts') }, out = {};
     const { error, stderr } = await asc.main(['main.ts', '--lib', 'lib', '-o', 'bot.wasm', '-O', '--runtime', 'stub', '--use', 'abort=main/_abort'],
       { readFile: (n, d) => files[n] ?? files[`${d}/${n}`] ?? null, writeFile: (n, b) => { out[n] = b; }, listFiles: (d) => (d === 'lib' ? ['battlelab.ts'] : []) });
     assert.ok(!error, stderr.toString());
     return loadBot(ref, 'me', out['bot.wasm']);
   };
+}
+
+test('every lesson: its answer wins all twenty games, and the code it starts from doesn’t win its own', { skip: noVendor }, async () => {
+  const { asc, lib, units, ref } = await tools(), compile = compiler(asc, lib, ref);
   for (const [i, l] of LESSONS.entries()) {
     const map = readFileSync(join(V, `maps/${l.on}.json`), 'utf8'), other = await loadBot(ref, l.opponent, readFileSync(join(V, `bots/${l.opponent}.wasm`)));
     const won = (me, n) => { const s = gameSetup(map, units, n), g = playGame(ref, s.map, s.seat ? [other, me] : [me, other], s.seed); assert.equal(g.strikes.length, 0); return String(g.result.winner) === String(SEATS[s.seat]); };
     assert.ok(!won(await compile(l.before), l.n), `${l.id}: the code it starts from wins already`);
-    if (i) assert.equal(l.before, LESSONS[i - 1].after);
+    if (i) assert.equal(l.before.replace(l.fresh ? `${l.fresh}\n` : '', ''), LESSONS[i - 1].after, 'the code so far, and what the lesson adds'); if (l.fresh) assert.ok(l.before.includes(l.fresh) && l.after.includes(l.fresh) && /\*.+\*/.test(l.text));
     if (l.after === l.before) continue;
     const me = await compile(l.after), wins = Array.from({ length: GAMES }, (_, n) => won(me, n)).filter(Boolean).length;
     if (process.env.TIMES) console.log(l.id, `${wins} of ${GAMES}`);
     assert.equal(wins, GAMES, l.id);
     for (const w of (l.write ?? '').split('\n')) assert.ok(l.after.includes(w), `${l.id}: shows what it fills in`);
+  }
+});
+
+test('the bot’s own estimates are the library’s old ones, which saved bots still use', { skip: noVendor }, async () => {
+  const mine = ['gain', 'damage', 'danger', 'safer', 'captureDistance', 'enemyDistance', 'matchup'], own = LESSONS.at(-1).after.replace(new RegExp(`\\b(${mine.join('|')})\\(`, 'g'), 'my_$1(');
+  const same = [['my_gain(a)', 'a.gain', 'a.isAttack'], ['my_damage(a.unit, a.unit.hp, a.target, a.target.x, a.target.y)', 'min(a.damage, a.target.hp * 10)', 'a.isAttack'], ['my_safer(a)', 'a.safer', 'a.isMove'], ['my_danger(a.unit, a.x, a.y)', 'a.risk', 'a.isMove'],
+    ['my_danger(a.unit, a.x, a.y)', 'a.unit.cost * danger(a.unit, a.x, a.y) / 100', 'a.isMove'], ['my_captureDistance(a.x, a.y)', 'captureDistance(a.x, a.y)', 'a.isMove'], ['my_enemyDistance(a.x, a.y)', 'enemyDistance(a.x, a.y)', 'a.isMove'], ['my_matchup(a.unit)', 'matchup(a.unit)', 'a.isBuild']];
+  const code = own.replace('score(a: Action): f64 {\n', (x) => `${x}${same.map(([m, o, when]) => `  if (${when} && ${m} != ${o}) throw new Error("${m} isn't ${o}");\n`).join('')}  if (a.counter < 0 || enemyHQDistance(a.x, a.y) < 0) return 0;\n`);
+  const { asc, lib, units, ref } = await tools(), me = await compiler(asc, lib, ref)(code);
+  for (const [on, n] of [['skirmish', 0], ['valley', 1], ['airfield', 2]]) {
+    const other = await loadBot(ref, 'greedy', readFileSync(join(V, 'bots/greedy.wasm'))), s = gameSetup(readFileSync(join(V, `maps/${on}.json`), 'utf8'), units, n), g = playGame(ref, s.map, s.seat ? [other, me] : [me, other], s.seed);
+    assert.deepEqual(g.strikes, [], on); assert.ok(g.result);
   }
 });
 
@@ -83,6 +99,10 @@ test('a reader goes through every lesson by changing the code, and on to free pl
       assert.match(await text(page, '#result'), /done when your bot wins/); assert.equal(await page.locator('#next').count(), 0);
     }
     for (const m of (await text(page, '#lesson-text')).matchAll(/lines? (\d+)/g)) assert.match((await codeOf(page)).split('\n')[m[1] - 1], /return/);
+    if (l.fresh) {   // what the lesson adds is marked, and so is the line to change
+      await page.click('#lesson-text .new'); await page.waitForFunction(() => document.querySelectorAll('.ed .cm-line.ed-new').length > 8); await shot(page, `new-in-${i + 1}`);
+      const marked = await page.locator('.ed .cm-line.ed-new').allInnerTexts(); assert.ok(marked.every((t) => l.fresh.includes(t.trim())), `${l.id}: ${marked.length} ${marked.find((t) => !l.fresh.includes(t.trim()))}`); 
+    }
     await setCode(page, EDITS[l.id](await codeOf(page), l.write));
     await shot(page, `lesson-${i + 1}`);
     await play(page);
@@ -117,6 +137,16 @@ test('lessons can be skipped, and “Show me” keeps the reader’s own code', 
   assert.ok(at > 0); await page.selectOption('#versions', String(at - 1));
   assert.ok((await code()).includes('// mine'));
   await close();
+});
+
+test('lesson code saved before its functions moved into the bot: kept, and the lesson starts from what it talks about', { skip }, async () => {
+  const was = 'export function score(a: Action): f64 {\n  return a.isAttack ? a.gain : a.isMove ? 5000 + a.safer : 1;\n}\n';
+  const { page, errors, close } = await open({}, '/bots/tutorial', `if (!localStorage.getItem('battle-lab-workshop')) localStorage.setItem('battle-lab-workshop', ${JSON.stringify(JSON.stringify({ place: 'danger', lessons: { danger: was, capture: was }, code: was }))})`);
+  assert.equal(await codeOf(page), LESSONS[4].before); assert.match((await page.locator('#versions option').allInnerTexts()).join(), /lesson 5, from before it changed/);
+  await page.selectOption('#versions', '0'); assert.equal(await codeOf(page), was); await step(page, '3').click(); assert.equal(await codeOf(page), was);   // it still compiles, so what's there stays
+  await step(page, '5').click(); assert.equal(await codeOf(page), was, 'only once');
+  await step(page, 'Free play').click(); assert.equal(await codeOf(page), was); await play(page); assert.equal(await page.locator('#errors li').count(), 0);
+  assert.deepEqual(errors, []); await close();
 });
 
 test('closing the browser and opening it again brings everything back', { skip }, async () => {
@@ -197,6 +227,14 @@ for (const [name, opts] of [['1290', { viewport: { width: 1290, height: 900 } }]
 test('on a phone: lessons 1 and 2 by touch', { skip }, async () => {
   const { page, close } = await open(PHONE);
   await shot(page, 'phone-lesson-1');
+  // However long the code is, Play and the code fit on one screen: the code scrolls by itself.
+  const fits = () => page.evaluate(() => document.getElementById('editor').getBoundingClientRect().bottom - document.getElementById('play').getBoundingClientRect().top <= innerHeight);
+  for (const s of ['4', '5', '6']) {
+    await step(page, s).click(); assert.ok(await fits(), s); await shot(page, `phone-lesson-${s}`);
+    await page.tap('#lesson-text .new'); await page.waitForFunction(() => document.querySelectorAll('.ed .cm-line.ed-new').length > 4); await shot(page, `phone-new-in-${s}`);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.activeElement?.closest('.cm-content') == null));
+  }
+  await step(page, 'Free play').click(); assert.ok(await fits(), 'free play'); await step(page, '1').click();
   await page.tap('#play'); await page.waitForSelector('#next'); await shot(page, 'phone-lesson-1-done');
   await page.tap('#next');
   await page.waitForSelector('.cm-content');

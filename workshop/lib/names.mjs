@@ -1,6 +1,7 @@
 // Makes lib/names.json, what the page's editor completes and explains and what "What score() can use" lists, from
 // battlelab.ts itself (with tables.mjs's output in front) and its comments:  node workshop/lib/names.mjs battlelab.ts LIBAW > names.json
-// A name a bot can use must have a /** comment */; a leading _ keeps one out. "// Group: …" names the names after it.
+// A name a bot can use must have a /** comment */; a leading _ keeps one out. A comment that starts with "Old." is for a name that only
+// saved bots use: the page explains it where it's used, and doesn't list or complete it. "// Group: …" names the names after it.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -17,6 +18,7 @@ const LANGUAGE = {
   functions: [['min', 'i32', 'a, b', 'The smaller of two numbers.'], ['max', 'i32', 'a, b', 'The larger of two numbers.'], ['abs', 'i32', 'n', 'The number without its minus sign.']],
   types: [['i32', 'A whole number.'], ['f64', 'A number with decimals.'], ['bool', 'True or false.'], ['string', 'Text.'], ['void', 'Nothing: for a function that gives nothing back.']],
 };
+const old = (help) => (/^Old\. /.test(help) ? { old: true, help: `${help.slice(5)} An older name: it still works.` } : { help });
 const named = ([name, type, args, help]) => ({ name, type, ...(args == null ? {} : { args }), help });
 
 const tidy = (c) => c.replace(/^\s*\*\s?/gm, '').replace(/\s+/g, ' ').replace(/'/g, '’').trim();
@@ -35,10 +37,10 @@ export function names(source, units) {
       if (line.startsWith('}')) { cls = null; group = null; continue; }
       if (!(m = /^ {2}(?:get (\w+)\(\): ([\w<>[\]| ]+?) \{|(\w+): ([\w<>[\]| ]+?) = )/.exec(line))) continue;
       const name = m[1] ?? m[3];
-      if (!name.startsWith('_')) cls.members.push({ name, type: m[2] ?? m[4], help: help ?? bare(name, line), ...(group ? { group } : {}) });
+      if (!name.startsWith('_')) cls.members.push({ name, type: m[2] ?? m[4], ...old(help ?? bare(name, line)), ...(group ? { group } : {}) });
     } else if ((m = /^export class (\w+)/.exec(line))) { cls = out.classes[m[1]] = { help: help ?? bare(m[1], line), members: [] }; group = null; }
     else if ((m = /^export function (\w+)\((.*?)\): ([\w[\]]+)/.exec(line))) {
-      if (!m[1].startsWith('_')) out.functions.push({ name: m[1], type: m[3], args: m[2].replace(/: \w+/g, ''), help: help ?? bare(m[1], line), group: group ?? bare(m[1], 'no // Group: above it') });
+      if (!m[1].startsWith('_')) out.functions.push({ name: m[1], type: m[3], args: m[2].replace(/: \w+/g, ''), ...old(help ?? bare(m[1], line)), group: group ?? bare(m[1], 'no // Group: above it') });
     } else if ((m = /^export const (\w+): i32 = (\d+);/.exec(line))) {
       const u = units[called[m[2]]], [near, far] = u.range;
       out.units.push({ name: m[1], type: 'i32', help: `${called[m[2]]}: ${u.cost.toLocaleString('en-US')} funds, moves ${u.move}${far > 1 ? `, hits ${near} to ${far} tiles away` : ''}.` });

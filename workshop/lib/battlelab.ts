@@ -50,6 +50,8 @@ export class Unit {
   get value(): i32 { return this.cost * this.hp / 10; }
   /** Infantry or Mech. */
   get canCapture(): bool { return this.type == INFANTRY || this.type == MECH; }
+  /** It flies, so terrain doesn't protect it. */
+  get isAir(): bool { return this.type >= 0 && UNIT_AIR[this.type] == 1; }
   /** Artillery and the like: it hits from a distance, and isn't shot back at. */
   get isIndirect(): bool { return this.type >= 0 && UNIT_INDIRECT[this.type] == 1; }
   _hits: StaticArray<u8> | null = null;
@@ -73,6 +75,8 @@ export class Building {
   get isNeutral(): bool { return this.owner == 0; }
   /** The enemy owns it. */
   get isEnemy(): bool { return this.owner != 0 && !this.isMine; }
+  /** It can be captured: it's a property, and not yours. */
+  get canBeCaptured(): bool { return !this.isMine && TERRAIN_BUILDING[this.terrain] == 1; }
   /** It's an HQ. */
   get isHQ(): bool { return TERRAIN_HQ[this.terrain] == 1; }
 }
@@ -121,29 +125,29 @@ export class Action {
   steps: i32 = 0;
   /** Its place in the list of actions. */
   index: i32 = 0;
-  // Group: What it’s worth
-  /** An attack's expected damage, in percent of a full unit, without luck or CO effects. */
+  // Estimates that bots now make in their own code (web/workshop-lessons.js). "Old." keeps a name out of the lists: bots saved before still use it.
+  /** Old. An attack's damage, in percent of a full unit, without luck or CO effects. */
   get damage(): i32 { return this.isAttack ? hit(this.unit, this.unit.hp, this.target, this.target.hp, this.target.x, this.target.y) : 0; }
-  /** The damage expected back, in percent. */
+  /** Old. The damage expected back, in percent. */
   get counter(): i32 {
     const t = this.target, left = t.hp - this.damage / 10;
     if (!this.isAttack || left <= 0 || this.unit.isIndirect || t.isIndirect) return 0;
     return hit(t, left, this.unit, this.unit.hp, this.x, this.y);
   }
-  /** What an attack is worth: the funds its damage destroys, less the funds lost to the answer. */
+  /** Old. What an attack is worth: the funds its damage destroys, less the funds lost to the answer. */
   get gain(): i32 {
     if (!this.isAttack) return 0;
     const lose = min(this.counter, this.unit.hp * 10), win = min(this.damage, this.target.hp * 10);
     return (this.target.cost * win - this.unit.cost * lose) / 100;
   }
-  /** The damage the enemy could do to the unit next turn where it ends up, in percent of a full unit: everything that can reach it, added up. */
+  /** Old. The damage the enemy could do to the unit next turn where it ends up, in percent of a full unit: everything that can reach it, added up. */
   get danger(): i32 {
     if (!this.isAttack) return danger(this.unit, this.x, this.y);
     return harm(this.unit, max(0, this.unit.hp - this.counter / 10), this.x, this.y, this.target, max(0, this.target.hp - this.damage / 10));
   }
-  /** The same as danger, in funds. */
+  /** Old. The same as danger, in funds. */
   get risk(): i32 { return this.unit.cost * this.danger / 100; }
-  /** The risk where the unit is now, less the risk where it ends up: above 0 if going there is safer than staying. */
+  /** Old. The risk where the unit is now, less the risk where it ends up: above 0 if going there is safer than staying. */
   get safer(): i32 { return this.unit.cost * danger(this.unit, this.fromX, this.fromY) / 100 - this.risk; }
 }
 
@@ -154,11 +158,22 @@ function hit(a: Unit, hpA: i32, d: Unit, hpD: i32, x: i32, y: i32): i32 {
   return base * hpA * (100 - stars * hpD) / 1000;
 }
 
-// Group: Judging a unit
-/** The damage the enemy could do to this unit next turn if it stood at (x, y), in percent of a full unit. */
+// Group: The rules of attacks
+/** The game's damage table: what a unit of the first type does to one of the second, in percent, when both have full HP and the terrain gives no cover. 0 if it can't hurt it. */
+export function baseDamage(from: i32, to: i32): i32 { return from < 0 || to < 0 ? 0 : UNIT_DAMAGE[from * 25 + to]; }
+
+/** Whether this unit could attack a tile on its next turn. Direct units move first, by movement cost and fuel, and the other side's units block them where they are now. Indirect units fire from where they are. Ammo isn't checked, nor whether a free tile is left to attack from. */
+export function canAttack(u: Unit, x: i32, y: i32): bool {
+  const g = game(), w = <i32>load<u16>(g);
+  if (u.type < 0 || u.isCarried || UNIT_RANGE_MAX[u.type] == 0 || x < 0 || y < 0 || x >= w || y >= <i32>load<u16>(g, 2)) return false;
+  return hits(u)[y * w + x] == 1;
+}
+
+// Group: Old
+/** Old. The damage the enemy could do to this unit next turn if it stood at (x, y), in percent of a full unit. */
 export function danger(u: Unit, x: i32, y: i32): i32 { return harm(u, u.hp, x, y, NOBODY, 0); }
 
-/** The funds one attack by this unit would destroy, less the funds lost to one, averaged over the enemy's units; minus its cost if it can't hurt any. */
+/** Old. The funds one attack by this unit would destroy, less the funds lost to one, averaged over the enemy's units; minus its cost if it can't hurt any. */
 export function matchup(u: Unit): i32 {
   if (u.type < 0) return 0;
   const all = units();
@@ -229,7 +244,7 @@ function player(mine: bool): usize {
 }
 
 // Group: Looking around
-/** Every unit you can see, yours too. */
+/** Every unit you can see, yours too, and units in transports. */
 export function units(): Unit[] {
   const known = unitList;
   if (known) return known;
@@ -268,10 +283,10 @@ export function count(type: i32): i32 {
 }
 
 // Group: Distances, in tiles
-/** Tiles between two places, going up, down and sideways. */
+/** Tiles between two places, going up, down and sideways, whatever is in the way. */
 export function distance(x1: i32, y1: i32, x2: i32, y2: i32): i32 { return abs(x1 - x2) + abs(y1 - y2); }
 
-/** Tiles to the nearest enemy unit you can see; 99 if there is none. */
+/** Old. Tiles to the nearest enemy unit you can see; 99 if there is none. */
 export function enemyDistance(x: i32, y: i32): i32 {
   const all = units();
   let best = 99;
@@ -279,7 +294,7 @@ export function enemyDistance(x: i32, y: i32): i32 {
   return best;
 }
 
-/** Tiles to the nearest building that isn't yours and has none of your other units on it; 99 if there is none. */
+/** Old. Tiles to the nearest building that isn't yours and has none of your other units on it; 99 if there is none. */
 export function captureDistance(x: i32, y: i32): i32 {
   const all = buildings();
   let best = 99;
@@ -293,7 +308,7 @@ export function captureDistance(x: i32, y: i32): i32 {
   return best;
 }
 
-/** Tiles to the enemy's HQ; 99 if there is none. */
+/** Old. Tiles to the enemy's HQ; 99 if there is none. */
 export function enemyHQDistance(x: i32, y: i32): i32 {
   const all = buildings();
   let best = 99;
