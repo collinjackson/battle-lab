@@ -14,6 +14,7 @@ import app as appmod
 import ladder as L
 import league as G
 import league_live
+import playtest as PT
 import practice as PR
 import profiles
 import signup as S
@@ -400,6 +401,28 @@ def test_one_of_ours_has_its_ranked_games_on_its_page(tmp_path, monkeypatch):
         pages.passed = (None, {}, {})
         assert len(league()["recent"]) == 2 and clean(json.dumps(pages.page("greedy")))
     site(test, tmp_path, monkeypatch, more=more)
+
+
+def test_twitch_chat_is_no_bot(tmp_path, monkeypatch):
+    """The side that chat_plays.py makes has no page, and is in no list: not the playtest form's, the registered bots', the ratings' or the league's. Nobody can turn it on."""
+    async def test(w):
+        C = PT.CHAT
+        pages, label = profiles.Profiles(w.p, w.reg, w.P, w.g, w.signup, clock=w.P.clock), PT.HOUSE_BOTS[C]["label"]
+        for name in (C, label, L.OURS + C):
+            assert all(pages.find(name, None, op) is None and pages.page(name, None, op) is None and pages.picture(name) is None for op in (False, True))
+        assert C not in pages.house and not any(h["name"] == label or h["variant"] == C for h in pages.house.values())
+        assert C not in PT.HOME_BOTS + PT.OPEN_BOTS and not any(f["variant"] == C for f in PT.FLAKBOTS.values())
+        form = PT.house_bots(plays=PT.HOUSE_BOTS, home=PT.HOME_BOTS)
+        assert form and not any(C == b["id"] or b["label"] == label for b in form)
+        assert not any(label.lower() in (b["name"].lower(), str(b.get("label")).lower()) for b in w.reg.public())
+        with pytest.raises(ValueError):
+            w.p.set_home({C: True})
+        assert not w.p.offers(C)
+        await w.g.tick()
+        feed = await w.feed()
+        assert feed["rows"] and not any(r["name"] == label for r in feed["rows"])
+        assert L.OURS + C not in w.P.ours() and C not in w.g.entrants() and not any(e["id"] == C for e in w.g.config["entrants"])
+    site(test, tmp_path, monkeypatch)
 
 
 @pytest.mark.parametrize("owner", ["Stand In Owner", S.HOUSE])
