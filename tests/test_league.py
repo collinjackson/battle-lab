@@ -770,6 +770,7 @@ def test_a_claimed_game_whose_answer_was_lost_is_offered_again(tmp_path):
     async def test(w):
         await w.g.tick()
         ask = lambda **more: w.call("POST", "/work/claim", {"sealed": 2, **more}, KEY)
+        w.g.busy = lambda g: False      # all are ours here, and would wait for each other
         a = (await ask(have=[]))[1]["job"]
         n, id_ = w.g.spent()["launches"], f"{a['id']}-{a['attempt']}"
         w.late[0] += G.UNHEARD_S
