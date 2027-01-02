@@ -40,10 +40,15 @@ pactl set-default-sink "$SINK"
 
 # Chrome in a loop: the watchdog reloads the page by ending the browser, and this starts a fresh one
 # (a new profile each time, so there's no restore prompt).
+# Another page of ours for a while: its address in page-INSTANCE beside this script, read at each browser start, so a
+# switch only ends the browser. Its profile is kept between starts: such a page may hold its state there.
 (
   while true; do
-    rm -rf "$STATE/chrome"
-    google-chrome --user-data-dir="$STATE/chrome" --kiosk --app="$PAGE" --window-position=0,0 --window-size="$W,$H" \
+    SHOW=$PAGE PROFILE=$STATE/chrome KEEP=()
+    OTHER=$(head -n 1 "$(dirname "$0")/page-$INST" 2>/dev/null) || OTHER=
+    if [[ $OTHER == https://battlelab.tv/* ]]; then SHOW=$OTHER PROFILE=$STATE/chrome-kept KEEP=(--hide-crash-restore-bubble)
+    else rm -rf "$STATE/chrome"; fi
+    google-chrome --user-data-dir="$PROFILE" "${KEEP[@]}" --kiosk --app="$SHOW" --window-position=0,0 --window-size="$W,$H" \
       --no-first-run --no-default-browser-check --noerrdialogs --disable-infobars --disable-translate --disable-features=Translate,MediaRouter \
       --disable-session-crashed-bubble --autoplay-policy=no-user-gesture-required --password-store=basic --check-for-update-interval=31536000 \
       --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows \

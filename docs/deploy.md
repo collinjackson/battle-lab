@@ -80,7 +80,9 @@ instead; `WIDTH`, `HEIGHT`, `FPS`, `VBITRATE`, `DISPLAY_NUM`, `PAGE_URL`, `MUSIC
 `STREAM_HOST=root@HOST deploy/stream/golive.sh` puts the key there from the macOS Keychain (over ssh's
 stdin) and starts the stream; `golive.sh stop` stops it. A second instance
 (`battlelab-stream@NAME`) reads `/etc/battlelab-stream-NAME.env` over it, so another view can run
-beside the first on its own display. ffmpeg's log (`journalctl -u battlelab-stream@main`) masks the key.
+beside the first on its own display. To show another page of ours for a while, put its address in
+`/opt/battlelab-stream/page-main` and end the browser (remove the file and end it again to go back): the
+stream stays connected, and that page's browser profile is kept between reloads. ffmpeg's log (`journalctl -u battlelab-stream@main`) masks the key.
 
 Rebuilding the VM: on Hetzner Cloud (project battle-lab), make an Ubuntu 24.04 server labeled
 `app=battlelab-stream`. Give it the `battlelab-stream` SSH key (~/.ssh/battlelab_stream) and the
