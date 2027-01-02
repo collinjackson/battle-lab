@@ -486,7 +486,8 @@ class League:
             return None, [[self.rng.choice(self.config["cos"]) for _ in range(2)]] * 2
         tier = self.rng.choice(co_pick.RATED)
         offer = co_pick.offered(pt.tiers, tier, co_pick.STANDARD, pt.cos)
-        order = lambda w: pt.practice.config["prefer"] if all_[w].get("house") else self.signup.order_of(w) if self.signup else []
+        ours = self.own()
+        order = lambda w: pt.practice.config["prefer"] if w in ours else self.signup.order_of(w) if self.signup else []
         return tier, [[co_pick.preferred(order(w), offer) or co_pick.drawn(pt.tiers, co_pick.STANDARD, offer, self.rng.random()) for w in two]] * 2
 
     def _two(self, who, other, maps, all_, **more):
@@ -722,6 +723,10 @@ class League:
                     "seed_of": f"league/{g['id']}", **({"turn_s": self.config["turn_s"]} if g.get("always") and not n and self.config["turn_s"] else {}), **{k: g[k] for k in ("secret",) if k in g}, "seats": {str(i + 1): {"bot": all_[w]["id"], "title": all_[w]["title"], **x} for i, (w, x) in enumerate(zip(g["who"], g["seats"]))}}
         return None
 
+    def own(self):
+        """The operator's own entrants. Not one of somebody else's that the operator entered (signup.py), though it may meet them."""
+        return {who_of(e) for e in self.config["entrants"] if e.get("house")}
+
     def playing(self, w):
         """Whether this entrant is in a game of the league's now."""
         return any(g["state"] == "claimed" and w in g["who"] for g in self.doc["queue"].values())
@@ -729,7 +734,7 @@ class League:
     def busy(self, g):
         """Whether a bot of this game that isn't the operator's own entrant has another rated game under way, here or at home: an author's bot plays one at a time, and so does one that the
         operator let in. Its pair's second game waits for the first."""
-        ours, home = {who_of(e) for e in self.config["entrants"] if e.get("house")}, self.pt.practice
+        ours, home = self.own(), self.pt.practice
         for w in g["who"]:
             if w in ours:
                 continue

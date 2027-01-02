@@ -816,27 +816,27 @@ def test_a_pair_for_a_tier_where_each_bot_picks_and_then_plays_the_others(tmp_pa
         w.p.tiers = {"high_funds_min": 2000, "lists": {k: {"0": ["Grit"], "1": ["Hawke"], "2": ["Kindle", "Max"], "3": ["Andy", "Sami"], "4": ["Adder", "Jess"]} for k in co_pick.LISTS}}
         orders = {"bob": ["Jess", "Max"], "cat": []}
         w.g.signup = SimpleNamespace(largest=lambda who: None, order_of=lambda name: orders.get(name) or [], ready=None)
-        all_, maps = {e["id"]: e for e in FOUR}, [{"id": 7, "v": None, "name": "Field"}]
+        all_, maps = {G.who_of(e): e for e in FOUR}, [{"id": 7, "v": None, "name": "Field"}]
         cos = lambda games: [{x: g["seats"][i]["co"] for i, x in enumerate(g["who"])} for g in games]
 
         w.p.practice = SimpleNamespace(config={"picks": False, "prefer": ["Grit", "Hawke", "Kindle"]})
-        old = w.g._two("greedy", "bob", maps, all_)
+        old = w.g._two(L.ANCHOR, "bob", maps, all_)
         assert all("tier" not in g for g in old) and [x["co"] for x in old[0]["seats"]] == [x["co"] for x in old[1]["seats"]]      # as before: a seat keeps its CO
 
         w.p.practice.config["picks"] = True
         seen, drawn = set(), set()
         for _ in range(60):
-            games = w.g._two("greedy", "bob", maps, all_)
+            games = w.g._two(L.ANCHOR, "bob", maps, all_)
             tier = games[0]["tier"]
             seen.add(tier)
             assert games[1]["tier"] == tier and games[0]["who"] == games[1]["who"][::-1]
             first, second = cos(games)
-            assert first == {"greedy": {1: "Hawke", 2: "Kindle"}[tier], "bob": "Jess"} and second == {"greedy": first["bob"], "bob": first["greedy"]}
+            assert first == {L.ANCHOR: {1: "Hawke", 2: "Kindle"}[tier], "bob": "Jess"} and second == {L.ANCHOR: first["bob"], "bob": first[L.ANCHOR]}
             games = w.g._two("cat", "ann", maps, all_)      # without an order: one of the strongest tier on offer
             assert all(c in w.p.tiers["lists"]["Standard"][str(games[0]["tier"])] for g in cos(games) for c in g.values())
             assert [x["co"] for x in games[0]["seats"]] == [x["co"] for x in games[1]["seats"]]
             drawn.add(tuple(x["co"] for x in games[0]["seats"]))
         assert seen == {1, 2} and len(drawn) == 5
         w.p.tiers = None
-        assert "tier" not in w.g._two("greedy", "bob", maps, all_)[0]
+        assert "tier" not in w.g._two(L.ANCHOR, "bob", maps, all_)[0]
     world(test, tmp_path)
