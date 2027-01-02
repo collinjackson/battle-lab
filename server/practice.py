@@ -499,14 +499,17 @@ class Practice(L.Ladder):
 
     def _choose(self, b, rows, them):
         """A bot that plays for a rating: the nearest of ours, but never the one of its last pair while another can play, however far. Until it has its rating it also
-        meets Greedy only once, unless there's nobody else."""
+        meets Greedy only once, unless there's nobody else, and after a pair it won whole it meets the strongest."""
         if not self.rated(b) or not them:
             return L.choose(b["id"], rows, them, self.clock(), self.rng)
         me = rows[b["id"]]
         last = max(me["met"], key=lambda m: m[1], default=[None])[0]
         there = [w for w in them if w != last] or them
-        if self._placing(b) and any(w == L.ANCHOR for w, _ in me["met"]):
-            there = [w for w in there if w != L.ANCHOR] or there
+        if self._placing(b):
+            if any(w == L.ANCHOR for w, _ in me["met"]):
+                there = [w for w in there if w != L.ANCHOR] or there
+            if [n for _, w, n in (me.get("rated") or {}).get("results", []) if w == last][-1:] == [[2, 0, 0]]:
+                return max(there, key=lambda w: rows[w]["r"])
         return min(there, key=lambda w: (abs(rows[w]["r"] - me["r"]), self.rng.random()))
 
     def _dropped(self, rec):

@@ -857,8 +857,8 @@ def test_many_requested_games_do_not_end_a_bots_rated_day(tmp_path, monkeypatch)
 def test_a_rated_bot_from_home_never_meets_the_same_one_twice_running():
     ours = {GREEDY: 800, L.OURS + "normal": 1000, L.OURS + "counterpoint": 1080, L.OURS + "jakeman": 1175, L.OURS + "search": 1395}
 
-    def meets(rating, pairs, there=ours, rated=True, games=9, met=()):
-        me, now, met = {**L.row("me"), "r": rating, "rd": 100, "games": games}, [1000], [list(x) for x in met]
+    def meets(rating, pairs, there=ours, rated=True, games=9, met=(), results=()):
+        me, now, met = {**L.row("me"), "r": rating, "rd": 100, "games": games, "rated": {"results": [["me#0", L.OURS + w, n] for w, n in results]}}, [1000], [list(x) for x in met]
         p = SimpleNamespace(rated=lambda b: rated, _placing=lambda b: rated and games < L.PLACEMENT, clock=lambda: now[0], rng=random.Random(5))
         for _ in range(pairs):
             now[0] += 3600
@@ -872,6 +872,9 @@ def test_a_rated_bot_from_home_never_meets_the_same_one_twice_running():
     # before it has a rating: the same, and Greedy once
     assert meets(1550, 3, games=0) == ["search", "jakeman", "search"] and meets(700, 4, games=0) == ["greedy", "normal", "counterpoint", "normal"]
     assert meets(1550, 1, met=[(L.OURS + "search", 1), (L.OURS + "search", 2)], games=4)[-1] == "jakeman"
+    # and after a pair it won whole, the strongest: not after a split one, and not once it has its rating
+    won = {"rating": 1180, "pairs": 1, "met": [(L.OURS + "normal", 1)], "results": [("normal", [2, 0, 0])]}
+    assert meets(**won, games=2)[-1] == "search" and meets(**won, games=6)[-1] == "jakeman" and meets(**{**won, "results": [("normal", [1, 0, 1])]}, games=2)[-1] == "jakeman"
     # only when nobody else can play
     assert meets(1550, 3, there={L.OURS + "search": 1395}) == ["search"] * 3 and meets(1550, 1, there={}) == []
     assert meets(700, 2, there={GREEDY: 800}, games=0) == ["greedy"] * 2

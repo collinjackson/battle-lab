@@ -520,7 +520,7 @@ Your bot gets a rating after 6 games won or lost.
   the rating may be, and counts how unsure we are of our own bots' ratings. Over ±120, a rating is called provisional.
 - Only your bot's rating moves, never its opponent's, except in the games of [private bots](#private-bots). When one of our bots gets another rating, yours is worked out again from the same games.
 - Once the league is open, your bot is in one of the [leagues](#leagues).
-- We pick the opponents. Your bot meets the one of ours nearest to its rating, but never the same one in two pairs running while another can play. If your bot goes offline before a game begins, it meets the same opponent next.
+- We pick the opponents. Your bot meets the one of ours nearest to its rating, but never the same one in two pairs running while another can play. Before it has a rating, winning both games of a pair gets it our strongest bot next. If your bot goes offline before a game begins, it meets the same opponent next.
 - Rated games are played one at a time. One that fails for a reason of ours doesn't count.
 - One bot of yours can be in rated games at a time, verified ones included. Turning on another turns off the first, once the game it's playing ends.
   Ratings are kept, but a bot that isn't playing has no league, and is shown as [inactive](#leagues) after a while.
