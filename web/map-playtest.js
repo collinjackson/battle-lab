@@ -72,6 +72,8 @@ async function requestPage() {
   if (fs.disabled && SERVERS.why) { note.hidden = false; note.textContent = SERVERS.why; }
   HOUSE = me.bots?.length ? me.bots : HOUSE_FALLBACK;
   SERVERS.bots = new Set(HOUSE.map((b) => b.id));
+  const mix = local.mixOf(LOCAL);
+  if (mix) LOCAL = [...LOCAL, mix];
   HOUSE = [...HOUSE, ...LOCAL.filter((b) => !SERVERS.bots.has(b.id))];   // ours may not be playing one right now
   const registered = getJSON(`${API}/bots`).then(({ ok, d }) => { OUTSIDE = ok ? d.bots || [] : []; });
   registered.then(() => lists(!!(me.signin_ready && me.user)));   // the lists name bots as the form does
@@ -379,9 +381,10 @@ function eta(me) {
 
 // About how long a set takes in this browser, from games timed on an Apple laptop (docs/local-playtest.md): a bot's seconds for a
 // 400-tile, 1v1 game, growing with the armies and the square of the tiles.
-const HERE_S = { greedy: 2.5, jakeman: 12, 'commanderwars-normal': 7, 'commanderwars-counterpoint': 11 };
+const HERE_S = { greedy: 0.5, jakeman: 4, 'commanderwars-normal': 13, 'commanderwars-counterpoint': 13 };
 function hereSeconds(n) {
-  const each = pickedBots().reduce((t, id) => t + (HERE_S[id] ?? 8) / 2, 0) * (MAP_SIZE[0] * MAP_SIZE[1] / 400) ** 2 * (ARMIES / 2), at = Math.min(n, local.lanes());
+  const { mix } = LOCAL.find((b) => b.id === pickedBots()[0]) ?? {}, ids = mix ? mix.map((b) => b.id) : pickedBots();
+  const each = ids.reduce((t, id) => t + (HERE_S[id] ?? 8) / ids.length, 0) * (MAP_SIZE[0] * MAP_SIZE[1] / 400) ** 2 * (ARMIES / 2), at = Math.min(n, local.lanes());
   return Math.ceil(n / at) * each;
 }
 
@@ -395,7 +398,8 @@ function bigGames(me) {
   let ask = null;
   const draw = () => {
     const { free, rate } = price(me), keep = sel.value;
-    const opts = PLACE === 'here' ? [...base, ...BIG_SHOWN.map((n) => el('option', { value: n, textContent: n }))] : [...base];
+    const mix = pickedBots()[0] === 'mix' && LOCAL.find((b) => b.id === 'mix').mix, plain = (n) => el('option', { value: n, textContent: n });
+    const opts = mix ? [...(sel.form.dataset.mixed ? base : []), ...local.mixSizes(mix).map(plain)] : PLACE === 'here' ? [...base, ...BIG_SHOWN.map(plain)] : [...base];
     if (ask) ask.hidden = PLACE === 'here';
     for (let n = 10; PLACE !== 'here' && n <= free; n += 2) opts.push(el('option', { value: n, textContent: `${n} (free with this bot)` }));
     if (PLACE === 'here') { /* as many as you like */ } else if (me.credits && me.big_games) {
@@ -410,7 +414,8 @@ function bigGames(me) {
       if (!ask) { ask = el('a', { className: 'ask-big muted', href: ASK_URL, target: '_blank', rel: 'noopener', textContent: 'Ask for up to 100 games ↗' }); sel.closest('label').after(ask); }
     }
     sel.replaceChildren(...opts);
-    sel.value = opts.some((o) => o.value === keep && !o.disabled) ? keep : '4';
+    const fit = opts.filter((o) => !o.disabled), near = PLACE === 'here' && Number(keep) > 8 && fit.reduce((a, b) => (Math.abs(b.value - keep) < Math.abs(a.value - keep) ? b : a)).value;
+    sel.value = fit.some((o) => o.value === keep) ? keep : near || (mix ? fit.at(-1).value : '4');
     sel.dispatchEvent(new Event('change', { bubbles: true }));
   };
   document.addEventListener('playtest-bot', draw);
@@ -485,7 +490,9 @@ function bots(me) {
   const houseDef = (HOUSE.find((b) => b.default) ?? HOUSE[0]).id;
   // The default for now: JuggerMaster_BOT when it can play the request, else FlakBot.
   const DEFAULT_OUTSIDE = 'JuggerMaster_BOT';
-  const pick = () => { if (!me.user && LOCAL.length) return (LOCAL.find((b) => b.id === FIRST[0] && !why(b.id)) ?? LOCAL.find((b) => !why(b.id)) ?? LOCAL[0]).id; const j = list.find((b) => b.awbw === DEFAULT_OUTSIDE); return j && !why(j.name) ? j.name : houseDef; };
+  // A big set signed out is a mix: one bot against itself shows how that bot plays the map more than what the map is like.
+  const bigMix = () => !me.user && ARMIES === 2 && Number(field('games')?.value) > 8 && LOCAL.some((b) => b.id === 'mix') && !why('mix');
+  const pick = () => { if (bigMix()) return 'mix'; if (!me.user && LOCAL.length) return (LOCAL.find((b) => b.id === FIRST[0] && !why(b.id)) ?? LOCAL.find((b) => !why(b.id)) ?? LOCAL[0]).id; const j = list.find((b) => b.awbw === DEFAULT_OUTSIDE); return j && !why(j.name) ? j.name : houseDef; };
   // Bots that are one bot in several styles are one entry in the Bot select: {key, label, ids (the first is its default)}.
   const FIRST = ['commanderwars-counterpoint', 'commanderwars-normal'];
   const families = () => {
@@ -508,7 +515,7 @@ function bots(me) {
   const cant = (id, a) => why(id) || (a && !me.two_outside && isOut(a) && isOut(id) && a !== id ? `not against ${labelOf(a)} right now` : '');
   const options = (a) => {
     // a: the first bot, for the second's list. Two different registered bots need a worker that plays both (me.two_outside).
-    const opts = families().map((f) => {
+    const opts = families().filter((f) => !a || f.key !== 'mix' || a === 'mix').map((f) => {
       const ws = f.ids.map((id) => cant(id, a)), w = ws.every(Boolean) ? ws[0] : '';
       return el('option', { value: f.key, disabled: !!w, textContent: `${f.label}${w ? ` (${w})` : list.some((b) => b.hidden && b.name === f.key) ? ' (hidden)' : ''}` });
     });
@@ -529,6 +536,7 @@ function bots(me) {
   // shows the default, and the pick again once the format allows it. The second bot follows the first until picked.
   const chosen = [asked && rulesOf(asked) ? { key: baseOf(asked), id: asked } : null, null];
   const effective = (i, a) => {
+    if (i && (a === 'mix' || chosen[1]?.key === 'mix')) return { key: baseOf(a), id: a };
     const c = chosen[i], f = c && families().find((x) => x.key === c.key), ids = f?.ids ?? (c?.id ? [c.id] : []);
     if (c?.id && !formatWhy(c.id)) return { key: c.key, id: c.id };
     const open = ids.filter((id) => !formatWhy(id));
@@ -551,6 +559,7 @@ function bots(me) {
       styles[i].hidden = ids.length < 2;
       a ??= id;
     });
+    sels[1].hidden = a === 'mix'; form.dataset.mixed = a === 'mix' && !chosen[0] ? '1' : '';
     const ab = pickedBots(), differ = ab[0] !== ab[1];
     $('bot-about').replaceChildren(...[...new Set(ab)].map((id) => [id, about(id)]).filter(([, t]) => t.length).map(([id, t]) => el('div', {}, el('b', { textContent: nameOf(id) }), ' ', ...t)));
     $('swap-note').hidden = !differ;
@@ -913,16 +922,16 @@ function stat(k, v, s) { return el('div', { className: 'stat' }, el('div', { cla
 function botsCard(p, r, names, partial) {
   const b = r.bots, of = (x) => (x.games ? `${x.wins} of ${x.games}` : '–');
   const tb = el('table', { className: 't bots' }, el('tr', {}, el('th', { textContent: 'Wins' }), el('th', { textContent: 'Total' }), ...[0, 1].map((i) => el('th', {}, sideBadge(p, String(i + 1)), ` ${names[i]}`)),
-    el('th', { textContent: 'Win rate (95% interval)' })));
+    el('th', { textContent: p.local ? 'Win rate' : 'Win rate (95% interval)' })));
   const n = { 1: 0, 2: 0 };
   for (const k of ['A', 'B']) {
     for (const s of ['1', '2']) n[s] += b[k].as[s].games;
     tb.append(el('tr', {}, el('td', { textContent: b[k].label }), el('td', { textContent: `${b[k].wins} of ${r.games}` }), el('td', { textContent: of(b[k].as['1']) }), el('td', { textContent: of(b[k].as['2']) }),
-      el('td', { textContent: `${pct(b[k].rate)} (${pct(b[k].lo)}–${pct(b[k].hi)})` })));
+      el('td', { textContent: p.local ? pct(b[k].rate) : `${pct(b[k].rate)} (${pct(b[k].lo)}–${pct(b[k].hi)})` })));
   }
   tb.append(el('tr', { className: 'sum' }, el('td', { textContent: 'Either bot' }), el('td'), el('td', { textContent: `${r.wins['1']} of ${n[1]}` }), el('td', { textContent: `${r.wins['2']} of ${n[2]}` }), el('td')));
   const lead = b.a_share[0] > 0.5 ? b.A : b.B;
-  const verdict = !b.decided ? 'No game was decided.'
+  const verdict = !b.decided ? 'No game was decided.' : p.local ? NO_RANGE
     : b.separates ? `${lead.label} won ${lead.wins} of ${b.decided} decided games, more than chance explains.`
     : `${b.decided} decided game${b.decided === 1 ? ' is' : 's are'} too few to say which bot is stronger.`;
   return el('div', { className: 'card', style: 'margin-top:12px' }, el('h3', { textContent: `${b.A.label} vs ${b.B.label}${partial ? ', so far' : ''}`, style: 'margin:0 0 6px;font-size:1rem' }),
@@ -946,16 +955,25 @@ function playersCard(p, r, partial) {
 }
 
 // Big runs of one bot: each seat's win rate with its 95% interval, and whether the sample can tell the seats apart.
-function seatsCard(r, names, partial) {
+function seatsCard(r, names, partial, here) {
   const s = r.seats;
-  const tb = el('table', { className: 't' }, el('tr', {}, ...['Seat', 'Wins', 'Win rate', '95% interval'].map((h) => el('th', { textContent: h }))));
-  for (const [i, k] of names.map((_, j) => [j, String(j + 1)])) tb.append(el('tr', {}, el('td', { textContent: names[i] }), el('td', { textContent: s[k].wins }), el('td', { textContent: pct(s[k].rate) }), el('td', { textContent: `${pct(s[k].lo)}–${pct(s[k].hi)}` })));
-  const verdict = !s.decided ? 'No game was decided, so the seats can’t be compared.'
+  const tb = el('table', { className: 't' }, el('tr', {}, ...['Seat', 'Wins', 'Win rate', ...(here ? [] : ['95% interval'])].map((h) => el('th', { textContent: h }))));
+  for (const [i, k] of names.map((_, j) => [j, String(j + 1)])) tb.append(el('tr', {}, el('td', { textContent: names[i] }), el('td', { textContent: s[k].wins }), el('td', { textContent: pct(s[k].rate) }), here ? null : el('td', { textContent: `${pct(s[k].lo)}–${pct(s[k].hi)}` })));
+  const verdict = here ? NO_RANGE : !s.decided ? 'No game was decided, so the seats can’t be compared.'
     : !s.first_share ? (s.separates ? 'The seats’ wins differ by more than chance explains.' : 'The sample can’t separate the seats.')
     : s.separates ? `${names[s.first_share[0] > 0.5 ? 0 : 1]} wins more often than chance explains: of ${s.decided} decided games, the first seat's share is ${pct(s.first_share[0])}–${pct(s.first_share[1])} (95%).`
     : `The sample can’t separate the seats: of ${s.decided} decided games, the first seat's share is ${pct(s.first_share[0])}–${pct(s.first_share[1])} (95%), which includes 50%.`;
   return el('div', { className: 'card', style: 'margin-top:12px' }, el('h3', { textContent: partial ? 'Seats so far' : 'Seats', style: 'margin:0 0 6px;font-size:1rem' }),
     tb, el('p', { className: 'note', textContent: verdict + (s.draws ? ` ${s.draws} drawn.` : '') }));
+}
+
+// The open bots play much alike from game to game, so an interval that takes each game as a new one would be far too narrow.
+const NO_RANGE = 'No 95% interval: these bots play alike from game to game, so it would look surer than it is.';
+// A mix: the first player's wins for each pairing. A map that favors a side shows in most of them, a bot's habit in a row or a column.
+function pairingsCard({ pairings: { bots, wins } }) {
+  return el('div', { className: 'card', style: 'margin-top:12px' }, el('h3', { textContent: 'First player’s wins by pairing', style: 'margin:0 0 6px;font-size:1rem' }),
+    el('div', { style: 'overflow-x:auto' }, el('table', { className: 't pairings' }, el('tr', {}, ...['First player', ...bots.map((b) => `vs ${b}`)].map((h) => el('th', { textContent: h }))),
+      ...bots.map((b, i) => el('tr', {}, el('td', { textContent: b }), ...wins[i].map(([w, n]) => el('td', { textContent: n ? `${w} of ${n}` : '–' })))))));
 }
 
 // Who played. One bot: each player's CO portrait, CO and bot, as on the request form. Two different
@@ -981,13 +999,13 @@ function botCredit(b) {
 const buildDate = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' });
 /** Text that may wrap after an underscore (AWBW names have no spaces). */
 const breakable = (t) => t.split(/(?<=_)/).flatMap((x, i) => (i ? [el('wbr'), x] : [x]));
-const twoBots = (p) => p.lineup?.length === 2 && p.lineup[0].label !== p.lineup[1].label;
+const twoBots = (p) => !!p.mix || (p.lineup?.length === 2 && p.lineup[0].label !== p.lineup[1].label);
 /** Which of two different bots has side k ('1' or '2') in a game: bot A has side 1 unless it's swapped. */
-const botOn = (p, s, k) => p.lineup[(k === '1') !== !!s.swap ? 0 : 1];
+const botOn = (p, s, k) => s.bots?.[k - 1] ?? p.lineup[(k === '1') !== !!s.swap ? 0 : 1];
 function playersHead(p) {
   const l = p.lineup?.length === 2 ? p.lineup : null;
   if (!l || !p.cos) return null;
-  const two = twoBots(p), team = teamGame(p);
+  const two = twoBots(p) && !p.mix, team = teamGame(p);
   const label = (i) => (duel(p) ? [sameCo(p) ? 'Both players' : `Player ${i + 1}`] : [seatBadge(p, i), p.map?.armies?.[i]?.country || `Player ${i + 1}`]);
   const row = (i) => {
     const co = p.cos[i], img = el('img', { className: 'co-face', alt: co, title: co, width: 48, height: 48 });
@@ -1050,11 +1068,12 @@ function render(p) {
     ...(p.rerun_map_changed ? [el('p', { className: 'muted', id: 'map-changed' }, 'Rerun of ', p.rerun_map_changed.id
       ? el('a', { href: `/maps/playtest?id=${encodeURIComponent(p.rerun_map_changed.id)}`, textContent: 'an earlier playtest' }) : 'an earlier playtest', ', on a different version of the map.')] : []),
     playersHead(p),
-    ...[...new Map((p.lineup ?? []).filter((b) => b.author && (b.link || b.awbw || b.session || b.module)).map((b) => [b.label, b])).values()]
+    ...[...new Map((p.mix ?? p.lineup ?? []).filter((b) => b.author && (b.link || b.awbw || b.session || b.module)).map((b) => [b.label, b])).values()]
       .map((b) => el('p', { className: 'muted bot-credit' }, ...botCredit(b))),
     // Which build of our own bots played, by its date; an update during the set starts the counts again.
     ...(p.report?.built ? [el('p', { className: 'muted bot-credit', textContent: [[...new Map(Object.entries(p.report.built).map(([k, d]) => [p.lineup['AB'.indexOf(k)].label, d]))].map(([l, d]) => `${l}: ${buildDate(d)} build`).join(' · '),
       p.report.other_build ? `${p.report.other_build} game${p.report.other_build === 1 ? '' : 's'} by an earlier build not counted` : ''].filter(Boolean).join('. ') })] : []),
+    p.openings ? el('p', { className: 'muted', textContent: 'On days 1 and 2, one action in ten is random, so that the games differ.' }) : null,
     p.report?.bots || !p.caveat ? null : caveatBox(el('div', { className: 'caveat' }, p.caveat)));
   const done = p.slots.filter((s) => s.state === 'done').length;
   // Status: the first card in the row of headline numbers.
@@ -1092,7 +1111,8 @@ function render(p) {
   parts.push(row, ...extra, cancelBox(p), ...(p.local ? [hereBox(p)] : []));
   if (r?.bots) parts.push(botsCard(p, r, names, partial));
   if (r?.players) parts.push(playersCard(p, r, partial));
-  if (r?.seats && !r.bots && (p.games > 8 || r.games > 8)) parts.push(seatsCard(r, names, partial));
+  if (r?.seats && !r.bots && (p.games > 8 || r.games > 8)) parts.push(seatsCard(r, names, partial, p.local));
+  if (r?.pairings) parts.push(pairingsCard(r));
   let gamesAt = parts.length;   // the Games card goes right under the headline numbers
   if (r) {
     gamesAt = parts.length;

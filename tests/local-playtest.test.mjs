@@ -146,6 +146,37 @@ test('a map that Battle Lab doesn’t have: a sign-in, and the map is still ther
   await ctx.close();
 }));
 
+test('a big set signed out is a mix of the open bots, and a small one is one bot again', { skip }, () => site(async (browser, at) => {
+  const { ctx, p, errors } = await open(browser, at, {}), v = (n) => p.locator(`select[name=${n}]`).inputValue();
+  await p.locator('input[name=map]').fill('12345');
+  await p.getByRole('link', { name: 'Test Map' }).waitFor();
+  await p.locator('select[name=games]').selectOption('100');
+  assert.deepEqual([await v('bot'), await v('games')], ['mix', '96']);
+  assert.ok(await p.locator('select[name=bot2]').isHidden());
+  await p.locator('select[name=games]').selectOption('4');
+  assert.deepEqual([await v('bot'), await v('bot2'), await v('games')], ['commanderwars', 'commanderwars', '4']);
+  await p.locator('select[name=bot]').selectOption('greedy');
+  await p.locator('select[name=games]').selectOption('100');
+  assert.equal(await v('bot'), 'greedy');   // picked, so it stays
+  await p.locator('select[name=bot]').selectOption('mix');
+  await p.locator('select[name=games]').selectOption('16');
+  await p.locator('#go').click();
+  await p.waitForURL(/local=/); await over(p);
+  const rec = await p.evaluate(async () => (await (await import('/local-playtest.js')).all())[0]);
+  assert.deepEqual(rec.report.pairings.wins.map((r) => r.map(([, n]) => n)), Array(4).fill([1, 1, 1, 1]));
+  assert.equal(rec.report.pairings.wins.flat().reduce((t, [w]) => t + w, 0), rec.report.wins['1']);
+  // Game 2's first player is the first bot, as the table says, in the replay too.
+  const doc = await p.evaluate(async (id) => (await import('/local-playtest.js')).gameOf(`${id}/1`), rec.id);
+  assert.deepEqual(doc.meta.players.map((x) => x.name.replace(/ \(.*/, '')), ['Greedy', 'JakeMan']);
+  assert.match(await p.locator('#game-1').innerText(), /Greedy\s+JakeMan/);
+  const text = await p.locator('main').innerText();
+  assert.match(text, /one action in ten is random/); assert.match(text, /No 95% interval/); assert.ok(await fits(p));
+  await p.getByRole('link', { name: 'Rerun' }).click();
+  await p.waitForFunction(() => document.querySelector('select[name=bot]')?.value === 'mix' && document.querySelector('select[name=games]').value === '16');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+}));
+
 test('signed in: our servers on request, and what they can’t play only here', { skip }, () => site(async (browser, at) => {
   const { ctx, p, asked } = await open(browser, at, { user: { login: 'tester' }, left_today: 3 });
   assert.equal(await p.locator('select[name=bot]').inputValue(), 'flakbot');
@@ -187,7 +218,7 @@ test('closing the page, playing the rest, another tab, and canceling', { skip },
   await p.locator('select[name=games]').selectOption('100');
   await p.locator('#go').click();
   await p.waitForURL(/\?local=/);
-  await p.waitForFunction(() => /^[1-9]\d* of 100/.test(document.querySelector('.status-stat .s')?.textContent ?? ''));
+  await p.waitForFunction(() => /^[1-9]\d* of 96/.test(document.querySelector('.status-stat .s')?.textContent ?? ''));
   const url = p.url(), two = await ctx.newPage();
   await two.goto(url);
   await two.getByText('Another tab is playing it.').waitFor();

@@ -9,7 +9,7 @@ ratings, and nobody else can open them.
 |---|---|
 | `web/map-playtest.js` | The form's choice of where to play, and the report (the same one for both) |
 | `web/local-playtest.js` | The sets kept in the browser (IndexedDB `battle-lab-playtests`, the last 50), and the workers |
-| `web/local-playtest-worker.js` | Plays games, one at a time, in a fresh referee each |
+| `web/local-playtest-worker.js` | Plays games, one at a time, with a new referee every eight |
 | `web/local-playtest-game.js` | One game: who plays which player, and the bots' answers |
 | `web/local-playtest-report.js` | The report's numbers. The same as `game_stats` and `report` in `server/playtest.py`: change both |
 | `web/workshop-run.js`, `workshop/referee/` | Loading a bot's module with a fuel meter, and the referee, as WebAssembly. `tools/vendor_workshop.sh` builds it and fetches the bots into `vendor/workshop` |
@@ -22,13 +22,28 @@ is hidden. Signed out, the form starts with Counterpoint, and a bot of ours asks
 works in both places: 1v1, teams, free-for-all, COs, funds, bans, Lab units and luck seeds, and fog when the form offers it. Differences:
 
 - Up to 100 games are free.
+- "Mix of open bots" is a choice here, for 1v1.
+- A set of more than 8 games has random openings, and its report gives no 95% interval.
 - There's no bot seed. The open bots don't use one.
 - "Bot's choice" of CO isn't offered, because only bots on the bot API choose.
 - The map sizes and the bots that can't play ghost units are as on our servers.
 
+## Big sets
+
+The open bots play a map nearly the same way every time. On Caustic Finale (18×18), Greedy against itself had the second player win 100 of 100,
+and JakeMan the first player 91 of 95: that's how each bot plays the map, not how fair the map is. So:
+
+- **Mix of open bots**: each of the four plays every one, itself too, as the first and as the second player. That's 16 pairings, and a set is 1,
+  2, 3 or 6 rounds of them. Signed out it's the default above 8 games. The report has the first player's wins for each pairing.
+- **Random openings** in every set above 8 games: on days 1 and 2, one action in ten is a random legal one, from the game's luck seed
+  (`OPENING` in `web/local-playtest-game.js`). A rerun with the same seeds plays the same games. Ours don't have them.
+- **No 95% interval**, in any set played here: it would take each game as a new one, and be far too narrow.
+
+On Caustic Finale, 96 mixed games had 16 different positions by day 5 without random openings (one for each pairing), and 78 with them.
+
 ## The same games
 
-Given the same map, COs, rules and luck seed, a game is the same move for move as on our servers:
+In a set of 8 games or fewer, given the same map, COs, rules and luck seed, a game is the same move for move as on our servers:
 
 - luck is the same xorshift64* numbers from the seed
 - a decision may use 20 billion units of fuel, as there
@@ -58,6 +73,9 @@ busy with other work:
 | 40×31, 4v4 | Counterpoint and JakeMan | over 10 min | not measured |
 
 When the estimate is over 5 minutes, the page says that our servers play on without it. No phone has been timed.
+
+Each bot keeps one WebAssembly memory, wiped before each decision. With a new one for every decision, Chrome ran out of addresses: in sets of
+100, up to 6 games stopped as if the bot had crashed (`workshop/referee/src/meter.rs`).
 
 ## Closing the page
 

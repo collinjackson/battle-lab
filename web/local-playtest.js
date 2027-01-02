@@ -1,12 +1,21 @@
 // Map playtests played in this browser (docs/local-playtest.md): who can, the games' workers, and the sets kept here
 // (IndexedDB). Nothing is sent anywhere. The page is web/map-playtest.js; the replay page reads a game with gameOf().
 import { OPPONENTS } from './workshop-bots.js';
-import { report } from './local-playtest-report.js';
+import { pairings, report } from './local-playtest-report.js';
 
 const KEEP = 50;   // sets kept in this browser; the oldest finished one goes first
 const MATCHUP = 'These wins compare the two bots, not the map’s sides. To check balance, playtest one bot against itself.';
 const FAULT = { illegal: 'made an illegal move', timeout: 'ran out of compute', crash: 'crashed' };   // as server/playtest.py's FAULT_KINDS
 const HERE = new Set(OPPONENTS.map((b) => b.id));
+/** A choice beside the bots: every one of them against every one, itself too, so each has each side equally often. */
+export function mixOf(bots) {
+  const r = bots.map((b) => b.rules ?? {}), least = (k) => Math.min(...r.map((x) => x[k] || Infinity));
+  return bots.length < 2 ? null : { id: 'mix', label: 'Mix of open bots', mix: bots, note: `${bots.map((b) => b.label).join(', ').replace(/, ([^,]*)$/, ' and $1')}: each plays every one, itself too, as the first and as the second player.`,
+    rules: { ...Object.fromEntries(['fog', 'funds', 'units', 'ghosts'].map((k) => [k, r.every((x) => x[k])])), teams: false, ffa: false, max_side: least('max_side'), max_area: least('max_area') } };
+}
+/** A mix's sizes: whole rounds of its pairings. */
+export const mixSizes = (mix) => [1, 2, 3, 6].map((k) => k * mix.length ** 2);
+const OPENINGS_FROM = 9;   // a set this big has random openings; a smaller one plays exactly the servers' games
 /** Of the relay's open bots, those this site has a module of. */
 export const localBots = (me) => (me.local_bots ?? []).filter((b) => HERE.has(b.id));
 export const canPlay = () => typeof WebAssembly === 'object' && typeof Worker === 'function' && typeof CompressionStream === 'function' && typeof indexedDB === 'object' && !!indexedDB;
@@ -38,22 +47,24 @@ export async function gameOf(at) {
 }
 
 // ---------- a set ----------
-/** A new set, kept here. ask: {map (facts, with local), cos, teams, rules, lineup (two of localBots()), games, seeds ([luck] or null), caveat}. */
+/** A new set, kept here. ask: {map (facts, with local), cos, teams, rules, lineup (two of localBots(), or mixOf() twice), games, seeds ([luck] or null), caveat}. */
 export async function create({ map, cos, teams, rules, lineup, games: n, seeds, caveat }) {
   const id = [...crypto.getRandomValues(new Uint8Array(5))].map((b) => b.toString(16).padStart(2, '0')).join('');
-  const luck = crypto.getRandomValues(new Uint32Array(n));
+  const luck = crypto.getRandomValues(new Uint32Array(n)), { mix } = lineup[0], about = (b) => ({ kind: 'house', id: b.id, label: b.label, note: b.note, author: b.author, link: b.link, license: b.license });
   const rec = { id, created: Date.now() / 1000, status: 'stopped', map: { id: map.id, name: map.name, author: map.author, width: map.width, height: map.height, armies: map.armies, v: map.local.v }, board: map.local.map,
-    cos, teams, rules, lineup: lineup.map((b) => ({ kind: 'house', id: b.id, label: b.label, note: b.note, author: b.author, link: b.link, license: b.license })), games: n,
-    caveat: lineup[0].id === lineup[1].id ? caveat : MATCHUP, slots: Array.from({ length: n }, (_, i) => ({ n: i, state: 'pending', luck: seeds?.[i] ?? luck[i] % 2 ** 31 })) };
+    cos, teams, rules, lineup: lineup.map(about), games: n, ...(mix ? { mix: mix.map(about) } : {}), ...(n >= OPENINGS_FROM ? { openings: true } : {}),
+    caveat: lineup[0].id === lineup[1].id ? caveat : MATCHUP, slots: Array.from({ length: n }, (_, i) => ({ n: i, state: 'pending', luck: seeds?.[i] ?? luck[i] % 2 ** 31, ...(mix ? { pair: [Math.floor(i / mix.length) % mix.length, i % mix.length] } : {}) })) };
   await save(rec);
   for (const old of (await all()).filter((r) => r.status !== 'running').slice(KEEP)) await remove(old.id);
   return rec;
 }
+/** A game's two bots, bot A first: bot A is the second player in every other game. A mix's game says who the first player is. */
+const pairOf = (rec, s) => { const two = s.pair ? s.pair.map((i) => rec.mix[i]) : rec.lineup; return s.pair && s.n % 2 ? [two[1], two[0]] : two; };
 /** The set as the page shows one: the relay's shape (server/playtest.py public()), with local: true. */
 export function shown(rec) {
-  const who = (s, seat) => rec.lineup[(teamsOf(rec)[seat - 1] !== '1') !== s.n % 2 > 0 ? 1 : 0].label;
+  const who = (s, seat) => pairOf(rec, s)[(teamsOf(rec)[seat - 1] !== '1') !== s.n % 2 > 0 ? 1 : 0].label;
   const { board, ...r } = rec;
-  return { ...r, teams: rec.teams ?? undefined, local: true, can_cancel: rec.status === 'running', slots: rec.slots.map((s) => ({ n: s.n, state: s.state, swap: s.n % 2 === 1, seeds: { luck: s.luck }, kept: s.kept,
+  return { ...r, teams: rec.teams ?? undefined, local: true, can_cancel: rec.status === 'running', slots: rec.slots.map((s) => ({ n: s.n, state: s.state, swap: s.n % 2 === 1, seeds: { luck: s.luck }, kept: s.kept, ...(s.pair ? { bots: s.pair.map((i) => ({ label: rec.mix[i].label })) } : {}),
     ...(s.stats ? { winner: s.stats.winner, day: s.stats.day, reason: s.stats.reason } : {}), ...(s.state === 'claimed' ? { live_day: s.day, live_odds: s.odds } : {}),
     ...(s.fault ? { fault: { ...s.fault, text: `${who(s, s.fault.seat)} ${FAULT[s.fault.kind]} on day ${s.fault.day}` } } : {}) })) };
 }
@@ -89,7 +100,7 @@ export async function play(rec, kinds, changed) {
       s = rec.slots.find((x) => x.state === 'pending');
       if (!s) { w.terminate(); workers.splice(workers.indexOf(w), 1); if (!workers.length) finish('done'); return; }
       s.state = 'claimed';
-      w.postMessage({ id: rec.id, n: s.n, map: rec.board, mapName: rec.map.name, cos: rec.cos, teams: teamsOf(rec), bots: rec.lineup.map((b) => b.id), labels: rec.lineup.map((b) => b.label), ...rec.rules, seed: s.luck });
+      w.postMessage({ id: rec.id, n: s.n, map: rec.board, mapName: rec.map.name, cos: rec.cos, teams: teamsOf(rec), bots: pairOf(rec, s).map((b) => b.id), labels: pairOf(rec, s).map((b) => b.label), ...rec.rules, seed: s.luck, openings: rec.openings });
     };
     // A game that broke (out of memory, say) is played once more, in a new worker.
     const broke = () => {
@@ -108,6 +119,7 @@ export async function play(rec, kinds, changed) {
       Object.assign(mine, { state: d.fault ? 'fault' : 'done', stats: d.stats, fault: d.fault, day: undefined, odds: undefined });
       mine.kept = await tx('games', 'readwrite', (g) => { g.put(d.game, `${rec.id}/${mine.n}`); }).then(() => true, () => { full = true; return false; });
       rec.report = report(rec, { kind: kinds });
+      if (rec.mix && rec.report) rec.report.pairings = pairings(rec);
       await keep();
       if (rec.status !== 'running') return;
       if (full) rec.error = 'This browser’s storage is full or off, so some of this won’t be kept.';

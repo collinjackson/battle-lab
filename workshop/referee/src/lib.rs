@@ -142,6 +142,12 @@ pub extern "C" fn pt_answer(kind: i32, arg: i32) -> i64 {
 pub extern "C" fn pt_answer_cost(kind: i32, bytes: usize) -> u64 {
     with_pt(0, |g| game::ask_fuel(kind, g.legal.len(), bytes))
 }
+/// How many actions the seat to move can pick from.
+#[no_mangle]
+pub extern "C" fn pt_legal() -> u32 {
+    with_pt(0, |g| g.legal.len() as u32)
+}
+
 #[no_mangle]
 pub extern "C" fn pt_play(pick: i32) -> u32 {
     with_pt(0, |g| g.play(pick))

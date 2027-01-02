@@ -4,6 +4,12 @@ import { decide } from './workshop-run.js';
 
 export const FUEL = 20_000_000_000;   // a decision's limit in the servers' playtests
 export const MAX_DAYS = 30;
+/** Random openings, for big sets: the open bots play a map the same way every time, and luck alone hardly changes that. On the first
+ *  `days` days this share of the actions is a random legal one, from the game's luck seed. */
+export const OPENING = { days: 2, share: 0.1 };
+function random(seed) {   // mulberry32
+  return () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32; };
+}
 const utf8 = new TextDecoder(), bytes = new TextEncoder();
 
 /** Who plays each player: the lineup's bot A (0) has side 1, or side 2 in a swapped game. */
@@ -17,7 +23,7 @@ export function seatNames(job) {
   });
 }
 
-/** Plays game job.n: {n, map (AWBW's map_info), mapName, cos, teams (each player's side), labels, funds, fog, banned, lab_units, seed}.
+/** Plays game job.n: {n, map (AWBW's map_info), mapName, cos, teams (each player's side), labels, funds, fog, banned, lab_units, seed, openings (random ones, OPENING)}.
  *  bots: the lineup's two, from loadBot with FUEL. onDay({day, odds}) as each day starts. Returns the game's storyboard; a game that a
  *  bot's failure stopped has meta.bot_fault {seat, kind, day}. */
 export function playGame(ref, job, bots, onDay = null) {
@@ -28,10 +34,12 @@ export function playGame(ref, job, bots, onDay = null) {
   const wrong = utf8.decode(ref.read(w.pt_start(at, text.length)));
   if (wrong) throw new Error(wrong);
   const game = { w: { answer: w.pt_answer, answer_cost: w.pt_answer_cost }, read: ref.read };
+  const rand = job.openings ? random(job.seed) : null;
   let fault = null;
   for (let seat, day = 0; (seat = w.pt_seat());) {
     if (w.pt_day() !== day) { day = w.pt_day(); onDay?.({ day, odds: ref.json(w.pt_odds()) }); }
-    const d = decide(game, bots[botOf(job, seat - 1)], seat);
+    const odd = rand && day <= OPENING.days && rand() < OPENING.share && w.pt_legal();
+    const d = odd ? { pick: Math.floor(rand() * odd), fault: 0 } : decide(game, bots[botOf(job, seat - 1)], seat);
     const played = d.fault ? w.pt_fault() : w.pt_play(d.pick);
     if (played === 2) throw new Error('The rules engine couldn’t go on.');
     if (d.fault || played) fault = { seat: String(seat), kind: d.fault === 1 ? 'timeout' : d.fault ? 'crash' : 'illegal', day };

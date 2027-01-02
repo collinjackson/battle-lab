@@ -135,3 +135,10 @@ export function report({ slots, lineup, teams }, { kind }) {
   return { games: n, wins, first_player_wins: wins['1'], first_player_rate: round(wins['1'] / n, 3), seats: seatsOf(wins, n), ...(bots ? { bots } : {}),
     ...(teams ? { players: playersOf(teams, done) } : {}), avg_day: round(sum(days) / n, 1), days, series: seriesOf(done, sides), contested: captured.slice(0, 8), captured };
 }
+
+/** A mix's games by pairing: wins[a][b] = [won, played] by the first player, when bot a was first and bot b second. */
+export function pairings({ slots, mix }) {
+  const wins = mix.map(() => mix.map(() => [0, 0]));
+  for (const { state, stats, pair } of slots) if (state === 'done') { const c = wins[pair[0]][pair[1]]; c[0] += stats.winner === '1'; c[1]++; }
+  return { bots: mix.map((b) => b.label), wins };
+}
