@@ -209,6 +209,21 @@ def test_ratings_are_the_same_until_a_game_counts_for_less(tmp_path):
     house(test, tmp_path, always=False, settled_day=6)
 
 
+def test_no_rematch_around_the_clock_after_a_pair_of_its_own(tmp_path, monkeypatch):
+    """Two of ours that had a pair while that was off: the next around the clock is another, whether those games wait or are over."""
+    async def test(w):
+        g = w.g
+        await g.tick()
+        (own,) = {frozenset(x["who"]) for x in g.doc["queue"].values()}
+        g.config["always"] = True
+        monkeypatch.setattr(R, "telling", lambda a, b, n: float({id(a), id(b)} == {id(g.row(x)) for x in own}))       # that pair has most to tell
+        for over in (False, True):
+            if over:
+                g.doc["queue"] = {}
+            assert frozenset(g._always(g._maps(), g.entrants())[0]["who"]) != own
+    house(test, tmp_path, always=False, pairs=1)
+
+
 def test_a_new_versions_games_count_in_full_again(tmp_path):
     async def test(w):
         for i in range(60):

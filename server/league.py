@@ -516,7 +516,7 @@ class League:
         there, sealed = sorted(w for w in self.regulars() if w in all_), any(x["kind"] == "sealed" for g in queue for x in g["seats"])
         # One at most of the pairs that are ready needs machines: the other's games go on while the machines are somebody else's.
         room = lambda two: not two or not sealed and self.always_room(two)
-        pairs = [(a, b) for i, a in enumerate(there) for b in there[i + 1:] if room([w for w in (a, b) if all_[w]["kind"] == "sealed"]) and not any(set(g["who"]) == {a, b} for g in queue)]
+        pairs = [(a, b) for i, a in enumerate(there) for b in there[i + 1:] if room([w for w in (a, b) if all_[w]["kind"] == "sealed"]) and not any(set(g["who"]) == {a, b} for g in self.doc["queue"].values())]
         late = self.doc.get("always_last", [])
         pairs = [x for x in pairs if list(x) not in late] or [x for x in pairs if list(x) not in late[-1:]]
         if not pairs:
@@ -591,6 +591,8 @@ class League:
             if not two:
                 continue
             self._queue(two)
+            if self.own().issuperset(two[0]["who"]):        # no rematch around the clock right after it
+                self.doc["always_last"] = [*self.doc.get("always_last", []), sorted(two[0]["who"])][-3:]
             for x, y in (two[0]["who"], two[1]["who"]):
                 self._count(x, 2)
                 self.row(x)["met"] = [*self.row(x)["met"], [y, two[0]["at"]]][-30:]
