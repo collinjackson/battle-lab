@@ -15,8 +15,9 @@ module once, a sandbox checks it, and it then plays playtests, unranked, and wit
 - **See submissions:** `tools/hosted-bots-admin.py list`, with the month's cost.
 - **Limits:** 3 versions a day for one account and 20 in all; one check at a time; two games at once; and the bots count
   toward the account's 3.
-- **Downloads** of the public modules: 100 MB a day to one address and 1 GB in all, 4 at once; then 429. They're cached
-  for an hour, so a withdrawn one can be served that much longer by a cache.
+- **Downloads** of the public modules: 100 MB a day to one address and 1 GB in all, 4 at once; then 429. Only downloads that reach the relay
+  count. The site's host may keep a copy for a week, and a browser for a day. After withdrawing a module, take the host's copy off too, with
+  the first 12 characters of its hash: `vercel cache dangerously-delete --tag module-e3c95946556d`. A new web release may also start without copies.
 - **Monthly cost:** `BOT_RUNNER_MONTHLY_USD` (10). The relay adds up the seconds it uses, at Cloud Run's list price rounded up. At the cap, new versions
   wait, new playtests with these bots are refused with the reason, and waiting ones end; games being played finish, so
   it can go over by a few cents. It starts again on the 1st (UTC).

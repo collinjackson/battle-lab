@@ -44,7 +44,7 @@ USD_S = 0.00003                     # a second of the sandbox (1 vCPU, 1 GiB, us
 # Rated games: their part of the month's money, and one account's; and the sandbox's time a bot has for one game (after that its turns end at once).
 RATED_PART, ACCOUNT_PART, GAME_S = 0.5, 0.1, 1800
 RATED_ON = os.environ.get("RATED_MODULES", "0") == "1"      # whether these bots may play rated games
-# Downloads of the public modules, in a day (UTC): bytes to one address and to everyone; and how many at once, each this long at most.
+# Downloads of the public modules that reach this relay, in a day (UTC): bytes to one address and to everyone; and how many at once, each this long at most.
 CLIENT_BYTES, ALL_BYTES, SENDS, SEND_S = 100 << 20, 1 << 30, 4, 60
 GAMES_AT_ONCE = 2                   # hosted-module games this relay referees at once
 API, SITE, FILES = "https://api.github.com", "https://github.com", "release-assets.githubusercontent.com"
@@ -659,8 +659,9 @@ def routes(app, mods, worker_token=None, bots=None):
         sub = next((s for s in mods.doc["subs"].values() if s["sha256"] == sha and s["status"] == "passed"), None)
         if not sub:
             return answer({"error": "no such module"}, 404)
-        # An hour, not for good: a module that was withdrawn has to go.
-        headers = {"ETag": f'"{sha}"', "Cache-Control": "public, max-age=3600"}
+        # The address names the bytes, so the site's host keeps a copy (its own header), and those downloads never reach the limits below.
+        # Not for good: a module that was withdrawn has to go. The tag takes it off at once (docs/hosted-bots-operator.md).
+        headers = {"ETag": f'"{sha}"', "Cache-Control": "public, max-age=86400", "CDN-Cache-Control": "public, max-age=604800", "Vercel-Cache-Tag": f"module-{sha[:12]}"}
         if sha in r.headers.get("If-None-Match", ""):
             return web.Response(status=304, headers=headers)
         wait = downloads.refuse(client_addr(r.headers, r.remote), sub["size"])

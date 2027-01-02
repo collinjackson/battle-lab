@@ -542,12 +542,13 @@ def test_downloads_have_limits(tmp_path, monkeypatch):
             async with w.http.get(url, headers={"X-Forwarded-For": addr, **h}) as r:
                 return r.status, r.headers, await r.read()
         s, h, raw = await get("9.9.9.9")
-        assert s == 200 and raw == w.host.wasm and h["Cache-Control"] == "public, max-age=3600"
+        assert s == 200 and raw == w.host.wasm and h["Cache-Control"] == "public, max-age=86400"
+        assert h["CDN-Cache-Control"] == "public, max-age=604800" and h["Vercel-Cache-Tag"] == f"module-{sha[:12]}"
         assert (await get("9.9.9.9", **{"If-None-Match": h["ETag"]}))[0] == 304      # costs nothing
         # An invented first address doesn't help: the last is the one Google saw.
         assert (await get("1.1.1.1, 9.9.9.9"))[0] == 200
         s, h, _ = await get("2.2.2.2, 9.9.9.9")
-        assert s == 429 and 0 < int(h["Retry-After"]) <= 86400
+        assert s == 429 and 0 < int(h["Retry-After"]) <= 86400 and h["Cache-Control"] == "no-store" and "CDN-Cache-Control" not in h
         assert (await get("2001:db8::1"))[0] == (await get("2001:db8::2"))[0] == 200 and (await get("2001:db8::3"))[0] == 429    # one /64
         assert (await get("8.8.8.8"))[0] == 200 and (await get("7.7.7.7"))[0] == 429     # everyone's
         d = md.Downloads(lambda: 86400 * 3 + 60.0)
