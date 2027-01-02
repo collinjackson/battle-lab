@@ -22,7 +22,7 @@
         ],
         "comparison": "COMPARISON_GT",
         "thresholdValue": 0.5,
-        "duration": "0s",
+        "duration": "60s",
         "evaluationMissingData": "EVALUATION_MISSING_DATA_INACTIVE",
         "trigger": {
           "count": 1
