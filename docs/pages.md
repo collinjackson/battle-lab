@@ -225,7 +225,7 @@ To run one (the operator):
 The Arena (and `?stream=1`) shows one rated League game at a time (`web/rated.js`, pure parts in `web/rated-core.js`), and its own game, marked "Bot game, not rated", when none is being played.
 - **Which game:** one with a bot from outside first, then a bot's first rated games, then close ratings; a tie goes to the first key. It comes from the public
   League feed alone, asked for without cookies, so a hidden bot's game can't be picked. A page stays with its game to the end, also after a reload, and leaves it if the feed
-  drops it. The League page marks the same game and links to `/arena?game=KEY`. With `ARENA_RATED=1` on the relay the feed names the game (`featured`) for everyone.
+  drops it. The League page marks the same game. Every game being played links to `/arena?game=KEY`: live there, then its replay. With `ARENA_RATED=1` on the relay the feed names the game (`featured`) for everyone.
 - **Team games:** while our bots play around the clock, the feed names no game for the length of one of the Arena's own team games about every two hours ([bot-api-operator.md](bot-api-operator.md#around-the-clock)).
 - **Pace:** every turn that is over plays in order, faster and without Ghost Input's cursor while others wait. The page says "Live" when none waits, else how far behind it is.
   If no turn comes for 6 minutes, the Arena's own game takes over. A result stays up for 20 seconds (32 on the stream).

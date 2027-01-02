@@ -73,7 +73,7 @@ test('the page', { skip }, () => site(async (browser, at) => {
     assert.match(await bot('sami-rush').innerText(), /Starting vs Greedy/);
     assert.equal(await bot('sami-rush').getByRole('link').count(), 2);       // its page and its author's: a game that can't be watched yet is no link
     assert.equal(await p.getByRole('link', { name: 'Watch FlakBot vs Greedy in the Arena, day 9' }).getAttribute('href'), '/arena?game=p1');
-    assert.equal(await p.getByText('Watch in the Arena', { exact: true }).count(), 1);
+    assert.equal(await p.getByText('Featured in the Arena', { exact: true }).count(), 1);
     assert.match(await bot('g0').innerText(), /^Greedy beat FlakBot\s+By forfeit: no answer · Some Field · 5 min ago\s*$/);
     assert.ok(!/[▲▼]/.test(await p.locator('#league').innerText()));       // ratings are the list's
     assert.match(await p.locator('.fixed').getAttribute('title'), /never changes/);

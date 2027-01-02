@@ -163,13 +163,13 @@ test('league and practice games, and bots with little to show', { skip }, () => 
 
 test('the games it is playing now come first, and go when they end', { skip }, () => site(async (browser, at) => {
   const seat = (name) => ({ name, key: name, co: 'Sami', rating: 1200 }), g = (key, day, ...names) => ({ key, map: 'Some Field', day, board: null, href: `/replay?game=${key}`, seats: names.map(seat) });
-  const feed = { at: T, rows: [], leagues: [], games: [], playing: [g('g1', 9, 'Weekend-Bot', 'Greedy'), g('g2', 4, 'JakeMan', 'Greedy')] };
+  const feed = { at: T, featured: 'g2', rows: [], leagues: [], games: [], playing: [g('g1', 9, 'Weekend-Bot', 'Greedy'), g('g2', 4, 'JakeMan', 'Greedy')] };
   const { p, bad } = await open(browser, at, '/bots/nobody', PHONE, () => BOT);
   await p.clock.install(); await p.route('**/league/api/live.json', (r) => r.fulfill({ json: feed }));
   await p.goto(`${at}/bots/weekend-bot`);
   const now = p.locator('#now');
   await now.getByText('Day 9 · Some Field').waitFor(); await fits(p);
-  assert.equal(await now.locator('.match').count(), 1); assert.match(await now.locator('.match a').getAttribute('href'), /g(ame=)?.*g1/);
+  assert.equal(await now.locator('.match').count(), 1); assert.equal(await now.locator('.match a').getAttribute('href'), '/arena?game=g1');       // live there, though another game is the featured one
   assert.ok(await p.evaluate(() => document.querySelector('#now').getBoundingClientRect().top < document.querySelector('.versions').getBoundingClientRect().top));
   feed.playing = feed.playing.slice(1); await p.clock.runFor(13000);
   await now.waitFor({ state: 'hidden' }); assert.deepEqual(bad, []);
