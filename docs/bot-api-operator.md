@@ -225,7 +225,8 @@ server/signup.py: an owner enters a sealed bot in the league at /bots, and the a
 - The same address enters a bot the operator added: `{"do": "enter", "name", "blocks", "about": {"note", "source"}}`; `pause`, `resume` and `withdraw` too.
 - With `"held": true` the bot stays out of the league once it has passed: no page, list, schedule or matchmaking has it. `{"rehearse": ID}` to `/league/admin` plays it two unrated
   games on the ranked path. "Let into the league" on the page of submitted bots moves it in, in one click, for a signed-in operator; no token can, nor another site's page. "Hold out of the league" takes it out again. `"ask"` is who has to agree first,
-  shown there. A bot that otherwise plays playtests only can be entered in no other way.
+  shown there. Once it's in, its page is `/bots/ID`, under the title and author of `"as"`, with the picture and description of its record (`{"do": "profile", "name", "profile": {"picture", "description"}}` to
+  `/playtest/admin/api-bots`) and nothing else of it. A bot that otherwise plays playtests only can be entered in no other way.
 - Tests are paid from the league's budget and count toward its machines a day.
 - The page of submitted bots shows every entry with its second block (where the sealed bot is; the signed records of its games show that too), and has "Block from ranked play".
 

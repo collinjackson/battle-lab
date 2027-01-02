@@ -745,7 +745,9 @@ def routes(app, bots, worker_token=None):
                 return answer({"ok": True, "closed": do == "close"})
             if do == "rename":
                 return answer({"ok": True, "bot": shown(await bots.rename(name, str(b.get("to") or ""), by))})
-            bot, key = await bots.change(do, name, by, b.get("owner"), b.get("caps"), b.get("rules"), b.get("hidden", False), source=b.get("source"), contact=b.get("contact"), games=b.get("games"), on=b.get("on"), rated=b.get("rated") is True)
+            if do == "profile" and (bots.named(name) or {}).get("account"):
+                return answer({"error": "Its owner writes that."}, 400)
+            bot, key = await bots.change(do, name, by, b.get("owner"), b.get("caps"), b.get("rules"), b.get("hidden", False), source=b.get("source"), contact=b.get("contact"), games=b.get("games"), on=b.get("on"), rated=b.get("rated") is True, profile=b.get("profile"))
         except ValueError as e:
             return answer({"error": str(e)}, 400)
         return answer({"ok": True, "bot": shown(bot), **({"key": key} if key else {})})

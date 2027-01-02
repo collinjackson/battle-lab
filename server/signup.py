@@ -209,7 +209,7 @@ class Signup:
             b = self._in({**x, "held": False}) if held and x["held"] else None if held else self._in(x)
             if b:
                 out.append({"id": x["id"], "title": title_of(x, b), "author": (x.get("as") or {}).get("author") or b["owner"] or HOUSE, "kind": x["kind"], "version": x["in"]["version"], "commitment": x["in"]["verified"]["commitment"],
-                            **{k: v for k, v in (x["about"] or {}).items() if v}, **({"repo": True if x.get("as") or b.get("hidden") else b["source"]} if self.bots.on_github(b) else {}), **({"off": True} if x["off"] else {}), **({"page": False} if b.get("hidden") else {}),
+                            **{k: v for k, v in (x["about"] or {}).items() if v}, **({"repo": True if x.get("as") or b.get("hidden") else b["source"]} if self.bots.on_github(b) else {}), **({"off": True} if x["off"] else {}), **({"page": False} if b.get("hidden") and not x.get("released") else {}),
                             **({"house": True} if not x["account"] and b["owner"] == HOUSE else {})})        # it may meet our others, whatever author it is shown with
         return out
 
@@ -226,6 +226,13 @@ class Signup:
     def released(self):
         """The ids of the bots that were held and let into the league with the operator's switch: the switch is what makes them public."""
         return {x["id"] for x in self.doc["bots"].values() if x.get("released") and self._in(x)}
+
+    def let_in(self, name):
+        """{"description", "picture"} for the page of an entry that the operator held and then let in, while it is in; else None. Its page (server/profiles.py) is the
+        entry's, under its own name and author: of its record, nothing else is told, the record's name neither."""
+        x = self.doc["bots"].get(name)
+        b = self._in(x) if x and x.get("released") and not x["account"] else None
+        return (b.get("profile") or {}) if b and (x.get("as") or b.get("hidden")) else None
 
     def outside(self):
         """The ids of the bots that their authors entered themselves, on the page that says their games and rating are public. Never one of the operator's."""

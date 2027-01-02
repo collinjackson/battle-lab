@@ -137,6 +137,19 @@ def test_the_operator_clears_and_stops(tmp_path, monkeypatch):
 
 # ---------- who sees a page ----------
 
+def test_the_operator_describes_bots_without_an_account(tmp_path):
+    async def test(w):
+        await w.do("71", "add")
+        await w.admin(do="add", name="plain-bot", owner="someone")
+        said = lambda name: w.bots.named(name).get("profile")
+        await w.admin(do="profile", name="plain-bot", profile={"picture": TANK, "description": "Ours."})
+        assert said("plain-bot") == {"picture": TANK, "description": "Ours."}
+        await w.admin(do="profile", name="my-bot", profile={"description": "Not its owner's."})
+        await w.admin(do="profile", name="plain-bot", profile={"picture": {"kind": "co", "name": "Nobody"}})
+        assert not said("my-bot") and said("plain-bot")["picture"] == TANK
+    world(test, tmp_path)
+
+
 def test_hidden_bots_and_others_without_a_page(tmp_path):
     async def test(w):
         await w.do("71", "add", login="ann", contact="ann#1234")

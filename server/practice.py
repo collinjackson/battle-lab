@@ -599,7 +599,7 @@ class Practice(L.Ladder):
                     if row := b and next((r for r in out if r["kind"] == "own" and r["name"] == self.name(b["id"])), None):        # still has its rating from home: one row
                         row["entry"] = x["id"]
                         continue
-                    out.append({**{k: x[k] for k in ("kind", "badges", "repo", "name", "author", "version", "off") if k in x}, "entry": x["id"], "page": f"/bots/{self.name(b['id'])}" if b else None, "league": None, **self._shown(x["rating"], x["pm"], x["games"], x["placement"])})
+                    out.append({**{k: x[k] for k in ("kind", "badges", "repo", "name", "author", "version", "off") if k in x}, "entry": x["id"], "page": f"/bots/{self.name(b['id'])}" if b else f"/bots/{x['id']}" if league.signup.let_in(x["id"]) is not None else None, "league": None, **self._shown(x["rating"], x["pm"], x["games"], x["placement"])})
         return {"placement": L.PLACEMENT, "rows": sorted(out, key=lambda x: (x["rating"] is None, -(x["rating"] or 0), x["name"]))}
 
     def free(self, b):

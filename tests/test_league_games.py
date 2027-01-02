@@ -1,6 +1,7 @@
 """LEAGUE=games (server/league.py, server/league_live.py): before the league opens everyone sees the games between its listed bots, and no sign of any other."""
 import gzip, hashlib, json, re
 
+import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
@@ -223,7 +224,7 @@ def test_the_operators_switch_lists_a_held_bot(tmp_path, monkeypatch):
         await w.g.tick()
         d = await w.feed()
         row = next(r for r in d["rows"] if r["name"] == "Secret Kettle")
-        assert row["kind"] == "sealed" and row["page"] is None and row["league"] is None and row["games"] == 0 and w.g.waits() == []
+        assert row["kind"] == "sealed" and row["page"] == "/bots/secret-kettle" and row["league"] is None and row["games"] == 0 and w.g.waits() == []
         after = await play(6)       # a pair a tick, and the others are being placed too
         assert any("Secret Kettle" in [s["name"] for s in g["seats"]] for *_, t in after for g in json.loads(t)["playing"])
         its = [(j, shown) for j, shown, _ in after if "secret-kettle" in [x["bot"] for x in j["seats"].values()]]
@@ -232,7 +233,7 @@ def test_the_operators_switch_lists_a_held_bot(tmp_path, monkeypatch):
         row = next(r for r in d["rows"] if r["name"] == "Secret Kettle")
         assert row["games"] == len(its)
         text = (json.dumps([d, w.P.ratings()]) + after[-1][2]).lower()
-        assert "stand" not in text and "owner" not in text and row["author"] == "Someone Private" and all(x["page"] is None for g in d["games"] for x in g["seats"] if x["name"] == "Secret Kettle")
+        assert "stand" not in text and "owner" not in text and row["author"] == "Someone Private" and all(x["page"] == "/bots/secret-kettle" for g in d["games"] for x in g["seats"] if x["name"] == "Secret Kettle")
         g = next(g for g in d["games"] if "Secret Kettle" in [s["name"] for s in g["seats"]])
         assert (await w.call("GET", replay(g)))[0] == 200 and not await places(w)
         # And back.
@@ -350,4 +351,67 @@ def test_our_bots_are_committed_with_their_id_and_have_the_operators_pictures(tm
         # Without the league's games there is no entry that says so.
         w.g.counts = False
         assert not any("committed" in r["badges"] for r in w.P.ratings()["rows"])
+    site(test, tmp_path, monkeypatch)
+
+
+@pytest.mark.parametrize("owner", ["Stand In Owner", S.HOUSE])
+def test_an_entry_that_the_operator_lets_in_has_a_page(tmp_path, monkeypatch, owner):
+    """A public page under the entry's own name and author, whatever that name is. Not a word of its record there, nor of how it runs, and no page while it is held."""
+    for m in (S, profiles, league_live):
+        monkeypatch.setattr(m, "NEVER_ARENA", re.compile("kettle", re.I))
+    inside = ("stand-in", "stand in", "gs://", "bundle", "ann-bots-1", "projects/", "keyrings", "cryptokeys", "kms", "iam.googleapis", "workloadidentity", "123456789", "wip", "launch", OPERATOR.lower(), OPERATOR.split("@")[1].split(".")[0].lower())
+
+    async def test(w):
+        pages = profiles.Profiles(w.p, w.p.runner.api_bots.reg, w.P, w.g, w.signup, clock=w.P.clock)
+        w.live.picture = pages.picture
+        app = web.Application()
+        profiles.routes(app, pages, worker_token=ADMIN, session=lambda r: None)
+        async with TestClient(TestServer(app)) as c:
+            async def page(name, key=None):
+                async with c.get(f"/playtest/api/profile/{name}.json", headers={"Authorization": f"Bearer {key}"} if key else {}) as r:
+                    return r.status, await r.text()
+            nobody = (404, '{"error": "no such bot"}')
+
+            async def gone():
+                for name in ("secret-kettle", "Secret-Kettle", "stand-in"):
+                    assert await page(name) == nobody, name
+                assert pages.picture("secret-kettle") is None and clean(json.dumps([await w.feed(), pages.page("greedy"), w.P.ratings()]))
+            await w.holds()
+            w.p.runner.api_bots.named("stand-in")["owner"] = owner      # of its record: as one of ours, its page counts only the games that everyone could see
+            await w.change("profile", "stand-in", "operator", profile={"picture": {"kind": "co", "name": "Sami"}, "description": "Boils water."})
+            await gone()
+            await w.switch(True)
+            s, text = await page("Secret-Kettle")
+            d = json.loads(text)
+            assert s == 200 and (d["name"], d["author"], d["about"], d["picture"]["label"]) == ("Secret Kettle", "Someone Private", "Boils water.", "Sami") and not d["hidden"] and not d["mine"] and d["source"] is None
+            # It plays: its rating, games and versions are there, and the others' pages lead to it.
+            games = 0
+            for _ in range(60):
+                await w.g.tick()
+                while j := await w.job():
+                    mine = [k for k, x in j["seats"].items() if x["bot"] == "secret-kettle"]
+                    games += bool(mine)
+                    await w.end(j, winner=int(mine[0]) if mine else 1)
+                if games >= 6:
+                    break
+                w.late[0] += 3600
+            assert games >= 6
+            s, text = await page("secret-kettle")
+            d = json.loads(text)
+            (part,) = d["parts"]
+            assert s == 200 and part["kind"] == "league" and part["record"]["all"]["won"] == games and len(part["recent"]) == games and d["rating"]["rating"] and d["rating"]["league"] is None and d["verified"] == {"kind": "sealed"}
+            assert d["badges"] == ["hosted", "committed"] and len(d["versions"]) == 1 and d["sealed"]["commitment"] and part["recent"][0]["me"]["page"] == "/bots/secret-kettle" and part["recent"][0]["replay"]
+            feed = await w.feed()
+            row = next(r for r in feed["rows"] if r["name"] == "Secret Kettle")
+            assert row["page"] == "/bots/secret-kettle" and row["picture"]["label"] == "Sami" and row["rating"] == d["rating"]["rating"]
+            them = part["recent"][0]["them"]["page"].rsplit("/", 1)[1]
+            assert "/bots/secret-kettle" in json.dumps(pages.page(them)["parts"]) or not pages.page(them)["parts"]
+            everything = (text + (await page("secret-kettle", ADMIN))[1] + json.dumps([feed, pages.page(them), w.P.ratings()])).lower()
+            everything = re.sub(r"data:image/png;base64,[a-z0-9+/=]+", "", everything)      # a picture could spell anything
+            assert not [x for x in inside if x in everything]
+            assert await page("stand-in") == nobody
+            # Held again: nothing, its games with the others included.
+            await w.switch(False)
+            pages.passed = (None, {}, {})
+            await gone()
     site(test, tmp_path, monkeypatch)

@@ -71,6 +71,8 @@ class Profiles:
     def home(self, entry_id):
         """The page's name for a bot in the league."""
         ours = next((k for k, h in self.house.items() if h["league"] == entry_id), None)
+        if not ours and self.signup.let_in(entry_id) is not None:
+            return entry_id
         x = self.signup.doc["bots"].get(entry_id)
         b = x and self.bots.bots.get(x["bot"])
         return ours or (called(b) if b else entry_id)
@@ -197,7 +199,7 @@ class Profiles:
     def _league(self, entry_id, operator):
         """(the bot's league games, league.page()), or (None, None)."""
         g = self.league
-        early = g.games_on and entry_id in self.signup.outside()        # before the league opens: an author's bot has its rating and games there, and no place
+        early = g.games_on and (entry_id in self.signup.outside() or self.signup.let_in(entry_id) is not None)        # before the league opens: an author's bot, or one the operator let in, has its rating and games there, and no place
         d = g.page(entry_id) if entry_id and (self.in_league(operator) or early) else None
         if not d:
             return None, None
@@ -222,6 +224,8 @@ class Profiles:
     def find(self, name, uid, operator):
         """("bot", its record) | ("house", its page's name) | ("league", an entrant's id) | None."""
         n = bot_id(name)
+        if self.signup.let_in(n) is not None and not any(h["league"] == n for h in self.house.values()):       # the operator's switch let it in, whatever its name
+            return ("league", n) if self.in_league(operator) or self.league.games_on else None
         b = self.bots.named(n)
         if b and not b.get("deleted"):
             mine = bool(uid) and str(b.get("account")) == str(uid)
@@ -240,7 +244,8 @@ class Profiles:
     def picture(self, name):
         """The picture of the bot at /bots/NAME, as shown to everyone (pictures.shown()), or None."""
         kind, b = self.find(name, None, False) or (None, None)
-        return pictures.shown((b.get("profile") or {}).get("picture"), self.reg.cos_all) if kind == "bot" else self._house_picture(b) if kind == "house" else None
+        about = (b.get("profile") or {}) if kind == "bot" else self.signup.let_in(b) or {} if kind == "league" else {}
+        return self._house_picture(b) if kind == "house" else pictures.shown(about.get("picture"), self.reg.cos_all)
 
     def _house_picture(self, k):
         """Of one of ours, as the operator chose it (/playtest/admin/practice)."""
@@ -273,6 +278,8 @@ class Profiles:
             h = self.house.get(x) or {}
             league, lg = self._league(h.get("league", x), operator)
             practice = self._ours(h["who"]) if h else None
+            if about := self.signup.let_in(x) if kind == "league" else None:
+                d.update(about=about.get("description"), picture=pictures.shown(about.get("picture"), self.reg.cos_all))
             if h:
                 d.update({k: h[k] for k in ("name", "author", "about", "source", "version")}, badges=self.practice.house_badges(h["variant"]), picture=self._house_picture(x), pick=h["pick"] if h["pick"] == P.FLAKBOT or self.pt.plays(h["variant"]) else None)
             row = next((r for r in self.practice.ratings(uid, operator)["rows"] if r["kind"] != "own" and r["name"] == h["name"]), None) if h and ranks else None
