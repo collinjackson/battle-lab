@@ -39,7 +39,7 @@ export function replayLink(d, key) {
 
 /** The ratings list beside a rated game: the top bots, and the two playing (on), who may have no rating yet. */
 export function standings(rows, names, top) {
-  const on = new Set(names), rated = rows.filter((r) => r.rating != null && !r.inactive).sort((a, b) => b.rating - a.rating).map((r, i) => ({ ...r, place: i + 1 }));
+  const on = new Set(names), rated = rows.filter((r) => r.rating != null && !r.inactive && (!r.off || on.has(r.name))).sort((a, b) => b.rating - a.rating).map((r, i) => ({ ...r, place: i + 1 }));
   return [...rated.filter((r, i) => i < top || on.has(r.name)), ...rows.filter((r) => r.rating == null && on.has(r.name))].map((r) => ({ place: r.place ?? null, name: r.name, page: r.page ?? null, rating: r.rating, pm: r.pm, on: on.has(r.name) }));
 }
 

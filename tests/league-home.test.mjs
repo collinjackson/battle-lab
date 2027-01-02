@@ -33,6 +33,10 @@ test('the list in leagues', () => {
   const before = groups({ leagues: [], rows: ROWS.map((r) => ({ ...r, league: null, inactive: false })) });
   assert.deepEqual(before.map((x) => [x.name, x.rows.length]), [[null, 4], ['First games', 1]]);
   assert.deepEqual(groups({ leagues: [], rows: [] }), []);
+  // On a break: off the list, unless it still plays.
+  const off = ROWS.map((r) => ({ ...r, league: null, off: r.key === 'flakbot-53' })), names = (d) => groups({ leagues: [], rows: off, ...d }).flatMap((x) => x.rows.map((r) => r.key));
+  assert.ok(!names({}).includes('flakbot-53') && names({}).length === ROWS.length - 1);
+  assert.ok(names({ playing: [{ key: 'p', seats: [seat('flakbot-53'), seat('greedy')] }] }).includes('flakbot-53'));
   assert.deepEqual(Object.entries(playing(FEED)).map(([k, v]) => [k, v.length]), [['flakbot-53', 1], ['greedy', 2], ['sami-rush', 1]]);
 });
 

@@ -21,11 +21,12 @@ export function ago(at, now) {
 }
 
 /** The list as it is shown: [{name, line, rows: [row with "place"]}], a league at a time from the top; then the bots with no league, and those without a rating.
- * Until the league opens there are no leagues, and it is one list. */
+ * Until the league opens there are no leagues, and it is one list. A bot on a break is left out unless it is still playing; its page stays. */
 export function groups(d) {
-  const rated = d.rows.filter((r) => r.rating != null).sort((a, b) => b.rating - a.rating), names = new Set(d.leagues.map((x) => x.name));
+  const live = playing(d), here = d.rows.filter((r) => !r.off || live[r.key]);
+  const rated = here.filter((r) => r.rating != null).sort((a, b) => b.rating - a.rating), names = new Set(d.leagues.map((x) => x.name));
   const out = d.leagues.map((x) => ({ ...x, rows: rated.filter((r) => r.league === x.name) })).filter((x) => x.rows.length), rest = rated.filter((r) => !names.has(r.league));
-  const active = rest.filter((r) => !r.inactive), idle = rest.filter((r) => r.inactive), none = d.rows.filter((r) => r.rating == null);
+  const active = rest.filter((r) => !r.inactive), idle = rest.filter((r) => r.inactive), none = here.filter((r) => r.rating == null);
   if (active.length) out.push({ name: out.length ? 'No league' : null, line: null, rows: active });
   let place = 0;
   for (const g of out) g.rows = g.rows.map((r) => ({ ...r, place: ++place }));
@@ -37,7 +38,7 @@ export function groups(d) {
 /** {bot: [its games being played]}. */
 export function playing(d) {
   const out = {};
-  for (const g of d.playing) for (const s of g.seats) (out[s.key] ??= []).push(g);
+  for (const g of d.playing ?? []) for (const s of g.seats) (out[s.key] ??= []).push(g);
   return out;
 }
 
@@ -166,7 +167,7 @@ export function page(d) {
     seen = at;
     const before = all.slice(0, at).reduce((n, p) => n + size(p), 0);
     pager.hidden = all.length < 2; back.disabled = !at; on.disabled = at === all.length - 1;
-    where.textContent = `${before + 1}–${before + size(all[at])} of ${d.rows.length}`;
+    where.textContent = `${before + 1}–${before + size(all[at])} of ${all.reduce((n, p) => n + size(p), 0)}`;
     const fixed = d.rows.find((r) => r.fixed);
     notes.replaceChildren(...(fixed ? [el('p', { textContent: `Ratings compare bots on Battle Lab. ${fixed.name} is fixed at ${fixed.rating}. They aren’t AWBW ratings.` })] : []), ...(d.rows.some((r) => !isVerified(r.badges)) ? [el('p', { textContent: 'A bot without a green badge runs on its author’s computer, and we can’t check who picks its moves.' })] : []), ...d.closed.map((x) => el('p', { textContent: closedText(x) })));
     sync(lists.playing, d.playing.map((g) => [g.key, [g, g.key === star], () => card(g, g.key === star)]));

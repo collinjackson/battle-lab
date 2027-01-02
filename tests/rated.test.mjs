@@ -49,6 +49,7 @@ test('a game’s turns, address and place in the feed', () => {
   assert.deepEqual([liveText(0, 9e6), liveText(2, 5000), liveText(2, 200000)], ['Live', 'Under 1 min behind', '3 min behind']);
   assert.deepEqual([1, 6, 7].map(startAt), [0, 0, 6]);
   assert.deepEqual(standings(ROWS, ['C', 'NEW'], 2).map((r) => [r.place, r.name, r.on]), [[1, 'OUT', false], [2, 'B', false], [4, 'C', true], [null, 'NEW', true]]);
+  assert.ok(!standings(ROWS.map((r) => ({ ...r, off: r.name === 'B' })), ['C'], 9).some((r) => r.name === 'B'));
 });
 
 const SAID = (game, gold = 60) => [{ label: 'Sonnet 5.5', username: 'Claude', side: 'OUT', price: gold / 200, reason: 'Its rating is 500 higher' }, { label: 'Terra', username: 'GPT', side: 'B', price: 0.1, reason: 'From day 4: <b>more</b> units' }, { label: 'Helium', username: 'Gemini', side: 'OUT', price: 1, reason: '' }];
