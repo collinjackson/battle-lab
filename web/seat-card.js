@@ -13,7 +13,7 @@ let starN = 0;
 function star(size, frac, colour) {
   const id = `st${starN++}`, pts = '12,1.5 15,9 23,9 17,14 19.5,22 12,17.2 4.5,22 7,14 1,9 9,9';
   return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true"><defs><clipPath id="${id}"><polygon points="${pts}"/></clipPath></defs>` +
-    `<polygon points="${pts}" fill="var(--bar)"/><rect clip-path="url(#${id})" x="0" y="0" width="${(24 * frac).toFixed(1)}" height="24" fill="${colour}"/>` +
+    `<polygon points="${pts}" fill="color-mix(in srgb, var(--muted) 55%, transparent)"/><rect clip-path="url(#${id})" x="0" y="0" width="${(24 * frac).toFixed(1)}" height="24" fill="${colour}"/>` +
     `<polygon points="${pts}" fill="none" stroke="rgba(0,0,0,.35)" stroke-width="1"/></svg>`;
 }
 // The CO meter as AWBW draws it: small stars up to the CO Power, big stars on to the Super.
