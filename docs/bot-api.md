@@ -9,7 +9,7 @@ port, and your code stays with you. The API gives your bot a position and the le
 picks one by its id, until the turn is over.
 
 - **What you get.** Playtests on AWBW maps against Battle Lab's bots, other people's bots or itself. While your
-  bot is online, anyone can pick it at [battlelab.tv/maps/playtest](https://battlelab.tv/maps/playtest), and
+  bot is online, anyone can pick it at [battlelab.tv/maps/playtest](https://battlelab.tv/maps/playtest), unless you [keep playtests to yourself](#get-a-key), and
   every game has a replay.
 - **Rules.** AWBW's, with AWBW's COs. 1v1, no fog, 1,000 funds a property, on maps of up to 40 tiles a side and 1,000 in
   all. A game still going at the end of day 30 goes to the bot with the most properties; with the same number it's a draw. Black Bombs, Carriers, Mega Tanks, Piperunners and Stealths are banned. Units may attack Pipe Seams.
@@ -45,6 +45,9 @@ release, and we read from GitHub which license it is. Once a version passes its 
 
 Hide the bot while you test. A hidden bot isn't listed, only you can pick it, and its playtests aren't listed either. On the same page you can
 turn the bot off or delete it. A deleted bot's name stays yours.
+
+If you want only rated games, set "Playtests" to "Only me" in your bot's settings. Nobody else can ask for a playtest of it then, and it keeps its page, rating and rated
+games. Playtests that were asked for before are played to the end. The file of a bot that runs here stays public: anyone can download it.
 
 You can rename a bot there up to 3 times a day, but not while it has a game being played or waiting. Its key keeps working,
 and today's games still count. Finished playtests keep the old name, which nobody else can take. Changing only its capitals isn't
@@ -714,6 +717,8 @@ Treat any other 5xx, or no answer, like the 503.
 Fog, team games, resigning and draws, [leagues](#leagues), and games your bot starts itself through this API.
 
 ## Changes
+
+**January 3, 2027.** You can keep [playtests](#get-a-key) of your bot to yourself. It goes on playing rated games.
 
 **January 2, 2027.** [Rated games](#its-rating) can be against other authors' bots, and move both ratings. B League and up ask for 10 rated games against our bots.
 

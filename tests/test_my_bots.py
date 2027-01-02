@@ -660,3 +660,58 @@ def test_the_largest_map_of_a_bot_that_runs_here(tmp_path):
         with pytest.raises(ValueError):
             await w.bots.change("largest", "here-28", None, largest=41)
     world(test, tmp_path)
+
+
+def test_playtests_for_its_owner_only(tmp_path):
+    async def test(w):
+        s, d, _ = await w.do("71", "add")
+        assert await w.me(d["key"]) == 200 and d["playtest_choice"] is True and d["bots"][0]["playtests"] == "anyone" and "playtests" not in next(iter(w.bots.bots.values()))
+        names = lambda d: [(b["name"], b.get("playtests")) for b in d["bots"]]
+        offered = lambda *uid: w.call("GET", "/playtest/api/bots", *uid)
+        assert names((await offered("72"))[1]) == names((await offered())[1]) == [("my-bot", None)]
+        for bad in (None, "me", True, ["owner"], {}):
+            assert (await w.do("71", "playtests", playtests=bad))[0] == 400, bad
+        assert (await w.do("71", "add", "other", playtests="me"))[0] == 400 and w.reg.get("other") is None
+        assert (await w.do("72", "playtests", playtests="owner"))[0] == 404
+        s, d, _ = await w.do("71", "playtests", playtests="owner")
+        assert s == 200 and d["bots"][0]["playtests"] == "owner" and not d["bots"][0]["hidden"]
+        assert names((await offered("71"))[1]) == [("my-bot", "owner")] and names((await offered("72"))[1]) == names((await offered())[1]) == []
+
+        async def fetch(mid):
+            raise ValueError("map wanted")
+        w.p.map_info, w.p.plays = fetch, lambda *bots: True
+
+        async def ask(uid, **body):
+            return (await w.p.create({"id": uid, "login": "x"}, "10.0.0.1", body or {"map": "7", "bot": "my-bot", "games": 2}))[1]
+        no, past = (403, "Only its author can playtest my-bot."), (502, "map wanted")
+        assert await ask("72") == await ask("72", map="7", bots=["greedy", "my-bot"]) == await ask("72", map="7", bots=["my-bot", "greedy"]) == no
+        assert await ask("71") == await ask("operator") == past
+        # A rerun of one that was asked for before is a new playtest.
+        old = {**rec("0123456789", "my-bot", state="done"), "status": "done", "map": {"id": 7}, "cos": ["Andy", "Sami"], "visibility": "public", "by": {"twitch_id": "72"}, "rules": {"funds": 1000, "fog": False, "banned": [], "lab_units": []}}
+        old["slots"].append({**old["slots"][0], "n": 1, "seed": 2})
+        w.p.recs[old["id"]] = old
+        assert await ask("72", rerun=old["id"]) == no and await ask("71", rerun=old["id"]) == past
+        # Hidden comes first: nothing is said of it.
+        await w.do("71", "hide")
+        assert await ask("72") == (400, "No such bot.")
+        await w.do("71", "show")
+        # Nothing else that is saved changes it, nor does a restart.
+        for what, more in (("details", {"contact": "x"}), ("games", {"games": 2}), ("largest", {"largest": None}), ("profile", {"description": "Hi."}), ("rotate", {}), ("off", {}), ("on", {})):
+            assert (await w.do("71", what, **more))[1]["bots"][0]["playtests"] == w.reg.get("my-bot")["playtests"] == "owner", what
+        await w.bots.line_up()
+        del w.p.recs[old["id"]]
+        assert (await w.do("71", "rename", to="best-bot"))[1]["bots"][0]["playtests"] == w.reg.get("best-bot")["playtests"] == "owner"
+        assert (await w.do("71", "playtests", "best-bot", playtests="anyone"))[1]["bots"][0]["playtests"] == "anyone" and len((await offered())[1]["bots"]) == 1
+        # With "add" too. A deleted bot's name used again starts from what is said then.
+        assert (await w.do("71", "add", "small", playtests="owner"))[1]["bots"][1]["playtests"] == "owner" and w.reg.get("small")["playtests"] == "owner"
+        await w.do("71", "delete", "small")
+        assert (await w.do("71", "add", "small"))[1]["bots"][1]["playtests"] == "anyone" and "playtests" not in w.reg.get("small")
+    world(test, tmp_path)
+
+
+def test_playtests_of_a_bot_that_runs_here_for_its_owner_only(tmp_path):
+    async def test(w):
+        await w.bots.change("add", "here", None, account={"id": "71", "login": "ann"}, module=True, playtests="owner")
+        w.reg.upsert({**w.reg.get("here"), "module": "a" * 64, "version": "v2"})        # a version passed (modules.Modules.enter)
+        assert w.reg.get("here")["playtests"] == "owner" and w.reg.public() == [] and [b["module"] for b in w.reg.public({"here"})] == ["a" * 64]      # the browser's list is this one too
+    world(test, tmp_path)

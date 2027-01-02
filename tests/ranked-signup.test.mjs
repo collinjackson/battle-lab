@@ -174,7 +174,7 @@ test('a new bot with private code: offered to who can enter one, and it leads to
     }, false, '/bots/new#private');
     const add = w.p.locator('#private form');
     await add.getByLabel(/^Name/).fill('taken-bot');
-    assert.equal(await add.getByText('Hidden: only you can pick it').isVisible(), false);
+    assert.equal(await add.getByText('Hidden: only you can see it').isVisible(), false);
     assert.equal(await add.getByText('Is your bot open source?').isVisible(), false);
     await fits(w.p); await shot(w.p, `sealed-new-${size}`);
     await add.getByRole('button', { name: 'Add it' }).click();

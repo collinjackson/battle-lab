@@ -273,7 +273,7 @@ class Idle:
                     return f"{b} doesn't play {sorted(need)}"
             else:
                 e = self.bots.get(b) if self.bots else None
-                if not e or e.get("hidden"):
+                if not e or playtest_bots.closed(e):
                     return f"{b} isn't registered"
                 why = playtest_bots.refusal(e, rules, size, cos)
                 if why:

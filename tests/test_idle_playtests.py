@@ -175,6 +175,19 @@ def test_idle_only_when_nothing_else_waits(tmp_path):
     run(go())
 
 
+def test_never_a_bot_kept_to_its_owner(tmp_path):
+    async def go():
+        p, t, reg = setup(tmp_path)
+        reg.upsert({**JM, "playtests": "owner"})
+        i = idle(p, reg)
+        gen(i, "2026-12-22-gen20-seed1")
+        t[0] += 1
+        assert await i.tick() is None
+        reg.upsert({**JM, "playtests": "anyone"})
+        assert "playtests" not in reg.get("juggermaster") and await i.tick()
+    run(go())
+
+
 def test_only_bots_the_stream_plays(tmp_path):
     """2026-12-23: idle set 6a58bdb54e paired JuggerMaster_BOT with the learned AI, which the stream (bots
     search, greedy, outside) doesn't play: it was never claimed, and with "ahead": 1 nothing else was

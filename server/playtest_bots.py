@@ -10,6 +10,8 @@ Registry (store playtest/bots.json, written only by the operator):
                     "rules": {"max_side", "max_area", "fog", "funds": [..], "cos": [..] | null},
                     "caps": {"at_once", "per_day"}}},
    "usage": {"day": "YYYY-MM-DD", "games": {NAME: n}}, "played": {NAME: games finished}}
+  "playtests": "owner": only its owner and the operator may pick it for a playtest (absent: anyone may). Unlike a hidden bot's, its page, rating
+  and rated games stay public.
   "hidden": true keeps an enabled bot off the public list and out of everyone's playtests but its owner's and the
   operator's (a bot being set up). A playtest may name a registered bot ("bot": NAME in POST /playtest/api/new); both seats are that
   bot (mirrored, as with the built-in one). Only playtests inside the bot's rules are accepted, and the
@@ -158,6 +160,9 @@ def _int(v, lo, hi, default):
     return v
 
 
+WHO = ("anyone", "owner")        # who may pick a bot for a playtest
+
+
 def clean_entry(e, funds_all, cos_all, max_side, max_area, allow_http=False):
     """A registry entry, checked and filled in (ValueError with what's wrong)."""
     if not isinstance(e, dict):
@@ -227,6 +232,8 @@ def clean_entry(e, funds_all, cos_all, max_side, max_area, allow_http=False):
         raise ValueError("arena: this bot's author agreed to playtests only")
     if mode == "module" and e.get("arena"):
         raise ValueError('mode "module": no Arena games')
+    if e.get("playtests", "anyone") not in WHO:
+        raise ValueError("playtests: " + " or ".join(WHO))
     label, note, lic = (str(e.get(k) or "").strip() for k in ("label", "note", "license"))
     label = label or (typed if typed != name else "")
     if len(label) > 40 or len(note) > 160 or len(lic) > 40:
@@ -241,7 +248,7 @@ def clean_entry(e, funds_all, cos_all, max_side, max_area, allow_http=False):
     if not re.match(r"^[A-Za-z0-9_-]{1,255}$", secret):
         raise ValueError("token_secret: a Secret Manager secret name")
     return {"name": name, "author": author, "link": link or None, "mode": mode, "endpoint": ep, "version": str(e.get("version") or "")[:40] or None,
-            "enabled": e.get("enabled", True) is not False, "hidden": e.get("hidden") is True, "think_ms": think, "reply": "act", "token_secret": secret,
+            **({"playtests": "owner"} if e.get("playtests") == "owner" else {}), "enabled": e.get("enabled", True) is not False, "hidden": e.get("hidden") is True, "think_ms": think, "reply": "act", "token_secret": secret,
             "arena": e.get("arena") is True, **({"module": module} if mode == "module" else {}), **({"awbw": awbw} if awbw else {}),
             **({"label": label} if label else {}), **({"note": note} if note else {}), **({"license": lic} if lic else {}),
             **({"free_games": free} if free != FREE_GAMES else {}), **({"credit_per_game": rate} if rate != 1 else {}),
@@ -249,6 +256,11 @@ def clean_entry(e, funds_all, cos_all, max_side, max_area, allow_http=False):
             # (playtest.self_run: its games' seeds show from the start).
             **({"operated": True} if e.get("operated") is True and mode == "connect" else {}),
             "rules": rules, "caps": caps}
+
+
+def closed(entry):
+    """Whether only a bot's owner and the operator may pick it for a playtest."""
+    return bool(entry.get("hidden")) or entry.get("playtests") == "owner"
 
 
 def refusal(entry, rules, size, cos):
@@ -388,10 +400,10 @@ class Registry:
         self.save()
 
     def public(self, own=()):
-        """The bots anyone may pick, and the hidden ones among `own` (the asking account's)."""
+        """The bots anyone may pick, and the closed() ones among `own` (the asking account's)."""
         out = []
         for e in sorted(self.doc["bots"].values(), key=lambda e: e["name"]):
-            if not e.get("enabled") or e.get("hidden") and e["name"] not in own:
+            if not e.get("enabled") or closed(e) and e["name"] not in own:
                 continue
             h, note = self.health.get(e["name"]), e.get("note")
             up = h[1] if h else None
@@ -405,7 +417,7 @@ class Registry:
                     continue
                 up, note = self.modules_open(), f"Submitted by {e['author']}. {MODULE_NOTE}"
             out.append({**public_credit(e), "link": e.get("link"), "rules": e["rules"], "caps": e["caps"], "games": self.doc["played"].get(e["name"], 0),
-                        "up": up, **({"picks_co": True} if e.get("mode") == "session" else {}), **({"note": note} if note else {}), **({"hidden": True} if e.get("hidden") else {}),
+                        "up": up, **({"picks_co": True} if e.get("mode") == "session" else {}), **({"note": note} if note else {}), **({"hidden": True} if e.get("hidden") else {}), **({"playtests": "owner"} if e.get("playtests") else {}),
                         "free_games": e.get("free_games", FREE_GAMES), "credit_per_game": e.get("credit_per_game", 1)})
         return out
 

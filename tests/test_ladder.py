@@ -782,3 +782,24 @@ def test_a_map_too_big_for_a_bot(tmp_path, monkeypatch):
         maps.pop()
         assert w.L._pair(b, maps) is None
     world(test, tmp_path, monkeypatch, bots=("ann-bot",), config=NEAR)
+
+
+def test_a_bot_kept_to_its_owner_plays_its_rated_games_and_what_was_asked_for(tmp_path, monkeypatch):
+    async def test(w):
+        monkeypatch.setattr(w.p, "plays", lambda *bots: True)
+        monkeypatch.setattr(w.p, "_begin_step", lambda rec, s: None)        # no CO step
+        await w.online()
+        rec, why = await w.p.create({"id": "72", "login": "t"}, "10.0.0.1", {"map": "7", "bots": ["ann-bot", "greedy"], "games": 2, "cos": ["Andy", "Sami"], "visibility": "private"})
+        assert not why, why
+        b = (await w.change("playtests", "ann-bot", "test", playtests="owner"))[0]
+        await w.online()
+        seen = []
+        for _ in range(2):
+            job = await w.claim()
+            seen.append(job["id"])
+            await w.play(job)
+        assert seen == [rec["id"]] * 2 and w.p.get(rec["id"])["status"] == "done"
+        assert (await w.p.create({"id": "72", "login": "t"}, "10.0.0.1", {"map": "7", "bots": ["ann-bot", "greedy"], "games": 2, "cos": ["Andy", "Sami"]}))[1][0] == 403
+        await w.tick()
+        assert [b["id"] in (s["a"], s["b"]) for s in w.L.doc["sets"].values()] == [True]
+    world(test, tmp_path, monkeypatch, bots=("ann-bot",), config=NEAR)

@@ -258,6 +258,25 @@ function gamesField(b) {
   return el('label', { className: 'slots' }, 'Games at once, all your bots together', s);
 }
 
+// Who may pick it for playtests. Not there from a relay without the choice, or for private code with no key for playtests. here: a file that runs here.
+const WHO = [['anyone', 'Anyone'], ['owner', 'Only me']];
+const whoField = (here, value = 'anyone') => {
+  const s = el('select', { name: 'playtests' }, ...WHO.map(([k, t]) => el('option', { value: k, textContent: t })));
+  s.value = value;
+  return el('label', {}, 'Who can playtest it', s, el('span', { className: 'muted', textContent: `With “Only me” it still plays rated games, and its page stays public.${here ? ' So does its file: anyone can download it.' : ''}` }));
+};
+function whoForm(b) {
+  const no = el('button', { className: 'btn', type: 'button', textContent: 'Cancel' });
+  no.onclick = () => { EDIT = null; ERR.textContent = ''; draw(); };
+  const f = el('form', { className: 'f edit' }, whoField(!!b.module, b.playtests), el('p', { className: 'muted', textContent: 'Playtests that are already waiting or playing go on to the end.' }),
+    el('div', { className: 'row' }, el('button', { className: 'btn go', type: 'submit', textContent: 'Save' }), no));
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    if (!await change({ do: 'playtests', name: b.name, playtests: f.elements.playtests.value })) refused(f, f.elements.playtests);
+  };
+  return f;
+}
+
 // The largest map it plays. Empty: any. A relay without the setting sends no map_sides.
 const largestField = (value = '') => {
   const [least, most] = D.map_sides;
@@ -559,12 +578,12 @@ function addForm(way) {
     ...(here ? moduleFields() : shut ? [] : [el('label', {}, 'Is your bot open source? Link to its code (optional)', sourceField())]),
     ...(here && D.rated_modules ? [el('label', { className: 'opt' }, el('input', { type: 'checkbox', name: 'rated' }), 'Rated games, once it passes its checks'),
       el('p', { className: 'muted', textContent: `Up to ${D.practice.per_day} a day against Battle Lab’s bots. Its results and rating are public. ${turnsOff({}, 'This')}` })] : []),
-    ...details(null, contact), D.map_sides ? largestField() : '', shut ? null : el('label', { className: 'opt' }, hidden, 'Hidden: only you can pick it'),
+    ...details(null, contact), D.map_sides ? largestField() : '', D.playtest_choice && !shut ? whoField(here) : '', shut ? null : el('label', { className: 'opt' }, hidden, 'Hidden: only you can see it'),
     el('p', { className: 'muted', textContent: here ? `It’s shown with its repository’s owner, as submitted by ${D.user.login}.` : `Its author is shown as ${D.user.login}.` }),
     el('div', { className: 'row' }, el('button', { className: 'btn go', type: 'submit', textContent: here ? 'Submit for checks' : shut ? 'Add it' : 'Add and get its key' })));
   f.onsubmit = async (e) => {
     e.preventDefault();
-    const v = { name: name.value, hidden: !shut && hidden.checked, contact: contact.value, ...largestOf(f), ...(shut ? { private: true } : here ? { module: moduleOf(f), ...(f.elements.rated?.checked ? { rated: true } : {}) } : { source: f.elements.source.value }) };
+    const v = { name: name.value, hidden: !shut && hidden.checked, contact: contact.value, ...largestOf(f), ...(f.elements.playtests ? { playtests: f.elements.playtests.value } : {}), ...(shut ? { private: true } : here ? { module: moduleOf(f), ...(f.elements.rated?.checked ? { rated: true } : {}) } : { source: f.elements.source.value }) };
     if (!await change({ do: 'add', ...v })) refused(f, name);
   };
   return f;
@@ -645,6 +664,7 @@ function settingsTab(b) {
   return [
     ...(b.module ? [] : [h('Key'), b.key ? el('p', { textContent: `Ends in ${b.key.hint}, made ${when(b.key.issued)}` }) : null, b.key ? gamesField(b) : null,
       b.held ? null : row(b.key && b.enabled ? act('Test connection', { do: 'test' }) : null, act(b.key ? 'Replace key' : b.private ? 'Get a key for playtests' : 'Get a key', { do: 'rotate' }, b.key ? `Replace ${b.name}’s key? The old one stops working at once.` : '')), testBox(b)]),
+    ...(D.playtest_choice && (!b.private || b.key) ? [h('Playtests'), ...(on('playtests') ? [whoForm(b)] : [el('p', { textContent: b.hidden ? 'Only me, while it’s hidden' : WHO.find(([k]) => k === b.playtests)[1] }), b.held ? null : row(edit(b, 'Edit playtests', 'playtests'))])] : []),
     ...(D.map_sides ? [h('Largest map'), on('largest') ? largestForm(b) : el('p', { textContent: `Up to ${b.largest} tiles a side` }), on('largest') || b.held ? null : row(edit(b, 'Edit largest map', 'largest'))] : []),
     h('Profile'), b.description ? el('p', { className: 'about', textContent: b.description }) : null, D.unwritten ? el('p', { textContent: 'Battle Lab turned off descriptions and pictures for this account.' }) : on('profile') ? profileForm(b) : b.held ? null : row(edit(b, 'Edit profile', 'profile')),
     ...(ownCos(b) ? [h('COs in rated games'), ...(on('cos') ? [cosForm(b)] : [cosText(b), b.held ? null : row(edit(b, 'Edit COs', 'cos'))])] : []),
@@ -654,7 +674,7 @@ function settingsTab(b) {
       : b.repo === 'waiting' ? el('p', { className: 'muted', textContent: 'GitHub didn’t answer when we checked your source link. We’ll try again, and then your bot gets a link to it beside its name.' }) : null,
     SAVED === b.name && b.source ? el('p', { role: 'status', textContent: b.contact ? 'Saved. We may want to ask you about your bot’s games.' : 'Saved. Tell us how to reach you: we may want to ask you about your bot’s games.' }) : null,
     on('', 'contact') ? detailsForm(b) : row(b.module ? edit(b, 'Edit contact', 'contact') : edit(b, 'Edit details')),
-    h('Listing'), el('p', { textContent: b.hidden ? 'Hidden: only you can pick it, and it doesn’t play rated games' : b.private ? 'Private code: it plays rated games only' : b.module && !b.module.playing ? 'Anyone can pick it once it passes its checks' : 'Listed: anyone can pick it' }),
+    h('Listing'), el('p', { textContent: b.hidden ? 'Hidden: only you can pick it, and it doesn’t play rated games' : b.private ? 'Private code: it plays rated games only' : b.playtests === 'owner' ? 'Listed' : b.module && !b.module.playing ? 'Anyone can pick it once it passes its checks' : 'Listed: anyone can pick it' }),
     on('name') ? nameForm(b) : null,
     row(act(b.hidden ? 'Unhide' : 'Hide', { do: b.hidden ? 'show' : 'hide' }),
       b.held ? null : act(b.enabled ? 'Turn off' : 'Turn on', { do: b.enabled ? 'off' : 'on' }, b.enabled && b.state === 'up' ? `Turn ${b.name} off? ${ends}` : ''), on('name') || b.held ? null : edit(b, 'Rename', 'name'),
@@ -664,7 +684,7 @@ function settingsTab(b) {
 function edit(b, text, which = '') {
   const x = el('button', { className: 'btn', type: 'button', textContent: text });
   x.setAttribute('aria-label', `${x.textContent}: ${b.name}`);
-  x.onclick = () => { EDIT = b.name; WHICH = which; TRIED = null; draw(); document.querySelector('form.edit input, form.edit textarea')?.focus(); };
+  x.onclick = () => { EDIT = b.name; WHICH = which; TRIED = null; draw(); (document.querySelector('form.edit input, form.edit textarea') ?? document.querySelector('form.edit select'))?.focus(); };
   return x;
 }
 /** What everyone sees of its games. Kept while it's the same, so that a chosen version or an open table stays. */

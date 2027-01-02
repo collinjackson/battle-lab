@@ -1599,8 +1599,11 @@ class Playtests:
                 if not op and not self.plays(x):
                     return None, (503, f"{HOUSE_BOTS[x]['label']} isn't available right now. Try again later.")
                 lineup.append({"house": x})
-            elif self.bots and self.bots.get(x) and (not self.bots.get(x).get("hidden") or op or self._owns(user, x)):   # hidden: its owner and the operator only
+            elif self.bots and self.bots.get(x) and (not playtest_bots.closed(self.bots.get(x)) or op or self._owns(user, x)):
                 lineup.append({"outside": x})
+            elif self.bots and self.bots.get(x) and not self.bots.get(x).get("hidden"):
+                e = self.bots.get(x)
+                return None, (403, f"Only its author can playtest {e.get('awbw') or e.get('label') or x}.")
             else:
                 return None, (400, "No such bot.")
         outs = sorted({x["outside"] for x in lineup if "outside" in x})

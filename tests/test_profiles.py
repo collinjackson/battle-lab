@@ -161,6 +161,12 @@ def test_hidden_bots_and_others_without_a_page(tmp_path):
         assert d["name"] == "my-bot" and d["author"] == "ann" and d["about"] == "Builds Tanks." and d["parts"] == [] and d["rating"] is None and not d["mine"]
         assert p.picture("my-bot") == d["picture"] and d["picture"]["label"] == "Orange Star Tank" and p.picture("nobody") is p.picture("flakbot-53") is None
         assert not {"71", "ann#1234"} & set(json.dumps(d).replace('"', " ").split())
+        await w.me((await w.do("71", "rotate", login="ann"))[1]["key"])
+        assert p.page("my-bot")["pick"] == "my-bot"
+        await w.do("71", "playtests", login="ann", playtests="owner")
+        d = p.page("my-bot")
+        assert d["pick"] is None and d["state"] == "up" and not d["hidden"] and d["about"] == "Builds Tanks."       # its page stays, without a Playtest button
+        await w.do("71", "playtests", login="ann", playtests="anyone")
         await w.do("71", "hide")
         assert p.page("my-bot") is None and p.page("my-bot", "72") is None and p.picture("my-bot") is None
         d = p.page("my-bot", "71")

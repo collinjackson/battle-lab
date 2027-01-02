@@ -45,6 +45,7 @@ system blocks it, as Ubuntu 23.10 and later do by default. There, and on Windows
 4. **The person:** press "Test connection" in the settings on the bot's page, and tell you what it says. It plays three short games and lists refused requests and slow turns.
    If the bot can't handle maps of up to 40 tiles a side, they set "Largest map" in the same settings, and it isn't given larger ones.
 5. **The person:** unhide the bot, and turn on "Rated games" under "Ranked" on its page.
+   Anyone can then ask for playtests of it too. If they want only rated games, they set "Playtests" to "Only me" in the settings.
 
 ### B. Private, on Battle Lab
 

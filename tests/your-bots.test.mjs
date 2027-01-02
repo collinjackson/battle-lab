@@ -175,6 +175,30 @@ test('the order of a bot’s COs, for one that runs here', { skip }, () => site(
   for (const [x, more] of [[bot('weekend-bot'), { co_tiers }], [{ ...b, name: 'weekend-bot' }, {}]]) { const n = await open(browser, at, '/bots/weekend-bot#settings', mine([x], more), { profiles: { 'weekend-bot': profile('weekend-bot') } }); await n.p.getByRole('heading', { name: 'Profile' }).waitFor(); assert.equal(await n.p.getByText('COs in rated games').count(), 0); assert.deepEqual(n.bad, []); }
 }));
 
+test('who can playtest it', { skip }, () => site(async (browser, at) => {
+  const S = { map_sides: [25, 40], playtest_choice: true }, b = bot('weekend-bot', { largest: 40, playtests: 'anyone' }), here = bot('tank-rush', { key: null, games: 0, largest: 40, playtests: 'anyone', module: { playing: MODULE, last: null } });
+  const profiles = Object.fromEntries(['weekend-bot', 'tank-rush'].map((n) => [n, profile(n)])), sect = (p) => p.locator('h3', { hasText: /^Playtests$/ }).locator('xpath=following-sibling::*[1]');
+  for (const [view, tag] of [[PHONE, 'phone'], [WIDE, 'wide']]) {
+    const w = await open(browser, at, '/bots/weekend-bot#settings', mine([b], S), { profiles, view }), { p } = w, edit = p.getByRole('button', { name: 'Edit playtests: weekend-bot' }), x = p.getByLabel(/^Who can playtest it/);
+    w.answer = (q) => { profiles['weekend-bot'].pick = null; return mine([{ ...b, playtests: q.playtests }], S); }; profiles['weekend-bot'].pick = 'weekend-bot';
+    await edit.waitFor(); assert.equal(await sect(p).innerText(), 'Anyone'); await p.getByText('Listed: anyone can pick it').waitFor();
+    await edit.click(); assert.equal(await x.inputValue(), 'anyone'); assert.equal(await p.getByText('anyone can download it').count(), 0); await fits(p); await x.scrollIntoViewIfNeeded(); await shot(p, `playtests-form-${tag}`);
+    await x.selectOption({ label: 'Only me' }); await p.getByRole('button', { name: 'Save', exact: true }).click(); await edit.waitFor(); assert.equal(await sect(p).innerText(), 'Only me');
+    await p.getByText('Listed', { exact: true }).waitFor(); await p.locator('#bot').getByRole('link', { name: 'Playtest', exact: true }).waitFor({ state: 'detached' }); await fits(p); await shot(p, `playtests-set-${tag}`);
+    await edit.click(); assert.equal(await x.inputValue(), 'owner'); await p.getByRole('button', { name: 'Cancel' }).click();
+    assert.deepEqual(w.posts, [{ do: 'playtests', name: 'weekend-bot', playtests: 'owner' }]); assert.deepEqual(w.bad, []);
+    // Where one is added.
+    const a = await open(browser, at, '/bots/new', mine([], S), { view }); a.answer = (q) => ({ ...mine([bot(q.name, { largest: 40, playtests: q.playtests })], S), key: 'KEY-9' });
+    await a.p.getByLabel(/^Name/).fill('abc'); await a.p.getByLabel(/^Who can playtest it/).selectOption('owner'); await a.p.getByRole('button', { name: 'Add and get its key' }).scrollIntoViewIfNeeded(); await fits(a.p); await shot(a.p, `playtests-new-${tag}`);
+    await a.p.getByRole('button', { name: 'Add and get its key' }).click(); await a.p.getByText('KEY-9').waitFor(); assert.equal(a.posts[0].playtests, 'owner'); assert.deepEqual(a.bad, []);
+  }
+  // A file that runs here can be downloaded all the same, and the form says so.
+  const m = await open(browser, at, '/bots/tank-rush#settings', mine([here], S), { profiles }); await m.p.getByRole('button', { name: 'Edit playtests: tank-rush' }).click(); await m.p.getByText('So does its file: anyone can download it.').waitFor(); await shot(m.p, 'playtests-form-module');
+  // Hidden; private code; and a relay that doesn't know of the choice.
+  const hid = await open(browser, at, '/bots/weekend-bot#settings', mine([{ ...b, hidden: true }], S), { profiles }); await hid.p.getByText('Only me, while it’s hidden').waitFor();
+  const key = await open(browser, at, '/bots/weekend-bot#settings', mine([{ ...b, private: true }], S), { profiles }); await key.p.getByRole('button', { name: 'Edit playtests: weekend-bot' }).waitFor();      // it has a key for playtests
+  for (const now of [mine([{ ...b, private: true, key: null }], S), mine([bot('weekend-bot')])]) { const q = await open(browser, at, '/bots/weekend-bot#settings', now, { profiles }); await q.p.getByRole('button', { name: 'Hide: weekend-bot' }).waitFor(); assert.equal(await q.p.getByText(/playtest it|^Playtests$/).count(), 0); assert.deepEqual(q.bad, []); }
+}));
 test('the largest map it plays', { skip }, () => site(async (browser, at) => {
   const S = { map_sides: [25, 40] }, b = bot('weekend-bot', { largest: 40 }), profiles = { 'weekend-bot': profile('weekend-bot') };
   const w = await open(browser, at, '/bots/weekend-bot#settings', mine([b], S), { profiles }), { p } = w, x = p.getByLabel(/^Largest map/);

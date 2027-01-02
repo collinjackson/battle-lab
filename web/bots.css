@@ -74,7 +74,7 @@ p.verify { cursor: auto; }
 
 .f { margin: 10px 0; }
 .f label { display: grid; gap: 4px; margin-top: 10px; font-size: .85rem; font-weight: 600; max-width: 420px; }
-.f :is(input[type=text], input[type=number], select, textarea) { font: inherit; font-weight: 400; font-size: 16px; padding: 7px 9px; min-height: 40px; box-sizing: border-box; width: 100%; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: inherit; }
+.f :is(input[type=text], input[type=number], select, textarea) { font: inherit; font-weight: 400; font-size: 16px; padding: 7px 9px; min-height: 40px; box-sizing: border-box; width: 100%; border-radius: 8px; border: 1px solid var(--line); background-color: var(--bg); color: inherit; }
 .f textarea { font-family: ui-monospace, monospace; line-height: 1.4; resize: vertical; }
 .f textarea.words { font-family: inherit; }
 .f ol { margin: 10px 0; padding-left: 1.3em; line-height: 1.45; }

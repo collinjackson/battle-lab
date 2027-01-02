@@ -23,7 +23,7 @@ import practice as PR
 import tally
 import version_notes
 from api_bots import called, names_of
-from playtest_bots import NEVER_ARENA, bot_id
+from playtest_bots import NEVER_ARENA, bot_id, closed
 
 FRESH_S, RECENT, PLAYTESTS = 60, 20, 5
 
@@ -266,7 +266,7 @@ class Profiles:
             practice, pr = self._practice(x, uid, operator)
             state = my_bots.state_of(x, self.api, self.pt.runner.modules)
             d.update(name=called(x), author=x.get("owner"), hidden=bool(x.get("hidden")), mine=bool(uid) and str(x.get("account")) == str(uid), own=not x.get("module"), about=about.get("description"), picture=pictures.shown(about.get("picture"), self.reg.cos_all),
-                     source=x.get("source") or e.get("link"), state=state, version=(e.get("version") if x.get("module") else None), pick=x["name"] if state == "up" and not x.get("hidden") else None)
+                     source=x.get("source") or e.get("link"), state=state, version=(e.get("version") if x.get("module") else None), pick=x["name"] if state == "up" and not closed({**e, "hidden": x.get("hidden")}) else None)
             if pr:
                 d.update(rating=pr.get("rating"), playing=pr["on"], version=pr["versions"][0]["label"] if pr["versions"] else None, commitment=pr["versions"][0].get("commitment") if pr["versions"] else None,
                          note=pr["versions"][0]["note"] if pr["versions"] else None, verified={"kind": "own", "proven": pr["proven"]} if pr.get("proven") else None)
