@@ -85,7 +85,7 @@ def test_one_round_a_game_then_who_was_right(monkeypatch, tmp_path):
         w.tick()
     assert [a[0] for a in sorted(w.asked)] == ["claude", "gemini", "gpt"] and all(a[2] == rd.MAX_TOKENS for a in w.asked)
     user = w.asked[0][1]
-    assert 'side 1: "A", CO Andy, rating 1000 ±80' in user and "B beat C on Small Field, day 12" in user and "A: 2 units (2 Tank), 0 properties, 1000 funds" in user
+    assert 'side 1: "A", CO Andy, rating 1000 ±80' in user and "B beat C on Small Field, day 12" in user and "funds" not in user      # day 1
     assert sorted((p["side"], p["price"], p["reason"]) for p in w.posts) == [("A", 0.25, "claude's reason"), ("A", 0.25, "gemini's reason"), ("B", 1.0, "More units")]
     assert {p["game"] for p in w.posts} == {rd.number("k")}
     w.posts.clear()
@@ -187,3 +187,9 @@ def test_the_relay_takes_the_picks_and_the_records(tmp_path):
                 got = (await (await c.get(f"/stream-picks.json?game={rd.number(key)}")).json())["picks"][0]
                 assert {k: got[k] for k in body} == body and got["label"] == "Sonnet 5.5" and got["username"] == "Claude"
     asyncio.run(run())
+
+
+def test_the_board_is_told_from_day_4():
+    g, f = game("k", "a", "b"), feed(game("k", "a", "b"))
+    assert "funds" not in rd.briefing(g, f, turn(3)) and "The board" not in rd.briefing(g, f, None)
+    assert "The board at the start of day 4:\n  A: 2 units (2 Tank), 0 properties, 1000 funds" in rd.briefing(g, f, turn(4))

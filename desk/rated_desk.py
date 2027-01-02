@@ -32,6 +32,7 @@ ROUND_USD = 0.045       # the most a round can cost: three calls of MAX_TOKENS o
 LOST_USD = 0.015        # counted for a call that failed after the model may have run
 MAX_TOKENS, MAX_STAKE, EVERY_S = 1500, 200, 12
 REFUSED_S, GONE_S, TRIES = 600, 300, 2      # the wait after OpenRouter refuses; how long a game may be missing from the feed; rounds tried on a game while nobody answers
+BOARD_DAY = 4       # the board is told from this day on: before it, who has more only shows who moved first and what the map gives the second side for it
 AGAIN_S = 120       # how often the relay is asked whether it still has the picks
 
 SYSTEM = f"""You are one of three AI models on Battle Lab's Arena, where computer bots play Advance Wars-style games against each other. This is a rated League game. Back the bot \
@@ -104,7 +105,7 @@ def briefing(g, feed, turn):
             past.append(f"  {two[w - 1]} beat {two[2 - w]}" + f" on {x['map']}, day {x['day']}" if w else f"  {two[0]} and {two[1]} drew on {x['map']}")
     if past:
         lines += ["Latest results of these bots, newest first:", *past]
-    return "\n".join(lines + ([f"The board at the start of day {turn['day']}:", *board_lines(turn, names)] if turn else []))
+    return "\n".join(lines + ([f"The board at the start of day {turn['day']}:", *board_lines(turn, names)] if turn and turn["day"] >= BOARD_DAY else []))
 
 
 def clean(reason):
