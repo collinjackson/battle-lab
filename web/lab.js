@@ -353,7 +353,7 @@ function render() {
   const title = m?.title ?? (g ? g.title ?? `Game #${g.game_id}` : b ? `Game #${b.game}${bname ? `: ${bname}` : ''}` : state ? 'No game on stream' : 'Loading…');
   const url = g?.game_url ?? (b ? `https://awbw.amarriner.com/game.php?games_id=${encodeURIComponent(b.game)}` : null);
   $('mtitle').innerHTML = url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(title)}</a>` : esc(title);
-  $('mmeta').textContent = state?.own ? [...(!state.exhibition ? [] : rated.on ? [rated.label, rated.wait, $('map-credit')?.hidden ? BOARD.doc?.exhibition?.map : null] : [state.mode === 'live' ? 'Live bot game, played off AWBW' : 'Bot game, played off AWBW']), s?.day ? `Day ${s.day}` : null, weatherLabel(s), BOARD.doc?.over && !rated.on ? 'game over' : null].filter(Boolean).join(' · ')
+  $('mmeta').textContent = state?.own ? [...(!state.exhibition ? [] : rated.on ? [rated.label, rated.wait, $('map-credit')?.hidden ? BOARD.doc?.exhibition?.map : null] : [state.mode === 'live' ? 'Live bot game, played off AWBW' : 'Bot game, played off AWBW']), s?.day ? `Day ${s.day}${dayLimit(BOARD.doc) ? ` of ${dayLimit(BOARD.doc)}` : ''}` : null, weatherLabel(s), BOARD.doc?.over && !rated.on ? 'game over' : null].filter(Boolean).join(' · ')
     : m ? [s?.day ? `Day ${s.day}` : null, s?.fog ? 'fog of war' : null, m.status === 'open' ? 'betting open' : m.status].filter(Boolean).join(' · ')
     : b ? [b.day ? `Day ${b.day}` : null, b.over ? 'game over' : null].filter(Boolean).join(' · ')
     : state?.last_result ? `Last: ${state.last_result.title} → ${state.last_result.winning_outcome?.name ?? 'cancelled'}` : state ? 'Between games.' : '';
@@ -402,11 +402,13 @@ function render() {
 // feed's exhibition block: day limit and how it's decided (exhibition.max_days, .day_limit_rule),
 // unit limit (start.unit_limit; none in the Arena), funds per property, capture limit, fog, teams,
 // powers. Shown behind an ⓘ after the game's line. What the board doesn't carry is left out.
+const RATED_DAYS = 30;   // server/ladder.py and server/league.py "max_days": a rated game's record doesn't carry it
+const dayLimit = (doc) => doc?.exhibition?.max_days ?? doc?.start?.max_days ?? (EXHIB && rated.on ? RATED_DAYS : null);
 export function rulesOf(doc) {
   const s = doc?.start, ex = doc?.exhibition ?? {};
   if (!s) return [];
   const out = [];
-  const maxDays = ex.max_days ?? s.max_days ?? null;
+  const maxDays = dayLimit(doc);
   if (maxDays) out.push(`Day limit ${maxDays}${ex.day_limit_rule ? ` (${ex.day_limit_rule})` : EXHIB ? ' (most properties wins)' : ''}`);
   if (s.unit_limit != null) out.push(`Unit limit ${s.unit_limit}`);
   else if (EXHIB) out.push('No unit limit');

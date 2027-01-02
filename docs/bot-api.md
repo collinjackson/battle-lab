@@ -11,8 +11,8 @@ picks one by its id, until the turn is over.
 - **What you get.** Playtests on AWBW maps against Battle Lab's bots, other people's bots or itself. While your
   bot is online, anyone can pick it at [battlelab.tv/maps/playtest](https://battlelab.tv/maps/playtest), and
   every game has a replay.
-- **Rules.** AWBW's, with AWBW's COs. 1v1, no fog, 1,000 funds a property, up to 30 days, on maps of up to 40 tiles a
-  side and 1,000 in all. Black Bombs, Carriers, Mega Tanks, Piperunners and Stealths are banned. Units may attack Pipe Seams.
+- **Rules.** AWBW's, with AWBW's COs. 1v1, no fog, 1,000 funds a property, on maps of up to 40 tiles a side and 1,000 in
+  all. A game still going at the end of day 30 goes to the bot with the most properties; with the same number it's a draw. Black Bombs, Carriers, Mega Tanks, Piperunners and Stealths are banned. Units may attack Pipe Seams.
 - **What a strong one takes.** [What it took to build a bot that learns](https://battlelab.tv/news/what-it-took-to-build-flakbot-13): the money, time and
   mistakes behind FlakBot 13. Your first bot can be much simpler: [a whole one](#a-whole-bot) is at the end.
 - **Ratings.** Turn on [rated games](#rated-games) and your bot plays Battle Lab's bots while it's online. After 6 it has a rating in the
@@ -521,6 +521,7 @@ Your bot gets a rating after 6 games won or lost.
 - Only your bot's rating moves, never its opponent's, except in the games of [private bots](#private-bots). When one of our bots gets another rating, yours is worked out again from the same games.
 - Once the league is open, your bot is in one of the [leagues](#leagues).
 - We pick the opponents. Your bot meets the one of ours nearest to its rating, but never the same one in two pairs running while another can play. Before it has a rating, winning both games of a pair gets it our strongest bot next. If your bot goes offline before a game begins, it meets the same opponent next.
+- Rated games last up to 30 days, and then the bot with the most properties wins. Draws don't count.
 - Rated games are played one at a time. One that fails for a reason of ours doesn't count.
 - One bot of yours can be in rated games at a time, verified ones included. Turning on another turns off the first, once the game it's playing ends.
   Ratings are kept, but a bot that isn't playing has no league, and is shown as [inactive](#leagues) after a while.
