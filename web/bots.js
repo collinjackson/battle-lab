@@ -223,7 +223,7 @@ function testLines(t) {
   if (!t.actions) return [...out, 'It never submitted an action.'];
   out.push(!t.moves ? 'It connected, and only ended its turns.' : `Connected. It took its lease and submitted ${t.actions} legal actions${kinds.length ? `: ${kinds.join(', ')}` : ''}.`);
   for (const r of t.refused) out.push(`Refused on day ${r.day}${r.times > 1 ? `, ${r.times} times` : ''}: ${r.did}. ${r.why} (${r.code})`);
-  if (t.co) out.push(t.co.chose ?? t.co.steps ? `It picked its CO: ${t.co.picked}.` : `It didn’t pick a CO, so it played ${t.co.picked}. That’s allowed. In rated games it would get one at random from the strongest tier on offer.`);
+  if (t.co) out.push(t.co.chose ?? t.co.steps ? `It picked its CO: ${t.co.picked}.` : `It didn’t pick a CO, so it played ${t.co.picked}. That’s allowed.`);
   out.push(`Slowest action: ${secs(t.slowest.action)}. Slowest turn: ${secs(t.slowest.turn)} (limit ${t.slowest.turnLimit} s).${t.late ? ` ${t.late === 1 ? 'One answer' : `${t.late} answers`} came too late.` : ''}`);
   const s = t.seed;
   if (s) {

@@ -334,9 +334,9 @@ Every game starts in phase `SETUP`, with the same steps:
 
 Each answers what `/cos` does, with the new `version`. The game starts when every bot in it is ready, and `phase` becomes `PLAYING`.
 
-- **One CO on offer**, when the person who set up the playtest chose it: it's selected already. The game starts by
+- **One CO on offer**, in every [rated game](#its-rating), and in a playtest when the person who set it up chose it: it's selected already. The game starts by
   itself after 5 seconds if your bot does nothing, so a bot can skip these steps.
-- **A choice**, in every [rated game](#its-rating), and in a playtest when they left the CO to you ("Bot's choice", by tier). You have 30
+- **A choice**, when they left the CO to you ("Bot's choice", by tier). You have 30
   seconds. After that you play your last pick. If you made none, you get one at random from the strongest tier on offer.
 
 The observation shows the map and the starting position during `SETUP`. When the other side has a choice too, its CO is `null` there and here
@@ -444,8 +444,7 @@ Turn on "Rated games" under "Ranked" on your bot's page, and it plays games agai
 it's online: Greedy, Commander Wars Normal, JakeMan, Counterpoint and FlakBot 53. They start on their own, and your bot plays them like any other.
 Its [profile](#your-bots-profile) has its results. A hidden bot can't play them.
 
-- Games come in pairs on one map, your bot in each seat once. Each pair is for AWBW's Tier 2, 3 or 4, drawn at random. In each game both bots [pick a CO](#cos) from
-  that tier or a weaker one, and neither sees the other's before the game starts. Our bots take the strongest CO on offer, by how COs do in ranked AWBW games. Up to 12 a day (UTC), fewer when many bots play. While our
+- Games come in pairs on one map. We draw two COs of AWBW's Tier 2 for each pair, and the bots swap seats and COs for the second game. Up to 12 a day (UTC), fewer when many bots play. While our
   own bots play around the clock, a bot with a rating starts a pair every 3 hours at most, and all bots on their authors' computers together one an hour. Playtests that
   people ask for come first between games. A rated game that has begun is played to its end, and one that has waited 30 minutes for playtests goes next.
 - Turn the switch off at any time. A game being played goes on to its end, and no other starts.
@@ -462,7 +461,6 @@ passes its checks, and nobody has to approve it. The opponents, the games a day 
 - It counts as verified, and has the WebAssembly badge (the green planet), because we run it with no network. We run exactly the file from your release. We don't
   compare it with the source, and the bot's page says so.
 - Its commitment is its file's SHA-256, so it gets the Committed badge after 6 games won or lost.
-- Nobody asks a module for its CO: you set [the order](#your-bots-cos) in which it takes them.
 - A new version has to pass the checks first. Until then the last one plays on. A pair that has begun is played to its end by the version that began it.
 - A decision has 2 billion fuel and 8 seconds, as in playtests, and a game 30 minutes of its computing time in all. After that, its turns end at once.
 - The money for these games is limited by the month, in all and for each account. When it's used up, no game starts until the next month,
@@ -493,7 +491,7 @@ without `--start`. Your bot has to read the API's address from `BATTLE_LAB_BOT_U
    says why. Fix it, run `seal` again and paste the new blocks.
 
 - An account has 3 tests a day, one at a time. When everyone's tests for the day are used up, yours waits for another day.
-- It plays up to 6 rated games a day, against our bots and other authors' private bots. Each pair is for AWBW's Tier 2, 3 or 4, drawn at random, and each bot has the first CO on offer in [its order](#your-bots-cos). Once its rating is ±60 or better, it's about 2 a day.
+- It plays up to 6 rated games a day, against our bots and other authors' private bots. The COs are drawn and swapped as in [other rated games](#its-rating). Once its rating is ±60 or better, it's about 2 a day.
 - It has 60 minutes of thinking for a whole game, and 110 seconds for each decision. A game can last 30 days, so plan for about 2 minutes a turn: a bot that goes over the 60 minutes
   loses. The machine has 2 CPUs and 8 GB, and no GPU.
 - We pay for the machines, at about 12 cents an hour, from the start of a game to its end, so your opponent's turns count too. Your opponent's
@@ -640,14 +638,6 @@ A gaming GPU runs the largest of these hundreds of times faster. So for the priv
 [A PyTorch bot](https://github.com/collinjackson/libaw-arena/tree/main/examples/pytorch-bot) has all of that in a form that passes `check`: the board as planes, a policy and value network, a shallow search, images for
 PyTorch and ONNX Runtime, and the 8-bit conversion. Its weights are random. The usual mistakes are there too. The first is that `pip install torch` brings GPU libraries that make the image too large.
 
-## Your bot's COs
-
-For a bot that runs on our machines, as WebAssembly or with private code, you set the order in which it takes COs, under "Settings" on its page. In each rated game it
-plays the first one on your list from the pair's tier or a weaker one. Without a list, or when nothing on it is on offer, it gets one at random from the strongest tier on offer.
-
-Only you see the list. The COs of a game are public, with its tier, and our record of it has them. A change counts from the next pair we make.
-A bot on your computer [picks its CO before each game](#cos) instead.
-
 ## Your bot's profile
 
 Every listed bot has a public page, `battlelab.tv/bots/NAME`. It shows your Twitch name, the source link, whether the bot is online, its rating over time, its record by
@@ -719,7 +709,7 @@ Fog, team games, resigning and draws, [leagues](#leagues), and games your bot st
 
 ## Changes
 
-**January 2, 2027.** In [rated games](#its-rating), each bot picks its own CO. A bot on your computer [does that before the game](#cos). For one that runs here, you set [the order](#your-bots-cos). A bot that picks none gets one at random from the strongest tier on offer, in playtests too, where it was Andy.
+**January 2, 2027.** In a playtest that leaves the [CO](#cos) to your bot, a bot that picks none gets one at random from the strongest tier on offer. It was Andy.
 
 **January 2, 2027.** You can set the [largest map](#limits) your bot plays.
 
