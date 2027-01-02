@@ -214,6 +214,7 @@ test('the models’ picks beside a rated game, and who was right', { skip: no },
 test('a tab that was taken away isn’t opened again for who had it open', { skip: no }, () => site(async (browser, at) => {
   const { p, bad, run } = await arena(browser, at, { tab: 'xt-board', feed: feed([game('r1', 'out', 'b')]), games: { r1: live(2) } }, PHONE);
   await run(8);
+  assert.deepEqual(await p.locator('#players .smeter .stars').evaluateAll((l) => l.map((e) => e.title)), ['0 / 27,000 (COP) / 54,000 (SCOP)', '0 / 27,000 (COP) / 54,000 (SCOP)']);      // and each CO's power meter
   assert.deepEqual([await p.locator('#xboard').isVisible(), await p.locator('#xleague').isVisible()], [false, true]);
   assert.deepEqual(bad, []);
   await p.context().close();

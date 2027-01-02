@@ -288,6 +288,12 @@ nav.site-nav a:focus-visible, nav.site-nav .nav-toggle:focus-visible { outline: 
 /* Two players: no seat numbers (they only help tell seats apart in bigger games). */
 .seat.nono { grid-template-columns: 6px minmax(0, auto) minmax(0, auto) 1fr; grid-template-areas: "sw name tag co" "sw stats stats stats"; }
 .seat.nono:has(.copic) { grid-template-areas: "sw name tag co" "sw stats stats co"; }
+.seat:has(.smeter) { grid-template-areas: "sw no name tag co" "sw no meter meter co" "sw no stats stats stats"; }
+.seat.nono:has(.smeter) { grid-template-areas: "sw name tag co" "sw meter meter co" "sw stats stats stats"; }
+.seat:has(.smeter) .binfo-text { grid-row: 4; }
+.smeter { grid-area: meter; display: flex; align-items: center; gap: 6px; min-height: 22px; }
+.smeter .stars { display: flex; align-items: center; gap: 1px; }
+.smeter .plabel { font-size: 11px; font-weight: 700; color: #fff; background: #d0452f; padding: 0 6px; border-radius: 4px; white-space: nowrap; }
 .seat.on { background: color-mix(in srgb, var(--army) 16%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--army) 45%, transparent); }
 /* Eliminated (libaw's flag): dimmed, the name struck through, listed last. */
 .seat.out, .seats .team.out { opacity: .5; }

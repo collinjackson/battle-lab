@@ -2,7 +2,7 @@
 // board, sound, settings and cards are lab.js's, shared with the Battleground page; this adds the
 // seat panel (compact, by team, following the seat to move), the live commentary (each bot
 // turn's lines, in step with the board) and the bots' leaderboard.
-import { hooks, rated, ARMY, COS, esc, gold, codeOf, barBtn, RELAY, portrait } from './lab.js';
+import { hooks, rated, ARMY, COS, esc, gold, codeOf, barBtn, RELAY, meter, portrait } from './lab.js';
 import { pickResult } from './rated-core.js';
 import { portraitCache } from './seat-card.js';
 import { isDark } from './controls.js';
@@ -10,7 +10,6 @@ import { commentary, linesFrom } from './commentary.js';
 import { brainTeamNames, brainTag, brainInfo, brainLabel, brainRegistry } from './recap-text.js';
 import { loadRegistry, regTag, regBadge, regInfo, regButton, regVersion } from './registry.js';
 import { seasonFetch } from './season.js';
-import { pictureBox } from './bot-picture.js';
 
 const $ = (id) => document.getElementById(id);
 const X = { seats: {}, at: { game: null, turn: 0, done: 0 } };
@@ -55,9 +54,6 @@ function keepInView() {
   follow.moved = false;
 }
 const infoOpen = new Set();
-// A rated bot's picture (bot-picture.js), one element a bot: the seats are drawn again at each step.
-const faces = new Map();
-const faceOf = (p) => { const k = `${p.username} ${JSON.stringify(p.rated.picture)}`; if (!faces.has(k)) faces.set(k, pictureBox(p.rated.picture, p.username, 32)); return faces.get(k); };
 const pageOf = (page) => page.split('/').map(encodeURIComponent).join('/');
 let lastPlayers = null;
 // CO portraits (AWBW's, linked at view time) in place of the CO's name, as on the stream.
@@ -100,17 +96,18 @@ hooks.players = (seats, stats) => {
     // The explanation sits inside the (sticky) team header, so it stays in view while the seats scroll.
     if (!solo) html.push(`<div class="team${teamOut(ps) ? ' out' : ''}"><b>${esc(label)}${btn}</b><span>${teamOut(ps) ? '' : `army ${gold(armyV)} · ${gold(income)} income · ${units} units`}</span>${info}</div>`);
     const oneBrain = named && new Set(ps.map((p) => p.engine)).size === 1;
+    // The CO's power meter, in games of up to 4: in a bigger one the rows are kept to two lines.
+    const power = (p) => { const m = seats.length > 4 || p.eliminated ? '' : meter(p); return m ? `<span class="smeter">${m}</span>` : ''; };
     for (const p of ps) {
       const on = p.pid === stats?.currentTurnPid;
       const army = ARMY[codeOf(p.pid, X.countries?.[p.pid])] ?? 'var(--muted)';
       html.push(`<div class="seat${on ? ' on' : ''}${p.eliminated ? ' out' : ''}${seats.length > 2 ? '' : ' nono'}${solo ? ' solo' : ''}" style="--army:${army}">` +
         `${barBtn(p.pid, 'sw')}${seats.length > 2 ? `<small class="no">${p.seat}</small>` : ''}` +
-        `<span class="who">${p.rated ? `<span class="face" data-pid="${esc(p.pid)}"></span>` : ''}<span class="name">${p.rated?.page ? `<a href="${esc(pageOf(p.rated.page))}">${esc(p.username)}</a>` : esc(p.username)}</span><span class="sbrain">${oneBrain && !solo ? '' : seatBrain(p)}</span>${solo ? btn : ''}</span><span class="co">${coCell(COS[p.coId])}</span>` +
+        `<span class="who"><span class="name">${p.rated?.page ? `<a href="${esc(pageOf(p.rated.page))}">${esc(p.username)}</a>` : esc(p.username)}</span><span class="sbrain">${oneBrain && !solo ? '' : seatBrain(p)}</span>${solo ? btn : ''}</span><span class="co">${coCell(COS[p.coId])}</span>${power(p)}` +
         `<span class="stats${solo ? ' one' : ''}">${p.eliminated ? 'eliminated' : `army ${gold(p.armyValue ?? 0)} · funds ${gold(p.funds)} · ${gold(p.income)}/day${solo ? `<span class="su">&nbsp;· ${units} unit${units === 1 ? "" : "s"}</span>` : ''}`}</span>${solo ? info : ''}</div>`);
     }
   }
   panel.innerHTML = html.join('');
-  for (const s of panel.querySelectorAll('.face')) { const p = players.find((x) => String(x.pid) === s.dataset.pid); s.replaceWith(faceOf(p)); }
   // Each bot's army colour by name, for the stream overlay's odds and desk cards (arena-market.js).
   const armies = {};
   for (const [, ps] of byTeam) for (const p of ps) armies[p.username] = ARMY[codeOf(p.pid, X.countries?.[p.pid])];
