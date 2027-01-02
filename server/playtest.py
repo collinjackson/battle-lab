@@ -1447,6 +1447,8 @@ class Playtests:
             out["idle"] = {"label": IDLE_LABEL, "source": (rec["idle"] or {}).get("source") if isinstance(rec["idle"], dict) else None}
         if no_train_of(rec):
             out["no_train"] = True
+        if rec.get("chat"):      # one game, whose luck the stream's page rolled: no seeds and no rerun
+            out["chat"] = True
         early = not self.self_run(rec)
         out["slots"] = [{"n": s["n"], "state": s["state"], "by": s.get("by"), "swap": s["n"] % 2 == 1,
                          **({"arena_game": s["game"]} if background(rec) and s.get("game") else {}),
@@ -1458,7 +1460,7 @@ class Playtests:
                          # Only once the game is over: a bot in a game still playing could read its rolls ahead.
                          # From the start when every seat is a bot Battle Lab runs; with a bot its author runs
                          # (self_run) only once the game is over, since its author could read the rolls ahead.
-                         **({"seeds": dict(zip(("luck", "bot"), slot_seeds(s)))} if not background(rec) and (early or s["state"] in ("done", "fault")) else {})}
+                         **({"seeds": dict(zip(("luck", "bot"), slot_seeds(s)))} if not background(rec) and not rec.get("chat") and (early or s["state"] in ("done", "fault")) else {})}
                         for s in rec["slots"]]
         if rec["status"] in ("queued", "running") and self.runner:
             why = list(dict.fromkeys(s["why"] for s in rec["slots"] if s.get("why")))

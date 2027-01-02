@@ -159,6 +159,8 @@ def test_a_game_the_bot_leaves_and_comes_back_to(tmp_path):
         assert await w.post(f"/playtest/chat/result?id={pid}", raw=game()) == (200, {"ok": True})      # sent again
         ends.cancel()
         rec = w.p.get(pid)
+        shown = w.p.public(rec)
+        assert shown["chat"] and "seeds" not in shown["slots"][0] and shown["report"]
         assert rec["status"] == "done" and rec["report"] and w.p.store.read_bytes(f"playtest/g/{pid}-0.json.gz")
         assert (await w.post(f"/playtest/chat/act?id={pid}&ask={'5' * 32}", w.body()))[0] == 409
     world(test, tmp_path)

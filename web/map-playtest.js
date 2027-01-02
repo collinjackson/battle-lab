@@ -1038,7 +1038,7 @@ function playersHead(p) {
     return el('div', { className: 'player' }, el('span', { className: 'p-label' }, ...label(i)), img,
       el('span', { className: 'p-co', textContent: co }), el('span', { className: 'p-bot' }, ...(team || two ? [] : [botLink(l[0])])));
   };
-  const vs = two ? [el('div', { className: 'p-vs' }, botLink(l[0]), ' vs ', botLink(l[1]), el('span', { className: 'p-bot' }, 'Bots swap sides every game'))] : [];
+  const vs = two ? [el('div', { className: 'p-vs' }, botLink(l[0]), ' vs ', botLink(l[1]), ...(p.chat ? [] : [el('span', { className: 'p-bot' }, 'Bots swap sides every game')]))] : [];
   return el('div', { className: 'players-head' }, ...vs, ...(team
     ? sidesOf(p).flatMap((k) => [el('div', { className: 'p-team' }, `Team ${k}`, ...(two ? [] : [' · ', el('span', { className: 'p-bot' }, botLink(l[0]))])), ...membersOf(p, k).map(row)])
     : sameCo(p) ? [row(0)] : teamsOf(p).map((_, i) => row(i))));
@@ -1088,7 +1088,7 @@ function render(p) {
         : `${p.map?.author ? `Map by ${p.map.author}` : ''}`,
       p.map?.id && (p.map?.credit?.text || p.map?.author) ? ' · ' : '',
       p.map?.id ? el('a', { href: `https://awbw.amarriner.com/prevmaps.php?maps_id=${p.map.id}`, target: '_blank', rel: 'noopener', textContent: `AWBW map ${p.map.id} ↗` }) : null,
-      ` · ${p.map?.width}x${p.map?.height} · ${p.games} games · ${rulesText(p.rules)} · `
+      ` · ${p.map?.width}x${p.map?.height} · ${p.games} ${p.games === 1 ? 'game' : 'games'} · ${rulesText(p.rules)} · `
       + (p.local ? 'played in this browser' : p.idle ? 'shown on stream between games' : `requested by ${p.by ?? 'someone'}`) + ` · ${when(p.created)}`),
     ...(p.rerun_map_changed ? [el('p', { className: 'muted', id: 'map-changed' }, 'Rerun of ', p.rerun_map_changed.id
       ? el('a', { href: `/maps/playtest?id=${encodeURIComponent(p.rerun_map_changed.id)}`, textContent: 'an earlier playtest' }) : 'an earlier playtest', ', on a different version of the map.')] : []),
