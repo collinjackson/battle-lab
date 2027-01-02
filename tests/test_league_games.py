@@ -455,9 +455,13 @@ def test_every_bot_plays_one_rated_game_at_a_time(tmp_path, monkeypatch):
             m.setattr(w.P, "finishing", lambda name: name == rec["name"])
             assert await w.job() is None
         assert w.P.away_game(w.signup.doc["bots"]["secret-kettle"]["bot"]) and not w.P.away_game(rec["id"])
-        assert (await w.job())["id"] == ids[1] + 1 and w.P.away_game(rec["id"])
-        # Ours follow the same rule.
+        theirs = await w.job()
+        assert theirs["id"] == ids[1] + 1 and w.P.away_game(rec["id"])
+        # So do games between ours, whose bots may still meet several others at once (above).
         w.g._queue(w.g._two(L.ANCHOR, next(x for x in sorted(w.ours) if all_.get(x, {}).get("kind") == "open"), maps, all_))
+        assert await w.job() is None        # the anchor is in My-Tank's game, and in Secret Kettle's
+        await w.end(theirs)
+        await w.end(second)
         last = await w.job()
         assert last["id"] == ids[1] + 2 and await w.job() is None
         await w.end(last)
