@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Battle Lab · Chat plays</title>
+<meta name="description" content="Twitch chat plays an Advance Wars-style game against a bot, one vote an action.">
+<meta name="robots" content="noindex, nofollow">
+<!-- The only page that may connect to Twitch's chat, which the stream's copy reads without an account (chat-plays-twitch.js), and show Twitch's own chat frame. Everything else is this site's own, but for the board's pictures. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' blob: wss://irc-ws.chat.twitch.tv; worker-src 'self'; frame-src 'self' https://www.twitch.tv; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/lab.css">
+<link rel="stylesheet" href="/chat-plays.css">
+</head>
+<body data-page="chat-plays">
+<main id="about" class="about" hidden>
+  <h1>Chat plays</h1>
+  <p>Twitch chat plays an Advance Wars-style game against a bot. Each action is a vote: type a unit's tile and where it goes, such as <code>c4 e5</code>.</p>
+  <p><a class="go" href="https://www.twitch.tv/battlelabtv">Play in chat on twitch.tv/battlelabtv</a></p>
+  <p><a href="/arena">The Arena</a></p>
+</main>
+<main id="host" class="cp" hidden>
+  <header class="cp-top">
+    <div class="vs"><b class="a" id="name-a"></b><span>vs</span><b class="b" id="name-b"></b></div>
+    <div class="day" id="day"></div>
+    <div class="side a" id="side-a"></div><div class="side b" id="side-b"></div>
+  </header>
+  <section class="cp-board" aria-label="The board"><div class="cols" id="cols"></div><div class="rows" id="rows"></div><div class="view" id="view"></div><div class="over" id="over" hidden></div></section>
+  <section class="cp-how" id="how" aria-label="What to type"></section>
+  <section class="cp-pick" id="pick" aria-label="Your move" hidden>
+    <output id="line" class="none">Pick a move</output><button type="button" id="copy" class="big" disabled>Copy</button><a class="big" id="open-chat" href="https://www.twitch.tv/battlelabtv" target="_blank" rel="noopener" hidden>Open chat</a>
+    <span id="picked" role="status">Tap a unit or a Base.</span>
+    <span class="more"><button type="button" data-line="power" hidden>CO Power</button><button type="button" data-line="super" hidden>Super CO Power</button><button type="button" data-line="end" disabled>End turn</button><button type="button" data-line="finish" disabled>Bot plays the rest</button></span>
+  </section>
+  <aside class="cp-side">
+    <div class="clock" id="clock"><span id="phase"></span><b id="left"></b><i id="bar"></i></div>
+    <p class="played" id="played" hidden></p>
+    <ol class="list" id="list"></ol>
+    <ol class="past" id="past" aria-label="Played"></ol>
+    <div class="feed" id="feed" aria-live="polite"></div>
+    <p class="note" id="note" hidden></p>
+  </aside>
+  <div class="cp-chat" id="chat" hidden></div>
+  <form class="cp-try" id="try" hidden><input id="try-name" value="you" aria-label="Name" maxlength="25"><input id="try-text" placeholder="c4 e5" aria-label="Chat line" autocomplete="off" autocapitalize="off" maxlength="200"><button>Send</button>
+    <label>People <select id="try-people"><option>0</option><option>5</option><option>30</option></select></label></form>
+</main>
+<div class="cp-menu" id="menu" role="menu" aria-label="Actions" hidden></div>
+<script type="module" src="/chat-plays.js"></script>
+</body>
+</html>

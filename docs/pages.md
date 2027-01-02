@@ -16,6 +16,7 @@ The optional path arrows and cursor follow
   Battleground is on, marked "Fog replay" on the stream, with the Fog cloud setting over what the
   player to move couldn't see. Spectate replays them once finished. (The Arena's own bot games show
   fog as before.)
+- Twitch chat playing a bot, one vote an action ([chat-plays.md](chat-plays.md)).
 
 ## Controls on every board
 

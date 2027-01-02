@@ -38,6 +38,9 @@ def packed(path, mtime):
     return gzip.compress(Path(path).read_bytes(), 6)
 
 
+live = b""
+
+
 class Page(BaseHTTPRequestHandler):
     def do_GET(self):
         path = unquote(urlsplit(self.path).path)
@@ -45,6 +48,13 @@ class Page(BaseHTTPRequestHandler):
             self.send_response(302); self.send_header("Location", "/bots/tutorial"); self.end_headers(); return
         if path in ("/bots/tutorial", "/bots/write"):
             path = "/workshop.html"
+        if path == "/chat-plays":   # docs/chat-plays.md
+            path = "/chat-plays.html"
+        if path in ("/chat-plays/control.json", "/chat-plays/live.json"):
+            f = HERE / "var/chat-plays/control.json"
+            body = live if path.endswith("live.json") else f.read_bytes() if f.is_file() else b""
+            self.send_response(200 if body else 404); self.send_header("Content-Type", "application/json"); self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body); return
         answer = relay(path, urlsplit(self.path).query)
         if answer:
             body = json.dumps(answer[1]).encode()
@@ -59,7 +69,7 @@ class Page(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", TYPES.get(f.suffix, "application/octet-stream"))
         self.send_header("Cache-Control", "no-cache")
-        if f.name in ("workshop-compile.js", "workshop-play.js"):
+        if f.name in ("workshop-compile.js", "workshop-play.js", "chat-plays-worker.js"):
             self.send_header("Content-Security-Policy", WORKER + (" data:" if "compile" in f.name else ""))
         if zipped:
             self.send_header("Content-Encoding", "gzip")
@@ -70,7 +80,12 @@ class Page(BaseHTTPRequestHandler):
         except ConnectionError:   # the page went away
             pass
 
-    def do_POST(self):   # the anonymous count of a visit (web/visit.js)
+    def do_POST(self):
+        global live
+        size = int(self.headers.get("Content-Length") or 0)
+        if self.path == "/chat-plays/live.json" and size < 1_000_000 and self.headers.get("Origin", "").split("//")[-1] == self.headers.get("Host"):   # this copy's ?host=1&test=1, for its viewers' page
+            live = self.rfile.read(size); self.send_response(204); self.send_header("Content-Length", "0"); self.end_headers(); return
+        # Else the anonymous count of a visit (web/visit.js)
         self.send_response(204 if self.path == "/analytics/visit" else 404); self.send_header("Content-Length", "0"); self.end_headers()
 
     def log_message(self, *args):
@@ -78,7 +93,8 @@ class Page(BaseHTTPRequestHandler):
 
 
 port = int(sys.argv[1])
-print(f"Write a bot: http://localhost:{port}/bots/tutorial   (Ctrl-C stops it)", flush=True)
+start = sys.argv[2] if len(sys.argv) > 2 else "/bots/tutorial"
+print(f"Open http://localhost:{port}{start}   (Ctrl-C stops it)", flush=True)
 try:
     ThreadingHTTPServer(("127.0.0.1", port), Page).serve_forever()
 except KeyboardInterrupt:

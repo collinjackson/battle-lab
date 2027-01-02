@@ -1,0 +1,57 @@
+/* "Chat plays" (docs/chat-plays.md). The stream's picture is 1280x720 and is often watched on a phone, so the type is big. */
+html, body[data-page="chat-plays"] { background: #14171d; }
+body[data-page="chat-plays"] [hidden] { display: none !important; }
+.about { display: block; max-width: 40rem; margin: 0 auto; padding: 48px 20px; font-size: 1.1rem; line-height: 1.5; }
+.about .go { display: inline-block; padding: 10px 16px; border-radius: 8px; background: var(--accent); color: var(--accent-ink); font-weight: 650; text-decoration: none; }
+.cp { --a: #ff6a3d; --b: #5b8cff; flex: none; display: grid; grid-template-columns: minmax(0, 1fr) 400px; grid-template-rows: auto minmax(0, 1fr) auto auto; grid-template-areas: "top top" "board side" "how side" "try try"; gap: 8px 14px;
+  width: 100vw; height: 100vh; height: 100dvh; padding: 10px 14px; overflow: hidden; font-size: 20px; line-height: 1.25; }
+.cp-top { grid-area: top; padding: 0; border: 0; display: grid; grid-template-columns: auto 1fr auto auto; gap: 4px 18px; align-items: center; flex-wrap: nowrap; }
+.cp-top .vs { font-size: 26px; font-weight: 750; white-space: nowrap; } .cp-top .vs span { color: var(--muted); font-size: 18px; margin: 0 8px; font-weight: 500; }
+.cp .a { color: var(--a); } .cp .b { color: var(--b); }
+.cp-top .day { color: var(--muted); white-space: nowrap; }
+.cp-top .side { font-variant-numeric: tabular-nums; white-space: nowrap; font-size: 20px; padding: 3px 12px; border-radius: 8px; border: 2px solid transparent; background: var(--panel); }
+.cp-top .side.now { border-color: currentColor; }
+.cp-board { grid-area: board; position: relative; min-height: 0; overflow: hidden; }
+.cp-board .view { position: absolute; inset: 28px 0 0 34px; } .cp-board iframe { display: block; width: 100%; height: 100%; border: 0; }
+.cols, .rows { position: absolute; inset: 0; z-index: 1; pointer-events: none; font-weight: 750; font-size: 21px; color: #fff; }
+.cols span, .rows span { position: absolute; transform: translate(-50%, -50%); }
+.over { position: absolute; inset: 34% 0 auto; z-index: 3; background: #141821f2; border-block: 4px solid var(--accent); text-align: center; padding: 18px; font-size: 24px; } .over b { display: block; font-size: 40px; line-height: 1.2; }
+.cp-how { grid-area: how; display: flex; flex-wrap: wrap; gap: 6px 22px; align-items: baseline; font-size: 21px; white-space: nowrap; }
+.cp-how b { font-weight: 650; } .cp code { font: 700 1em/1.2 ui-monospace, SFMono-Regular, Menlo, "DejaVu Sans Mono", monospace; background: #fff; color: #14171d; border-radius: 6px; padding: 2px 8px; margin-right: 4px; }
+.cp-side { grid-area: side; display: flex; flex-direction: column; gap: 8px; min-height: 0; overflow: hidden; }
+.clock { position: relative; flex: none; display: flex; justify-content: space-between; align-items: center; background: var(--panel); border-radius: 10px; padding: 8px 14px 14px; overflow: hidden; font-size: 24px; font-weight: 700; }
+.clock b { font-size: 30px; line-height: 1; font-variant-numeric: tabular-nums; } .clock i { position: absolute; left: 0; bottom: 0; height: 6px; background: var(--accent); }
+.played { flex: none; margin: 0; padding: 8px 12px; border-radius: 10px; background: #2b3a31; overflow-wrap: anywhere; } .played small { display: block; color: #b9c9c0; font-size: 17px; }
+.list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; flex: none; }
+.list li { position: relative; display: grid; grid-template-columns: 38px minmax(0, 1fr) auto; gap: 10px; align-items: center; background: var(--panel); border-radius: 10px; padding: 7px 12px 7px 8px; overflow: hidden; }
+.list li.first { box-shadow: inset 0 0 0 2px var(--accent); }
+.list .l { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; background: #fff; color: #14171d; font-weight: 800; font-size: 23px; } .list .idea .l { background: #aeb4c0; }
+.list small { display: block; color: var(--muted); font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .list .n { font-size: 28px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.past { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; flex: 0 1 auto; min-height: 0; overflow: hidden; font-size: 17px; color: #c4c9d3; } .past:not(:empty) { border-top: 1px solid var(--line); padding-top: 6px; } .past b { color: var(--muted); font-weight: 600; } .past small { display: block; color: #ffd27a; font-size: 17px; }
+.feed { margin-top: auto; flex: 0 0 auto; display: grid; gap: 3px; font-size: 18px; } .feed p { margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .feed p.no { color: #f0a59a; } .feed b { font-weight: 650; }
+.note { flex: none; margin: 0; padding: 6px 12px; border-radius: 8px; background: #5a4710; color: #ffe9a8; font-size: 18px; }
+.cp-try { grid-area: try; display: flex; gap: 8px; align-items: center; } .cp-try :is(input, button, select) { font: inherit; font-size: 16px; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: inherit; min-width: 0; } #try-name { width: 7em; } #try-text { flex: 1; }
+.list li.pickable { cursor: pointer; } .list li.pickable:is(:hover, :focus-visible) { box-shadow: inset 0 0 0 2px #fff; outline: none; }
+/* Picking a move on the board. */
+.cp-pick { grid-area: how; display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; font-size: 18px; }
+.cp-pick output { font: 700 26px/1.2 ui-monospace, SFMono-Regular, Menlo, "DejaVu Sans Mono", monospace; background: #fff; color: #14171d; border-radius: 8px; padding: 6px 14px; min-width: 8em; }
+.cp-pick output.none { font: inherit; background: none; color: var(--muted); padding-inline: 0; min-width: 0; } .cp-pick output.old { text-decoration: line-through; opacity: .5; }
+.cp-pick :is(button, a) { font: inherit; font-weight: 650; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: inherit; padding: 7px 14px; cursor: pointer; text-decoration: none; } .cp-pick button:disabled { opacity: .45; cursor: default; }
+.cp-pick .big { background: var(--accent); color: var(--accent-ink); border-color: transparent; font-size: 20px; padding: 8px 20px; } .cp-pick a.big { background: #9147ff; color: #fff; }
+.cp-pick #picked { color: #ffd27a; } .cp-pick .more { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+.cp-menu { position: fixed; z-index: 40; min-width: 130px; max-height: calc(100dvh - 8px); overflow-y: auto; padding: 3px; background: #23262e; color: #f1f1f1; border: 2px solid #0b0c10; border-radius: 6px; box-shadow: 2px 3px 0 #0006; font: 600 17px/1.2 system-ui, sans-serif; }
+.cp-menu button { display: flex; width: 100%; justify-content: space-between; gap: 20px; border: 0; background: none; color: inherit; font: inherit; text-align: left; padding: 8px 12px; cursor: pointer; } .cp-menu button + button { border-top: 1px solid #ffffff1a; } .cp-menu button:is(:hover, :focus-visible) { background: #6b5410; outline: none; } .cp-menu small { font-size: .9em; font-variant-numeric: tabular-nums; }
+.cp-chat { grid-area: chat; min-height: 0; } .cp-chat iframe { width: 100%; height: 100%; border: 0; border-radius: 8px; }
+.viewing .cp { grid-template-columns: minmax(0, 1fr) 340px; } .viewing .feed { display: none; } .viewing .cp-top { gap: 4px 12px; } .viewing .cp-top .side { font-size: 16px; padding: 3px 9px; } .viewing .cp-pick :is(button, a):not(.big) { font-size: 16px; padding: 6px 10px; }
+@media (min-width: 1100px) { .viewing .cp { grid-template-columns: minmax(0, 1fr) 300px 340px; grid-template-areas: "top top chat" "board side chat" "how how chat"; grid-template-rows: auto minmax(0, 1fr) auto; } .viewing .cp-side { font-size: 18px; } }
+html.stream-size, html.stream-size * { cursor: none !important; }
+/* A narrow window: the board, then the rest under it. */
+@media (max-width: 900px) {
+  .cp { height: auto; min-height: 100dvh; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; grid-template-areas: "top" "board" "how" "try" "side"; padding: 8px; font-size: 17px; overflow: visible; }
+  .cp { width: 100%; } .cp .cp-top { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 6px; } .cp-top .vs { font-size: 20px; } .cp-top .day { text-align: right; } .cp .cp-top .side { white-space: normal; font-size: 13px; padding: 3px 6px; text-align: center; }
+  .cp-board { aspect-ratio: var(--ar, 1.5); } .cp-board .view { inset: 18px 0 0 18px; } .cols, .rows { font-size: 13px; }
+  .cp-how { white-space: normal; font-size: 16px; } .cp-try { flex-wrap: wrap; }
+  .cp-pick { font-size: 16px; } .cp-pick output { flex: 1; font-size: 20px; min-width: 0; padding-inline: 10px; } .cp-pick #picked { order: 9; width: 100%; } .cp-pick .more { margin: 0; order: 10; } .cp-pick .big { padding: 12px; font-size: 18px; white-space: nowrap; }
+  .viewing .cp { grid-template-columns: minmax(0, 1fr); }
+  .cp-menu { left: 8px !important; right: 8px; top: auto !important; bottom: max(8px, env(safe-area-inset-bottom)); max-height: 55vh; font-size: 18px; } .cp-menu button { padding: 12px 14px; }
+}

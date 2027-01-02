@@ -164,3 +164,14 @@ pub extern "C" fn pt_odds() -> i64 {
 pub extern "C" fn pt_story() -> i64 {
     give(PLAYTEST.take().map_or(vec![], |mut g| g.story().to_string().into_bytes()))
 }
+
+/// The turns from number `from`, and the one being played: {turns, now}.
+#[no_mangle]
+pub extern "C" fn pt_since(from: usize) -> i64 {
+    give(with_pt(vec![], |g| g.since(from).to_string().into_bytes()))
+}
+/// An attack's least and most damage, packed as 1000 * least + most; -1 for an action that isn't an attack on a unit.
+#[no_mangle]
+pub extern "C" fn pt_damage(pick: usize) -> i32 {
+    with_pt(None, |g| g.damage(pick)).map_or(-1, |(lo, hi)| 1000 * lo as i32 + hi as i32)
+}

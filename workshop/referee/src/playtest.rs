@@ -4,7 +4,7 @@
 //! tests/local-playtest-parity.test.mjs compares whole games with ones the servers' own runner played.
 
 use crate::game::MAX_ACTIONS;
-use libaw::actions::{is_legal, Action};
+use libaw::actions::{is_legal, Action, Then};
 use libaw::awbw::{map_countries, state_from, COUNTRIES};
 use libaw::data::{tables, BuildingKind, Co, UnitType};
 use libaw::{co, fog, sim, storyboard, State};
@@ -110,12 +110,14 @@ pub struct Playtest {
     view: State,
     pub legal: Vec<Action>,
     resign: Resign,
+    plays_on: Option<String>,
     odds: BTreeMap<String, f64>,
     over: bool,
 }
 
 impl Playtest {
     /// `ask`: first_turn's, with "seed", "names" (each player's), "max_days", "fog", "banned", "lab_units" and "title".
+    /// "plays_on": a side that never resigns.
     pub fn new(ask: &Value) -> Result<Playtest, String> {
         let turn = first_turn(ask)?;
         let mut s = state_from(&turn);
@@ -131,7 +133,7 @@ impl Playtest {
         let mut g = Playtest {
             luck: Luck(ask["seed"].as_u64().ok_or("no seed")?.max(1)), max_days: ask["max_days"].as_u64().unwrap_or(30) as u32, names, countries,
             show: json!({"kind": "bot exhibition", "map": ask["title"], "seats": seats}), board: Value::Null, turns: vec![], this_turn: 0,
-            view: s.clone(), legal: vec![], resign: Resign::default(), odds: BTreeMap::new(), over: false, s,
+            view: s.clone(), legal: vec![], resign: Resign::default(), plays_on: ask["plays_on"].as_str().map(String::from), odds: BTreeMap::new(), over: false, s,
         };
         g.begin();
         Ok(g)
@@ -142,7 +144,7 @@ impl Playtest {
         self.board = storyboard::engine_turn(&self.s, &self.names, &self.countries);
         self.board["turn"] = json!(self.turns.len() + 1);
         self.board["exhibition"] = self.show.clone();
-        if let Some(lead) = self.resign.check(&self.s, &mut self.odds) {
+        if let Some(lead) = self.resign.check(&self.s, &mut self.odds).filter(|lead| self.plays_on.as_ref().is_none_or(|t| t == lead)) {
             let losers: Vec<&str> = self.s.players.iter().filter(|p| p.team != lead && !p.eliminated).filter_map(|p| self.names[&p.id.to_string()].as_str()).collect();
             let text = format!("{} {}", losers.join(" + "), if losers.len() == 1 { "resigns" } else { "resign" });
             return self.end(Some(&lead), json!(text));
@@ -243,6 +245,21 @@ impl Playtest {
     pub fn odds(&self) -> Value {
         json!(self.odds)
     }
+    /// The turns from number `from` (the first is 0), and the board of the turn being played, if there is one. The game goes on.
+    pub fn since(&self, from: usize) -> Value {
+        json!({"turns": self.turns.get(from..).unwrap_or_default(), "now": self.board})
+    }
+    /// The least and the most damage (in HP of 100) of an attack in the legal list on a unit; None for any other action.
+    pub fn damage(&self, pick: usize) -> Option<(u8, u8)> {
+        let Some(Action::Move { unit, path, then: Then::Attack { target } }) = self.legal.get(pick) else { return None };
+        let mut s = self.view.clone();
+        let (x, y) = *path.last()?;
+        let att = s.units.get_mut(unit)?;
+        (att.x, att.y) = (x, y);
+        let (att, def) = (att.clone(), s.unit_at(target.0, target.1)?.clone());
+        let hit = |roll| sim::damage(&s, &att, &def, roll, false);
+        Some((hit(0), hit(9)))
+    }
     /// The whole game as a libaw game storyboard, once.
     pub fn story(&mut self) -> Value {
         json!({"format": "libaw-game", "turns": std::mem::take(&mut self.turns)})
@@ -333,6 +350,28 @@ mod tests {
         assert_eq!(g.s.units.values().next().unwrap().hp.display_hi(), 5);
         assert_eq!(g.s.banned, vec![UnitType::Mech]);
         assert!(Playtest::new(&json!({"map": {"Terrain Map": [[42, 1]]}, "cos": [], "teams": [], "funds": 1000, "seed": 1})).is_err());
+    }
+
+    #[test]
+    fn a_game_followed_as_it_is_played() {
+        let mut g = Playtest::new(&small(1000)).unwrap();
+        let build = g.legal.iter().position(|a| matches!(a, Action::Build { .. })).unwrap();
+        g.play(build as i32);
+        let (none, steps) = (g.since(0), g.since(0)["now"]["steps"].as_array().unwrap().len());
+        assert_eq!((none["turns"].as_array().unwrap().len(), steps), (0, 1));
+        g.play(-1);
+        let after = g.since(0);
+        assert_eq!((after["turns"].as_array().unwrap().len(), after["now"]["player"].as_i64()), (1, Some(2)));
+        assert_eq!(g.since(1)["turns"].as_array().unwrap().len(), 0);
+    }
+
+    #[test]
+    fn an_attack_s_damage() {
+        let mut ask = small(1000);
+        ask["map"]["Predeployed Units"] = json!([{"Unit ID": 1, "Unit X": 0, "Unit Y": 2, "Country Code": "os"}, {"Unit ID": 1, "Unit X": 1, "Unit Y": 2, "Country Code": "bm"}]);
+        let g = Playtest::new(&ask).unwrap();
+        let hits: Vec<_> = (0..g.legal.len()).filter_map(|i| g.damage(i)).collect();
+        assert!(!hits.is_empty() && hits.iter().all(|(lo, hi)| *lo > 40 && hi > lo && *hi < 70), "{hits:?}");
     }
 
     #[test]
