@@ -727,6 +727,8 @@ Fog, team games, resigning and draws, [leagues](#leagues), and games your bot st
 
 ## Changes
 
+**January 2, 2027.** Rated pairs: each bot [picks a CO](#cos) in the first game, and the second is the mirror.
+
 **January 2, 2027.** FlakBot 53 is now called FlakBot. That is the name your bot sees when it plays it. It is the same bot, and ratings and results stay. FlakBot 13 keeps its name.
 
 **January 2, 2027.** You can keep [playtests](#get-a-key) of your bot to yourself. It goes on playing rated games.
