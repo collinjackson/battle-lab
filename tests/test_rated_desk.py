@@ -26,7 +26,7 @@ def feed(*playing, games=(), **more):
 
 
 def turn(day):
-    return {"day": day, "start": {"players": [{"id": 1, "funds": 1000}, {"id": 2, "funds": 2000}], "units": {"1": {"owner": 1, "kind": "Tank"}, "2": {"owner": 1, "kind": "Tank"}},
+    return {"day": day, "start": {"players": [{"id": 1, "funds": 1000}, {"id": 2, "funds": 2000}], "units": {"1": {"owner": 1, "kind": "Tank"}, "2": {"owner": 1, "kind": "Tank", "hp": {"lo": 45, "hi": 50}}},
                                   "buildings": [[0, 0, {"owner": 2, "terrain": 34}], [1, 0, {"terrain": 34}]]}}
 
 
@@ -202,7 +202,7 @@ def test_the_relay_takes_the_picks_and_the_records(tmp_path):
 def test_the_board_is_told_from_day_4():
     g, f = game("k", "a", "b"), feed(game("k", "a", "b"))
     assert "funds" not in rd.briefing(g, f, turn(3)) and "The board" not in rd.briefing(g, f, None)
-    assert "The board at the start of day 4:\n  A: 2 units (2 Tank), 0 properties, 1000 funds" in rd.briefing(g, f, turn(4))
+    assert "The board at the start of day 4:\n  A: 2 units (2 Tank), army worth 10500, 0 properties\n" in rd.briefing(g, f, turn(4)) and "funds" not in rd.briefing(g, f, turn(4))
 
 
 def test_the_picks_and_the_result_are_told_in_chat_in_order(monkeypatch, tmp_path):
