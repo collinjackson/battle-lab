@@ -20,6 +20,9 @@ class Signup:
     def tests_left(self):
         return self.left
 
+    def largest(self, who):
+        return None
+
     async def ready(self):
         return True
 

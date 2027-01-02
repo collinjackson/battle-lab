@@ -77,3 +77,21 @@ test('Enter, Done, the button and its keys, on a phone and a desktop', { skip },
     await ctx.close();
   }
 }));
+
+test('a map larger than a bot plays: off in the list, with why, and said of a bot picked before', { skip }, () => site(async (browser, at) => {
+  const p = await (await browser.newContext(PHONE)).newPage(), outside = (name, max_side) => ({ name, label: name, author: 'someone', up: true, note: 'By someone.', link: null, caps: { at_once: 1 }, rules: { max_side, max_area: 1000, funds: [1000], fog: false, cos: null } });
+  await p.route((u) => u.origin !== at, (r) => r.abort());
+  await p.route('**/playtest/api/**', (r) => {
+    const u = new URL(r.request().url()), api = u.pathname.replace('/playtest/api/', ''), width = Number(u.searchParams.get('m'));
+    return r.fulfill({ json: { me: { signin_ready: true, user: { login: 'tester' }, left_today: 9, daily: 10, waiting: 0, cap: 12, cos: ['Andy', 'Max'], units: [], two_outside: true, bots: [{ id: 'flakbot', label: 'FlakBot 53', default: true, rules: { fog: true, funds: true, units: true } }] },
+      map: { id: width, name: `Wide ${width}`, width, height: 20, armies: [{ code: 'os', country: 'Orange Star' }, { code: 'bm', country: 'Blue Moon' }] }, bots: { bots: [outside('small-bot', 28), outside('any-bot', 40)] } }[api] ?? { playtests: [] } });
+  });
+  await p.goto(`${at}/maps/playtest`);
+  const pick = p.locator('select[name=bot]'), option = (name) => pick.locator(`option[value=${name}]`), map = async (n) => { await p.locator('input[name=map]').fill(String(n)); await p.getByRole('link', { name: `Wide ${n}` }).waitFor(); };
+  await pick.waitFor(); await map(28); await pick.selectOption('small-bot');
+  await map(29);
+  assert.equal(await option('small-bot').evaluate((o) => o.disabled), true); assert.equal(await option('any-bot').evaluate((o) => o.disabled), false);
+  assert.equal(await option('small-bot').textContent(), 'small-bot (maps up to 28 a side and 1,000 tiles)');
+  await p.getByText('small-bot can’t play this: maps up to 28 a side and 1,000 tiles.').waitFor(); await shot(p, 'playtest-too-big');
+  await map(28); assert.equal(await option('small-bot').evaluate((o) => o.disabled), false);
+}));

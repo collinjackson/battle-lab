@@ -781,6 +781,22 @@ def test_a_claimed_game_whose_answer_was_lost_is_offered_again(tmp_path):
     world(test, tmp_path)
 
 
+def test_a_bot_is_not_given_a_map_it_finds_too_big(tmp_path):
+    async def test(w):
+        most = {"bob": 28}
+        w.g.signup = SimpleNamespace(largest=most.get)
+        maps = [{"id": i, "v": "1", "name": f"M{i}"} for i in range(4)]
+        w.p.sizes.update({0: (30, 20), 1: (20, 29), 2: (28, 28), 3: (40, 20)})
+        two = lambda a, b: w.g._two(a, b, maps, {a: {"kind": "open"}, b: {"kind": "open"}})
+        for a, b in (("bob", "ann"), ("ann", "bob")):
+            assert {two(a, b)[0]["map"]["id"] for _ in range(20)} == {2}
+        assert {two("ann", "cat")[0]["map"]["id"] for _ in range(60)} == {0, 1, 2, 3}
+        most["ann"] = 20
+        assert two("bob", "ann") is None
+        w.g.signup = None
+    world(test, tmp_path)
+
+
 def test_a_bot_goes_round_the_maps(tmp_path):
     async def test(w):
         w.g._maps = lambda: [{"id": i, "v": "1", "name": f"M{i}"} for i in range(5)]
@@ -798,7 +814,7 @@ def test_a_pair_for_a_tier_where_each_bot_has_its_own_co(tmp_path):
         import co_pick
         w.p.tiers = {"high_funds_min": 2000, "lists": {k: {"0": ["Grit"], "1": ["Hawke"], "2": ["Kindle", "Max"], "3": ["Andy", "Sami"], "4": ["Adder", "Jess"]} for k in co_pick.LISTS}}
         orders = {"bob": ["Hawke", "Jess", "Max"], "cat": []}
-        w.g.signup = SimpleNamespace(order_of=lambda name: orders.get(name) or [], ready=None)
+        w.g.signup = SimpleNamespace(largest=lambda who: None, order_of=lambda name: orders.get(name) or [], ready=None)
         all_, maps = {e["id"]: e for e in FOUR}, [{"id": 7, "v": None, "name": "Field"}]
         cos = lambda games: [{x: g["seats"][i]["co"] for i, x in enumerate(g["who"])} for g in games]
 

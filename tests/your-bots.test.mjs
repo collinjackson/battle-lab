@@ -174,3 +174,28 @@ test('the order of a bot’s COs, for one that runs here', { skip }, () => site(
   // Not for a bot that is asked before each game, nor while the relay draws the COs.
   for (const [x, more] of [[bot('weekend-bot'), { co_tiers }], [{ ...b, name: 'weekend-bot' }, {}]]) { const n = await open(browser, at, '/bots/weekend-bot#settings', mine([x], more), { profiles: { 'weekend-bot': profile('weekend-bot') } }); await n.p.getByRole('heading', { name: 'Profile' }).waitFor(); assert.equal(await n.p.getByText('COs in rated games').count(), 0); assert.deepEqual(n.bad, []); }
 }));
+
+test('the largest map it plays', { skip }, () => site(async (browser, at) => {
+  const S = { map_sides: [25, 40] }, b = bot('weekend-bot', { largest: 40 }), profiles = { 'weekend-bot': profile('weekend-bot') };
+  const w = await open(browser, at, '/bots/weekend-bot#settings', mine([b], S), { profiles }), { p } = w, x = p.getByLabel(/^Largest map/);
+  w.answer = (q) => mine([{ ...b, largest: q.largest ?? 40 }], S);
+  const save = p.getByRole('button', { name: 'Save', exact: true }), edit = p.getByRole('button', { name: 'Edit largest map: weekend-bot' });
+  await p.getByText('Up to 40 tiles a side').waitFor(); await edit.click(); assert.equal(await x.inputValue(), '');
+  await p.getByText('25 to 40. Ranked maps have up to 25 tiles a side.').waitFor(); await fits(p); await shot(p, 'largest-map-form');
+  for (const no of ['24', '41', '28.5']) { await x.fill(no); await save.click(); assert.equal(await x.evaluate((e) => e.validity.valid), false); }
+  assert.deepEqual(w.posts, []);
+  await x.fill('28'); await save.click(); await p.getByText('Up to 28 tiles a side').waitFor(); await shot(p, 'largest-map');
+  await edit.click(); assert.equal(await x.inputValue(), '28'); await x.fill(''); await save.click(); await p.getByText('Up to 40 tiles a side').waitFor();
+  assert.deepEqual(w.posts, [28, null].map((largest) => ({ do: 'largest', name: 'weekend-bot', largest }))); assert.deepEqual(w.bad, []);
+  // Adding one: with a number, or none.
+  for (const [n, largest] of [['28', 28], ['', null]]) {
+    const a = await open(browser, at, '/bots/new', mine([], S)); a.answer = (q) => ({ ...mine([bot(q.name)], S), key: 'KEY-9' });
+    await a.p.getByLabel(/^Name/).fill('abc'); await a.p.getByLabel(/^Largest map/).fill(n); await fits(a.p); if (n) await shot(a.p, 'bots-new-largest');
+    await a.p.getByRole('button', { name: 'Add and get its key' }).click(); await a.p.getByText('KEY-9').waitFor(); assert.strictEqual(a.posts[0].largest, largest); assert.deepEqual(a.bad, []);
+  }
+  // Every ranked map is too big for it: said where the other reasons are.
+  const none = await open(browser, at, '/bots/weekend-bot#ranked', mine([bot('weekend-bot', { largest: 25, practice: { ...ON, waits: { why: 'maps', from: null } } })], S), { profiles });
+  await none.p.getByText('Every ranked map is larger than the largest map you set.').waitFor();
+  // A relay that doesn't have the setting yet.
+  const old = await open(browser, at, '/bots/weekend-bot#settings', mine([bot('weekend-bot')]), { profiles }); await old.p.getByText('Ends in x7Qa').waitFor(); assert.equal(await old.p.getByText(/largest map/i).count(), 0);
+}));

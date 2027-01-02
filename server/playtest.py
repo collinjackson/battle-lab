@@ -1033,6 +1033,7 @@ class Playtests:
         self.index = {}         # every playtest's summary (summary_of), by id: Your playtests, Recent
         self.map_fail = {}      # map id -> (until, message)
         self.checks = {}        # (map id, version) -> map_check's answer (the form's lookup; this engine build)
+        self.sizes = {}         # map id -> (width, height), of the maps of the pools of rated games, once looked at
         self.map_lock = asyncio.Lock()   # one AWBW fetch of a map at a time
         self.lock = asyncio.Lock()
         self.strike_lock = asyncio.Lock()
@@ -1437,6 +1438,16 @@ class Playtests:
         return f"{label_of(seat_spec(rec, s['n'], f['seat']))} {FAULT_KINDS[f['kind']]}" + (f" on day {f['day']}" if f.get("day") else "")
 
     # maps ----------------------------------------------------------------
+    def measure(self, mid, m):
+        """Keeps a map's size. Gives its longest side."""
+        self.sizes[mid] = (len(m["Terrain Map"]), len(m["Terrain Map"][0]))
+        return max(self.sizes[mid])
+
+    def none_fits(self, pool, side, area=MAX_AREA):
+        """Whether every map of a pool is too big for a bot that plays up to `side` tiles a side and `area` in all. Not while no size is known."""
+        known = [self.sizes[i] for i in pool if i in self.sizes]
+        return bool(known) and all(max(x) > side or x[0] * x[1] > area for x in known)
+
     @staticmethod
     def map_version(m):
         """A short hash of a map_info: the version a playtest keeps."""

@@ -14,6 +14,7 @@ Store playtest/api-bots.json, written only through _write():
                  "profile": {"description", "picture"} (what its owner put on its page, server/profiles.py; "picture" is one of server/pictures.py's; none: neither),
                  "contact" (how to reach its owner; private: only its owner and the operator are ever shown it),
                  "held": "bot" | "account" (Battle Lab turned it off, or blocked its account: its owner can't turn it on),
+                 "largest" (the longest side, in tiles, of the maps it plays, its owner's choice; null: the most that playtests take; none: never said, and its registry entry's rules stay),
                  "games" (how many it plays at once, 1 to GAMES: its owner's choice; none: its registry entry's caps),
                  "ladder": {"on"} (its owner's switch for the unverified ladder, server/ladder.py; none: off),
                  "practice": {"on", "rated": when its owner accepted that a provisional rating is public, or none, "idle": when such a bot was turned off} (the same for practice games, server/practice.py),
@@ -55,11 +56,12 @@ NAME = "playtest/api-bots.json"
 FRESH_S = 60            # another instance's change is seen within this
 LOG = 200
 GAMES, PER_DAY, PER_DAY_WAS = 4, 60, 20      # games at once a bot's owner may choose; games a day of a bot added at /bots, and before Dec 30, 2026
-DO = ("add", "on", "off", "hide", "show", "rotate", "revoke", "delete", "details", "games", "ladder", "practice", "profile", "cos")
+DO = ("add", "on", "off", "hide", "show", "rotate", "revoke", "delete", "details", "games", "largest", "ladder", "practice", "profile", "cos")
 # One account, at /bots: bots it has (off ones too), bots it adds in a day, keys it replaces in a day, changes of any
 # kind in a day, names it has ever used. ALL_NEW: bots added in a day by everyone together. RENAMES and PROFILES: an account's in a day. Days are UTC.
 BOTS, NEW, KEYS, CHANGES, NAMES, ALL_NEW, RENAMES, PROFILES = 3, 3, 10, 60, 12, 30, 3, 20
 DESCRIPTION_MAX = 280
+SMALLEST = 5        # the least "largest" there can be (playtest_bots.clean_entry)
 LOOK_S = 600        # between tries at a source link that GitHub didn't answer for
 # Not inside a new bot's name, whatever its case, dashes or look-alike digits (skeleton): our bots, others' bots, staff.
 OURS = ("flakbot", "juggermaster", "creedfish", "commanderwars", "jakeman", "battlelab", "official", "admin", "operator", "moderator", "verified")
@@ -342,18 +344,21 @@ class ApiBots:
             raise Refusal(429, "Too many changes today. Try again after 00:00 UTC.")
         a["changes"] += 1
 
-    async def change(self, do, name, by, owner=None, caps=None, rules=None, hidden=False, account=None, source=None, contact=None, module=False, games=None, on=None, rated=False, hidden_ok=False, module_ok=False, profile=None, cos=None, private=False, dry=False):
+    async def change(self, do, name, by, owner=None, caps=None, rules=None, hidden=False, account=None, source=None, contact=None, module=False, games=None, on=None, rated=False, hidden_ok=False, module_ok=False, profile=None, cos=None, private=False, dry=False, largest=None):
         """(record, the new key or None). ValueError with what's wrong. account: {"id", "login"} of the signed-in
         owner asking (server/my_bots.py), who may change only their own; None: the operator, who may change any. module: with
         "add", a bot that runs on Battle Lab (server/modules.py), which has no key. rated: with "practice", on: a provisional rating too;
         only its owner can ask for that (one_bot.only() turns their others off). hidden_ok: even for a hidden bot (server/practice.py's trial). module_ok: and for one that runs here, rated. profile: with "profile", {"description", "picture"}, each of them
-        or both; None or "" clears one. cos: with "cos", the order in which it takes COs, [] for none. private: with "add", a bot whose author will seal it (server/signup.py): it has no key until they ask for one ("rotate"). dry: only raises what would stand in the way."""
+        or both; None or "" clears one. cos: with "cos", the order in which it takes COs, [] for none. private: with "add", a bot whose author will seal it (server/signup.py): it has no key until they ask for one ("rotate"). dry: only raises what would stand in the way.
+        largest: with "add" and "largest", the longest side of a map it plays, None for any."""
         if do not in DO:
             raise ValueError("do: " + ", ".join(DO))
         if do == "games" and (isinstance(games, bool) or not isinstance(games, int) or not 1 <= games <= GAMES):
             raise ValueError(f"games at once: 1 to {GAMES}")
         if do in ("ladder", "practice") and not isinstance(on, bool):
             raise ValueError("on: true or false")
+        if largest is not None and (isinstance(largest, bool) or not isinstance(largest, int) or not SMALLEST <= largest <= self.reg.max_side):
+            raise ValueError(f"The largest map: a whole number up to {self.reg.max_side}")
         uid = str(account["id"]) if account else None
         typed, name = name, bot_id(name)
         given = {**({} if source is None else {"source": source_link(source)}), **({} if contact is None else {"contact": contact_of(contact)})}
@@ -448,6 +453,8 @@ class ApiBots:
                     if bot.get("module"):
                         raise Refusal(409, f"{nm} runs on Battle Lab, which sets how many games it plays.")
                     bot["games"] = games
+                if do == "largest" or do == "add" and uid:      # a deleted bot's name used again starts from what is said now
+                    bot["largest"] = largest
                 if do in ("ladder", "practice"):
                     these, shown = ("The ladder is", "ladder games and ratings") if do == "ladder" else ("Practice games are", "practice games and results")
                     why = None if not on else (f"{nm} runs on Battle Lab. {these} for bots that connect over the bot API." if bot.get("module") and not (module_ok and rated) else
@@ -591,6 +598,8 @@ class ApiBots:
             if bot.get("account") and caps["per_day"] == PER_DAY_WAS:
                 caps["per_day"] = PER_DAY
             new["caps"] = {**caps, **({"at_once": bot["games"]} if bot.get("games") else {})}
+        if "largest" in bot:
+            new["rules"] = {**(new.get("rules") or {}), "max_side": bot["largest"] or self.reg.max_side}
         if self.reg.check(new) != was:
             self.reg.upsert(new)
         for n in bot.get("was", ()):    # under its old names, for its old playtests: off, and with the source link it has now

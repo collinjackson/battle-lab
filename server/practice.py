@@ -712,7 +712,7 @@ class Practice(L.Ladder):
         return self.rated(b) and ((self.doc["bots"].get(b["id"]) or {}).get("rated") or {"games": 0})["games"] < L.PLACEMENT
 
     def waits(self, b):
-        """Why this bot has no game now, for its owner: {"why": "offline" | "day" (its own games today) | "budget" | "share" (its account's part of the sandbox's money) | "closed" (the sandbox is turned off) | "line" (others' games), "from": when the next can start, or null};
+        """Why this bot has no game now, for its owner: {"why": "offline" | "day" (its own games today) | "budget" | "share" (its account's part of the sandbox's money) | "closed" (the sandbox is turned off) | "maps" (all are too big for it) | "line" (others' games), "from": when the next can start, or null};
         None when it plays, is turned off, or is about to play."""
         now, t = self.clock(), time.gmtime(self.clock())
         if not self.joined(b) or not self.config["on"] or self.rated(b) and self.proving(b["id"]) or any(b["id"] in (x["a"], x["b"]) for x in self.doc["sets"].values()):
@@ -724,6 +724,8 @@ class Practice(L.Ladder):
             return {"why": "share" if full == "share" else "budget", "from": midnight(days - t.tm_mday + 1)}
         if self.state(b) != "up":
             return {"why": "offline", "from": None}
+        if self.no_map(b):
+            return {"why": "maps", "from": None}
         if self.today(b["id"]) + 2 > self.config["per_day"]:
             return {"why": "day", "from": midnight(1)}
         cloud = self.pt.cloud

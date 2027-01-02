@@ -323,6 +323,8 @@ class League:
             return {"why": "share", "from": midnight(month if over == "month" else 1)}
         if any(who in g["who"] for g in self.doc["queue"].values()):
             return None if self.room(1) else {"why": "budget", "from": midnight(1)}
+        if (most := self.signup.largest(who) if self.signup else None) and self.pt.none_fits(self.config["pool"], most):
+            return {"why": "maps", "from": None}
         r = self.row(who)
         if self.today(who) + 2 > self.config["settled_day" if r["placed"] and L.shown(r)[1] <= SETTLED_PM else "per_day"]:
             return {"why": "day", "from": midnight(1)}
@@ -447,9 +449,15 @@ class League:
                 if v is None:
                     v = self.pt.map_version(m)
                     self.pt.keep_version(mid, m, v)
+                self.pt.measure(mid, m)
                 self.maps[mid] = {"id": mid, "v": v, "name": str(m.get("Name") or f"Map {mid}")[:80]}
             out.append(self.maps[mid])
         return out
+
+    def _fit(self, maps, *who):
+        """Those of these maps that none of the bots finds too big (its owner's "largest", server/api_bots.py)."""
+        most = min((n for n in map(self.signup.largest, who) if n), default=None) if self.signup else None
+        return [m for m in maps if most is None or max(self.pt.sizes.get(m["id"], (0,))) <= most]
 
     def _pair(self, who, maps, all_):
         """Two games for this bot, or None."""
@@ -482,7 +490,9 @@ class League:
         return tier, [[co_pick.preferred(order(w), offer) or co_pick.drawn(pt.tiers, co_pick.STANDARD, offer, self.rng.random()) for w in pair] for pair in (two, two[::-1])]
 
     def _two(self, who, other, maps, all_, **more):
-        """The games of a pair on one map, the bots swapping seats."""
+        """The games of a pair on one map, the bots swapping seats. None without a map that both play."""
+        if not (maps := self._fit(maps, who, other)):
+            return None
         late = self.doc["recent"][-(len(maps) - 1):] if len(maps) > 1 else []
         # First a map that this bot had least lately, then one that the league hasn't just had.
         had = [g["map"] for g in self.row(who)["recent"][:2 * len(maps)]]
@@ -627,7 +637,7 @@ class League:
                 d.update(day=P.today(now), starts=0)
             if d["starts"] + sum(g["state"] == "waiting" for g in d["queue"].values()) + 2 > self.config["rehearsal_day"]:
                 raise ValueError(f"rehearse: {self.config['rehearsal_day']} starts a day")
-            maps = await asyncio.get_running_loop().run_in_executor(None, self._maps)
+            maps = self._fit(await asyncio.get_running_loop().run_in_executor(None, self._maps), name)
             them = [w for w, e in self.entrants().items() if e["kind"] == "open" and not self.off(w, e)]
             if not maps or not them or not self.affords(1, self.for_tests()):
                 raise ValueError("rehearse: no map of the pool is in the store" if not maps else "rehearse: no open bot to meet" if not them else "rehearse: the league's money or starts for today don't allow it")

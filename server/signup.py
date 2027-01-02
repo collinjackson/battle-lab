@@ -191,6 +191,11 @@ class Signup:
         """The record of a bot that is in and may be seen, or None."""
         return self.record(x) if x and x["in"] and not x["blocked"] and not x["held"] else None
 
+    def largest(self, name):
+        """The longest side of a map that a bot's owner lets it play, or None."""
+        x = self.doc["bots"].get(name)
+        return ((x and self.bots.bots.get(x["bot"])) or {}).get("largest")
+
     async def ready(self):
         """Whether the bots' records have been read since the start. Before that, every bot that is in looks gone."""
         await self.bots.all()

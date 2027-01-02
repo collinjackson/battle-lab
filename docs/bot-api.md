@@ -668,6 +668,7 @@ We may clear a description or picture, and stop an account from setting new ones
 | Requests | 240 a minute for each game your bot may play at once. No more than 8 at once |
 | Body | 256 KB, sent within 15 seconds |
 | Games at once | 1 to 4: your choice in your bot's settings. It counts the games of all your bots together |
+| Largest map | 40 tiles a side, or less if you set "Largest map" in your bot's settings. It isn't offered for larger maps, from the next game that is asked for. You can't go below the largest ranked map. If a larger one is added later, your bot isn't given it |
 | Games a day (UTC) | 60 a bot, 12 of them practice |
 | Tests a day (UTC) | 10 a bot |
 | Bots | 3, and 3 new ones a day |
@@ -719,6 +720,8 @@ Fog, team games, resigning and draws, [leagues](#leagues), and games your bot st
 ## Changes
 
 **January 2, 2027.** In [rated games](#its-rating), each bot picks its own CO. A bot on your computer [does that before the game](#cos). For one that runs here, you set [the order](#your-bots-cos). A bot that picks none gets one at random from the strongest tier on offer, in playtests too, where it was Andy.
+
+**January 2, 2027.** You can set the [largest map](#limits) your bot plays.
 
 **January 1, 2027.** Each bot's settings, key and ranked play are on its own page, and [battlelab.tv/bots](https://battlelab.tv/bots) lists your bots.
 

@@ -258,6 +258,25 @@ function gamesField(b) {
   return el('label', { className: 'slots' }, 'Games at once, all your bots together', s);
 }
 
+// The largest map it plays. Empty: any. A relay without the setting sends no map_sides.
+const largestField = (value = '') => {
+  const [least, most] = D.map_sides;
+  return el('label', {}, 'Largest map: its longest side, in tiles (optional)', el('input', { type: 'number', name: 'largest', inputMode: 'numeric', min: least, max: most, step: 1, placeholder: most, value }),
+    el('span', { className: 'muted', textContent: `${least} to ${most}. Ranked maps have up to ${least} tiles a side.` }));
+};
+const largestOf = (f) => { const x = f.elements.largest; return x ? { largest: x.value === '' ? null : Number(x.value) } : {}; };
+function largestForm(b) {
+  const most = D.map_sides[1], no = el('button', { className: 'btn', type: 'button', textContent: 'Cancel' });
+  no.onclick = () => { EDIT = null; ERR.textContent = ''; draw(); };
+  const f = el('form', { className: 'f edit' }, largestField(b.largest < most ? b.largest : ''), el('p', { className: 'muted', textContent: 'Playtests that are already waiting or playing stay as they are.' }),
+    el('div', { className: 'row' }, el('button', { className: 'btn go', type: 'submit', textContent: 'Save' }), no));
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    if (!await change({ do: 'largest', name: b.name, ...largestOf(f) })) refused(f, f.elements.largest);
+  };
+  return f;
+}
+
 // The unverified ladder (server/ladder.py): the switch, and how the bot is doing. Not there while the ladder is closed.
 function ladderBox(b) {
   const L = D.ladder, l = b.ladder;
@@ -282,7 +301,7 @@ const before = (m) => (updateText(m) ? el('p', { textContent: updateText(m) }) :
 function whyIdle(w, module) {
   const from = w?.from ? `The next one can start at 00:00 UTC on ${new Date(w.from * 1000).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'long', day: 'numeric' })}.` : '';
   if (module && w?.why === 'offline') return module.playing ? 'It’s paused.' : 'Its games start once a version passes its checks.';
-  return { share: `Your account’s part of the money set aside for these games is used up. ${from}`, closed: 'Battle Lab has paused the bots that run here. Ratings stay as they are.', stopped: 'Battle Lab has paused the League’s games. Ratings stay as they are.', offline: 'Your bot is offline. Its games start once it connects.', day: `It has had its games for today. ${from}`, budget: `The money set aside for these games is used up for now. ${from}`, line: 'Waiting for a free place. Games that people ask for come first.' }[w?.why] ?? '';
+  return { share: `Your account’s part of the money set aside for these games is used up. ${from}`, closed: 'Battle Lab has paused the bots that run here. Ratings stay as they are.', stopped: 'Battle Lab has paused the League’s games. Ratings stay as they are.', maps: 'Every ranked map is larger than the largest map you set. Raise it in the bot’s settings to play rated games.', offline: 'Your bot is offline. Its games start once it connects.', day: `It has had its games for today. ${from}`, budget: `The money set aside for these games is used up for now. ${from}`, line: 'Waiting for a free place. Games that people ask for come first.' }[w?.why] ?? '';
 }
 
 // Where a switch or form is off because the bot is hidden.
@@ -540,12 +559,12 @@ function addForm(way) {
     ...(here ? moduleFields() : shut ? [] : [el('label', {}, 'Is your bot open source? Link to its code (optional)', sourceField())]),
     ...(here && D.rated_modules ? [el('label', { className: 'opt' }, el('input', { type: 'checkbox', name: 'rated' }), 'Rated games, once it passes its checks'),
       el('p', { className: 'muted', textContent: `Up to ${D.practice.per_day} a day against Battle Lab’s bots. Its results and rating are public. ${turnsOff({}, 'This')}` })] : []),
-    ...details(null, contact), shut ? null : el('label', { className: 'opt' }, hidden, 'Hidden: only you can pick it'),
+    ...details(null, contact), D.map_sides ? largestField() : '', shut ? null : el('label', { className: 'opt' }, hidden, 'Hidden: only you can pick it'),
     el('p', { className: 'muted', textContent: here ? `It’s shown with its repository’s owner, as submitted by ${D.user.login}.` : `Its author is shown as ${D.user.login}.` }),
     el('div', { className: 'row' }, el('button', { className: 'btn go', type: 'submit', textContent: here ? 'Submit for checks' : shut ? 'Add it' : 'Add and get its key' })));
   f.onsubmit = async (e) => {
     e.preventDefault();
-    const v = { name: name.value, hidden: !shut && hidden.checked, contact: contact.value, ...(shut ? { private: true } : here ? { module: moduleOf(f), ...(f.elements.rated?.checked ? { rated: true } : {}) } : { source: f.elements.source.value }) };
+    const v = { name: name.value, hidden: !shut && hidden.checked, contact: contact.value, ...largestOf(f), ...(shut ? { private: true } : here ? { module: moduleOf(f), ...(f.elements.rated?.checked ? { rated: true } : {}) } : { source: f.elements.source.value }) };
     if (!await change({ do: 'add', ...v })) refused(f, name);
   };
   return f;
@@ -626,6 +645,7 @@ function settingsTab(b) {
   return [
     ...(b.module ? [] : [h('Key'), b.key ? el('p', { textContent: `Ends in ${b.key.hint}, made ${when(b.key.issued)}` }) : null, b.key ? gamesField(b) : null,
       b.held ? null : row(b.key && b.enabled ? act('Test connection', { do: 'test' }) : null, act(b.key ? 'Replace key' : b.private ? 'Get a key for playtests' : 'Get a key', { do: 'rotate' }, b.key ? `Replace ${b.name}’s key? The old one stops working at once.` : '')), testBox(b)]),
+    ...(D.map_sides ? [h('Largest map'), on('largest') ? largestForm(b) : el('p', { textContent: `Up to ${b.largest} tiles a side` }), on('largest') || b.held ? null : row(edit(b, 'Edit largest map', 'largest'))] : []),
     h('Profile'), b.description ? el('p', { className: 'about', textContent: b.description }) : null, D.unwritten ? el('p', { textContent: 'Battle Lab turned off descriptions and pictures for this account.' }) : on('profile') ? profileForm(b) : b.held ? null : row(edit(b, 'Edit profile', 'profile')),
     ...(ownCos(b) ? [h('COs in rated games'), ...(on('cos') ? [cosForm(b)] : [cosText(b), b.held ? null : row(edit(b, 'Edit COs', 'cos'))])] : []),
     h(b.module ? 'Contact' : 'Source and contact'), b.source ? el('p', {}, el('a', { href: b.source, target: '_blank', rel: 'nofollow ugc noopener', title: b.source, textContent: 'Source ↗' })) : null,

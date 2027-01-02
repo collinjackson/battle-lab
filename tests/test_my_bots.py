@@ -2,6 +2,7 @@
 import asyncio, base64, hashlib, json, re, time
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 import pytest
 from aiohttp import ClientSession, web
@@ -11,6 +12,7 @@ from test_playtest_bots import run  # noqa: F401  (sets the paths)
 import api_bots
 import app as appmod
 import bot_api
+import my_bots
 import playtest as pt
 import playtest_bots as pb
 import twitch_session
@@ -596,4 +598,65 @@ def test_the_order_of_its_cos_is_its_owners(tmp_path):
         await w.do("71", "cos", cos=["Andy"])
         await w.do("71", "delete")
         assert (await w.do("71", "add"))[1]["bots"][0]["cos"] == []
+    world(test, tmp_path)
+
+
+def test_the_largest_map(tmp_path):
+    import practice
+    async def test(w):
+        await w.do("71", "add")
+        w.bots.bots[next(iter(w.bots.bots))].pop("largest")       # as one added before there was a setting
+        assert (await w.mine("71"))["bots"][0]["largest"] == 40 and w.reg.get("my-bot")["rules"]["max_side"] == 40
+        assert (await w.do("71", "details", contact="ann"))[1]["bots"][0]["largest"] == 40
+        # The least is the pool's largest map, whichever way round it is; one that isn't in the store isn't played.
+        size = {1: (18, 18), 2: (20, 25), 3: (23, 19)}
+        w.p.kept_map = lambda mid: ({"Terrain Map": [[1] * size[mid][1]] * size[mid][0]}, None) if mid in size else (None, None)
+        w.runner.api.practice = practice.Practice(w.p, w.reg, clock=w.p.clock, on="1")
+        w.runner.api.practice.doc["config"] = {**w.runner.api.practice.config, "pool": [1, 2, 3, 4]}
+        sides = lambda: w.mine("71")
+        with mock.patch.object(my_bots, "SIDES_S", 0):
+            assert (await sides())["map_sides"] == [25, 40] and "map_sides" not in await w.mine(None)
+            for bad in (24, 41, 0, -1, 28.5, "28", True, [28]):
+                s, d, _ = await w.do("71", "largest", largest=bad)
+                assert s == 400 and "from 25 to 40" in d["error"], bad
+            assert (await w.do("71", "largest"))[0] == 400 and (await w.do("72", "largest", largest=28))[0] == 404 and (await w.do("71", "details", contact="ann", largest=28))[0] == 400
+            s, d, _ = await w.do("71", "largest", largest=28)
+            assert s == 200 and d["bots"][0]["largest"] == 28
+            rules = {"funds": 1000, "fog": False}
+            refused = lambda size: pb.refusal(w.reg.get("my-bot"), rules, size, ["Andy", "Sami"])
+            assert refused((28, 20)) is None and refused((28, 28)) is None and refused((20, 29)) == "my-bot plays maps up to 28 a side and 1,000 tiles; this one is 20x29."
+            assert w.reg.public()[0]["rules"]["max_side"] == 28
+            # Nothing else that is saved changes it, nor does a restart.
+            for what, more in (("details", {"contact": "x", "source": ""}), ("games", {"games": 2}), ("profile", {"description": "Hi."}), ("hide", {}), ("show", {}), ("rotate", {}), ("off", {}), ("on", {}), ("practice", {"on": True})):
+                assert (await w.do("71", what, **more))[0] == 200 and w.reg.get("my-bot")["rules"]["max_side"] == 28, what
+            await w.bots.line_up()
+            assert (await w.do("71", "rename", to="best-bot"))[1]["bots"][0]["largest"] == 28 and w.reg.get("best-bot")["rules"]["max_side"] == 28
+            # A larger map joins the pool: the bot keeps its number, and its other settings can still be saved.
+            size[4] = (30, 30)
+            d = await sides()
+            assert d["map_sides"] == [30, 40] and d["bots"][0]["largest"] == 28 and (await w.do("71", "details", "best-bot", contact="y"))[0] == 200
+            assert (await w.do("71", "largest", "best-bot", largest=None))[1]["bots"][0]["largest"] == 40
+            # With "add" too. A deleted bot's name used again doesn't bring the old number back.
+            assert (await w.do("71", "add", "small", largest=31))[1]["bots"][1]["largest"] == 31
+            await w.do("71", "delete", "small")
+            assert (await w.do("71", "add", "small"))[1]["bots"][1]["largest"] == 40
+            assert (await w.do("71", "add", "other", largest=29))[0] == 400 and w.reg.get("other") is None
+            # The store doesn't answer: the last answer serves on.
+            def down(mid):
+                raise OSError("down")
+            w.p.kept_map = down
+            assert (await sides())["map_sides"] == [30, 40]
+    world(test, tmp_path)
+
+
+def test_the_largest_map_of_a_bot_that_runs_here(tmp_path):
+    async def test(w):
+        for n in (None, 28):
+            await w.bots.change("add", f"here-{n}", None, account={"id": "71", "login": "ann"}, module=True, largest=n)
+            assert w.reg.get(f"here-{n}")["rules"] == {**w.reg.get(f"here-{n}")["rules"], "max_side": n or 40, "fog": True, "funds": sorted(pt.FUNDS)}
+        w.reg.upsert({**w.reg.get("here-28"), "module": "a" * 64, "version": "v2"})        # a version passed (modules.Modules.enter)
+        await w.bots.change("details", "here-28", None, account={"id": "71", "login": "ann"}, contact="x")
+        assert w.reg.get("here-28")["rules"]["max_side"] == 28 and w.reg.get("here-28")["version"] == "v2"
+        with pytest.raises(ValueError):
+            await w.bots.change("largest", "here-28", None, largest=41)
     world(test, tmp_path)

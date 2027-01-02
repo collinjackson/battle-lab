@@ -743,3 +743,42 @@ def test_an_open_ladder_takes_no_hidden_bot_from_a_trial(tmp_path, monkeypatch):
         with pytest.raises(ValueError):
             await w.change("ladder", "ann-bot", "test", on=True, account={"id": "1", "login": "x"})
     world(test, tmp_path, monkeypatch, bots=("ann-bot",), join=False, config=NEAR)
+
+
+def test_a_bot_that_finds_every_map_too_big_waits(tmp_path, monkeypatch):
+    async def test(w):
+        big = {**FIELD, "Terrain Map": [*FIELD["Terrain Map"], *[[1, 1, 1]] * 25]}
+        pool, looked = {1: big, 2: big, 3: big, 7: FIELD}, []
+        w.p.kept_map = lambda mid: (looked.append(mid), (pool.get(mid), None))[1]
+        w.P.doc["config"].update(pool=[1, 2, 3, 7], sets=10)
+        await w.change("practice", "ann-bot", "test", on=True)
+        b = (await w.change("largest", "ann-bot", "test", largest=28))[0]
+        assert len(w.P._maps()) == 4
+        seen = {w.P._pair(b, w.P._maps())["map"]["id"] for _ in range(20)}
+        assert seen == {7}, "mostly larger maps"
+        w.P.doc["config"]["pool"] = [1, 2, 3]
+        w.p.sizes.clear()
+        assert w.P.waits(b) != {"why": "maps", "from": None}        # not known yet
+        await w.online()
+        await w.P.tick()
+        assert not w.P.doc["sets"] and w.P.waits(b) == {"why": "maps", "from": None}
+        n = len(looked)
+        await w.P.tick()
+        assert len(looked) == n         # the maps aren't read again each time
+        b = (await w.change("largest", "ann-bot", "test", largest=None))[0]
+        await w.P.tick()
+        assert [s["a"] == b["id"] or s["b"] == b["id"] for s in w.P.doc["sets"].values()] == [True] and w.P.waits(b) is None
+    world(test, tmp_path, monkeypatch, bots=("ann-bot",), config=NEAR, join=False, practice="1")
+
+
+def test_a_map_too_big_for_a_bot(tmp_path, monkeypatch):
+    async def test(w):
+        b = w.L.bots.named("ann-bot")
+        maps = [{"id": i, "v": "1", "name": str(i), "author": None, "width": x, "height": 20, "armies": []} for i, x in ((1, 30), (2, 28))]
+        mids = lambda: {w.L._pair(b, maps)["map"]["id"] for _ in range(20)}
+        assert mids() == {1, 2}
+        await w.change("largest", "ann-bot", "test", largest=28)
+        assert mids() == {2}
+        maps.pop()
+        assert w.L._pair(b, maps) is None
+    world(test, tmp_path, monkeypatch, bots=("ann-bot",), config=NEAR)

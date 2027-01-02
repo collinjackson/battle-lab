@@ -171,7 +171,7 @@ def test_held_bots_and_rehearsals_are_never_in_it(tmp_path):
         held = {**entrant("secret-bot", "sealed"), "bot": "x"}
         async def ready():
             return True
-        w.g.signup = SimpleNamespace(doc={"bots": {}}, next_up=lambda: False, entrants=lambda held=False, h=held: [h] if held else [], ready=ready, under_way=lambda: 0, tests_left=lambda: 0, public=lambda i: None, unlisted=lambda name: None)
+        w.g.signup = SimpleNamespace(largest=lambda who: None, doc={"bots": {}}, next_up=lambda: False, entrants=lambda held=False, h=held: [h] if held else [], ready=ready, under_way=lambda: 0, tests_left=lambda: 0, public=lambda i: None, unlisted=lambda name: None)
         w.g.doc["config"].update(entrants=G.clean_entrants([FOUR[0], FOUR[1]]), per_day=0)
         await w.g.rehearse("secret-bot")
         job = await w.claim()

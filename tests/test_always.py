@@ -122,7 +122,7 @@ def test_money_and_starts(tmp_path):
         g._for_authors = lambda: 199
         assert not room("flak-a")           # those starts may be needed for others
         g._for_authors = lambda: 0
-        g.signup = SimpleNamespace(tests_left=lambda: 99, doc={"bots": {}})
+        g.signup = SimpleNamespace(largest=lambda who: None, tests_left=lambda: 99, doc={"bots": {}})
         assert not room("flak-a")
         g.signup = None
         s.update(always=3.0, always_before=1.0)
@@ -137,7 +137,7 @@ def test_no_machine_for_ours_while_a_test_waits(tmp_path):
             return True
         g = w.g
         await g.tick()
-        g.signup = SimpleNamespace(next_up=lambda: True, ready=ready, entrants=lambda held=False: [], doc={"bots": {}}, tests_left=lambda: 0, under_way=lambda: 0)
+        g.signup = SimpleNamespace(largest=lambda who: None, next_up=lambda: True, ready=ready, entrants=lambda held=False: [], doc={"bots": {}}, tests_left=lambda: 0, under_way=lambda: 0)
         job = await w.claim()
         assert job and all(x["kind"] == "open" for x in job["seats"].values())
         await w.play(job)

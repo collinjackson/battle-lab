@@ -118,6 +118,7 @@ and nothing is written.
   games), `per_day`, `sets` (pairs at once), `max_days`, `pool`, `cos`, `ours` (our bots, each with the rating it starts from), `leagues` (names
   from the lowest up), `quiet_every`.
 - A map of the pool is used only once its data is in the store: play a playtest on it first. Nothing here asks AWBW.
+- An author may set their bot's largest map, no smaller than the pools' largest at that time. If a larger map joins a pool later, such a bot isn't given it.
 - Bots whose authors agreed to playtests only (`NEVER_ARENA`) can't join and aren't among ours.
 - Everything is in `playtest/ladder.json`; each finished season is in `playtest/ladder/season-MONTH.json` with its games' results. To end a season
   the relay waits for the games under way. If it stops halfway, the next one does it again from the same ratings.

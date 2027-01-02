@@ -548,6 +548,7 @@ class Ladder:
         self.doc = {"season": None, "leagues": [{"name": CONFIG["leagues"][0], "line": None}], "seasons": [], "config": dict(CONFIG), "bots": {}, "sets": {}, "results": [], "games": [], "recent": [], "greedy": FIXED}
         self.dirty = False
         self.answers = {}       # (playtest, game, bot id) -> (when it was claimed, {position: answer})
+        self.looked = 0         # when the pool's maps were last read
         self.wrong = {}         # bot id -> what's wrong with its headers
 
     @property
@@ -697,12 +698,13 @@ class Ladder:
 
     def _maps(self):
         """The pool's maps that are in the store and can be played: [the record's "map"]. Blocking."""
-        out = []
+        out, self.looked = [], self.clock()
         for mid in self.config["pool"]:
             m, v = self.pt.kept_map(mid)
             check = self.pt.map_check(m) if m else None
             if not check or P.policy(check) or P.ghosts(m, check["armies"], self.pt.kinds):
                 continue
+            self.pt.measure(mid, m)
             if v is None:       # the games keep to this version of the map
                 v = self.pt.map_version(m)
                 self.pt.keep_version(mid, m, v)
@@ -714,6 +716,11 @@ class Ladder:
     def rules():
         import bot_api
         return {"funds": 1000, "fog": False, "banned": list(bot_api.BANS), "lab_units": []}
+
+    def no_map(self, b):
+        """Whether every map of the pool is too big for this bot (its owner's "largest", server/api_bots.py)."""
+        r = (self.reg.get(b["name"]) or {}).get("rules")
+        return bool(r) and self.pt.none_fits(self.config["pool"], r["max_side"], r["max_area"])
 
     def refusal(self, who, rules, size, cos):
         import playtest_bots
@@ -830,7 +837,8 @@ class Ladder:
             if len(self.doc["sets"]) >= cfg["sets"] or not self.pt.cloud.ladder_room():
                 return
             rec = await loop.run_in_executor(None, self._again, b)
-            if not rec and self.ready(b):
+            # A bot that finds every map too big waits, and the maps are looked at again within the hour.
+            if not rec and self.ready(b) and not (self.no_map(b) and self.clock() - self.looked < 3600):
                 if maps is None:
                     maps = await loop.run_in_executor(None, self._maps)
                     if not maps:
