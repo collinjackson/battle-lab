@@ -37,9 +37,9 @@ def site(test, tmp_path, monkeypatch, on="games", more=(), rate=True):
         g.signup = w.api.signup = w.signup = S.Signup(w.p.store, w.p.runner.api_bots, g, clock=w.P.clock, log=w.logs.append, on="1", operators=[])
         await w.signup.configure({"operator": OPERATOR})
 
-        async def holds():
+        async def holds(owner="Stand In Owner"):
             """A held bot of the operator's, ready for the switch, whose record is hidden and has another name."""
-            rec, _ = await w.change("add", "stand-in", "operator", owner="Stand In Owner", hidden=True)
+            rec, _ = await w.change("add", "stand-in", "operator", owner=owner, hidden=True)
             await w.signup.submit(rec, paste(*blocks("secret-kettle", c="c")), "operator", held=True, ask="Someone Private", as_=KETTLE)
             e = await w.signup.entry()
             assert (await w.signup.entered({"id": e["id"], "attempt": e["attempt"], "status": "entered", "commitment": e["verified"]["commitment"]}))[0]
@@ -376,8 +376,7 @@ def test_an_entry_that_the_operator_lets_in_has_a_page(tmp_path, monkeypatch, ow
                 for name in ("secret-kettle", "Secret-Kettle", "stand-in"):
                     assert await page(name) == nobody, name
                 assert pages.picture("secret-kettle") is None and clean(json.dumps([await w.feed(), pages.page("greedy"), w.P.ratings()]))
-            await w.holds()
-            w.p.runner.api_bots.named("stand-in")["owner"] = owner      # of its record: as one of ours, its page counts only the games that everyone could see
+            await w.holds(owner)
             await w.change("profile", "stand-in", "operator", profile={"picture": {"kind": "co", "name": "Sami"}, "description": "Boils water."})
             await gone()
             await w.switch(True)
@@ -414,4 +413,50 @@ def test_an_entry_that_the_operator_lets_in_has_a_page(tmp_path, monkeypatch, ow
             await w.switch(False)
             pages.passed = (None, {}, {})
             await gone()
+    site(test, tmp_path, monkeypatch)
+
+
+def test_a_bot_that_isnt_ours_plays_one_rated_game_at_a_time(tmp_path, monkeypatch):
+    """An author's and one the operator let in, here and at home. Its pair's second game is next until the first is over, however long that takes."""
+    async def test(w):
+        await w.holds(S.HOUSE)       # the operator's own record, but not one of the league's own bots
+        await w.switch(True)
+        rec, _ = await w.change("add", "My-Tank", None, account=ACCOUNT)
+        await w.signup.submit(rec, paste(*blocks("my-tank", c="b")))
+        e = await w.signup.entry()
+        assert (await w.signup.entered({"id": e["id"], "attempt": e["attempt"], "status": "entered", "commitment": e["verified"]["commitment"]}))[0] == 200
+        w.g.config["dice_from"], all_, maps, first = 1, w.g.entrants(), w.g._maps(), {}
+        assert all_["secret-kettle"]["house"]
+        w.g.doc.update(season=L.month(w.P.clock()), codes="00" * 16)
+        for who in ("secret-kettle", "my-tank"):
+            w.g._queue(w.g._two(who, L.ANCHOR, maps, all_))
+            first[who] = w.g.doc["serial"] - 1
+        ids = list(first.values())
+        sworn = {n: (w.g.doc["queue"][str(n + 1)]["round"], w.g.doc["queue"][str(n + 1)]["secret"]) for n in ids}
+        jobs = [await w.job(), await w.job()]
+        assert [j["id"] for j in jobs] == ids and await w.job() is None        # one of each, side by side
+        for j in jobs:
+            assert await w.progress(j) == 200
+        d = await w.feed()
+        names = lambda games: sorted(x["name"] for g in games for x in g["seats"] if x["name"] in ("Secret Kettle", "My-Tank"))
+        assert names(d["playing"]) == names(d["next"]) == ["My-Tank", "Secret Kettle"] and all(g["href"] for g in d["playing"])
+        # An hour later it still waits, with the luck it was made with: nothing drops it or runs out.
+        w.late[0] += 3500
+        w.g.config["on"] = False
+        await w.g.tick()
+        w.g.config["on"] = True
+        assert await w.job() is None and all(w.g.doc["queue"][str(n + 1)]["state"] == "waiting" for n in ids)
+        await w.end(jobs[0])
+        second = await w.job()
+        assert second["id"] == ids[0] + 1 and (second["round"], second["secret"]) == sworn[ids[0]] and await w.job() is None
+        # A game at home counts too, and the other way round.
+        await w.end(jobs[1])
+        with monkeypatch.context() as m:
+            m.setattr(w.P, "finishing", lambda name: name == rec["name"])
+            assert await w.job() is None
+        assert w.P.away_game(w.signup.doc["bots"]["secret-kettle"]["bot"]) and not w.P.away_game(rec["id"])
+        assert (await w.job())["id"] == ids[1] + 1 and w.P.away_game(rec["id"])
+        # Ours have no such rule.
+        w.g._queue(w.g._two(L.ANCHOR, next(x for x in sorted(w.ours) if all_.get(x, {}).get("kind") == "open"), maps, all_))
+        assert [(await w.job())["id"], (await w.job())["id"]] == [ids[1] + 2, ids[1] + 3]
     site(test, tmp_path, monkeypatch)

@@ -208,6 +208,11 @@ class Practice(L.Ladder):
         g = getattr(self.api, "proof_games", None)
         return bool(g and g.playing(who))
 
+    def away_game(self, who):
+        """Whether it is playing a game of the league's now."""
+        league = getattr(self.api, "league", None)
+        return bool(getattr(league, "signup", None)) and any(x["bot"] == who and league.playing(i) for i, x in league.signup.doc["bots"].items())
+
     def refuses(self, b):
         """Why a bot may not begin a game with proofs now: None, "day" (its rated games today) or "playing" (a rated game that we scheduled)."""
         if not self.rated(b):

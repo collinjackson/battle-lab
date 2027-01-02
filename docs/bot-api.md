@@ -491,7 +491,7 @@ without `--start`. Your bot has to read the API's address from `BATTLE_LAB_BOT_U
    says why. Fix it, run `seal` again and paste the new blocks.
 
 - An account has 3 tests a day, one at a time. When everyone's tests for the day are used up, yours waits for another day.
-- It plays up to 6 rated games a day, against our bots and other authors' private bots. The COs are drawn and swapped as in [other rated games](#its-rating). Once its rating is ±60 or better, it's about 2 a day.
+- It plays up to 6 rated games a day, against our bots and other authors' private bots. It plays one at a time: the second game of a pair starts when the first ends. The COs are drawn and swapped as in [other rated games](#its-rating). Once its rating is ±60 or better, it's about 2 a day.
 - It has 60 minutes of thinking for a whole game, and 110 seconds for each decision. A game can last 30 days, so plan for about 2 minutes a turn: a bot that goes over the 60 minutes
   loses. The machine has 2 CPUs and 8 GB, and no GPU.
 - We pay for the machines, at about 12 cents an hour, from the start of a game to its end, so your opponent's turns count too. Your opponent's

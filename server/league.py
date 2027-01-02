@@ -698,7 +698,7 @@ class League:
             n = sum(all_[w]["kind"] == "sealed" for w in g["who"] if w in all_)
             if g["state"] != "waiting" or not n and not open_ or not self.room(n) or any(w not in all_ for w in g["who"]) or g["season"] != L.month(self.clock()):
                 continue
-            if g.get("always") and (n > sealed or not self._next()):
+            if g.get("always") and (n > sealed or not self._next()) or queue is self.doc["queue"] and self.busy(g):
                 continue
             if n > sealed:
                 sealed = 0      # it is next: the seats that are free wait for the ones it lacks
@@ -721,6 +721,22 @@ class League:
             return {"id": g["id"], "attempt": g["attempt"], "map": json.loads(raw), "maps_id": g["map"]["id"], "name": g["map"]["name"], "round": g["round"], "max_days": g["max_days"], "trial": self.trial, "seams": self.seams(g["id"]),
                     "seed_of": f"league/{g['id']}", **({"turn_s": self.config["turn_s"]} if g.get("always") and not n and self.config["turn_s"] else {}), **{k: g[k] for k in ("secret",) if k in g}, "seats": {str(i + 1): {"bot": all_[w]["id"], "title": all_[w]["title"], **x} for i, (w, x) in enumerate(zip(g["who"], g["seats"]))}}
         return None
+
+    def playing(self, w):
+        """Whether this entrant is in a game of the league's now."""
+        return any(g["state"] == "claimed" and w in g["who"] for g in self.doc["queue"].values())
+
+    def busy(self, g):
+        """Whether a bot of this game that isn't the operator's own entrant has another rated game under way, here or at home: an author's bot plays one at a time, and so does one that the
+        operator let in. Its pair's second game waits for the first."""
+        ours, home = {who_of(e) for e in self.config["entrants"] if e.get("house")}, self.pt.practice
+        for w in g["who"]:
+            if w in ours:
+                continue
+            b = self.signup and home and home.bots.bots.get((self.signup.doc["bots"].get(w) or {}).get("bot"))
+            if self.playing(w) or b and (home.finishing(b["name"]) or home.proving(b["id"])):
+                return True
+        return False
 
     def claimed(self, gid, attempt):
         g = self.doc["queue"].get(str(gid)) or self.doc["rehearsals"]["queue"].get(str(gid))

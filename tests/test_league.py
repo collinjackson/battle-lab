@@ -329,7 +329,7 @@ def test_a_runner_that_is_never_heard_of_again(tmp_path):
             jobs.append(job)
         w.late[0] += G.CLAIM_S + 1
         await w.g.tick()
-        assert (await w.claim())["attempt"] == 2 and w.g.doc["spent"]["usd"] == pytest.approx(4 * 0.36)
+        assert (await w.claim())["attempt"] == 2 and w.g.doc["spent"]["usd"] == pytest.approx(0.36 * sum(x["kind"] == "sealed" for j in jobs for x in j["seats"].values())) and jobs
     world(test, tmp_path)
 
 
@@ -344,6 +344,7 @@ def test_seats_and_the_days_ceiling(tmp_path):
         g.doc["queue"] = {str(q["id"]): q for q in (both, one)}
         assert await w.claim(sealed=1) is None      # the first in line needs two seats: a later game doesn't take the free one
         assert (await w.claim(sealed=2))["id"] == 1 and g.doc["spent"]["launches"] == 2
+        del g.doc["queue"]["1"]
         g.config["launches_day"] = 2
         assert await w.claim() is None and not g.affords(1) and g.affords(0)
         w.late[0] += DAY
