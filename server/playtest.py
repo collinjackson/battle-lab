@@ -1426,6 +1426,9 @@ class Playtests:
             out["report"] = report(rec, self.tnames)
         if out["report"] and "strikes" in out["report"]:   # a report kept from before strikes went private
             out["report"] = {k: v for k, v in out["report"].items() if k != "strikes"}
+        if out["report"] and out["report"].get("bots"):       # ours have the name they have now, which a kept report may not
+            two = {k: x for k, x in zip("AB", lineup_of(rec)) if "house" in x}
+            out["report"] = {**out["report"], "bots": {k: {**b, "label": label_of(two[k])} if k in two else b for k, b in out["report"]["bots"].items()}}
         out["lineup"] = [spec_public(x, credit_in(rec, x)) for x in lineup_of(rec)]
         for x in out["lineup"]:   # the AWBW username as the registry has it now (records keep the credit from their time)
             e = self.bots.get(x["name"]) if self.bots and x["kind"] == "outside" else None

@@ -55,6 +55,12 @@ def test_what_was_kept_is_served_with_its_name_now_and_never_written_again(tmp_p
         status, d = await w.call("GET", f"/playtest/api/p/{rec['id']}.json")
         assert status == 200 and [x["label"] for x in d["lineup"]] == ["FlakBot", "FlakBot 13"] and "FlakBot 53" not in json.dumps(d)
         assert pt.summary_of(rec)["lineup"] == ["FlakBot", "FlakBot 13"]
+        # A report kept from then says the old name, and stays as it is in the record.
+        assert (await p.result(rec["id"], 1, kept))[0] and rec["status"] == "done"
+        rec["report"]["bots"]["A"]["label"] = "FlakBot 53"
+        status, d = await w.call("GET", f"/playtest/api/p/{rec['id']}.json")
+        assert status == 200 and [d["report"]["bots"][k]["label"] for k in "AB"] == ["FlakBot", "FlakBot 13"] and "FlakBot 53" not in json.dumps(d)
+        assert {**d["report"]["bots"]["A"], "label": 0} == {**rec["report"]["bots"]["A"], "label": 0} and rec["report"]["bots"]["A"]["label"] == "FlakBot 53"
         assert pt.names_now({"lineup": [NOW, THIRTEEN]}, kept) is kept        # nothing to look for
     server(test, p)
 
