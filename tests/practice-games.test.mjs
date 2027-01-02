@@ -48,6 +48,10 @@ test('the switch', { skip }, () => site(async (browser, at) => {
   await p.getByText('Up to 12 unranked games a day').waitFor();
   assert.deepEqual(posts, [{ do: 'practice', name: 'weekend-bot', on: true }, { do: 'practice', name: 'weekend-bot', on: false }]);
   assert.deepEqual(bad, []);
+  // Hidden: its results are still there for its owner, and it's on no list of ratings.
+  const hid = await open(browser, at, '/bots/weekend-bot#ranked', PHONE, () => { const d = mine({ on: false, rated: true, hidden_ok: false, today: 0, games: 70, version: 'v0.4.1' }); d.bots[0].hidden = true; return d; });
+  assert.equal(await hid.p.getByText('Its results', { exact: true }).getAttribute('href'), '#results');
+  assert.equal(await hid.p.getByText('All ratings').count(), 0); await fits(hid.p); assert.deepEqual(hid.bad, []);
   const shut = await open(browser, at, '/bots/weekend-bot#ranked', PHONE, () => mine(null));
   await shut.p.getByText('No games yet.').waitFor();
   assert.equal(await shut.p.getByLabel('Practice games').count(), 0);

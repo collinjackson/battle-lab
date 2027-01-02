@@ -330,7 +330,7 @@ function practiceBox(b) {
     l.on && !shut && whyIdle(l.waits, b.module) ? el('p', { textContent: whyIdle(l.waits, b.module) }) : null,
     asks && !shut && turnsOff(b, '') ? el('p', { textContent: turnsOff(b, l.on ? 'Getting a rating for this one' : 'Turning this on') }) : null,
     l.on && asks && !shut ? el('div', {}, el('p', { className: 'muted', textContent: `Its games can count for a rating. ${means}` }), get) : null,
-    !shut && (l.on || l.games) ? el('p', {}, el('a', { href: '#results', textContent: 'Its results' }), ...(l.rated ? [' · ', el('a', { href: '/league', textContent: 'All ratings' })] : [])) : null,
+    l.on || l.games ? el('p', {}, el('a', { href: '#results', textContent: 'Its results' }), ...(l.rated && !shut ? [' · ', el('a', { href: '/league', textContent: 'All ratings' })] : [])) : null,
     l.on && rates && c ? el('p', {}, `Committed on ${when(c.at)}: `, codeId(c.value)) : null,
     l.on && rates && !here && !shut && EDIT !== b.name ? edit(b, c ? 'New commitment' : 'Commit to this version', 'commit') : null,
     EDIT === b.name && WHICH === 'commit' ? commitForm(b) : null);
@@ -670,7 +670,7 @@ function edit(b, text, which = '') {
 /** What everyone sees of its games. Kept while it's the same, so that a chosen version or an open table stays. */
 function resultsTab() {
   const d = BOT.d, key = JSON.stringify(d && { ...d, state: null });
-  if (BOT.key !== key) { const x = d ? BOT.results(d) : []; BOT.key = key; BOT.kept = x.length ? x : [el('p', { textContent: d?.hidden ? 'A hidden bot’s rated and practice games aren’t shown. They’re kept, and come back when you unhide it.' : 'No games yet.' })]; }
+  if (BOT.key !== key) { const x = d ? BOT.results(d) : []; BOT.key = key; BOT.kept = x.length ? x : [el('p', { textContent: 'No games yet.' })]; }
   return BOT.kept;
 }
 function drawBot() {
