@@ -47,13 +47,14 @@ ARENA_OLD_S = 600       # the Arena's board is no game being played once it is t
 ARENA = {("house", None), ("open", None), ("hosted", "search-ai")}      # (bot, registry) of a seat on the Arena's boards: who may be named here. Anyone else, and there is no card
 
 # What the Arena calls the bots that the League has too ("engine" of a seat on its boards), and their names here
-KINDS = {"search AI": P.FLAKBOTS[P.FLAKBOT]["name"], "learned AI": P.FLAKBOTS[P.FLAKBOT13]["name"],
-         **{k: P.HOUSE_BOTS[v]["label"] for k, v in (("greedy AI", "greedy"), ("JakeMan \u00b7 DefendPeace port", "jakeman"), ("Commander Wars AI \u00b7 port", "commanderwars-normal"), ("Counterpoint \u00b7 CW port", "commanderwars-counterpoint"))}}
+KINDS = {"search AI": P.FLAKBOT, "learned AI": P.FLAKBOT13, "greedy AI": "greedy", "JakeMan \u00b7 DefendPeace port": "jakeman", "Commander Wars AI \u00b7 port": "commanderwars-normal",
+         "Counterpoint \u00b7 CW port": "commanderwars-counterpoint"}
 
 
 def kind_of(seat):
     """The bot behind a seat of the Arena's, by its name in the League."""
-    return KINDS["search AI"] if (seat.get("bot"), seat.get("registry")) == ("hosted", "search-ai") else KINDS.get(seat.get("engine"), P.name_now(seat.get("engine")))
+    i = P.FLAKBOT if (seat.get("bot"), seat.get("registry")) == ("hosted", "search-ai") else KINDS.get(seat.get("engine"))
+    return P.called(i) if i else P.name_now(seat.get("engine"))
 
 
 def scene(turn):

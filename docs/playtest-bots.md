@@ -253,6 +253,13 @@ once, and refused actions only when it's over; hosted games show both at once.
 
 Routes (bearer `EXHIBITION_TOKEN`, as the other `/playtest/admin/*` routes):
 
+- `GET /playtest/admin/house-bots` -> every bot that Battle Lab runs itself, with all its fields, and the changes, the newest first.
+  `POST {ID: {FIELD: value}}` changes them at once, without a restart; `null` goes back to what the code says. Fields: `name`,
+  `author`, `picture`, `note`, `version`, `link`, `license`, `on`, `rules`, `minutes`, `lanes`, `max_games`, `month_usd`
+  (`flakbot` and `flakbot-13`: the name, author, note, version and `on`). An ID never changes. A new name also becomes the bot's
+  title in the League, and its old page address leads to the new one. A new ID with a `kind` (`cloud`, `vm` or `browser`) adds a
+  bot, if whoever plays it has its module. `{"undo": true}` says which change would be undone, `{"undo": N}` undoes change N
+  (409 if that bot has changed since). What a record can't do is in `server/house_bots.py`.
 - `GET /playtest/admin/home-bots` -> `{"bots": {NAME: on}, "month_usd", "limit_usd"}`; `POST` with `{NAME: true or false}` turns home bots
   on and off at once. They are `HOME_BOTS`: our own bots that only the Cloud Run job's image has, off until turned on. They have their own
   part of the month's limit (`PLAYTEST_HOME_USD`), and their games never go to the VM;

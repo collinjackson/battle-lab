@@ -343,7 +343,7 @@ def test_our_bots_are_committed_with_their_id_and_have_the_operators_pictures(tm
     async def test(w):
         pages = profiles.Profiles(w.p, w.reg, w.P, w.g, w.signup, clock=w.P.clock)
         w.live.picture = pages.picture
-        w.P.doc["config"]["pictures"] = {"greedy": {"kind": "co", "name": "Andy"}, "search": {"kind": "unit", "name": "Anti-Air", "army": "os"}}
+        w.p.change_bots(w.p.records.plan({"greedy": {"picture": {"kind": "co", "name": "Andy"}}, "search": {"picture": {"kind": "unit", "name": "Anti-Air", "army": "os"}}}))
         rows = {r["name"]: r for r in (await w.feed())["rows"]}
         assert all(r["badges"][:2] == ["hosted", "committed"] for r in rows.values()) and rows["Greedy"]["badges"] == ["hosted", "committed", "open", "web"]
         assert rows["Greedy"]["picture"]["label"] == "Andy" and rows["FlakBot"]["picture"]["label"] == "Orange Star Anti-Air" and rows["Counterpoint"]["picture"] is None

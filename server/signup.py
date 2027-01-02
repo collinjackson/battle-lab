@@ -234,6 +234,19 @@ class Signup:
         b = self._in(x) if x and x.get("released") and not x["account"] else None
         return (b.get("profile") or {}) if b and (x.get("as") or b.get("hidden")) else None
 
+    async def retitle(self, titles):
+        """{id: title} of the operator's own entries that have a title apart from their record's. {id: what it was} of those that changed."""
+        old = lambda doc: {i: x["as"]["title"] for i, x in doc["bots"].items() if i in titles and not x.get("account") and (x.get("as") or {}).get("title") not in (None, titles[i])}
+        if not (was := old(self.doc)):
+            return {}
+
+        def work(doc, now):
+            for i in old(doc):
+                doc["bots"][i]["as"]["title"] = titles[i]
+        async with self.lock:
+            await self._write(work)
+        return was
+
     def outside(self):
         """The ids of the bots that their authors entered themselves, on the page that says their games and rating are public. Never one of the operator's."""
         return {x["id"] for x in self.doc["bots"].values() if x["account"] and self._in(x)}

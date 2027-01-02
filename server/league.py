@@ -245,6 +245,36 @@ class League:
     def entrants(self):
         return {who_of(e): e for e in [*(self.signup.entrants() if self.signup else []), *self.config["entrants"]]}
 
+    async def retitle(self, names):
+        """Our bots' titles here, and of their entries in server/signup.py, as they are called now: {an id of playtest's: name}. What puts the old ones back (async)."""
+        import practice
+        ids = {practice.LEAGUE_ID.get(v, v): name for i, name in names.items() if (v := (P.FLAKBOTS.get(i) or {}).get("variant", i)) not in practice.LEAGUE_ID or i in P.FLAKBOTS}
+        async with self.lock:
+            old = {e["id"]: e["title"] for e in self.config["entrants"] if self.on and e.get("house") and ids.get(e["id"], e["title"]) != e["title"]}
+            if old:
+                await self._titled({i: ids[i] for i in old})
+
+        async def back():
+            async with self.lock:
+                if old:
+                    await self._titled(old)
+        try:
+            entered = await self.signup.retitle(ids) if self.signup else {}
+        except BaseException:
+            await back()
+            raise
+
+        async def both():
+            await back()
+            if entered:
+                await self.signup.retitle(entered)
+        return both
+
+    async def _titled(self, titles):
+        doc = {**self.doc, "config": {**self.config, "entrants": [{**e, **({"title": titles[e["id"]]} if e.get("house") and e["id"] in titles else {})} for e in self.config["entrants"]]}}
+        await self._write(doc)
+        self.doc["config"] = doc["config"]
+
     def row(self, who):
         return self.doc["bots"].setdefault(who, L.row(who))
 

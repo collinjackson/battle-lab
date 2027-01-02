@@ -186,6 +186,12 @@ test('the history from a relay that lacks it, and of one of ours', { skip }, () 
   assert.match(a, /^99999…99999\s*Current\s+Rating 1400 ±90\s+Attacks sooner\.$/); assert.match(b, /^99999…99999\s+Dec/);
 }));
 
+test('a bot of ours with another name now: its old address becomes the new one', { skip }, () => site(async (browser, at) => {
+  const go = async (path, d) => { const x = await open(browser, at, path, PHONE, () => d); await x.p.getByRole('heading', { name: 'weekend-bot' }).waitFor(); assert.deepEqual(x.bad, []); return x.p.evaluate(() => location.pathname + location.search); };
+  assert.equal(await go('/bots/old-name?from=league', { ...BOT, moved: 'weekend-bot' }), '/bots/weekend-bot?from=league');
+  assert.equal(await go('/bots/weekend-bot', BOT), '/bots/weekend-bot');
+}));
+
 const OWN = (more, out) => ({ user: { login: 'saturday' }, open: true, max: 3, max_games: 4, max_description: 280, max_note: 300, max_title: 30, unwritten: false, modules: false, licenses: [], ladder: null, practice: null,
   bots: [{ name: 'weekend-bot', hidden: false, enabled: true, held: false, state: 'up', key: { hint: 'x7Qa', issued: T }, source: null, contact: null, description: null, picture: null, games: 2, renamed: null, test: null, ladder: null, practice: null, ...more }], ...out });
 test('an author writes notes on their bot’s page', { skip }, () => site(async (browser, at) => {

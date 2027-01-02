@@ -36,7 +36,7 @@ def house():
     """Our own bots, and the open ones we run: {their page's name: {"who" (their id in the practice games), "league" (and there), "pick" (on the playtest form), ...}}"""
     out = {}
     for i, f in P.FLAKBOTS.items():
-        out[slug(f["name"])] = {"name": f["name"], "author": P.FLAKBOT_AUTHOR, "about": f["note"], "source": None, "version": f.get("version"), "variant": f["variant"], "pick": i}
+        out[slug(f["name"])] = {"name": f["name"], "author": f.get("author", P.FLAKBOT_AUTHOR), "about": f["note"], "source": None, "version": f.get("version"), "variant": f["variant"], "pick": i}
     for v in P.OPEN_BOTS:
         h = P.HOUSE_BOTS[v]
         out[slug(h["label"])] = {"name": h["label"], "author": h["author"], "about": h["note"], "source": h["link"], "version": h["version"], "variant": v, "pick": v}
@@ -50,8 +50,17 @@ class Profiles:
     def __init__(self, pt, registry, practice, league, signup, clock=None):
         self.pt, self.reg, self.practice, self.league, self.signup = pt, registry, practice, league, signup
         self.bots, self.api, self.clock = pt.runner.api_bots, pt.runner.api, clock or pt.clock
-        self.house = house()
+        self._house = (None, {}, ())
         self.passed = (None, {}, {})        # when, {name in lower case: its newest public playtests}, {one of ours: its practice results}
+
+    @property
+    def house(self):
+        """house() of the bots as they are now."""
+        at = (id(P.HOUSE_BOTS), id(P.FLAKBOTS))
+        if self._house[0] != at:
+            self._house = (at, house(), (P.HOUSE_BOTS, P.FLAKBOTS))       # kept: an id is only another's once its table is gone
+            self.passed = (None, {}, {})
+        return self._house[1]
 
     # who ------------------------------------------------------------------
     def listed(self, b):
@@ -82,6 +91,7 @@ class Profiles:
 
     # one pass over everything, now and then -------------------------------
     def _pass(self):
+        self.house      # anew if one of ours changed
         if self.passed[0] is not None and 0 <= self.clock() - self.passed[0] < FRESH_S:
             return self.passed
         owner = {bot_id(n): b for b in self.bots.bots.values() for n in names_of(b)}
@@ -98,7 +108,7 @@ class Profiles:
             if b := owner.get(n):
                 return (b["id"], called(b), f"/bots/{called(b)}") if self.listed(b) else None
             e = entries.get(n)
-            return (n, label, None) if e and e.get("enabled") and not e.get("hidden") or label in (P.FLAKBOT_LABEL, *(h["label"] for h in P.HOUSE_BOTS.values())) else None
+            return (n, label, None) if e and e.get("enabled") and not e.get("hidden") or label in (*(f["name"] for f in P.FLAKBOTS.values()), *(h["label"] for h in P.HOUSE_BOTS.values())) else None
 
         tests, results = {}, {h["who"]: {"opponent": {}, "recent": []} for h in self.house.values()}
         for x in sorted(list(self.pt.index.values()), key=lambda x: -x["created"]):
@@ -230,7 +240,7 @@ class Profiles:
     def find(self, name, uid, operator):
         """("bot", its record) | ("house", its page's name) | ("league", an entrant's id) | None."""
         n = bot_id(name)
-        n = slug(P.FLAKBOT_LABEL) if n == slug(P.FLAKBOT_WAS) else n        # an old link
+        n = self.moved(n) or n        # an old link
         if self.signup.let_in(n) is not None and not any(h["league"] == n for h in self.house.values()):       # the operator's switch let it in, whatever its name
             return ("league", n) if self.in_league(operator) or self.league.games_on else None
         b = self.bots.named(n)
@@ -248,6 +258,12 @@ class Profiles:
         e = next((e for e in self.league.config["entrants"] if e["id"] == n), None) if self.in_league(operator) else None
         return ("league", n) if e and not any(NEVER_ARENA.search(str(e.get(k) or "")) for k in ("id", "title", "author")) else None
 
+    @staticmethod
+    def moved(name):
+        """The page's name now of one of ours that had this one, else None."""
+        i = next((i for w, i in P.FORMER.items() if slug(w) == bot_id(name)), None)
+        return slug(P.called(i)) if i else None
+
     def _out(self, h):
         """Whether one of ours has a page: a home bot only once it is on the playtest form, in practice games or in the league."""
         return h["variant"] not in P.HOME_BOTS or h["variant"] in self.pt.home_on() or h["who"] in self.practice.ours() or self.league.games_on and any(e["id"] == h["league"] for e in self.league.config["entrants"])
@@ -261,7 +277,7 @@ class Profiles:
     def _house_picture(self, k):
         """Of one of ours, as the operator chose it (/playtest/admin/practice), else its own."""
         v = self.house[k]["variant"]
-        return pictures.shown(self.practice.config.get("pictures", {}).get(v, P.HOUSE_BOTS[v].get("picture")), self.reg.cos_all)
+        return pictures.shown(P.HOUSE_BOTS[v].get("picture"), self.reg.cos_all)
 
     def page(self, name, uid=None, operator=False):
         got = self.find(name, uid, operator)
@@ -313,7 +329,8 @@ class Profiles:
             d["version"] = None
         parts = [p for p in (league, practice) if p and (p["record"] or p["recent"] or p["history"])]
         d.update(version=version_notes.fit(d["version"]), versions=version_notes.all_fit(d["versions"], ("label", "name", "note")))
-        return {**d, "fixed": bool(d["rating"]) and kind == "house" and h["who"] == L.ANCHOR, "parts": [version_notes.all_fit(self._point(p, rows)) for p in parts], "playtests": self._pass()[1].get(key, []) if not d["hidden"] else []}
+        to = self.moved(name)
+        return {**d, **({"moved": to} if to and to != bot_id(name) and kind == "house" else {}), "fixed": bool(d["rating"]) and kind == "house" and h["who"] == L.ANCHOR, "parts": [version_notes.all_fit(self._point(p, rows)) for p in parts], "playtests": self._pass()[1].get(key, []) if not d["hidden"] else []}
 
 
 def routes(app, profiles, worker_token=None, session=lambda r: None):

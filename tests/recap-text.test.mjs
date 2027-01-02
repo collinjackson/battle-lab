@@ -53,3 +53,15 @@ console.log('recap-text ok');
 // FlakBot was FlakBot 53 until January 2027; FlakBot 13 is another bot.
 { const { brainLabel } = await import('../web/recap-text.js');
   assert.deepEqual(['FlakBot 53', 'flakbot 53', 'FlakBot', 'FlakBot 13', 'FlakBot 530'].map(brainLabel), ['FlakBot', 'FlakBot', 'FlakBot', 'FlakBot 13', 'FlakBot 530']); }
+// A name that changed after the page was made comes from the relay, and is kept for the next page.
+{
+  const { brainLabel, askNames } = await import('../web/recap-text.js?names');
+  const kept = new Map(), store = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v) };
+  await askNames(async () => { throw new Error('away'); }, store);
+  assert.equal(brainLabel('search AI'), 'FlakBot');
+  await askNames(async () => ({ ok: true, json: async () => ({ search: 'Boom', 'search ai': 'Boom', flakbot: 'Boom', bad: { a: 1 } }) }), store);
+  assert.deepEqual(['search AI', 'FlakBot', 'FlakBot 13'].map(brainLabel), ['Boom', 'Boom', 'FlakBot 13']);
+  const next = await import('../web/recap-text.js?next');
+  await next.askNames(async () => ({ ok: false }), store);
+  assert.equal(next.brainLabel('search'), 'Boom');
+}

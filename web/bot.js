@@ -131,6 +131,7 @@ async function main(app) {
   try { name = decodeURIComponent(name); } catch { /* as it is */ }
   const d = await load(name);
   if (d === undefined) { say('Battle Lab can’t be reached', 'Reload the page to try again.'); return; }
+  if (d?.moved) history.replaceState(null, '', `/bots/${encodeURIComponent(d.moved)}${location.search}${location.hash}`);       // one of ours that has another name now
   let whose = false;
   const now = d ? nowPlaying(d.name) : null, top = (x) => header({ ...x, now });       // the same element each time the page is drawn
   if (!d || d.mine) {        // no public page: it may be a bot of theirs that Battle Lab turned off

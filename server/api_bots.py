@@ -304,8 +304,14 @@ class ApiBots:
         """Every name outside these records that a new one could be taken for."""
         import playtest as pt
         mine = {n for b in self.bots.values() for n in names_of(b)}
-        return [*TAKEN, *pt.HOUSE_BOTS, *(h["label"] for h in pt.HOUSE_BOTS.values()), *pt.FLAKBOTS, *(f["name"] for f in pt.FLAKBOTS.values()),
+        return [*TAKEN, *pt.HOUSE_BOTS, *(h["label"] for h in pt.HOUSE_BOTS.values()), *pt.FLAKBOTS, *(f["name"] for f in pt.FLAKBOTS.values()), *pt.FORMER,
                 *(e.get(k) for e in self.reg.doc["bots"].values() if e["name"] not in mine for k in ("name", "label", "awbw"))]
+
+    def not_ours(self):
+        """Every name that a bot which isn't Battle Lab's own has or had (server/house_bots.py)."""
+        import playtest as pt
+        ours = {f"house-{b}" for b in pt.HOUSE_BOTS}      # how one of ours is entered as another bot would be
+        return [*(n for b in self.bots.values() for n in names_of(b)), *(e.get(k) for e in self.reg.doc["bots"].values() if e["name"] not in ours for k in ("name", "label", "awbw"))]
 
     @staticmethod
     def _spend(doc, now, uid, do):

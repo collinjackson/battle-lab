@@ -2276,6 +2276,8 @@ def make_app(store=None, background=True):
     app["league"].signup = app["playtest_runner"].api.signup = app["signup"]
     signup.routes(app, app["signup"], worker_token=EXHIBITION_TOKEN)
     # The League page's feed (server/league_live.py): who is playing now, results, waiting games. Pictures: bots' profiles, once there are any.
+    app["playtest"].retitle = app["league"].retitle      # a new name of one of ours (server/house_bots.py)
+    app["playtest"].records.others = app["playtest_runner"].api_bots.not_ours
     app["league_live"] = league_live.Live(app["playtest"], app["league"], app["practice"], LIBAW_WEB, picture=lambda name: app["profiles"].picture(name) if "profiles" in app else None,
                                             arena=lambda: (app["hub"].exhibition, app["hub"].exhibition_at))
     league_live.routes(app, app["league_live"], worker_token=EXHIBITION_TOKEN, session=session)

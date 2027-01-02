@@ -66,6 +66,19 @@ export function brainTag(b, cls = 'tag') {
 // A generic engine kind ("search", "greedy") reads "FlakBot", "Greedy"; a named bot ("FlakBot", "JuggerMaster_BOT by Eurgg") stays as named.
 const BRAIN_NAMES = { 'flakbot 53': 'FlakBot', 'search ai': 'FlakBot', search: 'FlakBot', 'learned ai': 'FlakBot 13', learned: 'FlakBot 13', 'greedy ai': 'Greedy', greedy: 'Greedy',
   'jakeman · defendpeace port': 'JakeMan', 'counterpoint · cw port': 'Counterpoint', 'commander wars ai · port': 'CW Normal' };   // names shown for the feed's names
+// The names may have changed since this file was made: the relay knows (GET /playtest/api/our-names.json). Asked once a page; what was drawn before the answer has them next time.
+const KEPT = 'battle-lab-our-names';
+const take = (d) => { for (const [k, v] of Object.entries(d ?? {})) if (typeof v === 'string' && v.length <= 30) BRAIN_NAMES[k] = v; };
+export async function askNames(get = globalThis.fetch, kept = globalThis.localStorage) {
+  try { take(JSON.parse(kept?.getItem(KEPT) ?? '{}')); } catch { /* as in this file */ }
+  try {
+    const r = await get('/playtest/api/our-names.json');
+    if (!r.ok) return;
+    const d = await r.json();
+    take(d); kept?.setItem(KEPT, JSON.stringify(d));
+  } catch { /* the relay is away */ }
+}
+if (globalThis.document && globalThis.location?.protocol.startsWith('http')) askNames();
 export const brainLabel = (b) => { const s = String(b).trim(); if (Object.hasOwn(BRAIN_NAMES, s.toLowerCase())) return BRAIN_NAMES[s.toLowerCase()]; const c = s.charAt(0).toUpperCase() + s.slice(1); return /\bAI$/i.test(c) || s !== s.toLowerCase() ? c : `${c} AI`; };
 export function brainTeamNames(ps, teams, key = 'brain') {
   const names = teams.map((t) => {

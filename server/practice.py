@@ -75,7 +75,7 @@ CONFIG = {**{k: L.CONFIG[k] for k in KEYS}, "ours": [{"bot": b} for b in ("greed
 def wrote(i):
     """Who wrote one of ours, by its id here or in the league: as on its page (server/profiles.py). None: not ours."""
     h = P.HOUSE_BOTS.get(next((v for v, x in LEAGUE_ID.items() if x == i), i))
-    return h and h.get("author", P.FLAKBOT_AUTHOR)
+    return h and h.get("author", next((f["author"] for f in P.FLAKBOTS.values() if "author" in f and P.HOUSE_BOTS[f["variant"]] is h), P.FLAKBOT_AUTHOR))
 
 
 def paced(spent, month_usd, now):
@@ -104,6 +104,10 @@ class Practice(L.Ladder):
         super().load()
         self.doc = L.tidy(self.doc, self._undrawn, self.log)
         self.doc["config"] = {**CONFIG, **{k: v for k, v in self.config.items() if k in (*KEYS, "authors", "picks", "prefer", "pictures")}, "quiet_every": 0}
+
+    def pictures(self):
+        """{one of ours: its picture}, of those whose picture the operator chose."""
+        return {i: x["picture"] for i, x in self.pt.records.doc["bots"].items() if "picture" in x}
 
     @staticmethod
     def _undrawn(doc):
@@ -1038,13 +1042,19 @@ def routes(app, practice, worker_token=None, session=lambda r: None):
                 if not isinstance(new, dict) or set(new) - set(P.HOUSE_BOTS):
                     raise ValueError("pictures: {one of " + ", ".join(P.HOUSE_BOTS) + ": a picture, or null for none}")
                 new = {k: pictures.clean(v, practice.reg.cos_all) for k, v in new.items()}
-                cfg = {**L.clean_config(body, practice.config, practice.pt.cos), "authors": authors, "picks": picks, "prefer": prefer, "pictures": {k: v for k, v in {**practice.config.get("pictures", {}), **new}.items() if v}}
+                cfg = {**L.clean_config(body, practice.config, practice.pt.cos), "authors": authors, "picks": picks, "prefer": prefer, "pictures": {k: v for k, v in {**practice.pictures(), **new}.items() if v}}
             except ValueError as e:
                 return answer({"error": str(e)}, 400)
+            if new:     # they are in our bots' records; the copy here is for a relay from before those
+                async with practice.pt.records_lock:
+                    try:
+                        await practice.pt.apply_bots(practice.pt.records.plan({k: {"picture": v} for k, v in new.items()}))
+                    except ValueError as e:
+                        return answer({"error": str(e)}, 400)
             async with practice.lock:
                 practice.doc["config"] = cfg
                 await practice._save()
-        return answer({"open": practice.public_on, "trial": practice.trial, "config": {**{k: practice.config[k] for k in (*KEYS, "authors", "picks", "prefer")}, "pictures": practice.config.get("pictures", {})}, "sets": practice.doc["sets"], "usd": practice.pt.cloud.ladder_usd(),
+        return answer({"open": practice.public_on, "trial": practice.trial, "config": {**{k: practice.config[k] for k in (*KEYS, "authors", "picks", "prefer")}, "pictures": practice.pictures()}, "sets": practice.doc["sets"], "usd": practice.pt.cloud.ladder_usd(),
                        "ratings": "trial" if practice.rating_on and practice.rating_trial else practice.rating_on, "anchors": practice.anchors()})
 
     app.router.add_get("/playtest/api/ratings.json", ratings)
