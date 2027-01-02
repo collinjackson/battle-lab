@@ -241,7 +241,7 @@ const choseBet = () => { try { return window.arenaHolds || /[?&]code=/.test(loca
 /** The AI models' picks on the rated game, or nothing. */
 function picksHtml() {
   const color = (n) => (window.arenaSeats?.teams ?? []).flatMap((t) => t.players).find((p) => p.username === n)?.army ?? 'var(--line)';
-  return !rated.picks.length ? '' : `<section class="xpicks" aria-label="AI models’ picks"><p class="meta">AI models’ picks, in play gold</p>${rated.picks.map((p) => `<div style="border-color:${esc(color(p.name))}"><p><b>${esc(p.label)}</b> <small>${esc(p.id)}</small>: ${p.gold} on <b>${esc(p.name)}</b>` +
+  return !rated.picks.length ? '' : `<section class="xpicks" aria-label="AI models’ picks"><p class="meta">AI models’ picks, in play gold</p>${rated.picks.map((p) => `<div style="border-color:${esc(color(p.name))}"><p><b>${esc(p.label)}</b> <small>${esc(p.id)}</small>: ${p.gold} on <b>${esc(p.name)}</b>${p.at ? ` at ${p.at}%` : ''}` +
     `${p.result ? ` <b class="${p.result === 'right' ? 'up' : p.result === 'wrong' ? 'down' : ''}">${esc(pickResult(p))}</b>` : ''}</p>${p.reason ? `<p>${esc(p.reason)}</p>` : ''}</div>`).join('')}</section>`;
 }
 /** The AI models' standing, as this game began. */

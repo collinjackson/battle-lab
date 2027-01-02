@@ -65,14 +65,20 @@ export function pickNumber(key) {
   return `9${String(h).padStart(10, '0')}`;
 }
 
+/** What the odds on a game are under. */
+export const oddsKey = (key) => `${key}:odds`;
+
 /** The AI models' picks on a game (/stream-picks.json): [{id, label, side: 1 or 2, name, gold, reason, record, result}]. Only what fits the game is taken.
+ * at: the odds on its side in percent, from odds (the list under oddsKey()), or null: even money. win: what the stake gains.
  * winner: undefined while the board isn't at the end; then 1, 2 or null, and result is "right", "wrong" or "draw". */
-export function modelPicks(picks, records, g, winner) {
+export function modelPicks(picks, records, g, winner, odds) {
   const of = new Map((records ?? []).filter((r) => /^\d+ of [1-9]\d*$/.test(r.side)).map((r) => [r.username, r.side]));
+  const o = (odds ?? []).find((x) => x.side === g.seats[0].name && x.price > 0 && x.price < 1);
   return (picks ?? []).flatMap((p) => {
     const side = g.seats.findIndex((s) => s.name === p.side) + 1, gold = Math.round(p.price * 200);
     if (!side || !p.label || !(gold > 0)) return [];
-    return [{ id: p.username, label: p.label, side, name: p.side, gold, reason: p.reason || '', record: of.get(p.username) ?? '', result: winner === undefined ? '' : winner === null ? 'draw' : winner === side ? 'right' : 'wrong' }];
+    const at = !o ? null : Math.round(100 * (side === 1 ? o.price : 1 - o.price));
+    return [{ id: p.username, label: p.label, side, name: p.side, gold, at, win: at ? Math.round(gold * (100 - at) / at) : gold, reason: p.reason || '', record: of.get(p.username) ?? '', result: winner === undefined ? '' : winner === null ? 'draw' : winner === side ? 'right' : 'wrong' }];
   }).sort((a, b) => (a.id < b.id ? -1 : 1));
 }
 
@@ -83,4 +89,4 @@ export const modelStandings = (records) => (records ?? []).flatMap((r) => {
 }).sort((a, b) => b.gold - a.gold || (a.id < b.id ? -1 : 1));
 
 /** How a pick ended, in words. */
-export const pickResult = (p) => ({ right: `Right, +${p.gold}`, wrong: `Wrong, −${p.gold}`, draw: 'Draw, stake back' })[p.result] ?? '';
+export const pickResult = (p) => ({ right: `Right, +${p.win.toLocaleString('en-US')}`, wrong: `Wrong, −${p.gold}`, draw: 'Draw, stake back' })[p.result] ?? '';

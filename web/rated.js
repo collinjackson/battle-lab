@@ -2,7 +2,7 @@
 // The game comes from the public League feed and its public replay; lab.js draws it. The Arena's own game and its market go on underneath.
 // ?game=KEY: that game, if it's being played. ?rated=0: only the Arena's own games.
 import { RELAY, rated, showRated } from './lab.js';
-import { boardOf, finished, listed, liveText, modelPicks, modelStandings, pick, pickNumber, replayOf, speedFor, standings, startAt } from './rated-core.js';
+import { boardOf, finished, listed, liveText, modelPicks, modelStandings, oddsKey, pick, pickNumber, replayOf, speedFor, standings, startAt } from './rated-core.js';
 
 const FEED = '/league/api/live.json', FEED_MS = 10000, GAME_MS = 8000, GAP_MS = 900, STALL_MS = 360000, STUCK_MS = 180000;
 const STREAM = document.documentElement.classList.contains('stream');
@@ -29,17 +29,18 @@ function take(doc) {
 }
 
 // The AI models' picks (desk/rated_desk.py): there may be none, and nothing waits for them. Their records are as the game began: this game's result isn't told before the board is there.
-const P = { key: null, picks: [], records: null, asked: 0 };
+const P = { key: null, picks: [], odds: null, records: null, asked: 0 };
 async function askPicks() {
   const g = R.g, now = Date.now();
   if (!g) return;
-  if (P.key !== g.key) Object.assign(P, { key: g.key, picks: [], records: null, asked: 0 });
+  if (P.key !== g.key) Object.assign(P, { key: g.key, picks: [], odds: null, records: null, asked: 0 });
   if (P.picks.length > 2 && P.records?.length || R.over && !waiting() || now - P.asked < PICKS_MS) return;
   P.asked = now;
   const of = async (key) => { try { const d = await get(`${RELAY}/stream-picks.json?game=${pickNumber(key)}`); return Array.isArray(d?.picks) ? d.picks : null; } catch { return null; } };
   const [picks, records] = await Promise.all([of(g.key), P.records?.length ? P.records : of('record')]);
+  const odds = picks?.length ? await of(oddsKey(g.key)) : null;      // after the picks: it is there before them
   if (P.key !== g.key) return;
-  P.picks = picks ?? P.picks; P.records = records;
+  P.odds = odds ?? P.odds; P.picks = picks ?? P.picks; P.records = records;
   label();
 }
 /** Who won, once the board is at the end: 1, 2 or null (a draw). undefined before, or while it isn't known. */
@@ -52,7 +53,7 @@ function winner() {
 
 function label() {
   if (!R.g) return;
-  rated.picks = P.key === R.g.key ? modelPicks(P.picks, P.records, R.g, winner()) : [];
+  rated.picks = P.key === R.g.key ? modelPicks(P.picks, P.records, R.g, winner(), P.odds) : [];
   rated.models = P.key === R.g.key ? modelStandings(P.records) : [];
   const n = waiting(), next = R.turns[R.at] && Object.keys(R.turns[R.at].names).sort((a, b) => a - b).findIndex((id) => id !== String(R.turns[R.at].player));
   rated.label = R.over && !n ? 'Game over' : liveText(n, Date.now() - (R.came[R.at] ?? 0));

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { boardOf, finished, listed, liveText, modelPicks, modelStandings, pick, pickNumber, pickResult, replayOf, speedFor, standings, startAt } from '../web/rated-core.js';
+import { boardOf, finished, listed, liveText, modelPicks, modelStandings, oddsKey, pick, pickNumber, pickResult, replayOf, speedFor, standings, startAt } from '../web/rated-core.js';
 import { PHONE, WEB, shot, site, skip } from './playtest-browser.mjs';
 
 const row = (key, kind, rating, more = {}) => ({ key, name: key.toUpperCase(), page: `/bots/${key.toUpperCase()}`, kind, rating, pm: 80, provisional: false, ...more });
@@ -54,6 +54,9 @@ test('the AI models’ picks on a game', () => {
   assert.deepEqual(of().map((p) => [p.id, p.side, p.name, p.gold, p.record, p.result]), [['Claude', 1, 'OUT', 60, '7 of 11', ''], ['GPT', 2, 'B', 20, '', ''], ['Gemini', 1, 'OUT', 200, '', '']]);
   assert.deepEqual(of(1).map(pickResult), ['Right, +60', 'Wrong, −20', 'Right, +200']);
   assert.deepEqual(of(null).map(pickResult), Array(3).fill('Draw, stake back'));
+  const at = (side) => modelPicks(SAID(), RECORDS, g, 2, [{ side, price: 0.8, reason: '85' }]);
+  assert.deepEqual(at('OUT').map((p) => [p.at, pickResult(p)]), [[80, 'Wrong, −60'], [20, 'Right, +80'], [80, 'Wrong, −200']]);
+  assert.deepEqual(at('B').map((p) => p.at), [null, null, null]);            // not this game's odds: even money
   assert.deepEqual(modelPicks(SAID(), null, game('k', 'a', 'c')), []);       // another game's
   assert.deepEqual(modelPicks(null, null, g), []);
 });
@@ -182,10 +185,10 @@ test('the models’ picks beside a rated game, and who was right', { skip: no },
     const S = { feed: feed([game('r1', 'out', 'b')]), games: { r1: live(2) }, picks: {} }, { p, bad, picked, run, until, text } = await arena(browser, at, S, view, q);
     await until(q ? '#sx-pt' : '#mmeta', /Live/);
     assert.equal(await p.locator(box).isVisible(), false);       // none yet: no empty box
-    S.picks[pickNumber('r1')] = SAID(); S.records = RECORDS;
+    S.picks[pickNumber(oddsKey('r1'))] = [{ side: 'OUT', price: 0.8, reason: '80' }]; S.picks[pickNumber('r1')] = SAID(); S.records = RECORDS;
     await until(box, /Helium/);
     const first = await text(box);
-    assert.match(first, /AI models’ picks, in play gold[^]*Sonnet 5\.5[^]*60 on OUT[^]*Its rating is 500 higher[^]*Terra[^]*20 on B[^]*From day 4: <b>more<\/b> units[^]*200 on OUT/);
+    assert.match(first, /AI models’ picks, in play gold[^]*Sonnet 5\.5[^]*60 on OUT at 80%[^]*Its rating is 500 higher[^]*Terra[^]*20 on B at 20%[^]*From day 4: <b>more<\/b> units[^]*200 on OUT/);
     const standing = async () => assert.match(q ? await text(box) : await text('.xmodels'), q ? /7 of 11 right/ : /1\s+Sonnet 5\.5 Claude\s+7 of 11\s+\+/);     // as the game began, to its end
     await standing(); assert.doesNotMatch(first, /Right|Wrong/);
     if (q) assert.ok(await p.locator('#sx-pt').evaluate((e) => e.offsetHeight > 10) && await p.getByText('Add your bot').isVisible());
@@ -197,7 +200,7 @@ test('the models’ picks beside a rated game, and who was right', { skip: no },
     S.games.r1 = ended(3); S.feed = feed([], [{ ...game('r1', 'out', 'b'), winner: 1 }]);
     await until(box, /Right/);
     const last = await text(box);
-    assert.match(last, /Right, \+60[^]*Wrong, −20[^]*Right, \+200/); await standing();
+    assert.match(last, /Right, \+15[^]*Wrong, −20[^]*Right, \+50/); await standing();
     await shot(p, `arena-picks-${size}-after`);
     await until(q ? '#sx-seats' : '#players', /Fangbot/);
     if (!q) assert.equal(await p.locator('.xpicks').isVisible(), false);

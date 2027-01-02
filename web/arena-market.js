@@ -699,7 +699,7 @@ function ratedPicks() {
   $('sx-desk').hidden = !rated.picks.length;
   $('sx').classList.toggle('picks', !!rated.picks.length);
   $('sx-desk').innerHTML = !rated.picks.length ? '' : '<p class="sx-h">AI models’ picks, in play gold</p>' + rated.picks.map((p) => `<div class="sx-card" style="border-color:${esc(color(p.name) ?? 'var(--line)')}"><div class="sx-who"><b>${esc(p.label)}</b><small>${esc(p.id)}${p.record ? ` · ${esc(p.record)} right` : ''}</small></div>` +
-    `<div class="sx-pick">${p.gold} on <b>${esc(p.name)}</b>${p.result ? ` · <b class="${p.result === 'right' ? 'up' : p.result === 'wrong' ? 'down' : ''}">${esc(pickResult(p))}</b>` : ''}</div>${p.reason ? `<div class="sx-note">“${esc(p.reason)}”</div>` : ''}</div>`).join('');
+    `<div class="sx-pick">${p.gold} on <b>${esc(p.name)}</b>${p.at ? ` at ${p.at}%` : ''}${p.result ? ` · <b class="${p.result === 'right' ? 'up' : p.result === 'wrong' ? 'down' : ''}">${esc(pickResult(p))}</b>` : ''}</div>${p.reason ? `<div class="sx-note">“${esc(p.reason)}”</div>` : ''}</div>`).join('');
 }
 
 function streamDraw() {
