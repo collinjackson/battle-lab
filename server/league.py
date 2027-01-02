@@ -479,15 +479,15 @@ class League:
         return self._two(who, other, maps, all_)
 
     def _cos(self, two, all_):
-        """(tier, the COs of a pair's two games, by seat). As in rated games from home (server/practice.py, "picks"): the pair is for a tier, and in each game each bot has the first CO on offer
-        from its list, or a drawn one of the strongest tier. Without "picks", tier None: two COs, and the same seat has the same one in both."""
+        """(tier, the COs of a pair's two games, by seat). As in rated games from home (server/practice.py, "picks"): the pair is for a tier, and in the first game each bot has the first CO on offer
+        from its list, or a drawn one of the strongest tier. Without "picks", tier None and two COs. Either way the second game is the mirror: each seat keeps its CO, and the bots swap seats."""
         pt = self.pt
         if not (pt.practice and pt.practice.config["picks"] and pt.tiers):
             return None, [[self.rng.choice(self.config["cos"]) for _ in range(2)]] * 2
         tier = self.rng.choice(co_pick.RATED)
         offer = co_pick.offered(pt.tiers, tier, co_pick.STANDARD, pt.cos)
         order = lambda w: pt.practice.config["prefer"] if all_[w].get("house") else self.signup.order_of(w) if self.signup else []
-        return tier, [[co_pick.preferred(order(w), offer) or co_pick.drawn(pt.tiers, co_pick.STANDARD, offer, self.rng.random()) for w in pair] for pair in (two, two[::-1])]
+        return tier, [[co_pick.preferred(order(w), offer) or co_pick.drawn(pt.tiers, co_pick.STANDARD, offer, self.rng.random()) for w in two]] * 2
 
     def _two(self, who, other, maps, all_, **more):
         """The games of a pair on one map, the bots swapping seats. None without a map that both play."""

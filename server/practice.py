@@ -738,8 +738,9 @@ class Practice(L.Ladder):
         rec = super()._record(*a, practice=True, **({"rated": True} if all(self.rated(self.bot(w)) for w in a[0] if not L.ours(w)) else {}), **({"picks": True} if picks else {}), **more)
         rec["by"]["login"] = "practice"
         if picks and not self.pt.session_bots(rec):      # nobody here takes part in the CO step
-            for s in rec["slots"]:
-                s["cos"] = [self.pt.own_pick(rec, s, i)[0] for i in range(2)]
+            first, second = rec["slots"]
+            first["cos"] = [self.pt.own_pick(rec, first, i)[0] for i in range(2)]
+            second["cos"] = list(first["cos"])
         return rec
 
     def order_of(self, name):
@@ -747,11 +748,11 @@ class Practice(L.Ladder):
         return next((b.get("cos") or [] for b in self.bots.bots.values() if b["name"] == name and not b.get("deleted")), []) if name else self.config["prefer"]
 
     def _cos(self, two, rules):
-        """With "picks" on, a rated pair is for a tier, drawn here: in each game each bot picks a CO of its own from that tier or a weaker one (co_pick.py), and the two aren't told of each
-        other's before the game. A bot that plays none of those gets fixed COs, as before."""
+        """With "picks" on, a rated pair is for a tier, drawn here: in the first game each bot picks a CO from that tier or a weaker one (co_pick.py), and the two aren't told of each
+        other's before the game. The second is the mirror: the seats keep their COs and the bots swap. So only COs that both play are on offer; with none of those, the COs are fixed, as before."""
         if self.config["picks"] and self.pt.tiers and all(self.rated(self.bot(w)) for w in two if not L.ours(w)):
             names = [self.bot(w)["name"] for w in two if not L.ours(w)]
-            if open_ := [t for t in co_pick.RATED if all(self.pt.offer_of(co_pick.choice(t), rules, [n]) for n in names)]:
+            if open_ := [t for t in co_pick.RATED if self.pt.offer_of(co_pick.choice(t), rules, names)]:
                 return [co_pick.choice(self.rng.choice(open_))] * 2
         return super()._cos(two, rules)
 

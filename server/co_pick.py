@@ -12,7 +12,7 @@ TIERS = ("0", "1", "2", "3", "4")
 LISTS = ("Standard", "Fog of War", "High Funds", "High Funds Fog")
 DEFAULT = "Andy"
 STANDARD = {"funds": 1000, "fog": False}      # the rules of every rated game
-RATED = (2, 3, 4)       # the tiers that a rated set may be for (server/practice.py, "picks")
+RATED = (1, 2)       # the tiers that a rated pair may be for, drawn evenly (server/practice.py, "picks")
 
 
 def tier_of(co):

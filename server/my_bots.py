@@ -67,9 +67,9 @@ def routes(app, bots, api, session, modules=None, clock=time.monotonic, tests=No
         return web.json_response(doc, status=status, headers={"Cache-Control": "no-store"})
 
     def tiers():
-        """The COs that a rated pair may be for, a row a tier, for the owner's list; None while nobody picks."""
+        """The COs that a bot may pick in a rated pair, a row a tier, for the owner's list; None while nobody picks."""
         pt, p = api.pt, api.practice
-        return [{"tier": t, "cos": [c for c in co_pick.offered(pt.tiers, t, co_pick.STANDARD, pt.cos) if c not in co_pick.offered(pt.tiers, t + 1, co_pick.STANDARD, pt.cos)]} for t in co_pick.RATED] if pt.tiers and p and p.config["picks"] else None
+        return [{"tier": t, "cos": [c for c in co_pick.offered(pt.tiers, t, co_pick.STANDARD, pt.cos) if c not in co_pick.offered(pt.tiers, t + 1, co_pick.STANDARD, pt.cos)]} for t in range(min(co_pick.RATED), len(co_pick.TIERS))] if pt.tiers and p and p.config["picks"] else None
 
     async def page(u, **more):
         mine, low = sorted(bots.of(u["id"]), key=lambda b: b["created"]) if u else [], await least() if u else None

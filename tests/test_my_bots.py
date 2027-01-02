@@ -592,7 +592,7 @@ def test_the_order_of_its_cos_is_its_owners(tmp_path):
         w.p.tiers = {"high_funds_min": 2000, "lists": {k: {"0": ["Grit"], "1": ["Hawke"], "2": ["Sami"], "3": ["Max"], "4": ["Andy"]} for k in co_pick.LISTS}}
         w.runner.api.practice = SimpleNamespace(config={"picks": True}, limits=lambda: None, mine=lambda b: None, rating_trial=False, modules_on=False, public_on=False, doc={"bots": {}})
         w.runner.api.practice.rates = lambda uid: False
-        assert (await w.mine("71"))["co_tiers"] == [{"tier": 2, "cos": ["Sami"]}, {"tier": 3, "cos": []}, {"tier": 4, "cos": ["Andy"]}]
+        assert (await w.mine("71"))["co_tiers"] == [{"tier": 1, "cos": []}, {"tier": 2, "cos": ["Sami"]}, {"tier": 3, "cos": []}, {"tier": 4, "cos": ["Andy"]}]
         w.runner.api.practice = None
         assert (await w.do("71", "cos", cos=[]))[1]["bots"][0]["cos"] == []
         await w.do("71", "cos", cos=["Andy"])

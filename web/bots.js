@@ -191,7 +191,7 @@ function profileForm(b) {
 // The order in which a bot that runs here takes COs in rated games (server/co_pick.py). Only its owner sees it.
 const ownCos = (b) => D.co_tiers && (b.module || b.private || b.ranked?.in || b.ranked?.next);
 const tierOf = (co) => D.co_tiers.find((r) => r.cos.includes(co))?.tier;
-const CO_HELP = 'Each pair of rated games is for a tier, 2, 3 or 4, drawn at random. In each game your bot plays the first CO on this list from that tier or a weaker one. If there is none, we draw one from the strongest tier on offer.';
+const CO_HELP = 'Each pair of rated games is for a tier, 1 or 2, drawn at random. In the first game your bot plays the first CO on this list from that tier or a weaker one. If there is none, we draw one from the strongest tier on offer. In the second game the bots swap seats and COs, so the other bot plays your pick.';
 function cosForm(b) {
   let order = [...b.cos];
   const list = el('ol', { className: 'cos' }), add = el('div', { className: 'co-rows' });
@@ -211,7 +211,7 @@ function cosForm(b) {
   f.onsubmit = async (e) => { e.preventDefault(); if (!await change({ do: 'cos', name: b.name, cos: order })) refused(f, go); };
   return f;
 }
-const cosText = (b) => el('p', { textContent: b.cos.length ? `${b.cos.join(', ')}. Only you see this order.` : 'No order set. We draw a CO for each rated game.' });
+const cosText = (b) => el('p', { textContent: b.cos.length ? `${b.cos.join(', ')}. Only you see this order.` : 'No order set. We draw its CO for each pair of rated games.' });
 
 // The connection test (server/bot_tests.py). Its box is redrawn alone while it runs, so that a form being filled in stays.
 const KIND = { ATTACK: 'attacks', ATTACK_STRUCTURE: 'attacks on a Pipe Seam', CAPTURE: 'captures', BUILD: 'builds', ACTIVATE_POWER: 'a power', JOIN: 'joins', LOAD: 'loads', UNLOAD: 'unloads', SUPPLY: 'supplies' };

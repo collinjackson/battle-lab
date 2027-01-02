@@ -1866,20 +1866,21 @@ class Playtests:
         return None
 
     def _waits_for_pick(self, rec, s):
-        """Whether a game waits for the CO its pair's other game will have: ours, on a side left to the other bot."""
-        if s.get("cos") or self._each_picks(rec) or not any(not self._picks(rec, s["n"], i) for i in co_pick.choices(rec.get("cos") or [])):
+        """Whether a game waits for the CO its pair's other game will have: ours, on a side left to the other bot. In a pair where both pick, the second waits for the first's."""
+        if s.get("cos") or (s["n"] % 2 == 0 if self._each_picks(rec) else not any(not self._picks(rec, s["n"], i) for i in co_pick.choices(rec.get("cos") or []))):
             return False
         pair = next((x for x in rec["slots"] if x["n"] == s["n"] ^ 1), None)
         return bool(pair) and not pair.get("cos") and pair["state"] in ("pending", "claimed")
 
     @staticmethod
     def _each_picks(rec):
-        """Whether both bots pick a CO of their own in each game: a rated set for a tier (server/practice.py). Anywhere else, ours has the CO that the other bot picked on that side."""
+        """Whether both bots pick a CO, in the first game: a rated pair for a tier (server/practice.py). The second has the same COs by seat, so each bot plays the other's pick. Anywhere else, ours has the CO that the other bot picked on that side."""
         return bool((rec.get("ladder") or {}).get("picks"))
 
     def own_pick(self, rec, s, i):
         """(CO, offer) of player i + 1 in such a set, which takes no part in the CO step: one of ours picks by the operator's list, one that can't be asked by its owner's, and without either it's a drawn one."""
-        offer = self.offer_of(rec["cos"][i], rules_of(rec), [o] if (o := seat_spec(rec, s["n"], i + 1).get("outside")) else []) or [co_pick.DEFAULT]
+        offer = self.offer_of(rec["cos"][i], rules_of(rec), outside_names(lineup_of(rec))) or [co_pick.DEFAULT]       # in the second game the other bot plays it
+        o = seat_spec(rec, s["n"], i + 1).get("outside")
         order = self.practice.order_of(o) if self.practice else []
         return co_pick.preferred(order, offer) or self.spare_of(rec, s, i, offer), offer
 
@@ -1901,7 +1902,7 @@ class Playtests:
         bots, cos, spare, hidden = {}, {}, {}, {}
         for i, co in enumerate(rec["cos"]):
             own = seat_spec(rec, n, i + 1).get("outside")
-            offer = [s["cos"][i]] if s.get("cos") else self.offer_of(co, r, [own] if len(self.session_bots(rec)) == 2 else names) or [co_pick.DEFAULT]
+            offer = [s["cos"][i]] if s.get("cos") else self.offer_of(co, r, [own] if len(self.session_bots(rec)) == 2 and not self._each_picks(rec) else names) or [co_pick.DEFAULT]
             if self._picks(rec, n, i):
                 bots[i + 1] = (self.bots.get(own), self.session_ctx(rec, s), offer)
                 spare[i + 1] = self.spare_of(rec, s, i, offer)
@@ -2107,6 +2108,8 @@ class Playtests:
                 s.pop(k, None)
             if self.ladder_of(rec):
                 s["versions"] = self.ladder_of(rec).versions(rec)
+            if self._each_picks(rec) and s["n"] % 2 and not s.get("cos"):
+                s["cos"] = list(rec["slots"][s["n"] - 1]["cos"])      # the mirror: nobody picks
             self._begin_step(rec, s)
             if worker != "hosted" and self.bots and not rec.get("ladder"):
                 for o in outside_of(rec):   # an outside seat played by this worker: the bot's daily count (the ladder's games and practice have their own)
@@ -2525,7 +2528,17 @@ class Playtests:
             return data
         return turn_notes.noted(data, self._old_strikes(rec, s, self.strikes_of(rec["id"])))[0]
 
+    def _unpicked(self, rec):
+        """A pair whose first game ended before both had a CO never began: the second isn't played, and neither counts, for a loss or for the day (ladder.py, _settle())."""
+        if self._each_picks(rec) and any(s["n"] % 2 == 0 and not s.get("cos") and s["state"] in ("failed", "fault") for s in rec["slots"]):
+            for s in rec["slots"]:
+                if s["state"] in ("pending", "failed", "fault") and not s.get("cos"):
+                    s.pop("begun", None)
+                    s.pop("gone", None)
+                    s.update(state="failed", by=None, at=None, why=s.get("why") or "The pair ended before its COs were picked.")
+
     def _finish_if_done(self, rec):
+        self._unpicked(rec)
         if all(s["state"] in ("done", "failed", "fault") for s in rec["slots"]):
             ok = [s for s in rec["slots"] if s["state"] == "done"]
             bad = [s for s in rec["slots"] if s["state"] == "fault"]
