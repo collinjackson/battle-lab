@@ -520,16 +520,20 @@ function bots(me) {
     }
     return [...out.values()];
   };
+  // Who runs a family of bots: an author (it connects with a key), else anyone (its code is open), else Battle Lab.
+  const GROUPS = ['Open source', 'Run by Battle Lab', 'Run by their authors'];
+  const groupOf = (id) => { const o = list.find((b) => b.name === id), b = o ?? LOCAL.find((x) => x.id === id) ?? HOUSE.find((x) => x.id === id); return o?.session ? 2 : b?.license || b?.mix ? 0 : 1; };
   const isOut = (id) => list.some((b) => b.name === id);
   const cant = (id, a) => why(id) || (a && !me.two_outside && isOut(a) && isOut(id) && a !== id ? `not against ${labelOf(a)} right now` : '');
   const options = (a) => {
     // a: the first bot, for the second's list. Two different registered bots need a worker that plays both (me.two_outside).
     const opts = families().filter((f) => !a || f.key !== 'mix' || a === 'mix').map((f) => {
       const ws = f.ids.map((id) => cant(id, a)), w = ws.every(Boolean) ? ws[0] : '';
-      return el('option', { value: f.key, disabled: !!w, textContent: `${f.label}${w ? ` (${w})` : list.some((b) => b.hidden && b.name === f.key) ? ' (hidden)' : ''}` });
+      return [groupOf(f.ids[0]), el('option', { value: f.key, disabled: !!w, textContent: `${f.label}${w ? ` (${w})` : list.some((b) => b.hidden && b.name === f.key) ? ' (hidden)' : ''}` })];
     });
-    const soon = SOON.filter((n) => !list.some((b) => b.awbw === n)).map((n) => el('option', { value: `soon:${n}`, disabled: true, textContent: `${n} (coming soon)` }));
-    return [...opts.sort((x, y) => byName(x.textContent, y.textContent)), ...soon];
+    const soon = SOON.filter((n) => !list.some((b) => b.awbw === n)).map((n) => [1, el('option', { value: `soon:${n}`, disabled: true, textContent: `${n} (coming soon)` })]);
+    const all = [...opts.sort((x, y) => byName(x[1].textContent, y[1].textContent)), ...soon];
+    return GROUPS.map((label, g) => [label, all.filter((x) => x[0] === g).map((x) => x[1])]).filter(([, os]) => os.length).map(([label, os]) => el('optgroup', { label }, ...os));
   };
   // A bot's note and where to find it: its AWBW profile (JuggerMaster_BOT, FlakBot), else its source and license.
   const about = (id) => {

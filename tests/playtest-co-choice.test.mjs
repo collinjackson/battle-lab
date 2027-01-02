@@ -40,14 +40,16 @@ test('the menu, what it shows and what it asks for', { skip }, () => site(async 
       const api = new URL(r.request().url()).pathname.replace('/playtest/api/', '');
       if (api === 'new') { asked.push(r.request().postDataJSON()); return r.fulfill({ status: 429, json: { error: 'stubbed' } }); }
       if (api === 'me') return r.fulfill({ json: { signin_ready: true, user: { login: 'someone' }, left_today: 8, daily: 8, waiting: 0, cap: 60, cos: COS, games: [2, 4, 6, 8], funds: [1000, 1500, 2000], units: [], default_bans: [], default_lab: [], two_outside: true, game_minutes: 1, lanes: 4, co_tiers: LISTS } });
-      if (api === 'bots') return r.fulfill({ json: { bots: [bot('example-bot', { picks_co: true }), bot('second-bot', { picks_co: true }), bot('mine-on', { hidden: true }), bot('mine-off', { hidden: true, up: false }), bot('theirs-off', { up: false })] } });
+      if (api === 'bots') return r.fulfill({ json: { bots: [bot('example-bot', { picks_co: true, session: true }), bot('second-bot', { picks_co: true, license: 'MIT' }), bot('mine-on', { hidden: true }), bot('mine-off', { hidden: true, up: false }), bot('theirs-off', { up: false })] } });
       return r.fulfill({ json: {} });
     });
     await p.goto(`${at}/maps/playtest`);
-    const co = (i) => p.locator(`select[name=co${i}]`), groups = () => p.locator('#players optgroup').count();
+    const co = (i) => p.locator(`select[name=co${i}]`), groups = () => p.locator('#players select[name^=co] optgroup').count();
     await p.locator('#players select[name=bot]').waitFor();
     const names = (await p.locator('select[name=bot] option').allInnerTexts()).join('; ');      // its owner's hidden bot is there while it can play
     assert.match(names, /mine-on \(hidden\)/); assert.match(names, /theirs-off/); assert.doesNotMatch(names, /mine-off/);
+    // The bots by who runs them: anyone, as their code is open; Battle Lab; their authors.
+    assert.deepEqual(await p.locator('select[name=bot] optgroup').evaluateAll((l) => l.map((g) => [g.label, [...g.children].map((o) => o.value).filter((v) => /^(example|second)-bot$|^flakbot$/.test(v))])), [['Open source', ['second-bot']], ['Run by Battle Lab', ['flakbot']], ['Run by their authors', ['example-bot']]]);
     assert.equal(await groups(), 0);                                    // our bots only: no such choice
     await p.locator('select[name=bot2]').selectOption('flakbot');
     await p.locator('select[name=bot]').selectOption('example-bot');
