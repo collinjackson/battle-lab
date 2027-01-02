@@ -73,7 +73,8 @@ function row(r, games, star) {
 }
 
 function card(g, star) {
-  const seat = (s) => el('div', { className: 'seat' }, pictureBox(s.picture, s.name, 48), el('div', {}, el('strong', { textContent: s.name }), el('small', { textContent: [s.rating ?? 'no rating yet', s.co].filter(Boolean).join(' · ') })));
+  // No bots' own pictures beside a game: a CO there would look like the one in play.
+  const seat = (s) => el('div', { className: 'seat' }, el('div', {}, el('strong', { textContent: s.name }), el('small', { textContent: [s.rating ?? 'no rating yet', s.co].filter(Boolean).join(' · ') })));
   const title = `Watch ${g.seats.map((s) => s.name).join(' vs ')}`;
   return el('li', { className: 'card match' }, g.board ? boardPicture(g.key, AWBW_ART ? g.scene : null, g.board) : '', el('div', { className: 'sides' }, ...g.seats.map(seat), el('p', {}, dot(), ` ${g.day ? `Day ${g.day}` : 'Starting'} · ${g.map}`), star ? el('p', { className: 'in-arena', textContent: 'Watch in the Arena' }) : ''),
     g.href ? el('a', { className: 'cover', href: star ? inArena(g) : g.href, ariaLabel: `${title}${star ? ' in the Arena' : ''}, ${dayText(g)}` }) : '');
