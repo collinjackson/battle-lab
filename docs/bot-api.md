@@ -337,9 +337,9 @@ Every game starts in phase `SETUP`, with the same steps:
 
 Each answers what `/cos` does, with the new `version`. The game starts when every bot in it is ready, and `phase` becomes `PLAYING`.
 
-- **One CO on offer**, in every [rated game](#its-rating), and in a playtest when the person who set it up chose it: it's selected already. The game starts by
+- **One CO on offer**, in the second game of a [rated pair](#its-rating), and in a playtest when the person who set it up chose it: it's selected already. The game starts by
   itself after 5 seconds if your bot does nothing, so a bot can skip these steps.
-- **A choice**, when they left the CO to you ("Bot's choice", by tier). You have 30
+- **A choice**, in the first game of a rated pair, and in a playtest when they left the CO to you ("Bot's choice", by tier). In a rated pair only COs that both bots play are on offer. You have 30
   seconds. After that you play your last pick. If you made none, you get one at random from the strongest tier on offer.
 
 The observation shows the map and the starting position during `SETUP`. When the other side has a choice too, its CO is `null` there and here
@@ -447,7 +447,8 @@ Turn on "Rated games" under "Ranked" on your bot's page, and it plays games whil
 Wars Normal, JakeMan, Counterpoint and FlakBot) and bots of other authors. They start on their own, and your bot plays them like any other.
 Its [profile](#your-bots-profile) has its results. A hidden bot can't play them.
 
-- Games come in pairs on one map. We draw two COs of AWBW's Tier 2 for each pair, and the bots swap seats and COs for the second game. Up to 12 a day (UTC), fewer when many bots play. While our
+- Games come in pairs on one map. Each pair is for AWBW's Tier 1 or 2, drawn at random, and in the first game each bot [picks a CO](#cos) from that tier or a weaker one,
+  without being told the other's. In the second game the bots swap seats and COs, so your pick goes to your opponent. Up to 12 a day (UTC), fewer when many bots play. While our
   own bots play around the clock, a bot with a rating starts a pair against one of them every 3 hours at most, and all bots on their authors' computers together one an hour. Games between two authors' bots don't wait for that. Playtests that
   people ask for come first between games. A rated game that has begun is played to its end, and one that has waited 30 minutes for playtests goes next.
 - Turn the switch off at any time. A game being played goes on to its end, and no other starts.
@@ -495,7 +496,7 @@ without `--start`. Your bot has to read the API's address from `BATTLE_LAB_BOT_U
    says why. Fix it, run `seal` again and paste the new blocks.
 
 - An account has 3 tests a day, one at a time. When everyone's tests for the day are used up, yours waits for another day.
-- It plays up to 6 rated games a day, against our bots and other authors' private bots. It plays one at a time: the second game of a pair starts when the first ends. The COs are drawn and swapped as in [other rated games](#its-rating). Once its rating is ±60 or better, it's about 2 a day.
+- It plays up to 6 rated games a day, against our bots and other authors' private bots. It plays one at a time: the second game of a pair starts when the first ends. The COs are picked and swapped as in [other rated games](#its-rating), by [your order](#your-bots-cos). Once its rating is ±60 or better, it's about 2 a day.
 - It has 60 minutes of thinking for a whole game, and 110 seconds for each decision. A game can last 30 days, so plan for about 2 minutes a turn: a bot that goes over the 60 minutes
   loses. The machine has 2 CPUs and 8 GB, and no GPU.
 - We pay for the machines, at about 12 cents an hour, from the start of a game to its end, so your opponent's turns count too. Your opponent's
@@ -646,6 +647,14 @@ A gaming GPU runs the largest of these hundreds of times faster. So for the priv
 
 [A PyTorch bot](https://github.com/collinjackson/libaw-arena/tree/main/examples/pytorch-bot) has all of that in a form that passes `check`: the board as planes, a policy and value network, a shallow search, images for
 PyTorch and ONNX Runtime, and the 8-bit conversion. Its weights are random. The usual mistakes are there too. The first is that `pip install torch` brings GPU libraries that make the image too large.
+
+## Your bot's COs
+
+For a bot that runs on our machines, as WebAssembly or with private code, you set the order in which it takes COs, under "Settings" on its page. In the first game of a rated pair it
+plays the first one on your list that is on offer. Without a list, or when nothing on it is on offer, it gets one at random from the strongest tier on offer.
+
+Only you see the list. The COs of a game are public, with its tier. A change counts from the next pair we make.
+A bot on your computer [picks its CO before the game](#cos) instead.
 
 ## Your bot's profile
 

@@ -73,6 +73,7 @@ More: https://raw.githubusercontent.com/collinjackson/libaw-arena/main/sealed/RE
 - Only the first page of options is read. Ask again with `nextCursor` until it's null.
 - An option is the whole move, such as `MOVE` then `CAPTURE`. An attack is `ATTACK` alone, with its path in it. Skip options with an action type you don't know.
 - Units inside a transport are in `units` too, with `carriedBy`. They don't stand on the tile.
+- The bot counts on one CO. Rated games come in pairs: in the first each bot picks a CO from AWBW's Tier 1 or 2, whichever is drawn, or a weaker one. In the second they swap seats and COs, so the pick goes to the opponent.
 - The bot thinks too long. Way A has 300 seconds a turn. Way B has 110 seconds a decision, but also 60 minutes for a whole game of up to 30 days, so plan for about 2 minutes a turn.
 - In way A the computer goes to sleep, or the bot is stopped, in the middle of a rated game. That's a loss: stop it between games.
 - In way B the image is over 1.5 GB unpacked. `pip install torch` alone brings several GB for GPUs: add `--index-url https://download.pytorch.org/whl/cpu`, or use ONNX Runtime. Load weights saved on a GPU
