@@ -368,12 +368,12 @@ function render() {
   $('players').innerHTML = players.map((p) => {
     const clock = p.turnClock != null ? `<span class="clock" data-pid="${esc(p.pid)}" data-left="${+p.turnClock}" title="Turn clock: time left on AWBW">${fmtClock(p.turnClock)}</span>` : '';
     // A fog game's figures are cut to what a spectator sees (fogSafe): only those it has.
-    const stats = [p.funds != null ? `${gold(p.funds)} funds` : null, p.unitCount != null ? `${p.unitCount} units` : null,
-                   p.armyValue != null ? `army ${gold(p.armyValue)}` : null, p.income != null ? `${gold(p.income)} income` : null,
-                   p.hqCapture != null && p.hqCapture < 20 ? `HQ ${p.hqCapture}/20` : null].filter(Boolean).join(' · ') || (s?.fog ? 'Fog of war' : '');
+    const stats = [p.armyValue != null ? `<b>army ${gold(p.armyValue)}</b>` : null, p.unitCount != null ? `<b>${+p.unitCount} units</b>` : null,
+                   p.funds != null ? `funds ${gold(p.funds)}` : null, p.income != null ? `${gold(p.income)} income` : null,
+                   p.hqCapture != null && p.hqCapture < 20 ? `HQ ${+p.hqCapture}/20` : null].filter(Boolean).join(' · ') || (s?.fog ? 'Fog of war' : '');
     const turn = p.pid === s?.currentTurnPid ? '<span class="turn" title="To move" aria-label="To move">▶</span>' : '';
     return `<div class="pl" style="--army:${armyOf(p)}">${barBtn(p.pid)}<div class="top">${turn}<span class="name">${esc(p.username)}</span><span class="co">${esc(COS[p.coId] ?? '')}</span>${clock}</div>` +
-           `<div class="power">${meter(p)}</div><div class="stats">${esc(stats)}</div></div>`;
+           `<div class="power">${meter(p)}</div><div class="stats">${stats}</div></div>`;
   }).join('');
   tickClocks();
   // The odds, a tug of war: each side's share of the rope is its price.

@@ -136,6 +136,7 @@ select { -webkit-appearance: none; appearance: none; padding-right: 24px !import
 .stars svg { display: block; }
 .pl .plabel { font-size: 12px; font-weight: 700; color: var(--muted); }
 .pl .plabel.on { color: #fff; background: #d0452f; padding: 0 6px; border-radius: 4px; }
+.pl .stats b, .seat .stats b { color: var(--ink); font-weight: 600; }
 .pl .stats { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 /* Odds: a tug of war between the two armies. */
 .tug { margin: 2px 0 12px; }
@@ -657,8 +658,8 @@ html.bgstream .sx-cta { flex: none; margin-top: auto; }
 .sx-result > b { display: block; font-size: 28px; line-height: 1.2; }
 .sx-pnl { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; margin-top: 6px; font-size: 14px; }
 .sx-result p { margin: 8px 0 0; color: #c8ccd6; font-size: 14px; }
-/* The stream's seat panel: one row per bot (army stripe, CO portrait, name and CO, funds; CO meter;
-   income, units, army value, properties), under its team's line in team games; the seat to move lit. */
+/* The stream's seat panel: one row per bot (army stripe, CO portrait, name and CO, army value and units; CO meter;
+   funds, income, properties), under its team's line in team games; the seat to move lit. */
 .sx-seats { display: grid; gap: 3px; padding: 6px 8px !important; }
 .sx-seats[hidden] { display: none; }
 .sx-team { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 3px 4px 0; font-size: 13px; }
@@ -668,11 +669,11 @@ html.bgstream .sx-cta { flex: none; margin-top: auto; }
 .sx-team small { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
 .sx-pct { font-size: 17px; font-variant-numeric: tabular-nums; }
 .sx-seat .sx-pct { grid-area: pct; text-align: right; font-size: 16px; line-height: 1.1; }
-.sx-seat { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; grid-template-areas: "pic pn funds" "pic meter pct" "pic st st";
+.sx-seat { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; grid-template-areas: "pic pn army" "pic meter pct" "pic st st";
   column-gap: 8px; align-items: center; padding: 3px 7px 3px 5px; border-left: 4px solid var(--army); border-radius: 6px; line-height: 1.25; }
 .sx-seat.out, .sx-team.out { opacity: .45; }
 .sx-seat.out .sx-pn b, .sx-team.out b { text-decoration: line-through; }
-.sx-out { grid-area: funds; color: var(--muted); font-size: 11px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; white-space: nowrap; }
+.sx-out { grid-area: army; color: var(--muted); font-size: 11px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; white-space: nowrap; }
 .sx-seat.on { background: color-mix(in srgb, var(--army) 22%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--army) 60%, transparent); }
 .sx-pic { grid-area: pic; width: 40px; height: 40px; border-radius: 5px; background: color-mix(in srgb, var(--army) 35%, transparent); overflow: hidden; align-self: start; margin-top: 2px; image-rendering: pixelated; }
 .sx-pic img { width: 100%; height: 100%; object-fit: cover; object-position: top; image-rendering: pixelated; display: block; }
@@ -681,8 +682,8 @@ html.bgstream .sx-cta { flex: none; margin-top: auto; }
 .sx-pn small { color: var(--muted); font-size: 12px; }
 .sx-to { font-style: normal; color: var(--army); font-size: 11px; }
 .sx-won { font: 800 11px/1.4 system-ui, sans-serif; letter-spacing: .04em; text-transform: uppercase; color: #141821; background: #f2b53a; padding: 0 6px; border-radius: 4px; align-self: center; }
-.sx-funds { grid-area: funds; font-weight: 700; font-variant-numeric: tabular-nums; font-size: 15px; white-space: nowrap; }
-.sx-funds small { color: var(--muted); font-weight: 600; font-size: 11px; }
+.sx-army { grid-area: army; font-weight: 700; font-variant-numeric: tabular-nums; font-size: 15px; white-space: nowrap; }
+.sx-army small { color: var(--muted); font-weight: 600; font-size: 11px; }
 .sx-meter { grid-area: meter; display: flex; align-items: center; gap: 6px; min-height: 19px; }
 .sx-meter .plabel { white-space: nowrap; font-size: 11px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; }
 .sx-meter .plabel.on { color: #fff; background: #d0452f; padding: 1px 6px; border-radius: 4px; }
@@ -693,12 +694,14 @@ html.bgstream .sx-cta { flex: none; margin-top: auto; }
 /* Too tall for 720 px (team games): arena-market.js streamFit adds these one at a time, and trims the desk's reasons
    (up to 4 lines when the side has room) a line at a time, card by card. */
 .sx-short { display: none; }
-.sx.fit1 .sx-seat { grid-template-columns: 30px auto minmax(0, 1fr) auto; grid-template-areas: "pic pn pn funds" "pic meter st pct"; column-gap: 6px; padding-top: 2px; padding-bottom: 2px; }
+.sx.fit1 .sx-seat { grid-template-columns: 30px auto minmax(0, 1fr) auto; grid-template-areas: "pic pn pn army" "pic meter st pct"; column-gap: 6px; padding-top: 2px; padding-bottom: 2px; }
+.sx.fit1 .sx-pn small:not(.sx-clock) { display: none; }   /* the portrait says the CO; the name needs the room */
+.sx.fit1 .stars svg[width="15"] { width: 10px; height: 10px; } .sx.fit1 .stars svg[width="20"] { width: 14px; height: 14px; }
 .sx.fit1 .sx-pic { width: 30px; height: 30px; margin-top: 1px; }
 .sx.fit1 .sx-st { text-align: right; } .sx.fit1 .sx-long { display: none; } .sx.fit1 .sx-short { display: inline; }
 .sx.fit1 .sx-seat .sx-pct { margin-left: 6px; }
 /* No odds on the seat (team games: they're on the team's line): the stats run to the card's right edge, under the
-   funds, so neither a long meter nor long funds cut them, and they line up from card to card. */
+   army value, so neither a long meter nor a long army value cuts them, and they line up from card to card. */
 .sx.fit1 .sx-seat:not(:has(.sx-pct)) .sx-st { grid-column: 3 / -1; }
 /* A power in use: its label replaces the (drained) stars, so the stats beside them keep their room. */
 .sx.fit1 .sx-meter:has(.plabel.on) .stars { display: none; }

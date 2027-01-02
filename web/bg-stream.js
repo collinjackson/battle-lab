@@ -53,7 +53,7 @@ function seats(st) {
   return players.map((p) => {
     const on = String(p.pid) === String(s.currentTurnPid), q = price(p.username), army = armyOf(p);
     // A fog game's figures are cut to what a spectator sees (fogSafe): only those it has.
-    return seatCard({ army, on, toMove: on, pic: pic(COS[p.coId]), name: p.username, co: COS[p.coId] ?? '', funds: p.funds, fundsUnknown: true,
+    return seatCard({ army, on, toMove: on, pic: pic(COS[p.coId]), name: p.username, co: COS[p.coId] ?? '', armyValue: p.armyValue, unitCount: p.unitCount,
       after: p.turnClock != null ? `<small class="sx-clock" data-pid="${esc(p.pid)}" data-left="${+p.turnClock}">${clock(p.turnClock)}</small>` : '',
       meter: meter(p), noPowers: 'No CO powers', stats: statsLine(p),
       pct: q != null ? `<b class="sx-pct" style="color:${army}" title="Battleground's market">${pct(q)}</b>` : '' });

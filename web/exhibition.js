@@ -104,7 +104,7 @@ hooks.players = (seats, stats) => {
       html.push(`<div class="seat${on ? ' on' : ''}${p.eliminated ? ' out' : ''}${seats.length > 2 ? '' : ' nono'}${solo ? ' solo' : ''}" style="--army:${army}">` +
         `${barBtn(p.pid, 'sw')}${seats.length > 2 ? `<small class="no">${p.seat}</small>` : ''}` +
         `<span class="who"><span class="name">${p.rated?.page ? `<a href="${esc(pageOf(p.rated.page))}">${esc(p.username)}</a>` : esc(p.username)}</span><span class="sbrain">${oneBrain && !solo ? '' : seatBrain(p)}</span>${solo ? btn : ''}</span><span class="co">${coCell(COS[p.coId])}</span>${power(p)}` +
-        `<span class="stats${solo ? ' one' : ''}">${p.eliminated ? 'eliminated' : `army ${gold(p.armyValue ?? 0)} · funds ${gold(p.funds)} · ${gold(p.income)}/day${solo ? `<span class="su">&nbsp;· ${units} unit${units === 1 ? "" : "s"}</span>` : ''}`}</span>${solo ? info : ''}</div>`);
+        `<span class="stats${solo ? ' one' : ''}">${p.eliminated ? 'eliminated' : `<b>army ${gold(p.armyValue ?? 0)}</b>${solo ? ` · <b>${units} unit${units === 1 ? '' : 's'}</b>` : ''} · funds ${gold(p.funds)}<span class="su">&nbsp;· ${gold(p.income)}/day</span>`}</span>${solo ? info : ''}</div>`);
     }
   }
   panel.innerHTML = html.join('');

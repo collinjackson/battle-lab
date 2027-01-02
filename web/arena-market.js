@@ -627,8 +627,8 @@ function streamSeats() {
   const row = (p, odds) => {
     const won = over?.winners?.map(String).includes(String(p.pid));
     const on = over ? won : String(p.pid) === String(A.current);
-    return seatCard({ army: p.army, on, toMove: on && !over, won, out: !!p.eliminated, pic: pic(COS[p.coId]), name: p.username, co: COS[p.coId] ?? '', funds: p.funds ?? 0,
-      meter: meter(p), noPowers: 'No CO powers', stats: statsLine({ ...p, armyValue: p.armyValue ?? 0 }), short: `+${kGold(p.income)}/day · ${p.unitCount} units`,
+    return seatCard({ army: p.army, on, toMove: on && !over, won, out: !!p.eliminated, pic: pic(COS[p.coId]), name: p.username, co: COS[p.coId] ?? '', armyValue: p.armyValue ?? 0, unitCount: p.unitCount,
+      meter: meter(p), noPowers: 'No CO powers', stats: statsLine({ ...p, funds: p.funds ?? 0, armyValue: p.armyValue ?? 0 }), short: `+${kGold(p.income)}/day`,
       pct: odds ? `<b class="sx-pct" style="color:${odds.color}" title="${odds.title ?? 'Win model'}">${odds.text}${odds.market ? `<small class="sx-mkt"> · ${odds.market}</small>` : ''}</b>` : '' });
   };
   box.innerHTML = teams.map((t, ti) => {
