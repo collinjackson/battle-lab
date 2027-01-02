@@ -33,6 +33,7 @@ LOST_USD = 0.015        # counted for a call that failed after the model may hav
 MAX_TOKENS, MAX_STAKE, EVERY_S = 1500, 200, 12
 REFUSED_S, GONE_S, TRIES = 600, 300, 2      # the wait after OpenRouter refuses; how long a game may be missing from the feed; rounds tried on a game while nobody answers
 BOARD_DAY = 4       # the board is told from this day on: before it, who has more only shows who moved first and what the map gives the second side for it
+RESULT_LATE_S = 120 # a result is told in chat this long after the game's end, as the stream still plays the last turns
 AGAIN_S = 120       # how often the relay is asked whether it still has the picks
 
 SYSTEM = f"""You are one of three AI models on Battle Lab's Arena, where computer bots play Advance Wars-style games against each other. This is a rated League game. Back the bot \
@@ -115,8 +116,9 @@ def clean(reason):
 
 
 class Rated:
-    def __init__(self, desk, api_key, budget_usd=CAP_USD, log=None, clock=time.time, get=None):
-        self.desk, self.api_key, self.cap, self.clock = desk, api_key, budget_usd, clock
+    def __init__(self, desk, api_key, budget_usd=CAP_USD, log=None, clock=time.time, get=None, chat=False):
+        self.desk, self.api_key, self.cap, self.clock, self.chat = desk, api_key, budget_usd, clock, chat
+        self.showing, self.told, self.lines = False, set(), []      # is a rated game on the Arena; games whose picks were told in chat; [(when, what to do)] for chat, in order
         self.log_file = pathlib.Path(log or os.environ.get("DESK_RATED_LOG") or desk.LOG.with_name("rated-desk.jsonl"))
         self.get = get or self._get
         self.spent, self.picks, self.record, self.done = {}, {}, {}, set()      # {UTC day: $}; {key: {seat: pick}} of games with no result yet; {seat: [right, decided, gold]}; keys
@@ -149,6 +151,8 @@ class Rated:
         elif r["what"] == "pick":
             self.picks.setdefault(r["key"], {})[r["seat"]] = r
             self.done.add(r["key"])
+        elif r["what"] == "told":
+            self.told.add(r["key"])
         elif r["what"] == "result":
             for seat, p in self.picks.pop(r["key"], {}).items():
                 if r["winner"]:
@@ -188,6 +192,31 @@ class Rated:
             if d is not None and len(d.get("picks") or []) < len(want):
                 send()
 
+    # the stream's Twitch chat -----------------------------------------------
+    def tell_picks(self, g, picks):
+        self.write(what="told", key=g["key"])
+        self.desk.chat_say(f"Rated game on {g['map']}: {' vs '.join(s['name'] for s in g['seats'])}.")
+        for p in picks:
+            self.desk.seat_say(p["seat"], f"{p['gold']} gold on {p['name']}: " + (f"From day {p['day']}: " if p["day"] > 1 else "") + p["reason"])
+
+    def tell_result(self, g, picks):
+        if g["key"] not in self.told:
+            return
+        two, w = [s["name"] for s in g["seats"]], g.get("winner")
+        if not w:
+            return self.desk.chat_say(f"{two[0]} and {two[1]} drew, so every stake goes back.")
+        self.desk.chat_say(f"{two[w - 1]} beat {two[2 - w]}. Picks: " + ", ".join(f"{self.desk.NAMES.get(p['seat'], p['seat'])} {'+' if p['side'] == w else '-'}{p['gold']}" for p in picks) + ".")
+
+    def later(self, seconds, f, *args):
+        if self.chat:
+            self.lines.append((self.clock() + seconds, f, args))
+
+    def talk(self):
+        """Lines go out in order: a game's picks wait for the result before them."""
+        while self.lines and self.lines[0][0] <= self.clock():
+            _, f, args = self.lines.pop(0)
+            f(*args)
+
     # a round ----------------------------------------------------------------
     def ask(self, seat, model, user):
         try:
@@ -217,9 +246,11 @@ class Rated:
                 self.wait = self.clock() + REFUSED_S
             print(f"rated desk: nobody picked ({', '.join(sorted(errors)) or 'no usable answer'})", flush=True)
         else:
+            self.later(0, self.tell_picks, g, list(self.picks[g["key"]].values()))
             print(f"rated desk: {g['seats'][0]['name']} vs {g['seats'][1]['name']}, day {day}: " + ", ".join(f"{s} {p['gold']} on {p['name']}" for s, p in self.picks[g["key"]].items()) + f" (${self.today():.3f} today)", flush=True)
 
     def tick(self):
+        self.talk()
         feed = self.get("/league/api/live.json")
         if not feed or "playing" not in feed:
             return
@@ -227,6 +258,7 @@ class Rated:
         news = False
         for key in list(self.picks):
             if key in ended:
+                self.later(RESULT_LATE_S, self.tell_result, ended[key], list(self.picks[key].values()))
                 self.write(what="result", key=key, winner=ended[key].get("winner"))
                 news = True
             elif key in there:
@@ -236,15 +268,18 @@ class Rated:
         if news:
             self.post_records()
         g = pick(feed)
+        self.showing = bool(g)
         if g and g["key"] not in self.done and self.tries.get(g["key"], 0) < TRIES and self.clock() >= self.wait and self.today() + ROUND_USD <= self.cap:
             self.round(g, feed)
         self.keep(g["key"] if g else None)
+        self.talk()
 
 
-def start(desk, api_key):
+def start(desk, api_key, chat=False):
     """Runs beside the desk: whatever happens here, its own bets go on."""
+    rated = Rated(desk, api_key, chat=chat)
+
     def run():
-        rated = Rated(desk, api_key)
         print(f"rated desk: on, at most ${rated.cap:.2f} a day, ${rated.today():.3f} spent today", flush=True)
         while True:
             try:
@@ -253,3 +288,4 @@ def start(desk, api_key):
                 print(f"rated desk: {type(e).__name__}: {str(e)[:200]}", flush=True)
             time.sleep(EVERY_S)
     threading.Thread(target=run, daemon=True, name="rated desk").start()
+    return rated

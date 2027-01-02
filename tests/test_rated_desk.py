@@ -193,3 +193,39 @@ def test_the_board_is_told_from_day_4():
     g, f = game("k", "a", "b"), feed(game("k", "a", "b"))
     assert "funds" not in rd.briefing(g, f, turn(3)) and "The board" not in rd.briefing(g, f, None)
     assert "The board at the start of day 4:\n  A: 2 units (2 Tank), 0 properties, 1000 funds" in rd.briefing(g, f, turn(4))
+
+
+def test_the_picks_and_the_result_are_told_in_chat_in_order(monkeypatch, tmp_path):
+    said = []
+    monkeypatch.setattr(md, "chat_say", lambda t: said.append(t))
+    monkeypatch.setattr(md, "seat_say", lambda seat, t: said.append(f"[{seat}] {t}"))
+    w = World(monkeypatch, tmp_path, chat=True)
+    w.said["gpt"] = {"side": 2, "gold": 90, "reason": "why"}
+    w.tick()
+    assert not w.r.showing and not said
+    w.feed = feed(game("k", "a", "b"))
+    w.tick()
+    assert w.r.showing and said == ["Rated game on Small Field: A vs B.", "[claude] 50 gold on A: claude's reason", "[gpt] 90 gold on B: why", "[gemini] 50 gold on A: gemini's reason"]
+    w.tick()
+    assert len(said) == 4
+    said.clear()
+    w.r = w.make()                                                       # a restart: nothing is told twice, and the result still comes
+    w.tick()
+    assert not said
+    w.feed = feed(game("m", "b", "c"), games=[game("k", "a", "b", winner=2)])
+    w.tick()
+    assert not said                                                      # the stream still plays the end, so the next game's picks wait too
+    w.tick(rd.RESULT_LATE_S)
+    assert said[0] == "B beat A. Picks: Claude -50, GPT +90, Gemini -50." and said[1].startswith("Rated game") and len(said) == 5
+    said.clear()
+    w.feed = feed(games=[game("m", "b", "c", winner=None)])
+    w.tick(); w.tick(rd.RESULT_LATE_S)
+    assert said == ["B and C drew, so every stake goes back."]
+
+
+def test_without_chat_nothing_is_said(monkeypatch, tmp_path):
+    monkeypatch.setattr(md, "chat_say", lambda t: 1 / 0)
+    w = World(monkeypatch, tmp_path)
+    w.feed = feed(game("k", "a", "b"))
+    w.tick(); w.tick()
+    assert w.r.picks and not w.r.lines

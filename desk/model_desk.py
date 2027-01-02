@@ -799,9 +799,11 @@ def main():
     if not api_key:
         sys.exit("desk: no OpenRouter key (OPENROUTER_API_KEY or Keychain openrouter-api-key)")
     budget, done = Budget(), set()
+    rated = None
     if a.rated:
         import rated_desk
-        rated_desk.start(sys.modules[__name__], api_key)
+        rated = rated_desk.start(sys.modules[__name__], api_key, chat=a.chat)
+    quiet = set()      # the house games' markets whose picks weren't told in chat: the stream showed a rated game
     # Chat order: a game's result always goes out before the next game's picks. unsettled holds the
     # picks of games whose result hasn't been posted (in the order they opened); waiting holds picks
     # placed but not yet posted, held until every earlier game's result is out (or HOLD_MAX passes).
@@ -879,6 +881,8 @@ def main():
                 if k in waiting:   # never posted (the game ended first): skip both lines
                     waiting.pop(k)
                     print(f"desk: game {k} settled before its picks went out; skipping both")
+                elif k in quiet:
+                    quiet.discard(k)
                 elif a.chat:
                     chat_result(found[k], picks)
                     print(f"chat: result of market {k}")
@@ -901,7 +905,9 @@ def main():
                 unsettled.pop(e, None)
                 print(f"desk: no result for market {e} after {HOLD_MAX}s; dropped")
             waiting.pop(k)
-            if a.chat:
+            if a.chat and rated and rated.showing:
+                quiet.add(k)
+            elif a.chat:
                 chat_picks(wm, wpicks)
                 print(f"chat: picks for market {k}")
         if a.once:
