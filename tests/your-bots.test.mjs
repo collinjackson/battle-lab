@@ -223,3 +223,39 @@ test('the largest map it plays', { skip }, () => site(async (browser, at) => {
   // A relay that doesn't have the setting yet.
   const old = await open(browser, at, '/bots/weekend-bot#settings', mine([bot('weekend-bot')]), { profiles }); await old.p.getByText('Ends in x7Qa').waitFor(); assert.equal(await old.p.getByText(/largest map/i).count(), 0);
 }));
+
+test('a portrait that we picked, and the ones that other bots have', { skip }, () => site(async (browser, at) => {
+  const SAMI = { kind: 'co', name: 'Sami', label: 'Sami' }, drawn = bot('weekend-bot', { picture: SAMI, picture_drawn: true });
+  const pictures = { co: ['Andy', 'Jess', 'Sami', 'Sonja'], two: ['Sami'], unit: ['Tank'], building: ['HQ'], terrain: ['Plain'], armies: { os: 'Orange Star' }, used: { Sami: ['weekend-bot'], 'Sami/ds': ['tank-rush', 'weekend-bot'], Sonja: ['Counterpoint'] } };
+  const profiles = { 'weekend-bot': profile('weekend-bot', { picture: SAMI }) }, LINE = 'We picked this portrait for you.';
+  for (const [view, tag] of [[PHONE, 'phone'], [WIDE, 'wide']]) {
+    const w = await open(browser, at, '/bots/weekend-bot', mine([drawn]), { profiles, view }), { p } = w;
+    await p.route('**/co-portraits/**', (r) => r.abort());
+    let C = pictures;
+    await p.route('**/playtest/api/pictures', (r) => r.fulfill({ json: C }));
+    w.answer = (q) => mine([{ ...drawn, description: q.description || null, ...('picture' in q ? { picture: q.picture && { ...q.picture, label: q.picture.name }, picture_drawn: false } : {}) }]);
+    await p.getByText(LINE).waitFor(); await fits(p); await shot(p, `portrait-line-${tag}`);
+    await p.getByRole('link', { name: 'Change it' }).click();
+    const pic = (name) => p.locator('.pic-grid').getByRole('button', { name, exact: true }), words = () => p.locator('.pic-now .muted').innerText();
+    await pic('Sonja. Used by Counterpoint').waitFor(); assert.equal(await path(p), '/bots/weekend-bot#settings');
+    assert.equal(await words(), 'Sami'); assert.equal(await pic('Sami').getAttribute('aria-pressed'), 'true');       // one's own bot isn't another
+    assert.deepEqual(await p.locator('.pic-grid .used').evaluateAll((l) => l.map((b) => b.title)), ['Sami, Dual Strike portrait. Used by tank-rush', 'Sonja. Used by Counterpoint']);
+    await p.getByText('Used by another bot', { exact: true }).waitFor(); await fits(p); await p.waitForTimeout(150); await shot(p, `portrait-picker-${tag}`);
+    // Words alone leave the picture ours.
+    await p.getByLabel('Description').fill('Hello.'); await p.getByRole('button', { name: 'Save', exact: true }).click(); await p.getByText('Hello.').waitFor();
+    assert.deepEqual(w.posts, [{ do: 'profile', name: 'weekend-bot', description: 'Hello.' }]); await p.getByText(LINE).waitFor();
+    // From the settings too, twice; and a portrait that another bot has can be picked.
+    await p.getByRole('link', { name: 'Change it' }).click(); await pic('Sonja. Used by Counterpoint').click(); assert.equal(await words(), 'Sonja. Used by Counterpoint');
+    await p.getByRole('button', { name: 'Save', exact: true }).click(); await p.getByText(LINE).waitFor({ state: 'detached' });
+    assert.deepEqual(w.posts[1].picture, { kind: 'co', name: 'Sonja' });
+    // A relay from before the marks.
+    const { used, ...old } = pictures; C = old;
+    await p.reload(); await p.getByRole('button', { name: 'Edit profile: weekend-bot' }).click(); await p.getByRole('button', { name: 'Choose a picture' }).click(); await pic('Jess').waitFor();
+    assert.equal(await p.locator('.pic-grid .used, .pic-used').count(), 0); assert.deepEqual(w.bad, []);
+  }
+  // Without the link where the picture can't be changed, and nothing for a visitor.
+  const off = await open(browser, at, '/bots/weekend-bot', mine([drawn], { unwritten: true }), { profiles });
+  await off.p.getByText(LINE).waitFor(); assert.equal(await off.p.getByRole('link', { name: 'Change it' }).count(), 0);
+  const out = await open(browser, at, '/bots/weekend-bot', OUT, { profiles: { 'weekend-bot': profile('weekend-bot', { mine: false, own: false, picture: SAMI }) } });
+  await out.p.getByRole('heading', { name: 'weekend-bot' }).first().waitFor(); await out.p.waitForTimeout(300); assert.equal(await out.p.getByText(LINE).count(), 0);
+}));

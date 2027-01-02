@@ -49,15 +49,17 @@ const GROUPS = [['co', 'COs'], ['unit', 'Units'], ['building', 'Buildings'], ['t
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const same = (a, b) => (a?.kind === b?.kind && a?.name === b?.name && (a?.army ?? null) === (b?.army ?? null) && (a?.set ?? 'aw2') === (b?.set ?? 'aw2'));
 
-/** The picker. had: the picture now. Its element has .value: {kind, name[, army][, set][, on]}, or null for none. Nothing is loaded before it's opened. */
+/** The picker. had: the picture now. Its element has .value: {kind, name[, army][, set][, on]}, or null for none, and .chosen once one is picked here. Nothing is loaded before it's opened. */
 export function picker(had, name) {
   const root = el('div', { className: 'pic-pick' }), now = el('span', {}), panel = el('div', { className: 'pic-panel', hidden: true }), open = el('button', { className: 'btn', type: 'button', textContent: 'Choose a picture' });
   const none = el('button', { className: 'btn', type: 'button', textContent: 'No picture' }), words = el('span', { className: 'muted' });
   const under = el('div', { role: 'group', ariaLabel: 'Terrain', hidden: true }, el('strong', { textContent: 'Terrain' }), el('div', { className: 'pic-on' }));
   let C = null, group = had?.kind ?? 'co', army = had?.army ?? 'os', value = had ?? null;
   open.ariaExpanded = 'false';
-  const show = () => { now.replaceChildren(pictureBox(value, name)); words.textContent = value?.label ?? ''; none.hidden = !value; root.value = value && { kind: value.kind, name: value.name, ...(value.army ? { army: value.army } : {}), ...(value.set ? { set: value.set } : {}), ...(value.on ? { on: value.on } : {}) }; };
-  const pick = (p) => { value = p; show(); for (const b of panel.querySelectorAll('.pic-grid button')) b.ariaPressed = String(!!p && same(b.picture, p)); ground(); };
+  /** The other listed bots with this portrait. A relay from before it has no C.used. */
+  const users = (p) => (p?.kind === 'co' ? C?.used?.[p.set === 'ds' && C.two?.includes(p.name) ? `${p.name}/ds` : p.name] ?? [] : []).filter((x) => x !== name);
+  const show = () => { const by = users(value); now.replaceChildren(pictureBox(value, name)); words.textContent = `${value?.label ?? ''}${by.length ? `. Used by ${by.join(', ')}` : ''}`; none.hidden = !value; root.value = value && { kind: value.kind, name: value.name, ...(value.army ? { army: value.army } : {}), ...(value.set ? { set: value.set } : {}), ...(value.on ? { on: value.on } : {}) }; };
+  const pick = (p) => { value = p; root.chosen = true; show(); for (const b of panel.querySelectorAll('.pic-grid button')) b.ariaPressed = String(!!p && same(b.picture, p)); ground(); };
   const button = (p, title, on, go) => {
     const b = el('button', { type: 'button', title, ariaLabel: title, ariaPressed: String(on) }, pictureBox(p, p.name));
     b.firstChild.removeAttribute('role'); b.firstChild.removeAttribute('aria-label'); b.firstChild.removeAttribute('title'); b.firstChild.ariaHidden = 'true';
@@ -71,7 +73,7 @@ export function picker(had, name) {
     const list = group === 'unit' && value?.kind === 'unit' ? C?.on?.[value.name] ?? [] : [];
     under.hidden = !list.length;
     under.lastChild.replaceChildren(...list.map((on) => button(put(value, on), on, on === (value.on ?? usualOn(value.name)), (e) => {
-      value = put(value, on); show();
+      value = put(value, on); root.chosen = true; show();
       for (const b of under.querySelectorAll('button')) b.ariaPressed = String(b === e.currentTarget);
     })));
   };
@@ -82,11 +84,12 @@ export function picker(had, name) {
     which.value = army;
     which.onchange = () => { army = which.value; draw(); panel.querySelector('select').focus(); };
     panel.replaceChildren(tabs, ...(colored ? [el('label', {}, 'Army', which)] : []), el('div', { className: 'pic-grid' }, ...C[group].flatMap((n) => (group === 'co' && C.two?.includes(n) ? [[n], [n, 'ds']] : [[n]])).map(([n, set]) => {
-      const p = { kind: group, name: n, ...(colored ? { army } : {}), ...(set ? { set } : {}), label: colored ? `${C.armies[army]} ${n}` : n }, title = set ? `${n}, Dual Strike portrait` : p.label;
+      const p = { kind: group, name: n, ...(colored ? { army } : {}), ...(set ? { set } : {}), label: colored ? `${C.armies[army]} ${n}` : n }, by = users(p), title = `${set ? `${n}, Dual Strike portrait` : p.label}${by.length ? `. Used by ${by.join(', ')}` : ''}`;
       const b = button(p, title, same(p, value), () => pick(group === 'unit' && C.on?.[n]?.includes(value?.on) ? put(p, value.on) : p));        // the next unit keeps the terrain, where it can be
       b.picture = p;
+      b.classList.toggle('used', !!by.length);
       return b;
-    })), under);
+    })), ...(group === 'co' && Object.keys(C.used ?? {}).length ? [el('p', { className: 'muted pic-used', textContent: 'Used by another bot' })] : []), under);
     ground();
   };
   open.onclick = async () => {
@@ -97,7 +100,7 @@ export function picker(had, name) {
       open.disabled = false;
       if (!C) { words.textContent = 'The pictures can’t be loaded. Try again.'; return; }
     }
-    draw(); panel.hidden = false; open.ariaExpanded = 'true';
+    draw(); show(); panel.hidden = false; open.ariaExpanded = 'true';
   };
   none.onclick = () => pick(null);
   show();

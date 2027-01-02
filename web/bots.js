@@ -183,7 +183,7 @@ function profileForm(b) {
   const f = el('form', { className: 'f edit' }, el('label', {}, 'Description', x, left), el('div', { className: 'pic-field', role: 'group', ariaLabel: 'Picture' }, el('strong', { textContent: 'Picture' }), pic), el('div', { className: 'row' }, go, no));
   f.onsubmit = async (e) => {
     e.preventDefault();
-    if (!await change({ do: 'profile', name: b.name, description: x.value, picture: pic.value })) refused(f, x);
+    if (!await change({ do: 'profile', name: b.name, description: x.value, ...(b.picture_drawn && !pic.chosen ? {} : { picture: pic.value }) })) refused(f, x);
   };
   return f;
 }
@@ -693,6 +693,17 @@ function resultsTab() {
   if (BOT.key !== key) { const x = d ? BOT.results(d) : []; BOT.key = key; BOT.kept = x.length ? x : [el('p', { textContent: 'No games yet.' })]; }
   return BOT.kept;
 }
+/** To the picker, for a picture that we picked. */
+function changeIt(b) {
+  const a = el('a', { href: '#settings', textContent: 'Change it' });
+  a.onclick = (e) => {
+    e.preventDefault();
+    if (location.hash !== '#settings') history.pushState(null, '', '#settings');
+    go(); EDIT = b.name; WHICH = 'profile'; draw();
+    const x = document.querySelector('.pic-field'); x.scrollIntoView({ block: 'start' }); x.querySelector('button').click();
+  };
+  return a;
+}
 function drawBot() {
   const b = D.bots?.find((x) => x.name.toLowerCase() === BOT.name.toLowerCase());
   if (!D.user || !b) { ROOT.replaceChildren(HOME, D.user ? el('p', {}, el('a', { href: '/bots', textContent: '← Your bots' })) : el('p', {}, signIn('Sign in with Twitch', '/bots', 'btn go'))); return; }
@@ -701,7 +712,7 @@ function drawBot() {
   if (!tabs.includes(TAB)) TAB = 'results';
   const state = stateOf(b), shown = { '#private': 'ranked' };
   const head = BOT.d ? BOT.header(BOT.d) : [el('p', {}, el('a', { href: '/bots', textContent: '← Your bots' })), el('div', { className: 'head' }, pictureBox(b.picture, b.name, 96), el('div', { className: 'top' }, el('h2', { textContent: b.name }), el('span', { className: `state ${state === 'Online' ? 'up' : ''}`, textContent: state })))];
-  ROOT.replaceChildren(...head.filter(Boolean), b.renamed ? el('p', { textContent: `Battle Lab renamed it from ${b.renamed.from} on ${when(b.renamed.at)}.` }) : '',
+  ROOT.replaceChildren(...head.filter(Boolean), b.picture_drawn ? el('p', { className: 'drawn' }, 'We picked this portrait for you.', ...(D.unwritten || b.held ? [] : [' ', changeIt(b)])) : '', b.renamed ? el('p', { textContent: `Battle Lab renamed it from ${b.renamed.from} on ${when(b.renamed.at)}.` }) : '',
     ...needs(b).filter((n) => (shown[n.hash] ?? n.hash.slice(1)) !== TAB).map((n) => el('p', { className: `need ${n.bad ? 'bad' : ''}` }, el('a', { href: n.hash, textContent: n.text }))), HOME, KEY ? keyBox() : '',
     el('nav', { className: 'bot-tabs', ariaLabel: b.name }, ...tabs.map((k) => { const a = el('a', { href: `#${k}`, textContent: TABS[k] }); if (k === TAB) a.setAttribute('aria-current', 'page'); return a; })),
     el('div', { className: `own ${TAB}` }, ...(TAB === 'versions' ? versionsTab(b) : TAB === 'ranked' ? ranked : TAB === 'settings' ? settingsTab(b) : resultsTab())));

@@ -2,7 +2,7 @@
 picture at /bots (server/my_bots.py); everything else is what the league (server/league.py), practice games (server/practice.py) and public playtests already show.
 
   GET /playtest/api/profile/NAME.json     NAME: a bot's name, one of ours ("flakbot"), or an id in the league -> page(); 404 for anything that isn't there for this viewer
-  GET /playtest/api/pictures              what the picker offers (server/pictures.py)
+  GET /playtest/api/pictures              what the picker offers (server/pictures.py), and which portraits listed bots have
 
 Who sees what: a bot that is hidden is a 404 to everyone but its owner and the operator; one that is deleted, turned off by Battle Lab, or of a blocked account, and one that
 only plays playtests (NEVER_ARENA), to all. Ratings, commitments and what depends on them: Practice.shows() and lists(). The league: once it is open to all.
@@ -274,6 +274,18 @@ class Profiles:
         about = (b.get("profile") or {}) if kind == "bot" else self.signup.let_in(b) or {} if kind == "league" else {}
         return self._house_picture(b) if kind == "house" else pictures.shown(about.get("picture"), self.reg.cos_all)
 
+    def portraits(self):
+        """{"Sami" or "Sami/ds": [the names of the bots with this portrait]}, for the picker. Only bots that everyone sees under the name of their own record: an entry
+        under another name (Signup.let_in()), a hidden bot and one that the operator added aren't in it."""
+        under = {x["bot"] for i, x in self.signup.doc["bots"].items() if x.get("as") or self.signup.let_in(i) is not None}
+        rows = [(h["name"], self._house_picture(k)) for k, h in self.house.items() if self._out(h)]
+        rows += [(called(b), pictures.shown((b.get("profile") or {}).get("picture"), self.reg.cos_all)) for b in self.bots.bots.values() if b.get("account") and b["id"] not in under and self.listed(b)]
+        out = {}
+        for name, v in rows:
+            if v and (w := pictures.which(v)):
+                out.setdefault(w[0] if w[1] == pictures.SETS[0] else "/".join(w), []).append(name)
+        return {k: sorted(v, key=str.lower) for k, v in sorted(out.items())}
+
     def _house_picture(self, k):
         """Of one of ours, as the operator chose it (/playtest/admin/practice), else its own."""
         v = self.house[k]["variant"]
@@ -346,7 +358,8 @@ def routes(app, profiles, worker_token=None, session=lambda r: None):
         return answer(d) if d else answer({"error": "no such bot"}, 404)
 
     async def offered(r):
-        return answer(pictures.choices(profiles.reg.cos_all), cache="public, max-age=3600")
+        await profiles.bots.all()
+        return answer({**pictures.choices(profiles.reg.cos_all), "used": profiles.portraits()})
 
     app.router.add_get("/playtest/api/profile/{name}.json", one)
     app.router.add_get("/playtest/api/pictures", offered)

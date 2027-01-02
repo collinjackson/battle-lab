@@ -33,6 +33,120 @@ def made(w, practice=None, league=None, signup=None):
     return PF.Profiles(w.p, w.reg, practice, league, signup, clock=w.runner.api_bots.clock)
 
 
+# ---------- a portrait for a new bot ----------
+
+def test_the_one_to_draw():
+    cos, seen = ["Andy", "Sami", "Javier"], lambda had: {(v["name"], v.get("set")) for i in range(6) if (v := pictures.spare(had, cos, lambda l: l[i % len(l)]))}
+    co = lambda n, **s: {"kind": "co", "name": n, **s}
+    assert seen([]) == {("Andy", None), ("Andy", "ds"), ("Javier", None), ("Sami", None), ("Sami", "ds")}
+    assert seen([TANK, None, co("Sami", set="ds"), co("Gone")]) == {("Andy", None), ("Andy", "ds"), ("Javier", None)}       # a CO that nobody has, in either set
+    every = [co("Andy"), co("Sami", set="ds"), co("Javier", set="ds")]
+    assert seen(every) == {("Andy", "ds"), ("Sami", None)}      # then the other portrait of one. Javier has only one
+    assert seen([*every, co("Andy", set="ds"), co("Sami", set="aw2")]) == seen([])      # all are taken
+    assert pictures.spare([], [], min) is None and all(pictures.clean(v, cos) == v for v in [pictures.spare([], cos, lambda l: l[n]) for n in range(5)])
+
+
+def other(w):
+    """The records as a relay that starts now reads them."""
+    return api_bots.ApiBots(w.p.store, w.reg, clock=w.bots.clock, log=w.logs.append)
+
+
+def test_a_new_bot_has_a_portrait_until_its_owner_says_otherwise(tmp_path):
+    async def test(w):
+        about = lambda n="my-bot": w.bots.named(n)["profile"]
+        b = (await w.do("71", "add"))[1]["bots"][0]
+        mine = about()
+        assert mine["auto"] and mine["picture"]["kind"] == "co" and b["picture"] == {**mine["picture"], "label": mine["picture"]["name"]} and b["picture_drawn"] and "auto" not in json.dumps(b)
+        again = other(w)
+        await again.portraits()
+        await again.all()
+        assert again.named("my-bot")["profile"] == mine     # the same after a restart
+        assert (await w.do("71", "profile", description="Builds Tanks."))[0] == 200 and about() == {**mine, "description": "Builds Tanks."}
+        # Hidden, private and ones that run here, and an account that may not write: nothing of it is theirs.
+        await w.do("72", "add", "hid-bot", hidden=True)
+        await w.bots.change("add", "code-bot", None, account={"id": "73", "login": "dan"}, private=True)
+        await w.bots.change("add", "wasm-bot", None, account={"id": "74", "login": "cat"}, module=True)
+        await w.do("75", "add", "loud-bot")
+        await w.bots.unwrite(True, "x", "75")
+        s, d, _ = await w.do("75", "add", "mute-bot")
+        assert s == 200, d
+        made_ = [about(n) for n in ("my-bot", "hid-bot", "code-bot", "wasm-bot", "mute-bot")]
+        assert all(x["auto"] for x in made_) and len({json.dumps(x["picture"]) for x in made_[:3]}) == 3        # two COs, one of them Tinker's: three portraits are left
+        assert {x["picture"]["name"] for x in made_[:1]} == {"Sami"}
+        await w.admin(do="add", name="plain-bot", owner="someone")
+        assert "profile" not in w.bots.named("plain-bot")       # the operator's
+        # Any picture that the owner saves is theirs, the same one too. None stays none.
+        d = (await w.do("71", "profile", picture=mine["picture"]))[1]["bots"][0]
+        assert about() == {"picture": mine["picture"], "description": "Builds Tanks."} and not d["picture_drawn"]
+        assert (await w.do("71", "profile", picture=None))[1]["bots"][0]["picture"] is None and about() == {"plain": True, "description": "Builds Tanks."}
+        for do in ("off", "on", "hide", "show"):
+            await w.do("71", do)
+        await w.do("71", "profile", description="")
+        await other(w).portraits()
+        w.late[0] += 3600
+        assert (await w.mine("71"))["bots"][0]["picture"] is None and about() == {"plain": True}
+        assert (await w.do("71", "profile", picture=TANK))[0] == 200 and about() == {"picture": TANK}
+    world(test, tmp_path)
+
+
+def test_bots_from_before_get_one_once(tmp_path):
+    async def test(w):
+        names = ("old-bot", "older-bot", "has-bot", "none-bot", "hid-bot", "off-bot", "gone-bot", "held-bot", "bad-bot")
+        for i, n in enumerate(names):
+            assert (await w.do(str(80 + i), "add", n))[0] == 200, n
+        await w.admin(do="add", name="plain-bot", owner="someone")
+        await w.do("82", "profile", "has-bot", picture=TANK)
+        await w.do("83", "profile", "none-bot", description="No picture.", picture=None)
+
+        def before(doc, now):
+            for b in doc["bots"].values():
+                p = {k: v for k, v in (b.get("profile") or {}).items() if k != "plain"}
+                b.pop("profile", None)
+                if not p.get("auto") and p:
+                    b["profile"] = p
+        await w.bots._write(before)
+        for uid, do, n in (("84", "hide", "hid-bot"), ("85", "off", "off-bot"), ("86", "delete", "gone-bot")):
+            await w.do(uid, do, n)
+        await w.admin(do="off", name="held-bot")
+        await w.admin(do="block", name="bad-bot")
+        one, two = other(w), other(w)
+        await one.portraits()
+        kept = w.p.store.read(api_bots.NAME)
+        about = {b["name"]: b.get("profile") for b in one.bots.values()}
+        assert all(about.pop(n)["auto"] for n in ("old-bot", "older-bot")) and about.pop("has-bot") == {"picture": TANK} and about.pop("none-bot") == {"description": "No picture."} and not any(about.values())
+        assert one.named("old-bot")["profile"]["picture"] != one.named("older-bot")["profile"]["picture"]
+        for x in (one, two, other(w)):      # again, by one that read the file before the first had written, and after a restart
+            await x.portraits()
+        assert w.p.store.read(api_bots.NAME) == kept
+    world(test, tmp_path)
+
+
+def test_the_picker_names_only_who_everyone_sees(tmp_path, monkeypatch):
+    async def test(w):
+        sami, ds = {"kind": "co", "name": "Sami"}, {"kind": "co", "name": "Sami", "set": "ds"}
+        p = made(w)
+        ours = p.portraits()
+        assert ours == {"Andy": ["Tinker"]} or ours == {}       # only once it has a page
+        for uid, n in (("71", "my-bot"), ("72", "bob-bot"), ("73", "Cat-Bot")):
+            await w.do(uid, "add", n)
+            await w.do(uid, "profile", n, picture=ds if uid == "73" else sami)
+        await w.admin(do="add", name="inner-name", owner="someone")
+        await w.admin(do="profile", name="inner-name", profile={"picture": sami})
+        assert p.portraits() == {**ours, "Sami": ["bob-bot", "my-bot"], "Sami/ds": ["Cat-Bot"]}        # the operator's isn't named
+        await w.do("71", "hide")
+        await w.do("73", "delete", "Cat-Bot")
+        assert p.portraits() == {**ours, "Sami": ["bob-bot"]}
+        with monkeypatch.context() as m:        # in the league under another name
+            m.setattr(p.signup, "doc", {**p.signup.doc, "bots": {"stand-by": {"bot": w.bots.named("bob-bot")["id"], "as": {"title": "Stand By"}}}})
+            m.setattr(p.signup, "let_in", lambda name: {"picture": sami})
+            assert p.portraits() == ours
+        await w.admin(do="block", name="bob-bot")
+        assert p.portraits() == ours
+        monkeypatch.setitem(P.HOUSE_BOTS["greedy"], "picture", sami)
+        assert p.portraits() == {**ours, "Sami": ["Greedy"]}
+    world(test, tmp_path)
+
+
 # ---------- what an author gives ----------
 
 def test_a_description_is_plain_text():
@@ -95,7 +209,8 @@ def test_only_the_owner_changes_it(tmp_path):
         b = (await w.do("71", "profile", picture={**TANK, "on": "Wood"}))[1]["bots"][0]
         assert b["picture"] == {**TANK, "on": "Wood", "label": "Orange Star Tank on a Wood"} and w.bots.named("my-bot")["profile"]["picture"] == {**TANK, "on": "Wood"}
         await w.do("71", "delete")
-        assert (await w.do("71", "add"))[1]["bots"][0]["picture"] is None      # the name used again starts without it
+        b = (await w.do("71", "add"))[1]["bots"][0]
+        assert b["picture"]["label"] in ("Andy", "Sami") and b["picture_drawn"] and b["description"] is None      # the name used again starts anew
     world(test, tmp_path)
 
 
@@ -125,7 +240,7 @@ def test_the_operator_clears_and_stops(tmp_path, monkeypatch):
         for what in ("clear-description", "clear-picture", "profile-off"):
             assert (await act(w, "71", what, bot))[0] == 404
         assert (await act(w, ME, "clear-description", bot))[0] == 200 and w.bots.named("my-bot")["profile"] == {"picture": TANK}
-        assert (await act(w, ME, "clear-picture", bot))[0] == 200 and w.bots.named("my-bot")["profile"] == {}
+        assert (await act(w, ME, "clear-picture", bot))[0] == 200 and w.bots.named("my-bot")["profile"] == {"plain": True}
         assert (await act(w, ME, "profile-off", bot))[0] == 200 and (await seen(w))["other-bot"]["unwritten"]
         for name in ("my-bot", "other-bot"):
             s, d, _ = await w.do("71", "profile", name, description="Again")
@@ -146,7 +261,7 @@ def test_the_operator_describes_bots_without_an_account(tmp_path):
         assert said("plain-bot") == {"picture": TANK, "description": "Ours."}
         await w.admin(do="profile", name="my-bot", profile={"description": "Not its owner's."})
         await w.admin(do="profile", name="plain-bot", profile={"picture": {"kind": "co", "name": "Nobody"}})
-        assert not said("my-bot") and said("plain-bot")["picture"] == TANK
+        assert set(said("my-bot")) == {"picture", "auto"} and said("plain-bot")["picture"] == TANK
     world(test, tmp_path)
 
 
@@ -198,7 +313,7 @@ def test_hidden_bots_and_others_without_a_page(tmp_path):
             assert await get(at) == await get("/playtest/api/profile/nobody.json") == (404, {"error": "no such bot"})
             assert (await get(at, **mine))[1]["hidden"] and (await get(at, Authorization=f"Bearer {ADMIN}"))[0] == 200
             s, d = await get("/playtest/api/pictures")
-            assert s == 200 and d["co"] == ["Andy", "Sami"] and len(d["unit"]) == 25 and d["armies"]["os"] == "Orange Star"
+            assert s == 200 and "bob-bot" not in json.dumps(d["used"]) and d["co"] == ["Andy", "Sami"] and len(d["unit"]) == 25 and d["armies"]["os"] == "Orange Star"
     world(test, tmp_path)
 
 

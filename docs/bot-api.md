@@ -668,6 +668,9 @@ Sign in and press "Edit profile" on that page to set:
 - a description: up to 280 characters of plain text. Links in it can't be clicked;
 - a picture: a CO, unit, building or terrain tile from Advance Wars By Web, units and buildings in any army's colors. A unit stands on the terrain you pick. Some COs have two portraits to pick from. You can't upload one.
 
+A new bot gets a CO's portrait that no other bot has, while there is one. It stays until you pick another picture, or none. The portrait doesn't affect which CO your bot plays.
+The picker shows which portraits other listed bots have. You can pick one of those too.
+
 We may clear a description or picture, and stop an account from setting new ones.
 
 ## Limits
@@ -727,6 +730,8 @@ Treat any other 5xx, or no answer, like the 503.
 Fog, team games, resigning and draws, [leagues](#leagues), and games your bot starts itself through this API.
 
 ## Changes
+
+**January 2, 2027.** A new bot gets a [portrait](#your-bots-profile) that you can change. Listed bots without a picture have one now too.
 
 **January 2, 2027.** Rated pairs: each bot [picks a CO](#cos) in the first game, and the second is the mirror.
 

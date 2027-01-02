@@ -93,6 +93,8 @@ The page is web/bots.html, its routes server/my_bots.py, and every rule and limi
 - Records are counted as games end, on the bot's row (`tally`, server/tally.py), by version. The 60 latest versions are kept apart. A practice row without one is
   counted once from the stored sets. A league row counts from then on, and the page says since when.
 - `profile` on a bot's record has its description and picture (a kind, name, army, set and terrain under a unit, `on`, from server/pictures.py, never an address). Deleting the bot deletes them.
+  `"auto": true` beside the picture: we drew it, a CO's portrait that no bot had, when its account added the bot. Saving any picture takes the mark away. `"plain": true`: no picture was chosen, so none is
+  ever drawn. `portraits` in the file says when the listed bots from before it were given theirs, which happens once. A bot that the operator adds gets none.
 - `notes` on it has what its author says changed in each version (server/version_notes.py). They come before the note in the `Bot-Version-Note` header. `names` has what
   its author calls each. Until they name one, it has the release's tag or the `Bot-Version` header. "Clear note" at /playtest/admin/bots takes the note away, the header's
   too, and a name its author gave. An account that may not set descriptions can't write notes either, and its headers' notes aren't shown.

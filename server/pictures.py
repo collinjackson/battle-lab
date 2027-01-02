@@ -22,6 +22,20 @@ ON = {u: tuple(t for t in TERRAIN if t != "Teleport Tile") if u in ("B-Copter", 
       else (*LAND, "Mountain", "River") if u in ("Infantry", "Mech") else ("Plain", "Pipe", "Pipe Seam") if u == "Piperunner" else LAND for u in UNITS}
 
 
+def which(v):
+    """(CO, set) of a picture that is a CO's portrait, else None. The set only tells two apart where there are two."""
+    return (v["name"], v.get("set", SETS[0]) if v["name"] in TWO else SETS[0]) if isinstance(v, dict) and v.get("kind") == "co" and "name" in v else None
+
+
+def spare(had, cos, choose):
+    """A CO's portrait for a bot without a picture, by choose(list): of a CO that none of these pictures (had) shows; else a portrait that none shows; else any. None without COs."""
+    all_ = [{"kind": "co", "name": c, **s} for c in sorted(cos) for s in ({}, *([{"set": "ds"}] if c in TWO else ()))]
+    taken = {x for v in had if (x := which(v))}
+    names = {n for n, _ in taken}
+    some = [v for v in all_ if v["name"] not in names] or [v for v in all_ if which(v) not in taken] or all_
+    return dict(choose(some)) if some else None
+
+
 def choices(cos):
     """What the picker offers. cos: every CO's name."""
     return {"co": sorted(cos), "two": [c for c in TWO if c in cos], "unit": UNITS, "building": BUILDINGS, "terrain": TERRAIN, "on": ON, "armies": ARMIES}

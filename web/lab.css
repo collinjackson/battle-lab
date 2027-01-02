@@ -795,6 +795,10 @@ body:has(> .site-foot) { height: auto; min-height: 100%; }   /* so a page taller
 .pic-grid, .pic-on { display: grid; grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); gap: 6px; }
 .pic-on { margin-top: 6px; }
 .pic-grid button, .pic-on button { display: grid; place-items: center; padding: 3px; border: 1px solid var(--line); border-radius: 10px; background: none; cursor: pointer; }
+.pic-grid button { position: relative; }
+.pic-grid button.used::after, .pic-used::before { content: ''; width: 9px; height: 9px; border-radius: 50%; background: var(--accent); }
+.pic-grid button.used::after { position: absolute; top: 4px; right: 4px; box-shadow: 0 0 0 2px var(--panel); }
+.pic-used { display: flex; align-items: center; gap: 6px; margin: 0; }
 .pic-pick button[aria-pressed=true] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
 /* A bot's badges (badges.js): one button the size of a fingertip that takes no more room than the pictures; what it opens; and the key under a list. */
 .badges { all: unset; box-sizing: border-box; display: inline-flex; gap: 3px; vertical-align: middle; margin: -8px -4px; padding: 8px 4px; cursor: help; }

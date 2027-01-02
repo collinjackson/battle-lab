@@ -11,7 +11,8 @@ Store playtest/api-bots.json, written only through _write():
                  "repo" ({"link", "ok", "at"}: whether that link was a public repository on GitHub when we asked (repos.py); none: not asked yet, or another host),
                  "module": true (it runs here: server/modules.py; it has no key),
                  "cos": [CO, ...] (its owner's order, for a bot that runs here and can't be asked: co_pick.preferred(). Nobody else is told; none: no list),
-                 "profile": {"description", "picture"} (what its owner put on its page, server/profiles.py; "picture" is one of server/pictures.py's; none: neither),
+                 "profile": {"description", "picture"} (what its owner put on its page, server/profiles.py; "picture" is one of server/pictures.py's; none: neither; "auto": true: we drew that
+                 picture, and its owner hasn't saved one; "plain": true: none was chosen, so it's never given one),
                  "contact" (how to reach its owner; private: only its owner and the operator are ever shown it),
                  "held": "bot" | "account" (Battle Lab turned it off, or blocked its account: its owner can't turn it on),
                  "playtests": "owner" (only its owner may ask for playtests of it; none: anyone may),
@@ -24,6 +25,7 @@ Store playtest/api-bots.json, written only through _write():
    "closed": true while nobody may add a bot at /bots,
    "blocked": {TWITCH ID: {"at", "by"}},
    "unwritten": {TWITCH ID: {"at", "by"}} (accounts that may not set a description, picture or note any more),
+   "portraits" (when the bots from before a new one got a portrait were given theirs: once),
    "today": {"day", "new" (bots added at /bots), "accounts": {TWITCH ID: {"new", "keys", "changes", "renames", "profiles"}}}}
 A key is random, shown once when issued, and kept only as its hash. How a bot plays (maps, caps) is its
 entry in playtest_bots.Registry, under the same name; add() makes both.
@@ -307,6 +309,36 @@ class ApiBots:
         return [*TAKEN, *pt.HOUSE_BOTS, *(h["label"] for h in pt.HOUSE_BOTS.values()), *pt.FLAKBOTS, *(f["name"] for f in pt.FLAKBOTS.values()), *pt.FORMER,
                 *(e.get(k) for e in self.reg.doc["bots"].values() if e["name"] not in mine for k in ("name", "label", "awbw"))]
 
+    def _portrait(self, bots):
+        """A new bot's picture: a CO's portrait that no bot has, as long as there is one (pictures.spare()). Hidden bots' count too, and ours."""
+        import playtest as pt
+        had = [*((b.get("profile") or {}).get("picture") for b in bots.values() if not b.get("deleted")), *(h.get("picture") for h in pt.HOUSE_BOTS.values())]
+        v = pictures.spare(had, self.reg.cos_all, secrets.choice)
+        return {"picture": v, "auto": True} if v else {}
+
+    async def portraits(self):
+        """Once: a portrait for each listed bot of an account that has no picture and whose owner never saved a profile without one."""
+        await self.all()
+        if not self.loaded or self.doc.get("portraits"):
+            return
+
+        def work(doc, now):
+            if doc.get("portraits"):
+                return []
+            doc["portraits"], out = now, []
+            for b in sorted(doc["bots"].values(), key=lambda b: (b["created"], b["id"])):
+                p = b.get("profile") or {}
+                if (not b.get("account") or b["account"] in (doc.get("blocked") or {}) or b.get("deleted") or b.get("held") or b.get("hidden") or not b["enabled"] or p.get("picture") or p.get("plain")
+                        or any(x["what"] == "profile" for x in b["log"])):
+                    continue
+                b["profile"] = {**p, **self._portrait(doc["bots"])}
+                b["log"] = [*b["log"], {"at": now, "by": "operator", "what": "portrait"}][-LOG:]
+                out.append(called(b))
+            return out
+        async with self.lock:
+            out = await self._write(work)
+        self.log(f"bot api: portraits for {len(out)} bots from before")
+
     def not_ours(self):
         """Every name that a bot which isn't Battle Lab's own has or had (server/house_bots.py)."""
         import playtest as pt
@@ -422,6 +454,8 @@ class ApiBots:
                 if do == "add":
                     bot = old or {"id": "bot-" + secrets.token_hex(6), "name": name, "created": now, "log": [], **({"account": uid} if uid else {})}
                     bot.update(owner=owner, enabled=True, hidden=hidden)
+                    if uid:
+                        bot["profile"] = self._portrait(bots)
                     _call(bot, typed)
                     bot.pop("deleted", None)
                     bot.pop("module", None)
@@ -443,7 +477,7 @@ class ApiBots:
                 if (r := bot.get("repo")) and (r["link"] != bot.get("source") or not r["ok"] and "source" in given):
                     del bot["repo"]     # another link, or the same one again after a no
                 if do == "profile":
-                    bot["profile"] = {k: v for k, v in {**(bot.get("profile") or {}), **about}.items() if v}
+                    bot["profile"] = {k: v for k, v in {**(bot.get("profile") or {}), **about, **({"auto": None, "plain": not about["picture"]} if "picture" in about else {})}.items() if v}
                 if do == "cos":
                     bot.pop("cos", None)
                     if cos:
@@ -681,7 +715,7 @@ class ApiBots:
     async def looking(self):
         while True:
             try:
-                await self.all()
+                await self.portraits()
                 await self.look()
             except Exception as e:
                 self.log(f"bot api: source links: {type(e).__name__}: {str(e)[:120]}")
