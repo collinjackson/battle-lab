@@ -416,7 +416,7 @@ def test_an_entry_that_the_operator_lets_in_has_a_page(tmp_path, monkeypatch, ow
     site(test, tmp_path, monkeypatch)
 
 
-def test_a_bot_that_isnt_ours_plays_one_rated_game_at_a_time(tmp_path, monkeypatch):
+def test_every_bot_plays_one_rated_game_at_a_time(tmp_path, monkeypatch):
     """An author's and one the operator let in, here and at home. Its pair's second game is next until the first is over, however long that takes."""
     async def test(w):
         await w.holds(S.HOUSE)       # the operator's own record, but not one of the league's own bots
@@ -456,7 +456,10 @@ def test_a_bot_that_isnt_ours_plays_one_rated_game_at_a_time(tmp_path, monkeypat
             assert await w.job() is None
         assert w.P.away_game(w.signup.doc["bots"]["secret-kettle"]["bot"]) and not w.P.away_game(rec["id"])
         assert (await w.job())["id"] == ids[1] + 1 and w.P.away_game(rec["id"])
-        # Ours have no such rule.
+        # Ours follow the same rule.
         w.g._queue(w.g._two(L.ANCHOR, next(x for x in sorted(w.ours) if all_.get(x, {}).get("kind") == "open"), maps, all_))
-        assert [(await w.job())["id"], (await w.job())["id"]] == [ids[1] + 2, ids[1] + 3]
+        last = await w.job()
+        assert last["id"] == ids[1] + 2 and await w.job() is None
+        await w.end(last)
+        assert (await w.job())["id"] == ids[1] + 3
     site(test, tmp_path, monkeypatch)

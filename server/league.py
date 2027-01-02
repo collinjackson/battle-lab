@@ -732,12 +732,10 @@ class League:
         return any(g["state"] == "claimed" and w in g["who"] for g in self.doc["queue"].values())
 
     def busy(self, g):
-        """Whether a bot of this game that isn't the operator's own entrant has another rated game under way, here or at home: an author's bot plays one at a time, and so does one that the
-        operator let in. Its pair's second game waits for the first."""
-        ours, home = self.own(), self.pt.practice
+        """Whether a bot of this game has another rated game under way: every bot plays one at a time in the league, the operator's too, and its pair's second game waits for the first.
+        An author's games at home count as well. Ours may meet several authors there at once, or one author would wait for another's game."""
+        home = self.pt.practice
         for w in g["who"]:
-            if w in ours:
-                continue
             b = self.signup and home and home.bots.bots.get((self.signup.doc["bots"].get(w) or {}).get("bot"))
             if self.playing(w) or b and (home.finishing(b["name"]) or home.proving(b["id"])):
                 return True
