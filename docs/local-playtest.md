@@ -34,7 +34,8 @@ The open bots play a map nearly the same way every time. On Caustic Finale (18×
 and JakeMan the first player 91 of 95: that's how each bot plays the map, not how fair the map is. So:
 
 - **Mix of open bots**: each of the four plays every one, itself too, as the first and as the second player. That's 16 pairings, and a set is 1,
-  2, 3, 6, 13, 31 or 63 rounds of them. Signed out it's the default above 8 games. The report has the first player's wins for each pairing.
+  2, 3, 6, 13, 31 or 63 rounds of them. Signed out it's the default above 8 games. The report has the first player's wins for each pairing,
+  and above them those of each bot against itself: a strong bot beats a weak one from either side, which says little about the map.
 - **Random openings** in every set above 8 games: on days 1 and 2, one action in ten is a random legal one, from the game's luck seed
   (`OPENING` in `web/local-playtest-game.js`). A rerun with the same seeds plays the same games. Ours don't have them.
 - **No 95% interval**, in any set played here: it would take each game as a new one, and be far too narrow.
@@ -71,6 +72,9 @@ busy with other work:
 | 20×20, 2v2 | Counterpoint and JakeMan | 18 s | 355 MB |
 | 26×28 | Counterpoint and JakeMan | 52 s | 373 MB |
 | 40×31, 4v4 | Counterpoint and JakeMan | over 10 min | not measured |
+
+A set of 1,008 mixed games on the 18×18 map took 13 minutes in headless Chrome on an Apple M4 Pro, with its tab closed and opened again halfway.
+The whole browser's memory rose slowly, from 926 MB after 100 games to 1,064 MB near the end (1,102 MB at most). The 1,008 replays took 19 MB of storage.
 
 When the estimate is over 5 minutes, the page says that our servers play on without it. No phone has been timed.
 

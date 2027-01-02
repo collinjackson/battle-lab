@@ -390,7 +390,7 @@ function eta(me) {
 
 // About how long a set takes in this browser, from games timed on an Apple laptop (docs/local-playtest.md): a bot's seconds for a
 // 400-tile, 1v1 game, growing with the armies and the square of the tiles.
-const HERE_S = { greedy: 0.5, jakeman: 4, 'commanderwars-normal': 13, 'commanderwars-counterpoint': 13 };
+const HERE_S = { greedy: 0.5, jakeman: 4, 'commanderwars-normal': 8, 'commanderwars-counterpoint': 13 };
 function hereSeconds(n) {
   const { mix } = LOCAL.find((b) => b.id === pickedBots()[0]) ?? {}, ids = mix ? mix.map((b) => b.id) : pickedBots();
   const each = ids.reduce((t, id) => t + (HERE_S[id] ?? 8) / ids.length, 0) * (MAP_SIZE[0] * MAP_SIZE[1] / 400) ** 2 * (ARMIES / 2), at = Math.min(n, local.lanes());
@@ -985,7 +985,9 @@ function seatsCard(r, names, partial, here) {
 const NO_RANGE = 'No 95% interval: these bots play alike from game to game, so it would look surer than it is.';
 // A mix: the first player's wins for each pairing. A map that favors a side shows in most of them, a bot's habit in a row or a column.
 function pairingsCard({ pairings: { bots, wins } }) {
+  const same = bots.map((b, i) => [b, ...wins[i][i]]).filter(([, , n]) => n), total = (k) => same.reduce((t, x) => t + x[k], 0);
   return el('div', { className: 'card', style: 'margin-top:12px' }, el('h3', { textContent: 'First player’s wins by pairing', style: 'margin:0 0 6px;font-size:1rem' }),
+    same.length ? el('p', { className: 'note mirrors', textContent: `Same bot on both sides: first player won ${num(total(1))} of ${num(total(2))} (${same.map(([b, w, n]) => `${b} ${w} of ${n}`).join(', ')}). A strong bot beats a weak one from either side, so those pairings say little about the map.` }) : null,
     el('div', { style: 'overflow-x:auto' }, el('table', { className: 't pairings' }, el('tr', {}, ...['First player', ...bots.map((b) => `vs ${b}`)].map((h) => el('th', { textContent: h }))),
       ...bots.map((b, i) => el('tr', {}, el('td', { textContent: b }), ...wins[i].map(([w, n]) => el('td', { textContent: n ? `${w} of ${n}` : '–' })))))));
 }

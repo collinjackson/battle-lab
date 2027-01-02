@@ -171,6 +171,8 @@ test('a big set signed out is a mix of the open bots, and a small one is one bot
   assert.deepEqual(doc.meta.players.map((x) => x.name.replace(/ \(.*/, '')), ['Greedy', 'JakeMan']);
   assert.match(await p.locator('#game-1').innerText(), /Greedy\s+JakeMan/);
   const text = await p.locator('main').innerText();
+  const same = [0, 1, 2, 3].reduce((t, i) => t + rec.report.pairings.wins[i][i][0], 0);
+  assert.ok(text.includes(`Same bot on both sides: first player won ${same} of 4 (Greedy `));
   assert.match(text, /one action in ten is random/); assert.match(text, /No 95% interval/); assert.ok(await fits(p));
   await p.getByRole('link', { name: 'Rerun' }).click();
   await p.waitForFunction(() => document.querySelector('select[name=bot]')?.value === 'mix' && document.querySelector('select[name=games]').value === '16');
