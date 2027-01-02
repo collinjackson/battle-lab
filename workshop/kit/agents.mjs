@@ -30,6 +30,6 @@ from the page's site into .lab/. No command sends the code anywhere.
 
 # When the bot is ready
 
-The author opens bot.ts on the page this folder came from ("Open bot.ts" under "Work on it with Claude"). "Add it to Battle Lab" there says how it joins the site's bots.
+The author opens bot.ts on the page this folder came from ("Open bot.ts" under "Use your own coding agent"). "Add it to Battle Lab" there says how it joins the site's bots.
 
 ${rules.slice(at)}`);

@@ -70,7 +70,7 @@ keeps the new one or goes back. `tryCode(code, why)` in `workshop.js` takes new 
 When the new code did worse, **Go back** is the main button, and **Copy the result for AI** copies the old code, the change, the numbers
 and a game it lost, and puts the old code back.
 
-## Work on it with Claude
+## Use your own coding agent
 
 `web/workshop-kit.js` makes `battle-lab-bot.zip` in the page: `bot.ts`, `battlelab.ts` to read, `AGENTS.md` (the commands and the rules,
 made by `workshop/kit/agents.mjs` from the prompt above, with a `CLAUDE.md` that points to it), `lab.mjs`, and the map if it isn't one of ours.

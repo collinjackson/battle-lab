@@ -35,7 +35,7 @@ const save = async (p, id, name) => { const [d] = await Promise.all([p.waitForEv
 
 test('the way out is always there: from lesson 1, after the last lesson, and after a won test', { skip }, async () => {
   const { page, errors, ctx } = await open('/bots/tutorial');
-  assert.deepEqual(await page.locator('#steps button').allInnerTexts(), ['1', '2', '3', '4', '5', '6', 'Free play', 'Add it to Battle Lab', 'Work on it with Claude']);
+  assert.deepEqual(await page.locator('#steps button').allInnerTexts(), ['1', '2', '3', '4', '5', '6', 'Free play', 'Add it to Battle Lab', 'Use your own coding agent']);
   await page.click('#steps button:nth-child(1)'); await shot(page, 'way-lesson');
   await page.click('#to-add'); assert.match(await page.innerText('#way'), /GitHub release/); assert.deepEqual(await page.locator('#way a').evaluateAll((l) => l.map((a) => a.getAttribute('href'))), ['https://github.com/new', '/bots/new#webassembly', '/bots/guide#open-source-bots-that-run-here']); await shot(page, 'way-add');
   const wasm = readFileSync(await save(page, '#way-wasm', 'battle-lab-bot.wasm')); assert.equal(wasm.subarray(1, 4).toString(), 'asm'); await idle(page);
@@ -53,8 +53,8 @@ test('the way out is always there: from lesson 1, after the last lesson, and aft
 test('the folder: out, changed, built and tested with Node, and back', { skip, timeout: 240000 }, async () => {
   const { page, errors, ctx } = await open('/bots/write');
   await setCode(page, LESSONS[2].after); await page.selectOption('#opp', 'greedy');
-  await page.click('#claude'); await shot(page, 'way-claude');
-  await page.click('#copy-claude'); assert.match(await page.evaluate(() => navigator.clipboard.readText()), /^Read AGENTS\.md here .* Greedy on Skirmish/);
+  await page.click('#agent'); await shot(page, 'way-agent');
+  await page.click('#copy-agent'); assert.match(await page.evaluate(() => navigator.clipboard.readText()), /^Read AGENTS\.md here .* Greedy on Skirmish/);
   await sh('unzip', ['-q', await save(page, '#folder', 'battle-lab-bot.zip'), '-d', dir]);
   const at = join(dir, 'battle-lab-bot'), lab = (...a) => sh(process.execPath, ['lab.mjs', ...a], { cwd: at }).then((r) => r.stdout, (e) => e.stderr);
   assert.equal(readFileSync(join(at, 'bot.ts'), 'utf8'), LESSONS[2].after);
@@ -73,7 +73,7 @@ test('the folder: out, changed, built and tested with Node, and back', { skip, t
   await page.setInputFiles('#way input[type=file]', join(at, 'bot.ts')); await page.waitForSelector('#keep'); await idle(page);
   assert.match(await page.innerText('#compare'), new RegExp(`Won \\d+ of 20, and ${won} before`)); await page.click('#keep'); assert.equal(await codeOf(page), LESSONS[4].after);
   // A much worse one: the way back comes first, and the result can go to the AI.
-  await page.click('#claude'); writeFileSync(join(at, 'bot.ts'), 'export function score(a: Action): f64 { return 1; }\n');
+  await page.click('#agent'); writeFileSync(join(at, 'bot.ts'), 'export function score(a: Action): f64 { return 1; }\n');
   await page.setInputFiles('#way input[type=file]', join(at, 'bot.ts')); await page.waitForSelector('#retry'); await idle(page);
   assert.deepEqual(await page.locator('#compare button').allInnerTexts(), ['Go back', 'Copy the result for AI', 'Keep it anyway']); assert.match(await page.locator('#back').getAttribute('class'), /\bgo\b/); await shot(page, 'way-worse');
   await page.click('#retry'); await page.waitForFunction(() => /^Copied/.test(document.getElementById('ask-note').textContent));
@@ -85,6 +85,6 @@ test('the folder: out, changed, built and tested with Node, and back', { skip, t
 
 test('on a phone', { skip }, async () => {
   const { page, errors, ctx } = await open('/bots/tutorial', { ...PHONE });
-  for (const id of ['#to-add', '#to-claude']) { await page.tap(id); assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), id); await shot(page, `phone-way${id.slice(1)}`); }
+  for (const id of ['#to-add', '#to-agent']) { await page.tap(id); assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), id); await shot(page, `phone-way${id.slice(1)}`); }
   assert.deepEqual(errors, []); await ctx.close();
 });

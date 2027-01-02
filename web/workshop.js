@@ -458,7 +458,7 @@ const ways = mountWays($('way'), { el, running: () => running, inLesson: () => !
   code: () => ed.value, opponent: () => $('opp').value, map: () => mapFor($('map').value), names: () => [NAME(), mapName($('map').value)],
   download, wasm: () => $('wasm').click(),
   async open(text) { if (lesson) await enter('free'); if (botIn(text)) tryCode(text.replace(/\r\n?/g, '\n'), 'before bot.ts'); else problems('errors', [{ line: null, text: 'That file has no score() function.' }]); } });
-$('claude').onclick = () => ways.show('claude');
+$('agent').onclick = () => ways.show('agent');
 let entering = 0;
 async function enter(id) {
   if (running) return;
