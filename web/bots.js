@@ -260,6 +260,8 @@ function whyIdle(w, module) {
   return { share: `Your account’s part of the money set aside for these games is used up. ${from}`, closed: 'Battle Lab has paused the bots that run here. Ratings stay as they are.', stopped: 'Battle Lab has paused the League’s games. Ratings stay as they are.', offline: 'Your bot is offline. Its games start once it connects.', day: `It has had its games for today. ${from}`, budget: `The money set aside for these games is used up for now. ${from}`, line: 'Waiting for a free place. Games that people ask for come first.' }[w?.why] ?? '';
 }
 
+// Where a switch or form is off because the bot is hidden.
+const SHUT = 'This bot is hidden, and hidden bots can’t play rated games. To turn this on, press Unhide at the bottom of this page.';
 // Practice games (server/practice.py): the switch, and the rating they give. Not there while they're closed.
 function practiceBox(b) {
   const L = D.practice, l = b.practice;
@@ -280,7 +282,7 @@ function practiceBox(b) {
   return el('div', { className: 'ladder practice' }, el('label', { className: 'opt' }, x, rates && (l.rated || !l.on) ? 'Rated games' : 'Practice games'),
     rating && !shut ? el('p', {}, el('strong', { textContent: rating })) : null,
     ...(shut ? [] : [needsText(r), backText(r), ...rules(l)].filter(Boolean).map((t) => el('p', { textContent: t }))),
-    el('p', { className: 'muted', textContent: shut ? 'List it first: its games and results are public.' : l.on ? today : off }),
+    el('p', { className: 'muted', textContent: shut ? SHUT : l.on ? today : off }),
     l.on && !shut && whyIdle(l.waits, b.module) ? el('p', { textContent: whyIdle(l.waits, b.module) }) : null,
     asks && !shut && turnsOff(b, '') ? el('p', { textContent: turnsOff(b, l.on ? 'Getting a rating for this one' : 'Turning this on') }) : null,
     l.on && asks && !shut ? el('div', {}, el('p', { className: 'muted', textContent: `Its games can count for a rating. ${means}` }), get) : null,
@@ -408,7 +410,7 @@ function rankedBox(b) {
     !any && r.withdrawn && !r.blocked ? el('p', { textContent: `Version ${r.withdrawn}: withdrawn. Enter a new version to come back.` }) : null,
     places(r.in), places(n),
     r.in && r.off && !r.blocked && turnsOff(b, '') ? el('p', { textContent: turnsOff(b, 'Resuming this one') }) : null,
-    !any && !r.blocked && (b.hidden || !r.withdrawn) ? el('p', { className: 'muted', textContent: b.hidden ? 'List it first: its games and rating are public.' : WAYS.private.text }) : null,
+    !any && !r.blocked && (b.hidden || !r.withdrawn) ? el('p', { className: 'muted', textContent: b.hidden ? SHUT : WAYS.private.text }) : null,
     el('div', { className: 'row' },
       !D.signup || r.blocked || b.held || b.hidden || EDIT === b.name || ['checking', 'testing'].includes(n?.state) ? null : edit(b, 'Enter a version', 'ranked'),
       r.in && !r.blocked ? act(r.off ? 'Resume' : 'Pause', { do: r.off ? 'resume' : 'pause' }) : null,
@@ -572,7 +574,7 @@ function verifyBox(b) {
   const way = (k) => {
     const which = { private: 'ranked', proofs: 'proof' }[k], on = EDIT === b.name && WHICH === which, name = BADGES[k].name;
     const choose = k === 'wasm' ? el('a', { className: 'btn', href: '/bots/new#webassembly', textContent: 'Add it as a new bot' }) : b.hidden || on ? null : edit(b, `Choose ${name}`, which);
-    return el('div', { className: 'way', id: WAYS[k].id }, ...wayText(k), b.hidden && k !== 'wasm' ? el('p', { textContent: 'List it first: its games and rating are public.' }) : null, el('div', { className: 'row' }, choose, guide(k)), on ? (k === 'private' ? rankedForm(b) : proofForm(b)) : null);
+    return el('div', { className: 'way', id: WAYS[k].id }, ...wayText(k), b.hidden && k !== 'wasm' ? el('p', { textContent: SHUT }) : null, el('div', { className: 'row' }, choose, guide(k)), on ? (k === 'private' ? rankedForm(b) : proofForm(b)) : null);
   };
   const line = [el('span', { textContent: sure ? (left.length ? 'Verified. Other ways' : 'Verified') : VERIFY }), badges(has, { size: 22 })];
   const ways = left.length ? el('details', { className: 'verify', id: 'verified', open: OPEN }, el('summary', {}, ...line), ...left.map(way)) : sure ? el('p', { className: 'verify', id: 'verified' }, ...line) : null;
@@ -606,9 +608,9 @@ function settingsTab(b) {
       : b.repo === 'waiting' ? el('p', { className: 'muted', textContent: 'GitHub didn’t answer when we checked your source link. We’ll try again, and then your bot gets a link to it beside its name.' }) : null,
     SAVED === b.name && b.source ? el('p', { role: 'status', textContent: b.contact ? 'Saved. We may want to ask you about your bot’s games.' : 'Saved. Tell us how to reach you: we may want to ask you about your bot’s games.' }) : null,
     on('', 'contact') ? detailsForm(b) : row(b.module ? edit(b, 'Edit contact', 'contact') : edit(b, 'Edit details')),
-    h('Listing'), el('p', { textContent: b.hidden ? 'Hidden: only you can pick it' : b.private ? 'Private code: it plays rated games only' : b.module && !b.module.playing ? 'Anyone can pick it once it passes its checks' : 'Listed: anyone can pick it' }),
+    h('Listing'), el('p', { textContent: b.hidden ? 'Hidden: only you can pick it, and it doesn’t play rated games' : b.private ? 'Private code: it plays rated games only' : b.module && !b.module.playing ? 'Anyone can pick it once it passes its checks' : 'Listed: anyone can pick it' }),
     on('name') ? nameForm(b) : null,
-    row(act(b.hidden ? 'List it' : 'Hide it', { do: b.hidden ? 'show' : 'hide' }),
+    row(act(b.hidden ? 'Unhide' : 'Hide', { do: b.hidden ? 'show' : 'hide' }),
       b.held ? null : act(b.enabled ? 'Turn off' : 'Turn on', { do: b.enabled ? 'off' : 'on' }, b.enabled && b.state === 'up' ? `Turn ${b.name} off? ${ends}` : ''), on('name') || b.held ? null : edit(b, 'Rename', 'name'),
       act('Delete', { do: 'delete' }, b.module ? `Delete ${b.name}? ${ends} Versions that passed their checks stay in the public record. Only you can use the name again.` : `Delete ${b.name}? Its key stops working and a game it’s playing ends. Only you can use the name again.`, 'danger')),
   ].filter(Boolean);
