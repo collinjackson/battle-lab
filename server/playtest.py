@@ -112,7 +112,7 @@ Strikes (a bot's reply refused: illegal, late or an error) are private; a replay
 "cuts" say only which turns ended early and why, in plain words (turn_notes.py). Each is a line of playtest/strikes/ID.jsonl (strike_row), read only through
 GET /playtest/admin/strikes?id=ID (the worker token). docs/playtest-bots.md has the format.
 """
-import asyncio, gzip, hashlib, hmac, json, math, os, re, secrets, subprocess, tempfile, time
+import asyncio, collections, gzip, hashlib, hmac, json, math, os, re, secrets, subprocess, tempfile, time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -2883,6 +2883,35 @@ def client_ip(r):
     return (r.headers.get("X-Forwarded-For") or r.remote or "").split(",")[0].strip()
 
 
+class GuestMaps:
+    """The map lookups of people who aren't signed in, counted in memory before anything is read: each can read storage three times
+    and start libaw's map check. Per address (which a visitor can make up: X-Forwarded-For) and for everyone together."""
+    EACH, WINDOW, ALL, AT_ONCE, WAITING, ADDRESSES = 30, 600, 5, 2, 10, 2000
+
+    def __init__(self, clock=time.monotonic):
+        self.clock, self.by, self.last, self.waiting, self.slots = clock, collections.OrderedDict(), collections.deque(), 0, asyncio.Semaphore(self.AT_ONCE)
+
+    def wait(self, ip):
+        """Seconds to wait, or 0 when this request may go on (it's counted then)."""
+        now = self.clock()
+        while self.last and now - self.last[0] >= 1:
+            self.last.popleft()
+        mine = self.by.get(ip) or collections.deque()
+        while mine and now - mine[0] >= self.WINDOW:
+            mine.popleft()
+        if len(mine) >= self.EACH:
+            return max(1, math.ceil(self.WINDOW - (now - mine[0])))
+        if len(self.last) >= self.ALL or self.waiting >= self.WAITING:
+            return 1
+        self.last.append(now)
+        mine.append(now)
+        self.by[ip] = mine
+        self.by.move_to_end(ip)
+        while len(self.by) > self.ADDRESSES:
+            self.by.popitem(last=False)
+        return 0
+
+
 def routes(app, pt, session, worker_token=None, signin_ready=lambda: False):
     """session(r) -> {"id", "login"} or None (server/twitch_session.py); signin_ready() -> whether requests are open."""
 
@@ -2933,6 +2962,8 @@ def routes(app, pt, session, worker_token=None, signin_ready=lambda: False):
             return _json({"error": "Sign in with Twitch first."}, 401)
         return _json({"playtests": pt.mine(u)})
 
+    guests = GuestMaps()
+
     async def map_(r):
         u = session(r)
         guest = not u and not worker_ok(r)
@@ -2941,6 +2972,20 @@ def routes(app, pt, session, worker_token=None, signin_ready=lambda: False):
         mid = map_id_of(r.query.get("m"))
         if not mid:
             return _json({"error": "Not a map link or number."}, 400)
+        if not guest:
+            return await map_answer(r, u, mid)
+        wait = guests.wait(client_ip(r))
+        if wait:
+            text = f"Too many maps looked up. Try again in {math.ceil(wait / 60)} min, or sign in." if wait > 5 else "Many maps are being looked up right now. Try again in a few seconds."
+            return web.json_response({"error": text}, status=429, headers={"Retry-After": str(wait), "Cache-Control": "no-store"})
+        guests.waiting += 1
+        try:
+            async with guests.slots:
+                return await map_answer(r, None, mid, guest=True)
+        finally:
+            guests.waiting -= 1
+
+    async def map_answer(r, u, mid, guest=False):
         try:
             if guest:       # the copy we have: AWBW is asked only for people who are signed in
                 m, mv = await asyncio.get_running_loop().run_in_executor(None, pt.kept_map, mid)

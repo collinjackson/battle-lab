@@ -88,7 +88,8 @@ the replays. There's no link to share, because nobody else could check what it s
 ## Maps
 
 `GET /playtest/api/map?m=ID&full=1` answers with the map itself (`"local"`). Signed out, it gives the copy that Battle Lab has, from an
-earlier playtest or replay, and never asks AWBW. For a map it doesn't have, the page offers a sign-in. That copy can be older than
+earlier playtest or replay, and never asks AWBW. It doesn't say who loaded it or when. Lookups signed out
+are limited (`GuestMaps` in `server/playtest.py`): 30 in 10 minutes for an address, 5 a second for everyone together, 2 at a time. For a map it doesn't have, the page offers a sign-in. That copy can be older than
 AWBW's. Signed in, maps load as they do for our servers' playtests.
 
 ## Turning it on and off
@@ -97,9 +98,8 @@ AWBW's. Signed in, maps load as they do for our servers' playtests.
 
 | # | Do | Check | Undo |
 |---|---|---|---|
-| 1 | `deploy/relay.sh`: the map itself, maps signed out, and the setting, still off | `/health` is ok, and `/playtest/api/me` says `"local_bots": []` | `IMAGE=<the image before> DROP_SETTINGS=1 deploy/relay.sh` |
-| 2 | `deploy/web.sh`: the page, the referee and the four bots. It builds the referee, so it needs Rust | `/maps/playtest` looks as before | `vercel rollback <the deployment before>`, and `vercel promote` the next good one |
-| 3 | `PLAYTEST_LOCAL=1 IMAGE=<the image of step 1> deploy/relay.sh`, which builds nothing | In a private window, four games play to their report and a replay opens | The same with `PLAYTEST_LOCAL=0`. Reports already in people's browsers still open |
+| 1 | `deploy/web.sh`: the page, the referee and the four bots. It builds the referee, so it needs Rust | `/maps/playtest` looks as before, and `/workshop/referee.wasm` is there | `vercel rollback <the deployment before>`, and `vercel promote` the next good one |
+| 2 | Pause the matchmakers and wait until nothing plays, because this is a restart. Then `PLAYTEST_LOCAL=1 deploy/relay.sh` | `/health` is ok, `/playtest/api/me` names four `"local_bots"`, and in a private window four games play to their report and a replay opens | The same with `PLAYTEST_LOCAL=0` and `IMAGE=<the image now>`, or `IMAGE=<the image before> DROP_SETTINGS=1 deploy/relay.sh`. Reports already in people's browsers still open |
 
 ## Tests
 

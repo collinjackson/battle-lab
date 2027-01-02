@@ -451,6 +451,53 @@ def test_browser_games_and_signed_out_maps_wait_for_their_setting(tmp_path, monk
     asyncio.run(go())
 
 
+def test_signed_out_map_lookups_are_limited_before_anything_is_read(tmp_path, monkeypatch):
+    from aiohttp import web
+    from aiohttp.test_utils import TestClient, TestServer
+    monkeypatch.setattr(pt, "LOCAL", True)
+    now = [0.0]
+    monkeypatch.setattr(pt.GuestMaps.__init__, "__defaults__", (lambda: now[0],))
+    async def go():
+        p, t = make(tmp_path)
+        p.store.write("awbw/maps/11.json", json.dumps(MAP))
+        reads, read, busy, most = [], p.store.read, [0], [0]
+        p.store.read = lambda k: reads.append(k) or read(k)
+        checked = p.checked
+        async def slow(*a):
+            busy[0] += 1
+            most[0] = max(most[0], busy[0])
+            await asyncio.sleep(0.02)
+            busy[0] -= 1
+            return await checked(*a)
+        p.checked = slow
+        a = web.Application()
+        pt.routes(a, p, lambda r: {"id": "1", "login": "a"} if r.headers.get("X-Test-User") else None, worker_token="tok", signin_ready=lambda: True)
+        async with TestClient(TestServer(a)) as c:
+            async def get(ip, **h):
+                r = await c.get("/playtest/api/map?m=11&full=1", headers={"X-Forwarded-For": ip, **h})
+                return r.status, r.headers.get("Retry-After"), await r.json()
+            for _ in range(pt.GuestMaps.EACH):      # one address
+                now[0] += 1
+                assert (await get("1.1.1.1"))[0] == 200
+            now[0] += 1
+            n = len(reads)
+            st, wait, d = await get("1.1.1.1")
+            assert st == 429 and 500 < int(wait) <= 600 and "Try again in" in d["error"] and len(reads) == n
+            assert (await get("1.1.1.1", **{"X-Test-User": "a"}))[0] == 200      # not for people who are signed in
+            now[0] += 1
+            got = await asyncio.gather(*(get(f"2.2.2.{i}") for i in range(12)))      # everyone together, by made-up addresses
+            assert sorted(x[0] for x in got) == [200] * pt.GuestMaps.ALL + [429] * (12 - pt.GuestMaps.ALL)
+            assert {x[1] for x in got if x[0] == 429} == {"1"} and most[0] <= pt.GuestMaps.AT_ONCE
+            now[0] += 600
+            assert (await get("1.1.1.1"))[0] == 200
+        g = pt.GuestMaps(clock=lambda: now[0])
+        for i in range(3 * g.ADDRESSES):
+            now[0] += 1
+            assert g.wait(str(i)) == 0
+        assert len(g.by) == g.ADDRESSES
+    asyncio.run(go())
+
+
 def test_map_route_names_the_seats_and_refuses_four_players(tmp_path):
     from aiohttp import web
     from aiohttp.test_utils import TestClient, TestServer

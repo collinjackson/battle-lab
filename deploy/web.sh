@@ -29,7 +29,9 @@ cp $HERE/web/predict.html $HERE/web/predict.js $OUT/   # /predict (unlisted, noi
 mkdir -p $OUT/maps && cp $HERE/web/map-playtest.html $OUT/maps/playtest.html && cp $HERE/web/map-playtest.js $HERE/web/playtest-format.js $OUT/   # /maps/playtest (unlisted, noindex): bots playtest an AWBW map
 LP=(local-playtest.js local-playtest-worker.js local-playtest-game.js local-playtest-report.js workshop-run.js workshop-bots.js)   # playtests in the browser (docs/local-playtest.md)
 cp $HERE/web/${^LP} $OUT/
-$HERE/tools/vendor_workshop.sh && mkdir -p $OUT/workshop/bots && cp $HERE/vendor/workshop/referee.wasm $OUT/workshop/
+$HERE/tools/vendor_workshop.sh
+mkdir -p $OUT/workshop/bots
+cp $HERE/vendor/workshop/referee.wasm $OUT/workshop/
 for b in greedy jakeman commanderwars-normal commanderwars-counterpoint; do cp $HERE/vendor/workshop/bots/$b.wasm $HERE/vendor/workshop/bots/$b-LICENSE.txt $OUT/workshop/bots/; done
 cp $HERE/web/bots.html $HERE/web/bots.js $HERE/web/bots.css $OUT/   # /bots (noindex): your bots and their keys for the bot API (server/my_bots.py)
 cp $HERE/web/ladder.html $HERE/web/ladder.js $OUT/   # /ladder[/NAME | /season/MONTH] (noindex): the unverified ladder (server/ladder.py)
