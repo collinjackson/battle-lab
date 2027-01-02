@@ -49,7 +49,7 @@ function tick() {
   const old = now() - D.at > OLD, left = D.closes && (D.closes - now()) / 1000;
   if (old) { clock('No live game'); picker.set(null); drawn = null; D = null; return; }
   if (D.phase === 'over') clock('Game over'); else if (D.paused) clock('Paused'); else if (D.phase === 'them') clock(`${D.names[1]}’s turn`);
-  else if (left > 0) clock(D.options.some((o) => o.votes) ? 'Votes close' : 'Chat’s move', left, left / 35); else clock('Chat’s move');
+  else if (left > 0) clock(D.options.some((o) => o.votes) ? 'Votes close' : 'Chat’s move', left, left / 45); else clock('Chat’s move');
 }
 let busy = false, tag = '';
 async function read() {

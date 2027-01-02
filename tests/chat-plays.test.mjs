@@ -88,19 +88,20 @@ test('a letter stays with its action, and one of the list before still means wha
 
 const position = { actions: ACTIONS, units: UNITS };
 test('when a vote closes', async () => {
-  const t = new Table(), { window, quiet, alone, delay, asleep, turn } = CLOCK;
+  const t = new Table(), { window, quiet, alone, turn } = CLOCK, asleep = 1;
   t.turn(); t.open(position, ['c4 e5', 'b2 tank'], 100);
-  assert.deepEqual(t.closes(), { at: 100 + delay + quiet, why: 'quiet' });
+  assert.deepEqual(t.closes(), { at: 100 + window, why: 'time' });
   assert.equal(t.line({ name: 'ann', text: 'g7 g8 cap' }, 104).key, 'g7 g8 cap');
   assert.deepEqual(t.closes(), { at: 104 + alone, why: 'quiet' });
   t.line({ name: 'bob', text: 'b' }, 105); assert.deepEqual(t.closes(), { at: 105 + quiet, why: 'quiet' });
   t.line({ name: 'bob', text: 'b' }, 100 + window - 1); assert.deepEqual(t.closes(), { at: 100 + window, why: 'time' });
   assert.equal(t.options.length, 3);
   const c = await t.close(135); assert.deepEqual([c.by, c.key], ['tie', 'b2 tank']);   // neither is the first bot's idea, but one is another bot's
-  t.turn(); let at = 300;   // what was typed for the turn before is gone
-  for (; t.closes().why !== 'asleep'; at += 50) { assert.ok(at < 600); t.open(position, ['c4 e5'], at); if (t.closes().why !== 'asleep') assert.equal((await t.close(at)).by, 'bot'); }
+  for (let i = 0, late = 200; i < 4; i++, late += 50) { const calm = t; if (!i) calm.turn(); calm.open(position, ['c4 e5'], late); assert.deepEqual(calm.closes(), { at: late + window, why: 'time' }); await calm.close(late + 1); }   // nobody votes: still no hurry
+  t.clock.asleep = asleep; t.empty = 0; t.turn(); let at = 400;   // what was typed for the turn before is gone
+  for (; t.closes().why !== 'asleep'; at += 50) { assert.ok(at < 700); t.open(position, ['c4 e5'], at); if (t.closes().why !== 'asleep') assert.equal((await t.close(at)).by, 'bot'); }
   assert.deepEqual(t.closes(), { at: t.opened + asleep, why: 'asleep' });
-  t.line({ name: 'ann', text: 'c4 a9' }, t.opened + 0.5); assert.equal(t.closes().at, t.opened + delay + quiet);   // somebody is there, if only with a mistake
+  t.line({ name: 'ann', text: 'c4 a9' }, t.opened + 0.5); assert.equal(t.closes().at, t.opened + window);   // somebody is there, if only with a mistake
   const late = new Table({ saved: { ...t.toJSON(), spent: turn - 4 } }); late.empty = 0; late.open(position, ['end'], 0);
   assert.deepEqual(late.closes(), { at: 4, why: 'turn' }); await late.close(4, 'turn'); assert.ok(late.finishing);
 });

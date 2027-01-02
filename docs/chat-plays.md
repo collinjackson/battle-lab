@@ -34,10 +34,9 @@ or as "a viewer" when it has a slur in it.
 - One vote an account; the last line counts. A line stands for 8 votes, until it's played or the turn ends.
 - The list has four bots' ideas and what people typed. With no votes the first bot (Commander Wars Counterpoint)
   plays its idea. A tie goes to that bot's idea if it's among the tied, else to another bot's, else to the first typed.
-- A vote lasts 35 seconds at most. It closes after 10 seconds without a new vote, after 3 with only one person voting, and at
-  once when more than half want the same. With no votes it waits 20 seconds, for the stream's delay and a little more. After two
-  empty votes and a minute of silence the bot's moves follow one another until somebody writes.
-- After 5 minutes of votes in one turn, the bot plays the rest.
+- A vote lasts 45 seconds at most, and that long when nobody votes: picking a move on the board takes a while. It closes after 10 seconds
+  without a new vote, after 3 with only one person voting, and at once when more than half want the same. With `asleep` set (`CLOCK`), after two
+- After 10 minutes of votes in one turn, the bot plays the rest.
 
 The numbers are `CLOCK` in `web/chat-plays-table.js`. `tools/chat_plays_sim.mjs` plays whole games with simulated
 people to see what they do to a game's length. On Airfield against JakeMan, 10 to 12 games each, with a stream 10 seconds late:

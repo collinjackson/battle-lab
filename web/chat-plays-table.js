@@ -4,12 +4,11 @@ import { intentOf, match, whyNot, say, keyOf } from './chat-plays-notation.js';
 import { Letters, VoteCounter } from './chat-plays-vote.js';
 
 export const CLOCK = {
-  window: 35,   // a vote's longest
+  window: 45,   // a vote's longest, and how long one without a vote waits: picking a move on the board takes people a while
   quiet: 10,    // it closes when there are votes and nobody has added one for this long
   alone: 3,     // the same with only one person voting
-  delay: 10,    // how far behind the stream is: with no vote yet, it waits for this and quiet
-  asleep: 1,    // a vote's length after SLEEP of them without a single vote, until somebody writes again
-  turn: 300,    // the time for one turn's votes; then the bot plays the rest. 0: no end
+  asleep: 0,    // a vote's length after SLEEP of them without a single vote, until somebody writes again. 0: as long as any other
+  turn: 600,    // the time for one turn's votes; then the bot plays the rest. 0: no end
 };
 const SLEEP = 2, AFTER = 60;   // and nobody has written about the game for this long
 
@@ -62,8 +61,7 @@ export class Table {
     const c = this.clock, most = this.options[0]?.votes ?? 0, end = { at: this.opened + c.window, why: 'time' };
     const earlier = (at, why) => { if (at < end.at) Object.assign(end, { at, why }); };
     if (!most) {
-      if (this.empty >= SLEEP && this.opened - this.heard > AFTER) earlier(this.opened + c.asleep, 'asleep');
-      else earlier(this.opened + c.delay + c.quiet, 'quiet');
+      if (c.asleep && this.empty >= SLEEP && this.opened - this.heard > AFTER) earlier(this.opened + c.asleep, 'asleep');
     } else {
       earlier((this.last ?? this.opened) + (this.votes.active() > 1 ? c.quiet : c.alone), 'quiet');
       // More than half of the people who voted lately want the same.

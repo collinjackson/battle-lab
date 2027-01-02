@@ -157,7 +157,7 @@ async function vote(state, at, run) {
     const left = end.at - now();
     if (left <= 0) { voting = false; const c = await table.close(now(), end.why); save(); return c; }
     const empty = !table.options[0]?.votes;
-    clock(since != null ? 'Paused' : empty ? 'Chat’s move' : 'Votes close', left, left / (empty ? table.clock.delay + table.clock.quiet : table.clock.window));
+    clock(since != null ? 'Paused' : empty ? 'Chat’s move' : 'Votes close', left, left / table.clock.window);
     await sleep(Math.min(200, 1000 * left + 5));
   }
   voting = false;
@@ -166,7 +166,7 @@ async function vote(state, at, run) {
 async function play(run) {
   let state = await ask('start', { map: G.map, title: MAPS[G.map], seat: 1, names: G.names, seed: G.seed, keys: G.keys, bots: IDEAS, opponent: G.opponent });
   G.keys.length = state.keys;
-  table = new Table({ clock: fast ? { window: 2, quiet: 0.3, alone: 0.2, delay: 0.1, asleep: 0.02 } : {}, saved: G.table });
+  table = new Table({ clock: fast ? { window: 2, quiet: 0.3, alone: 0.2, asleep: 0.02 } : {}, saved: G.table });
   header(state.position); how(state.position);
   await showTurn(state.turn, 1e9);
   publish(state.position.seat === 1 ? 'vote' : 'them', at(state));
