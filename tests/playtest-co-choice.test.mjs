@@ -110,3 +110,22 @@ test('a link from a bot’s page picks it', { skip }, () => site(async (browser,
   await at_('?bot=example-bot'); assert.equal(await picked.inputValue(), 'example-bot');
   await at_('?bot=nobody'); assert.equal(await picked.inputValue(), 'flakbot');
 }));
+
+test('a home bot: under "Run by Battle Lab", with Battle Lab alone, and only what it plays', { skip }, () => site(async (browser, at) => {
+  const ctx = await browser.newContext({ viewport: { width: 1200, height: 1000 } }), p = await ctx.newPage();
+  await p.route((u) => u.origin !== at, (r) => r.abort());
+  const rules = { max_side: 40, max_area: 1000, funds: true, fog: false, units: false, teams: false, ffa: false, ghosts: false };
+  const house = [{ id: 'flakbot', label: 'FlakBot 53', rules: { ...rules, fog: true, units: true, teams: true, ghosts: true } }, { id: 'tinker', label: 'Tinker', author: 'claudepicks', note: 'Plays.', max_games: 8, rules }];
+  await p.route('**/playtest/api/**', (r) => {
+    const api = new URL(r.request().url()).pathname.replace('/playtest/api/', '');
+    return r.fulfill({ json: api === 'me' ? { signin_ready: true, user: { login: 'someone' }, left_today: 8, daily: 8, waiting: 0, cap: 60, cos: COS, games: [2, 4, 6, 8], big_games: [10, 20], credits: 100, funds: [1000, 1500, 2000], units: [], default_bans: [], default_lab: [], bots: house } : {} });
+  });
+  await p.goto(`${at}/maps/playtest?bot=tinker`);
+  const sel = p.locator('select[name=bot]'), option = () => sel.locator('option[value=tinker]');
+  await sel.waitFor();
+  assert.equal(await option().evaluate((o) => o.parentElement.label), 'Run by Battle Lab');
+  assert.equal(await option().isDisabled(), false);
+  assert.match(await p.locator('body').textContent(), /By claudepicks/);
+  await p.locator('select[name=games]').selectOption('10');
+  assert.match(await option().innerText(), /up to 8 games/); assert.ok(await option().isDisabled());
+}));

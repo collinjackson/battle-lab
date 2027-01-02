@@ -489,6 +489,7 @@ function bots(me) {
     if (fog && !r.fog) return 'no fog';
     if (o ? !r.funds.includes(funds) : !r.funds && funds !== 1000) return o ? `funds ${r.funds.map(num).join('/')} only` : 'standard funds only';
     if (h && !r.units && unitsChanged()) return 'default units only';
+    if (h?.max_games && Number(field('games')?.value) > h.max_games) return `up to ${h.max_games} games`;
     if (o && r.cos && !ROWS.slice(0, ARMIES).map((x) => x.co.value).every((c) => tierOf(c) !== null || r.cos.includes(c))) return 'other COs';
     if (MAP_GHOSTS && r.ghosts === false) return 'no maps with ghost units on a Base, Airport or Port';
     const [side, area] = ARMIES > 2 && r.team_max_side ? [r.team_max_side, r.team_max_area] : [r.max_side, r.max_area];

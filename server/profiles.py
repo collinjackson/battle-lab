@@ -40,6 +40,9 @@ def house():
     for v in P.OPEN_BOTS:
         h = P.HOUSE_BOTS[v]
         out[slug(h["label"])] = {"name": h["label"], "author": h["author"], "about": h["note"], "source": h["link"], "version": h["version"], "variant": v, "pick": v}
+    for v in P.HOME_BOTS:
+        h = P.HOUSE_BOTS[v]
+        out[slug(h["label"])] = {"name": h["label"], "author": PR.wrote(v), "about": h["note"], "source": None, "version": h["version"], "variant": v, "pick": v}
     return {k: {**x, "who": L.OURS + x["variant"], "league": PR.LEAGUE_ID.get(x["variant"], x["variant"])} for k, x in out.items()}
 
 
@@ -90,7 +93,7 @@ class Profiles:
             n = bot_id(label)
             if NEVER_ARENA.search(label):
                 return None
-            if n in ours:
+            if n in ours and self._out(self.house[ours[n]]):
                 return n, label, f"/bots/{ours[n]}"
             if b := owner.get(n):
                 return (b["id"], called(b), f"/bots/{called(b)}") if self.listed(b) else None
@@ -233,13 +236,17 @@ class Profiles:
         enters = self.in_league(operator) and any(e["id"] == n for e in self.league.config["entrants"])
         k = next((k for k, h in self.house.items() if n == k or n == h["league"] and (enters or h["variant"] in P.OPEN_BOTS)), None)
         if k:
-            return "house", k
+            return ("house", k) if operator or enters or self._out(self.house[k]) else None
         x = self.signup.doc["bots"].get(n)
         if x:       # its id stays when it's renamed
             b = self.bots.bots.get(x["bot"])
             return ("bot", b) if self.signup._in(x) and self.listed(b) else None
         e = next((e for e in self.league.config["entrants"] if e["id"] == n), None) if self.in_league(operator) else None
         return ("league", n) if e and not any(NEVER_ARENA.search(str(e.get(k) or "")) for k in ("id", "title", "author")) else None
+
+    def _out(self, h):
+        """Whether one of ours has a page: a home bot only once it is on the playtest form, in practice games or in the league."""
+        return h["variant"] not in P.HOME_BOTS or h["variant"] in self.pt.home_on() or h["who"] in self.practice.ours() or self.league.games_on and any(e["id"] == h["league"] for e in self.league.config["entrants"])
 
     def picture(self, name):
         """The picture of the bot at /bots/NAME, as shown to everyone (pictures.shown()), or None."""
@@ -248,8 +255,9 @@ class Profiles:
         return self._house_picture(b) if kind == "house" else pictures.shown(about.get("picture"), self.reg.cos_all)
 
     def _house_picture(self, k):
-        """Of one of ours, as the operator chose it (/playtest/admin/practice)."""
-        return pictures.shown(self.practice.config.get("pictures", {}).get(self.house[k]["variant"]), self.reg.cos_all)
+        """Of one of ours, as the operator chose it (/playtest/admin/practice), else its own."""
+        v = self.house[k]["variant"]
+        return pictures.shown(self.practice.config.get("pictures", {}).get(v, P.HOUSE_BOTS[v].get("picture")), self.reg.cos_all)
 
     def page(self, name, uid=None, operator=False):
         got = self.find(name, uid, operator)
@@ -281,7 +289,7 @@ class Profiles:
             if about := self.signup.let_in(x) if kind == "league" else None:
                 d.update(about=about.get("description"), picture=pictures.shown(about.get("picture"), self.reg.cos_all))
             if h:
-                d.update({k: h[k] for k in ("name", "author", "about", "source", "version")}, badges=self.practice.house_badges(h["variant"]), picture=self._house_picture(x), pick=h["pick"] if h["pick"] == P.FLAKBOT or self.pt.plays(h["variant"]) else None)
+                d.update({k: h[k] for k in ("name", "author", "about", "source", "version")}, badges=self.practice.house_badges(h["variant"]), picture=self._house_picture(x), pick=h["pick"] if h["pick"] == P.FLAKBOT or self.pt.offers(h["variant"]) else None)
             row = next((r for r in self.practice.ratings(uid, operator)["rows"] if r["kind"] != "own" and r["name"] == h["name"]), None) if h and ranks else None
             if row:
                 d.update(rating={"games": None, **{k: row.get(k) for k in ("rating", "pm", "placement", "provisional", "league", "inactive")}}, verified={"kind": row["kind"]}, **({"off": True} if row.get("off") else {}))        # its games there may not all be public

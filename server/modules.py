@@ -430,8 +430,8 @@ class Modules:
         self.recent.append([now, uid])
         import api_bots
         import playtest as pt
-        ours, owner = pt.FLAKBOT_AUTHOR, f["repo"].split("/")[3]       # the repository's owner is shown first, as its author
-        if bot.get("account") and api_bots.skeleton(owner) == api_bots.skeleton(ours) and str(bot.get("owner") or "").casefold() != ours:
+        owner = f["repo"].split("/")[3]       # the repository's owner is shown first, as its author
+        if bot.get("account") and any(api_bots.skeleton(owner) == api_bots.skeleton(a) and str(bot.get("owner") or "").casefold() != a for a in pt.OUR_AUTHORS):
             raise Problem("That repository's owner is named like the author of our own bots. Ask on Discord.")
         async with self.fetching:
             try:

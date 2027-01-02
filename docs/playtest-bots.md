@@ -253,6 +253,9 @@ once, and refused actions only when it's over; hosted games show both at once.
 
 Routes (bearer `EXHIBITION_TOKEN`, as the other `/playtest/admin/*` routes):
 
+- `GET /playtest/admin/home-bots` -> `{"bots": {NAME: on}, "month_usd", "limit_usd"}`; `POST` with `{NAME: true or false}` turns home bots
+  on and off at once. They are `HOME_BOTS`: our own bots that only the Cloud Run job's image has, off until turned on. They have their own
+  part of the month's limit (`PLAYTEST_HOME_USD`), and their games never go to the VM;
 - `GET /playtest/admin/strikes?id=ID[&states=0]` -> `{"id", "strikes": [..]}` (`states=0` leaves out the turn files);
 - `POST /playtest/admin/strikes?id=ID&n=N` with `{"strikes": [{"bot", "kind", "message", "seat", "day",
   "turn", "step", "action", "legal", "state", "did", "story_step"}]}` (at most 400 a call): a worker's own referee's strikes.

@@ -38,6 +38,7 @@ test('an author is linked by Twitch name, or by GitHub name for a credit of ours
   const urls = (author, more = {}) => people({ author, ...more }).map(([, u]) => u.replace('https://', '')), repo = 'https://github.com/ann/bot';
   assert.deepEqual(urls('developerj', { own: true }), ['www.twitch.tv/developerj']);
   assert.deepEqual(urls('flakintelligence'), ['www.twitch.tv/flakintelligence']);
+  assert.deepEqual(urls('claudepicks'), ['www.twitch.tv/claudepicks']);
   assert.deepEqual(urls('Robosturm and TheMasterCreed (Commander Wars), ported by x'), ['github.com/Robosturm', 'github.com/TheMasterCreed']);
   assert.deepEqual(urls('hevol-awbw'), ['github.com/hevol-awbw']);
   assert.deepEqual(urls('cat', { own: true, submitted: true, repo }), ['github.com/ann', 'www.twitch.tv/cat']);

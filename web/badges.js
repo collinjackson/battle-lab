@@ -62,10 +62,11 @@ export function author({ author, submitted, repo }) {
 
 // The house bots' credits that name somebody by their GitHub account: in their projects' own repositories, or the port's.
 const ON_GITHUB = ['Robosturm', 'TheMasterCreed', 'ThislsAUsername', 'hevol-awbw'];
+const OURS = ['flakintelligence', 'claudepicks'];        // whose bots ours are, by their Twitch names (playtest.OUR_AUTHORS)
 /** [[name, its page]] of the people behind a bot. own: somebody added it, signed in with Twitch, so its author is a Twitch name; submitted: and it runs here, from the repository of
  * somebody who may be another. Only the house bots' credits are ours, so only they are looked up by name. */
 export function people({ author, own, submitted, repo }) {
-  const twitch = (own || submitted || author === 'flakintelligence') && /^\w{3,25}$/.test(author ?? '') ? [[author, `https://www.twitch.tv/${author}`]] : [];
+  const twitch = (own || submitted || OURS.includes(author)) && /^\w{3,25}$/.test(author ?? '') ? [[author, `https://www.twitch.tv/${author}`]] : [];
   const owner = submitted && /^https:\/\/github\.com\/([\w.-]+)\//.exec(repo ?? '')?.[1];
   if (owner && owner.toLowerCase() !== author?.toLowerCase()) twitch.unshift([owner, `https://github.com/${owner}`]);
   return twitch.length || own || submitted ? twitch : ON_GITHUB.filter((n) => new RegExp(`(^|[ ,(])${n}($|[ ,)])`).test(author ?? '')).map((n) => [n, `https://github.com/${n}`]);

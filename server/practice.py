@@ -699,7 +699,7 @@ class Practice(L.Ladder):
         else:
             now = self.anchors()
             played = lambda w, v: next((r["games"] for k in (w, LEAGUE_ID.get(v, v)) if league and (r := league.doc["bots"].get(k))), None)      # in the league, before it opens
-            out += [{"kind": "sealed" if w.removeprefix(L.OURS) in LEAGUE_ID else "open", "badges": self.house_badges(w.removeprefix(L.OURS)), **badges.repo(P.HOUSE_BOTS.get(w.removeprefix(L.OURS), {}).get("link")), "name": self.name(w), "author": wrote(w.removeprefix(L.OURS)), "page": "/bots/" + self.name(w).lower().replace(" ", "-"), "league": None, "version": None, **({"off": True} if self.on_break(w) else {}), **(self._shown(round(now[w][0]), round(2 * now[w][1]), n) if w in now else self._shown(None, None, n or 0, [n or 0, L.PLACEMENT]))}
+            out += [{"kind": "sealed" if w.removeprefix(L.OURS) in {*LEAGUE_ID, *P.HOME_BOTS} else "open", "badges": self.house_badges(w.removeprefix(L.OURS)), **badges.repo(P.HOUSE_BOTS.get(w.removeprefix(L.OURS), {}).get("link")), "name": self.name(w), "author": wrote(w.removeprefix(L.OURS)), "page": "/bots/" + self.name(w).lower().replace(" ", "-"), "league": None, "version": None, **({"off": True} if self.on_break(w) else {}), **(self._shown(round(now[w][0]), round(2 * now[w][1]), n) if w in now else self._shown(None, None, n or 0, [n or 0, L.PLACEMENT]))}
                     for w in self.ours() for n in (played(w, w.removeprefix(L.OURS)),)]
             if league and league.games_on:      # entered by their authors, or let in by the operator: they are placed in the league, and have no place until it opens
                 there, ours = league.entrants(), {LEAGUE_ID.get(v := w.removeprefix(L.OURS), v) for w in self.ours()}

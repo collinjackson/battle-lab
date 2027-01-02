@@ -186,6 +186,7 @@ CLOUD_TIMEOUT_S = 195 * 60   # a task's limit: the worker's 180-min game, start-
 CLOUD_OUTSIDE = os.environ.get("PLAYTEST_CLOUD_OUTSIDE", "0") == "1"
 CLOUD_EXTRA_USD, CLOUD_USD_S = float(os.environ.get("PLAYTEST_CLOUD_EXTRA_USD", "10")), float(os.environ.get("PLAYTEST_CLOUD_USD_S", "0.000038"))
 LADDER_USD = float(os.environ.get("LADDER_USD", "5"))      # the ladder's part of it, so that the rest is there for playtests
+HOME_USD = float(os.environ.get("PLAYTEST_HOME_USD", "5"))  # ... and the part of it for playtests with a home bot (HOME_BOTS), which nothing but Cloud Run plays
 CLOUD_EXTRA_S = 90 * 60
 CLOUD_START_S = 20          # a container's start and end, around the time its game is claimed
 LIVE_SAVE_S = 10            # a playtest's record is written for its games' days at most this often
@@ -227,7 +228,12 @@ HOUSE_BOTS = {
                                    "open": True, "author": "Robosturm and TheMasterCreed (Commander Wars), ported by collinjackson",
                                    "link": "https://github.com/collinjackson/commanderwars-rs", "license": "LGPL-3.0", "version": "v4",
                                    "note": "Commander Wars' Normal AI with TheMasterCreed's production planner."},
+    # Home bots: ours, private, and only in the image of the Cloud Run job. Anyone who may ask for a playtest may pick one, once the operator has turned it on
+    # (POST /playtest/admin/home-bots). max_games: of a set.
+    "tinker": {"home": True, "author": "claudepicks", "ghosts": False, "label": "Tinker", "rules": ("funds",), "minutes": 1, "lanes": 8, "max_games": 8, "version": "First version",
+               "picture": {"kind": "co", "name": "Andy"}, "note": "Plays by weighted formulas and search, with no neural network."},
 }
+HOME_BOTS = tuple(b for b, h in HOUSE_BOTS.items() if h.get("home"))
 OPEN_BOTS = tuple(b for b, h in HOUSE_BOTS.items() if h.get("open"))
 WORKER_FRESH = 15 * 60   # the VM worker's bots are on offer this long after it last asked for a game or sent one's progress
 FAULT_KINDS = {"illegal": "made an illegal move", "timeout": "ran out of compute", "crash": "crashed"}
@@ -243,6 +249,7 @@ FLAKBOT13 = "flakbot-13"
 FLAKBOTS = {FLAKBOT: {"name": "FlakBot 53", "variant": FLAKBOT_VARIANT, "note": "Plans each whole turn with a search over move sequences."},
             FLAKBOT13: {"name": "FlakBot 13", "variant": "learned", "note": "Learned by playing itself and studying human games."}}
 FLAKBOT_AUTHOR = "flakintelligence"   # who both are by wherever a bot's author is shown: a Twitch name, as every author's. Shown only: who may do what never asks it
+OUR_AUTHORS = (FLAKBOT_AUTHOR, *sorted({HOUSE_BOTS[b]["author"] for b in HOME_BOTS}))      # every such name of ours: a name that looks like one is refused, each itself is its own account's
 FLAKBOT_AWBW = "FlakBot"   # its AWBW username: reports link its profile
 CLOUD_BOTS = tuple(b for b in re.split(r"[,+]", os.environ.get("PLAYTEST_CLOUD_BOTS", "search")) if b in HOUSE_BOTS)   # "+": gcloud splits its settings at commas
 # The bots it plays besides in the matchmaker's own games (rec["ladder"]) only, as the build that the league rates: playtests people ask for stay with the VM's.
@@ -645,6 +652,11 @@ def brain_of(rec):
     return variant_of(lineup_of(rec)[0]) if mirrored(rec) else None
 
 
+def home_of(lineup):
+    """The home bots (HOME_BOTS) in a lineup."""
+    return {v for v in map(variant_of, lineup) if v in HOME_BOTS}
+
+
 def outside_of(rec):
     """The outside bots' names in the lineup."""
     return {x["outside"] for x in lineup_of(rec) if "outside" in x}
@@ -803,7 +815,7 @@ def spec_public(spec, credit=None, job=False):
         fb = spec["house"] == FLAKBOT
         return {"kind": "house", "id": v if job or not fb else flakbot_id(spec), "label": label_of(spec),
                 "note": FLAKBOTS[flakbot_id(spec)]["note"] if fb and spec.get("name") else HOUSE_BOTS[v]["note"], **({"awbw": FLAKBOT_AWBW} if fb and not job else {}),
-                **({k: HOUSE_BOTS[v][k] for k in OPEN_CREDIT} if v in OPEN_BOTS and not fb and not job else {})}
+                **({k: HOUSE_BOTS[v][k] for k in OPEN_CREDIT} if v in OPEN_BOTS and not fb and not job else {"author": HOUSE_BOTS[v]["author"]} if v in HOME_BOTS and not job else {})}
     out = {"kind": "outside", "name": spec["outside"], "label": label_of(spec),
            **({"operated": True} if job and spec["outside"] in OPERATED else {})}
     if credit and credit.get("name") == spec["outside"]:
@@ -819,9 +831,9 @@ def spec_public(spec, credit=None, job=False):
     return out
 
 
-def house_bots(lanes=None, minutes=None, plays=()):
+def house_bots(lanes=None, minutes=None, plays=(), home=()):
     """The bots the page offers besides the registered ones (GET /playtest/api/me): FlakBot 53, FlakBot 13
-    when the VM worker plays it, each with its options and a game's minutes and lanes, then the open bots among `plays` (the variants the VM worker plays now), each with its credit and rules."""
+    when the VM worker plays it, each with its options and a game's minutes and lanes, then the open bots among `plays` (the variants the VM worker plays now), each with its credit and rules, then the home bots in `home` (those that are on)."""
     def one(v, **kw):
         b = HOUSE_BOTS[v]
         return {**kw, "rules": {**{k: k in b["rules"] for k in (*ALL_RULES, FFA)}, "ghosts": b.get("ghosts", True), "max_side": bot_size(b)[0], "max_area": bot_size(b)[1], "team_max_side": bot_size(b, 3)[0], "team_max_area": bot_size(b, 3)[1]},
@@ -829,7 +841,8 @@ def house_bots(lanes=None, minutes=None, plays=()):
     return [one(f["variant"], id=i, label=f["name"], note=f["note"], awbw=FLAKBOT_AWBW, **({"default": True} if i == DEFAULT_BOT else {}))
             for i, f in FLAKBOTS.items() if i == FLAKBOT or f["variant"] in plays] + [
         one(v, id=v, label=HOUSE_BOTS[v]["label"], note=HOUSE_BOTS[v]["note"], **{k: HOUSE_BOTS[v][k] for k in OPEN_CREDIT})
-        for v in OPEN_BOTS if v in plays]
+        for v in OPEN_BOTS if v in plays] + [
+        one(v, id=v, **{k: HOUSE_BOTS[v][k] for k in ("label", "note", "author", "max_games")}) for v in HOME_BOTS if v in home]
 
 
 def visibility_of(rec):
@@ -1061,6 +1074,7 @@ class Playtests:
         self.stream_bots = None
         # The bots the VM worker said it plays, and when it last did (plays; kept in playtest/worker.json).
         self.worker = {"bots": [], "at": 0}
+        self.home = set()       # the home bots that are on (kept in playtest/home-bots.json)
         self.tiers = co_pick.load()     # AWBW's CO tier lists, for "Bot's choice"
         self._steps = {}                # (playtest, game) -> its CO step, until the game is handed to its player
 
@@ -1178,6 +1192,10 @@ class Playtests:
             w = None
         if isinstance(w, dict) and isinstance(w.get("bots"), list):
             self.worker = {"bots": w["bots"], "at": w.get("at") or 0}
+        try:
+            self.home = {b for b, on in json.loads(self.store.read("playtest/home-bots.json") or "{}").items() if on is True and b in HOME_BOTS}
+        except (ValueError, AttributeError):
+            self.home = set()
         if self.recs:
             self.log(f"playtest: {len(self.recs)} active")
 
@@ -1197,6 +1215,22 @@ class Playtests:
         whether it plays all of `want`."""
         up = set(self.worker["bots"]) if self.clock() - self.worker["at"] < WORKER_FRESH else set()
         return set(want) <= up if want else up
+
+    def home_on(self):
+        """The home bots that playtests may be asked for with now."""
+        return self.home if self.backend == "cloudrun" else set()
+
+    def set_home(self, change):
+        """Turns home bots on or off ({bot: true or false}); playtests already asked for are still played. Blocking. ValueError: what is wrong."""
+        if not isinstance(change, dict) or set(change) - set(HOME_BOTS) or any(not isinstance(v, bool) for v in change.values()):
+            raise ValueError("a JSON object of true or false by bot: " + ", ".join(HOME_BOTS))
+        on = (self.home | {b for b, v in change.items() if v}) - {b for b, v in change.items() if not v}
+        self.store.write("playtest/home-bots.json", json.dumps({b: b in on for b in HOME_BOTS}))
+        self.home = on
+
+    def offers(self, v):
+        """Whether anyone may pick this variant now."""
+        return v in self.home_on() if v in HOME_BOTS else self.plays(v)
 
     def _save(self, rec):
         self.cloud.save()
@@ -1595,8 +1629,8 @@ class Playtests:
                 if x != FLAKBOT and not op and not self.plays(f["variant"]):
                     return None, (503, f"{f['name']} isn't available right now. Try again later.")
                 lineup.append({"house": FLAKBOT, "variant": f["variant"], "name": f["name"]})
-            elif x in OPEN_BOTS or x in HOUSE_BOTS and op:   # the other variants: the operator only
-                if not op and not self.plays(x):
+            elif x in OPEN_BOTS or x in HOME_BOTS or x in HOUSE_BOTS and op:   # the other variants, and a home bot that is off: the operator only
+                if not op and not self.offers(x):
                     return None, (503, f"{HOUSE_BOTS[x]['label']} isn't available right now. Try again later.")
                 lineup.append({"house": x})
             elif self.bots and self.bots.get(x) and (not playtest_bots.closed(self.bots.get(x)) or op or self._owns(user, x)):
@@ -1627,6 +1661,15 @@ class Playtests:
         if charge and self.credits.balance(user["login"]) < charge and user["id"] != "operator":
             return None, (402, f"{games} games take {charge} credits ({playtest_bots.rate_text(rate)} above {free}); you have {self.credits.balance(user['login'])}.")
         houses = [variant_of(x) for x in lineup if "house" in x]
+        for h in sorted(home_of(lineup)):
+            most, nm = HOUSE_BOTS[h]["max_games"], HOUSE_BOTS[h]["label"]
+            if games > most:
+                return None, (400, f"{nm} plays up to {most} games a playtest.")
+            if not self.cloud.can(lineup):
+                return None, (400, f"{nm} can't play that bot right now.")
+            if not self.cloud.home_room(games):
+                return None, (503, f"{nm}'s games for this month are used up. They start again on the 1st (UTC)." if self.cloud.home_spent(games) else
+                              f"{nm} has as many playtests waiting as it can take. Try again in a few minutes.")
         n = cost(games)
         cos = body.get("cos") or ["Andy", "Andy"]
         if not (isinstance(cos, str) and cos in self.cos) and not (isinstance(cos, list) and cos and all(isinstance(c, str) and (c in self.cos or co_pick.tier_of(c) is not None) for c in cos)):
@@ -2783,14 +2826,22 @@ class CloudExtra:
     def extra(rec):
         return bool(outside_of(rec)) or any(variant_of(x) != "search" for x in lineup_of(rec) if "house" in x)
 
+    @staticmethod
+    def can(lineup, ladder=False):
+        """Whether the job's image plays this lineup's bots. Against a home bot, which the VM doesn't have, it plays CLOUD_RATED's too."""
+        home = home_of(lineup)
+        return {variant_of(x) for x in lineup if "house" in x} <= {*CLOUD_BOTS, *home, *(CLOUD_RATED if ladder or home else ())} and (CLOUD_OUTSIDE or not outside_names(lineup))
+
     def plays(self, rec):
         """Whether this playtest's games go to Cloud Run now (else to the bot VM's worker)."""
         if self.pt.backend != "cloudrun" or rec.get("teams") or rec.get("bot") or background(rec) and not rec.get("ladder"):
             return False
-        if not {variant_of(x) for x in lineup_of(rec) if "house" in x} <= {*CLOUD_BOTS, *(CLOUD_RATED if rec.get("ladder") else ())} or outside_of(rec) and not CLOUD_OUTSIDE:
+        if not self.can(lineup_of(rec), rec.get("ladder")):
             return False
         if rec.get("ladder"):
             return self.pt.clock() >= self.rest and self.ladder_room()
+        if home_of(lineup_of(rec)):        # the VM has no such bot, so a failed game is tried again here
+            return self.pt.clock() >= self.rest and self.home_room()
         return not self.extra(rec) or not rec.get("cloud_failed") and self.pt.clock() >= self.rest and self.room()
 
     def in_flight(self, extra=False):
@@ -2804,7 +2855,7 @@ class CloudExtra:
             except Exception as e:      # not known: nothing more is spent, and it is read again next time
                 self.pt.log(f"playtest: Cloud Run's cost this month: {type(e).__name__}: {str(e)[:120]}")
                 return m, {"usd": math.inf, "games": 0, "seconds": 0}
-            self.months = {m: {"usd": float(d.get("usd", 0)), "games": int(d.get("games", 0)), "seconds": int(d.get("seconds", 0)), **({"ladder": float(d["ladder"])} if d.get("ladder") else {})}}
+            self.months = {m: {"usd": float(d.get("usd", 0)), "games": int(d.get("games", 0)), "seconds": int(d.get("seconds", 0)), **{k: float(d[k]) for k in ("ladder", "home") if d.get(k)}}}
         return m, self.months[m]
 
     def room(self):
@@ -2819,12 +2870,29 @@ class CloudExtra:
         playing = sum(1 for r in self.pt.recs.values() if r.get("ladder") for s in r["slots"] if s["state"] == "claimed")
         return self.room() and self.ladder_usd() + (playing + 1) * CLOUD_EXTRA_S * CLOUD_USD_S <= LADDER_USD
 
+    def home_room(self, games=0):
+        """Whether one more game with a home bot fits under those games' own part of the month's limit and under the whole of it; of a new playtest (games),
+        whether all of it does beside every other that is waiting."""
+        slots = [s for r in self.pt.recs.values() if home_of(lineup_of(r)) and not r.get("ladder") for s in r["slots"]]
+        playing, waiting = (sum(1 for s in slots if s["state"] == x) for x in ("claimed", "pending"))
+        each, d = CLOUD_EXTRA_S * CLOUD_USD_S, self._month()[1]
+        more = (games + waiting if games else 1) * each
+        return d.get("home", 0.0) + playing * each + more <= HOME_USD and d["usd"] + self.in_flight(extra=True) * each + more <= CLOUD_EXTRA_USD
+
+    def home_spent(self, games):
+        """Whether what was played this month alone leaves no room for `games` more with a home bot."""
+        d, more = self._month()[1], games * CLOUD_EXTRA_S * CLOUD_USD_S
+        return d.get("home", 0.0) + more > HOME_USD or d["usd"] + more > CLOUD_EXTRA_USD
+
     def full(self):
         """Whether the month's limit keeps such games off Cloud Run even with none being played."""
         return self._month()[1]["usd"] + CLOUD_EXTRA_S * CLOUD_USD_S > CLOUD_EXTRA_USD
 
     def waits(self, rec):
         """Whether a playtest would be on Cloud Run but for the month's limit."""
+        if home_of(lineup_of(rec)) and not rec.get("ladder"):
+            d = self._month()[1]
+            return d.get("home", 0.0) + CLOUD_EXTRA_S * CLOUD_USD_S > HOME_USD or self.full()
         return (self.pt.backend == "cloudrun" and self.extra(rec) and not (rec.get("teams") or rec.get("bot") or background(rec))
                 and (CLOUD_OUTSIDE or not outside_of(rec)) and {variant_of(x) for x in lineup_of(rec) if "house" in x} <= set(CLOUD_BOTS) and self.full())
 
@@ -2840,8 +2908,9 @@ class CloudExtra:
             return
         took = max(0, min(int(self.pt.clock()) - int(s.get("at") or 0), CLOUD_EXTRA_S)) + CLOUD_START_S
         d.update(usd=round(d["usd"] + took * CLOUD_USD_S, 6), games=d["games"] + 1, seconds=d["seconds"] + took)
-        if rec.get("ladder"):
-            d["ladder"] = round(d.get("ladder", 0.0) + took * CLOUD_USD_S, 6)
+        part = "ladder" if rec.get("ladder") else "home" if home_of(lineup_of(rec)) else None
+        if part:
+            d[part] = round(d.get(part, 0.0) + took * CLOUD_USD_S, 6)
         self.unsaved = True
 
     def save(self):
@@ -2866,7 +2935,7 @@ class CloudRunner:
     async def tick(self):
         got = []
         while self.in_flight() < self.max:
-            j = await self.pt.claim("cloudrun", rules=ALL_RULES, bots=CLOUD_BOTS + CLOUD_RATED + ((OUTSIDE, OUTSIDE2) if CLOUD_OUTSIDE else ()), save=False)
+            j = await self.pt.claim("cloudrun", rules=ALL_RULES, bots=CLOUD_BOTS + CLOUD_RATED + HOME_BOTS + ((OUTSIDE, OUTSIDE2) if CLOUD_OUTSIDE else ()), save=False)
             if not j:
                 break
             got.append((j["id"], j["n"]))
@@ -2978,7 +3047,7 @@ def routes(app, pt, session, worker_token=None, signin_ready=lambda: False):
                       "waiting": pt.waiting(), "cap": QUEUE_CAP, "cos": pt.cos, "games": list(GAMES), "set_minutes": SET_MINUTES, "game_minutes": GAME_MINUTES, "lanes": LANES, "funds": list(FUNDS),
                       **({"co_tiers": pt.tiers} if pt.tiers else {}),     # AWBW's, for "Bot's choice"
                       "units": list(UNITS), "default_bans": DEFAULT_BANS, "default_lab": DEFAULT_LAB,
-                      "caveat": CAVEAT, "bots": house_bots(plays=pt.plays()),
+                      "caveat": CAVEAT, "bots": house_bots(plays=pt.plays(), home=pt.home_on()),
                       "local_bots": [b for b in house_bots(plays=OPEN_BOTS) if b["id"] in OPEN_BOTS] if LOCAL else [],   # the open ones, playing here now or not: a browser can run them
                       "two_outside": pt.plays(OUTSIDE, OUTSIDE2), "teams": pt.plays("teams"), "default_bot": DEFAULT_BOT,
                       **({"credits": pt.credits.balance(u["login"]) if u else None, "big_games": list(BIG_GAMES), "free_games": FREE_GAMES}
@@ -3080,6 +3149,21 @@ def routes(app, pt, session, worker_token=None, signin_ready=lambda: False):
 
     def asked_by(rec, user):
         return bool(user) and not background(rec) and str(user["id"]) == str((rec.get("by") or {}).get("twitch_id"))
+
+    async def home_admin(r):
+        """The operator (the worker token) turns home bots on and off: POST {bot: true or false}. Both answer which are on, and their cost this month."""
+        if not worker_ok(r):
+            return _json({"error": "unauthorized"}, 401)
+        if r.method == "POST":
+            try:
+                change = await r.json()
+                await asyncio.get_running_loop().run_in_executor(None, pt.set_home, change)
+            except ValueError as e:
+                return _json({"error": str(e)}, 400)
+            pt.log(f"playtest: home bots on: {', '.join(sorted(pt.home)) or 'none'}")
+        elif r.method != "GET":
+            return _json({"error": "GET or POST"}, 405)
+        return _json({"bots": {b: b in pt.home for b in HOME_BOTS}, "month_usd": pt.cloud._month()[1].get("home", 0.0), "limit_usd": HOME_USD})
 
     async def cancel_own(r):
         op, u = worker_ok(r), session(r)
@@ -3250,3 +3334,4 @@ def routes(app, pt, session, worker_token=None, signin_ready=lambda: False):
     app.router.add_post("/playtest/work/job", when_open(job))
     app.router.add_post("/playtest/work/act", when_open(act))
     app.router.add_route("*", "/playtest/admin/strikes", when_open(strikes_admin))
+    app.router.add_route("*", "/playtest/admin/home-bots", when_open(home_admin))
