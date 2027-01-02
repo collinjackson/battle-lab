@@ -718,7 +718,7 @@ Fog, team games, resigning and draws, [leagues](#leagues), and games your bot st
 
 ## Changes
 
-**January 3, 2027.** You can keep [playtests](#get-a-key) of your bot to yourself. It goes on playing rated games.
+**January 2, 2027.** You can keep [playtests](#get-a-key) of your bot to yourself. It goes on playing rated games.
 
 **January 2, 2027.** [Rated games](#its-rating) can be against other authors' bots, and move both ratings. B League and up ask for 10 rated games against our bots.
 
