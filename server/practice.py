@@ -807,7 +807,9 @@ class Practice(L.Ladder):
     def _page(self, name, uid, operator):
         b = self.bots.named(name)
         show = bool(b) and self.shows(b, uid, operator)
-        if not b or not (self.seen(b) or show and self.rating_trial and self.asked(b) and self.joined(b)):
+        # A hidden bot's results are for its owner and the operator, on its own page alone: nothing else asks for them this way.
+        own = bool(b) and (operator or bool(uid) and str(b.get("account")) == str(uid))
+        if not b or not (self.seen({**b, "hidden": False} if own else b) or show and self.rating_trial and self.asked(b) and self.joined(b)):
             return None
         r = self.doc["bots"].get(b["id"]) or self.fresh(b["id"])
         said, versions = self.plays_as(b), list(r["versions"])

@@ -21,7 +21,7 @@ import profiles as PF
 import signup as S
 import tally
 import twitch_session
-from practice import Practice
+from practice import Practice, routes as practice_routes
 
 TANK = {"kind": "unit", "name": "Tank", "army": "os"}
 
@@ -267,6 +267,47 @@ def test_practice_games_and_their_rating(tmp_path, monkeypatch):
         await w.change("hide", "ann-bot", "test")
         w.late[0] += PF.FRESH_S
         assert p.page("ann-bot") is None and "ann-bot" not in json.dumps(p.page(name))
+    rated(test, tmp_path, monkeypatch)
+
+
+@needs_libaw
+def test_a_hidden_bots_results_are_for_its_owner_alone(tmp_path, monkeypatch):
+    async def test(w):
+        await w.ask()
+        await w.games("wwlwlw")
+        p, ann = made(w, w.P), w.ids["ann-bot"]
+        app = web.Application()
+        session = twitch_session.setup(app, "s", log=w.p.log)
+        PF.routes(app, p, worker_token=ADMIN, session=session)
+        practice_routes(app, w.P, worker_token=ADMIN, session=session)
+        cookie = lambda uid: {"Cookie": f"{twitch_session.COOKIE}={twitch_session.make_cookie('s', uid, 'x')}"}
+        everyone = {"out": {}, "stranger": cookie("88"), "owner": cookie("77"), "operator": {"Authorization": f"Bearer {ADMIN}"}}
+        async with TestServer(app) as server, ClientSession() as http:
+            async def get(path, who):
+                async with http.get(server.make_url("/playtest/api/" + path), headers=everyone[who]) as r:
+                    return r.status, await r.json()
+            there = (await get("profile/ann-bot.json", "out"))[1]
+            other = there["parts"][0]["recent"][0]["them"]["page"].removeprefix("/bots/")
+            assert "ann-bot" in json.dumps([(await get(f"profile/{other}.json", "out"))[1], (await get("ratings.json", "out"))[1]])
+            await w.change("hide", "ann-bot", "test")
+            w.late[0] += PF.FRESH_S
+            for who in everyone:
+                own = who in ("owner", "operator")
+                for path in ("profile/ann-bot.json", "practice/ann-bot.json"):
+                    s, d = await get(path, who)
+                    assert s == (200 if own else 404) and (own or d == {"error": "no such bot"}), (who, path)
+                    if own:
+                        assert d["rating"]["games"] == 6 and not d.get("playing") and not d.get("on")
+                if own:
+                    d = (await get("profile/ann-bot.json", who))[1]
+                    assert d["hidden"] and d["parts"][0]["record"] == there["parts"][0]["record"] and len(d["parts"][0]["recent"]) == 6 and d["pick"] is None and d["playtests"] == []
+                # Nobody finds it anywhere else, its owner neither.
+                for path in (f"profile/{other}.json", "ratings.json"):
+                    s, d = await get(path, who)
+                    assert s == 200 and "ann-bot" not in json.dumps(d), (who, path)
+            await w.change("off", "ann-bot", "test")        # turned off by us: as before, nobody's
+            assert [(await get("profile/ann-bot.json", who))[0] for who in everyone] == [404] * 4
+            assert not w.P.joined(w.P.bot(ann))
     rated(test, tmp_path, monkeypatch)
 
 

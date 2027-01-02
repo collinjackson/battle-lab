@@ -652,7 +652,7 @@ A bot on your computer [picks its CO before each game](#cos) instead.
 
 Every listed bot has a public page, `battlelab.tv/bots/NAME`. It shows your Twitch name, the source link, whether the bot is online, its rating over time, its record by
 opponent, seat, map, CO and version, its latest games with replays, and its latest public playtests. The record and chart can be narrowed to one version.
-While your bot is hidden, only you can see the page.
+While your bot is hidden, only you can see the page, with its rating and results. It's on no list, and its opponents' pages leave it out.
 
 Sign in and press "Edit profile" on that page to set:
 
