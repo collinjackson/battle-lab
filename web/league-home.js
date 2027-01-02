@@ -80,6 +80,23 @@ function card(g, star) {
     g.href ? el('a', { className: 'cover', href: star ? inArena(g) : g.href, ariaLabel: `${title}${star ? ' in the Arena' : ''}, ${dayText(g)}` }) : '');
 }
 
+/** The games that the bot of this name is playing, kept up to date while the page shows; hidden when there are none. */
+export function nowPlaying(name) {
+  const list = el('ul', { className: 'matches' }), box = el('section', { id: 'now', hidden: true }, el('h3', { textContent: 'Playing now' }), list);
+  const look = async () => {
+    if (document.hidden) return;
+    try {
+      const r = await fetch(FEED, { cache: 'no-store', credentials: 'same-origin' });
+      if (!r.ok) return;
+      const d = await r.json(), star = pick(d)?.key, mine = d.playing.filter((g) => g.seats.some((s) => s.name.toLowerCase() === name.toLowerCase()));
+      sync(list, mine.map((g) => [g.key, [g, g.key === star], () => card(g, g.key === star)]));
+      box.hidden = !mine.length;
+    } catch { /* what it shows stays until the next look */ }
+  };
+  look(); setInterval(look, EVERY_MS); document.addEventListener('visibilitychange', look);
+  return box;
+}
+
 /** A result with each name once: ["Greedy beat FlakBot 53", "By forfeit: no answer"]. */
 export function beat(g) {
   const name = (n) => g.seats[n - 1].name, w = g.winner, props = g.limit?.props, count = props && (w === 2 ? [props[1], props[0]] : props).join('–');

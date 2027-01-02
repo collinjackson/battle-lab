@@ -1,6 +1,7 @@
 // A bot's page (/bots/NAME; server/profiles.py). Its owner, signed in, has tabs there with everything else about it (own() in bots.js). Names, notes and descriptions are other people's words: they only ever become text.
 import { author, authorLink, badges, isVerified, repoLink } from './badges.js';
 import { pictureBox } from './bot-picture.js';
+import { nowPlaying } from './league-home.js';
 import { chart, codeId, count, day, el, link, monthText, progress, short, shortId, versionText } from './ladder.js';
 import { backText, needsText, versionHistory, versionLabel, versionShort } from './versions.js';
 
@@ -95,6 +96,7 @@ function header(d) {
     d.alone ? el('p', { className: 'muted', textContent: `The nearest bot is ${d.alone} points away, so this one plays about 2 games a day.` }) : '',
     d.verified?.proven ? el('p', { textContent: `It runs on its author’s computer and picks its own moves: ${d.verified.proven.proven} of ${d.verified.proven.asked} random turns proven.` }) : d.own && !isVerified(d.badges) ? el('p', { className: 'muted', textContent: 'It runs on its author’s computer, so we can’t check who picks its moves.' }) : '',
     d.submitted && isVerified(d.badges) ? el('p', { className: 'muted', textContent: 'Battle Lab runs the file from its GitHub release. Nobody has compared it with the source.' }) : '',
+    d.now ?? '',
     d.pick || d.mine ? el('div', { className: 'row' }, d.pick ? link(`/maps/playtest?bot=${encodeURIComponent(d.pick)}`, 'Playtest', { className: 'btn go' }) : '', d.mine ? link('#settings', 'Edit profile', { className: 'btn' }) : '') : ''];
 }
 
@@ -130,12 +132,13 @@ async function main(app) {
   const d = await load(name);
   if (d === undefined) { say('Battle Lab can’t be reached', 'Reload the page to try again.'); return; }
   let whose = false;
+  const now = d ? nowPlaying(d.name) : null, top = (x) => header({ ...x, now });       // the same element each time the page is drawn
   if (!d || d.mine) {        // no public page: it may be a bot of theirs that Battle Lab turned off
-    try { whose = await (await import('./bots.js')).own(app, { name: d?.name ?? name, d, load, header, results: played, versions }); } catch (e) { if (!d) throw e; }
+    try { whose = await (await import('./bots.js')).own(app, { name: d?.name ?? name, d, load, header: top, results: played, versions }); } catch (e) { if (!d) throw e; }
     if (whose === true) return;
   }
   if (!d) { say('No such bot', 'There is no public bot by that name.', ...(whose === 'out' ? [' Is it yours? ', link('/auth/twitch/start?back=%2Fbots', 'Sign in')] : [])); return; }
   document.title = `Battle Lab · ${d.name}`;
-  app.replaceChildren(...[...header({ ...d, mine: false }), ...versionHistory(versions(d)), ...played(d)].filter((x) => x !== ''));
+  app.replaceChildren(...[...top({ ...d, mine: false }), ...versionHistory(versions(d)), ...played(d)].filter((x) => x !== ''));
 }
 if (typeof document !== 'undefined' && document.getElementById('bot')) main(document.getElementById('bot'));

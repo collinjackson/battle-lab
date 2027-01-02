@@ -138,7 +138,7 @@ test('league and practice games, and bots with little to show', { skip }, () => 
   const empty = { ...BOT, about: null, picture: null, source: null, state: 'down', pick: null, version: null, rating: null, versions: [], parts: [], playtests: [] };
   const e = await open(browser, at, '/bots/weekend-bot', PHONE, () => empty);
   await e.p.getByText('Offline').waitFor();
-  assert.equal(await e.p.locator('#bot h3, #bot table, #bot .figures, #bot .row').count(), 0); assert.equal(await e.p.locator('.bot-pic').innerText(), 'W');
+  assert.equal(await e.p.locator('#bot h3, #bot table, #bot .figures, #bot .row').filter({ visible: true }).count(), 0); assert.equal(await e.p.locator('.bot-pic').innerText(), 'W');
   await shot(e.p, 'profile-empty');
   const greedy = await open(browser, at, '/bots/greedy', PHONE, () => ({ ...empty, ours: true, own: false, name: 'Greedy', rating: { ...R, rating: 1500, pm: 0 }, fixed: true }));
   await greedy.p.getByText('This rating never changes: every other rating is measured from it.').waitFor(); assert.match(await greedy.p.locator('.figures').innerText(), /^1500\s+rating$/);
@@ -149,6 +149,20 @@ test('league and practice games, and bots with little to show', { skip }, () => 
   const none = await open(browser, at, '/bots/nobody', PHONE, () => null);
   await none.p.getByText('No such bot').waitFor();
   assert.deepEqual([...bad, ...e.bad, ...broken.bad, ...none.bad], []);
+}));
+
+test('the games it is playing now come first, and go when they end', { skip }, () => site(async (browser, at) => {
+  const seat = (name) => ({ name, key: name, co: 'Sami', rating: 1200 }), g = (key, day, ...names) => ({ key, map: 'Some Field', day, board: null, href: `/replay?game=${key}`, seats: names.map(seat) });
+  const feed = { at: T, rows: [], leagues: [], games: [], playing: [g('g1', 9, 'Weekend-Bot', 'Greedy'), g('g2', 4, 'JakeMan', 'Greedy')] };
+  const { p, bad } = await open(browser, at, '/bots/nobody', PHONE, () => BOT);
+  await p.clock.install(); await p.route('**/league/api/live.json', (r) => r.fulfill({ json: feed }));
+  await p.goto(`${at}/bots/weekend-bot`);
+  const now = p.locator('#now');
+  await now.getByText('Day 9 · Some Field').waitFor(); await fits(p);
+  assert.equal(await now.locator('.match').count(), 1); assert.match(await now.locator('.match a').getAttribute('href'), /g(ame=)?.*g1/);
+  assert.ok(await p.evaluate(() => document.querySelector('#now').getBoundingClientRect().top < document.querySelector('.versions').getBoundingClientRect().top));
+  feed.playing = feed.playing.slice(1); await p.clock.runFor(13000);
+  await now.waitFor({ state: 'hidden' }); assert.deepEqual(bad, []);
 }));
 
 test('the history from a relay that lacks it, and of one of ours', { skip }, () => site(async (browser, at) => {

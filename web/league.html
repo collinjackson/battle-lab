@@ -15,6 +15,7 @@
 <link rel="stylesheet" href="/lab.css">
 <link rel="stylesheet" href="/theme-classic.css">
 <script>try { const t = localStorage.getItem('battle-lab-theme'), r = document.documentElement, P = { os: 'light', yc: 'light', bm: 'dark', ge: 'dark', bh: 'dark', nord: 'dark', tokyo: 'dark', classic: 'light' }; if (t === 'light' || t === 'dark') r.dataset.theme = t; else if (P[t]) { r.dataset.theme = P[t]; r.dataset.palette = t; } } catch {}</script>
+<link rel="stylesheet" href="/match.css">
 <style>
   main.ladder { display: block; flex: 0 0 auto; max-width: 720px; min-width: 0; width: 100%; margin: 0 auto; padding: 18px 16px 96px; }
   .ladder p { margin: 8px 0; line-height: 1.45; }
@@ -81,19 +82,6 @@
   .home .foot p { margin: 8px 0 0; } .home .badge-key { margin: 8px 0 0; } .home .foot .badge-key p { margin: 0; }
   .home .foot summary { cursor: pointer; padding: 4px 0; }
   .home .side { display: grid; gap: 24px; align-content: start; min-width: 0; }
-  .home .matches { display: grid; gap: 10px; margin-top: 8px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); }
-  .home .match { position: relative; display: flex; gap: 14px; padding: 12px; }
-  .home .match:hover { border-color: var(--muted); }
-  .home .in-arena { color: var(--accent); font-weight: 650; }
-  .home .cover { position: absolute; inset: 0; border-radius: 12px; }
-  .home .cover:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .home .board { flex: none; width: 128px; height: 128px; }
-  .home .board > * { display: block; width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; }
-  .home .board.art > * { image-rendering: auto; }
-  .home .sides { display: grid; gap: 6px; align-content: space-between; min-width: 0; flex: 1; }
-  .home .seat { padding: 0; display: flex; gap: 10px; align-items: center; min-width: 0; line-height: 1.25; }
-  .home .seat div { min-width: 0; overflow-wrap: anywhere; }
-  .home .sides p { margin: 0; font-size: .85rem; }
   .home .result { display: flex; gap: 0 12px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
   .home .what { flex: 1; min-width: 0; }
   .home .results { --pic: 64px; }

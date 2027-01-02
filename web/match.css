@@ -1,0 +1,20 @@
+/* The cards of games being played (card() in league-home.js): on the League's home, and on a bot's page. */
+ul.matches.matches { list-style: none; padding: 0; display: grid; gap: 10px; margin: 8px 0 0; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); }
+.matches .match { position: relative; display: flex; gap: 14px; padding: 12px; }
+.matches .match:hover { border-color: var(--muted); }
+.matches .in-arena { color: var(--accent); font-weight: 650; }
+.matches .cover { position: absolute; inset: 0; border-radius: 12px; }
+.matches .cover:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+:is(.home, .matches) .board { flex: none; width: 128px; height: 128px; }
+:is(.home, .matches) .board > * { display: block; width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; }
+:is(.home, .matches) .board.art > * { image-rendering: auto; }
+.matches .sides { display: grid; gap: 6px; align-content: space-between; min-width: 0; flex: 1; }
+.matches .seat { padding: 0; display: flex; gap: 10px; align-items: center; min-width: 0; line-height: 1.25; }
+.matches .seat div { min-width: 0; overflow-wrap: anywhere; }
+.matches .sides p { margin: 0; font-size: .85rem; }
+/* Where .home isn't around them: what it gives to text and the live dot. */
+.matches { --on: #1f9d4d; }
+.matches small { display: block; color: var(--muted); font-size: .8rem; }
+.matches i.on { display: inline-block; width: 8px; height: 8px; margin: 0 2px 1px 3px; border-radius: 50%; background: var(--on); box-shadow: 0 0 0 3px color-mix(in srgb, var(--on) 30%, transparent); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme=light]) .matches { --on: #3ddc84; } }
+:root[data-theme=dark] .matches { --on: #3ddc84; }
