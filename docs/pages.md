@@ -151,6 +151,7 @@ Not linked for now (2026-12-30): the menu and the Spectate page's button leave i
 - **Your bots** (`/bots`): a list of the signed-in author's bots, with their ratings and what needs their author. Without any, or signed out, it goes to `/bots/new`.
 - **Create bot** (`/bots/new`): the form that adds a bot. Sign in with Twitch comes back to it. The ways to be verified are closed below it: `#webassembly`, `#private` and `#proofs` open one,
   and so do the names of their parts in the guide (`#private-bots`, and its old name `#sealed-bots`, which a news post links to).
+- **The bot editor** (`/bots/tutorial`, `/bots/write`): lessons and an editor for a bot that is compiled, played and kept in the browser. An experiment, linked from `/bots/new` and the guide only: [workshop.md](workshop.md).
 - **A bot's page** (`/bots/NAME`): everyone sees its rating, versions and games. Its owner, signed in, has tabs there: `#results`, `#versions`, `#ranked` and `#settings` (web/bots.js, which nobody
   else's page loads; its data comes from `/playtest/api/my-bots`, for the session's account alone). The three anchors above work there too.
 

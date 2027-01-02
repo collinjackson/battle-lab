@@ -41,7 +41,7 @@ An open-source bot can also run on Battle Lab itself, with no key and no compute
 module and submit a GitHub release on the same page
 ([how](https://github.com/collinjackson/libaw-arena/blob/main/docs/hosted-modules.md)). The repository needs a license file at that
 release, and we read from GitHub which license it is. Once a version passes its checks, it can play
-[rated games](#open-source-bots-that-run-here) too.
+[rated games](#open-source-bots-that-run-here) too. An experiment: [write one in your browser](https://battlelab.tv/bots/tutorial), with no account, and download its module.
 
 Hide the bot while you test. A hidden bot isn't listed, only you can pick it, and its playtests aren't listed either. On the same page you can
 turn the bot off or delete it. A deleted bot's name stays yours.

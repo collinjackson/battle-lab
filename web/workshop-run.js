@@ -122,19 +122,23 @@ function extras(start) {
 
 /** Game n (from 0): {map, seat (0 moves first), seed, extra (the units each side starts with)}. */
 export function gameSetup(mapText, units, n) {
-  const map = JSON.parse(mapText), extra = extras(n >> 1), g = map.gameState, hq = g.buildings.flat().find((b) => b.terrain_id === 42);
-  // The open tiles (plain or road) nearest the first side's HQ.
-  const SPOTS = g.terrain.flat().filter((t) => t.terrain_id === 1 || (t.terrain_id >= 15 && t.terrain_id <= 25)).map((t) => [t.tiles_x, t.tiles_y, Math.abs(t.tiles_x - hq.buildings_x) + Math.abs(t.tiles_y - hq.buildings_y)])
-    .sort((a, b) => a[2] - b[2] || a[0] - b[0] || a[1] - b[1]).slice(0, 3).map(([x, y]) => [x, y]);
-  const W = g.terrain.length, H = g.terrain[0].length, put = (kind, side, [x, y]) => g.units.push({
-    units_id: g.units.length + 1, units_players_id: SEATS[side], units_name: kind, units_x: side ? W - 1 - x : x, units_y: side ? H - 1 - y : y,
+  const map = JSON.parse(mapText), extra = extras(n >> 1), g = map.gameState, W = g.terrain.length, H = g.terrain[0].length;
+  // The open tiles nearest each side's HQ: kept with an AWBW map (workshop-maps.js), and on our own maps, which are rotations, worked out here.
+  const at = map.libaw?.spots ?? (() => {
+    const hq = g.buildings.flat().find((b) => b.terrain_id === 42);
+    const near = g.terrain.flat().filter((t) => t.terrain_id === 1 || (t.terrain_id >= 15 && t.terrain_id <= 25)).map((t) => [t.tiles_x, t.tiles_y, Math.abs(t.tiles_x - hq.buildings_x) + Math.abs(t.tiles_y - hq.buildings_y)])
+      .sort((a, b) => a[2] - b[2] || a[0] - b[0] || a[1] - b[1]).slice(0, 3);
+    return [near, near.map(([x, y]) => [W - 1 - x, H - 1 - y])];
+  })();
+  extra.length = Math.min(extra.length, at[0].length);
+  const put = (kind, side, [x, y]) => g.units.push({
+    units_id: g.units.length + 1, units_players_id: SEATS[side], units_name: kind, units_x: x, units_y: y,
     units_hit_points: 10, units_fuel: units[kind].fuel, units_ammo: units[kind].ammo, units_moved: 0, units_cargo1_units_id: 0, units_cargo2_units_id: 0,
     units_sub_dive: 'N', countries_code: side ? 'bm' : 'os' });
-  for (const side of [0, 1]) extra.forEach((k, i) => put(k, side, SPOTS[i]));
+  for (const side of [0, 1]) extra.forEach((k, i) => put(k, side, at[side][i]));
   // Moving first is an edge. On maps where it's a big one, the other side has one more Infantry, on its Base (workshop/maps/make.mjs).
-  const base = g.buildings.flat().find((b) => b.terrain_id === 44);
-  const even = map.libaw?.even === true;
-  if (even) put('Infantry', 1, [W - 1 - base.buildings_x, H - 1 - base.buildings_y]);
+  const base = g.buildings.flat().find((b) => b.terrain_id === 44)   /* the second side's */, even = map.libaw?.even === true;
+  if (even) put('Infantry', 1, [base.buildings_x, base.buildings_y]);
   return { map: JSON.stringify(map), seat: n & 1, seed: 1000 + n, extra, even };
 }
 

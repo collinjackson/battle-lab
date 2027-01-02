@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Battle Lab · Bot tutorial</title>
+<meta name="description" content="Write an Advance Wars-style bot in your browser and play it against Battle Lab's open-source bots. No account, nothing to install.">
+<meta name="robots" content="noindex, nofollow">
+<!-- This page runs only this site's scripts and may only connect to this site. The hash is the theme script's, below (tests/workshop.test.mjs). -->
+<meta http-equiv="Content-Security-Policy" content="script-src 'self' 'wasm-unsafe-eval' 'sha256-cEKSsoq5Pel/2l4CP0S3bhwTod48X4U7JWIRB0gKmeU='; connect-src 'self' blob:; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/lab.css">
+<link rel="stylesheet" href="/theme-classic.css">
+<script>try { const t = localStorage.getItem('battle-lab-theme'), r = document.documentElement, P = { os: 'light', yc: 'light', bm: 'dark', ge: 'dark', bh: 'dark', nord: 'dark', tokyo: 'dark', classic: 'light' }; if (t === 'light' || t === 'dark') r.dataset.theme = t; else if (P[t]) { r.dataset.theme = P[t]; r.dataset.palette = t; } } catch {}</script>
+<style>
+  main.ws { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto auto; align-items: start; gap: 12px 16px; width: 100%; max-width: 1400px; margin: 0 auto; padding: 14px 16px 48px; flex: 0 0 auto; }
+  .ws-top { grid-column: 1 / -1; }
+  .ws-top h2 { margin: 0 0 2px; }
+  .ws-top p { margin: 2px 0; line-height: 1.45; max-width: 78ch; }
+  .ws .muted, .ws-top .muted { color: var(--muted); font-size: .9rem; }
+  .ws [hidden] { display: none !important; }
+  .ws section { min-width: 0; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 6px 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
+  .btn.go { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+  .btn[disabled] { opacity: .5; cursor: default; }
+  .btn.small { min-height: 32px; padding: 3px 10px; font-size: .85rem; font-weight: 500; }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .ws select { appearance: auto; font: inherit; font-size: 16px; min-height: 40px; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; }
+  .ws .about { margin: 6px 0 0; }
+  .ws-tabs { display: none; }
+
+  .steps { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .steps button { min-width: 40px; min-height: 40px; padding: 4px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
+  .steps button.done { background: color-mix(in srgb, var(--up) 28%, var(--panel)); }
+  .steps button[aria-current] { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+  .lesson { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px 12px; margin-bottom: 12px; }
+  .lesson h3 { margin: 0 0 4px; font-size: 1.05rem; } .lesson p { margin: 0 0 8px; line-height: 1.5; }
+  .lesson code, .lesson pre { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .9em; } .lesson code { overflow-wrap: anywhere; }
+  .lesson pre { margin: 0 0 10px; padding: 6px 10px; background: var(--chip); border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
+  .steps .aside { margin-left: auto; }
+  @media (max-width: 700px) { .steps .aside { margin-left: 0; } }
+  .way { margin: 12px 0 0; } .way ol { margin: 0 0 8px; padding-left: 1.3em; } .way li { margin: 8px 0; line-height: 1.5; } .way li > .btn { margin-top: 4px; }
+  .way .top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .outcome .btn { margin: 0 8px 8px 0; }
+  .outcome { margin: 4px 0 10px; } .outcome p { margin: 0 0 8px; line-height: 1.45; }
+  #other input { width: 15em; max-width: 100%; } #map-note:empty { display: none; }
+  .ws select.small { min-height: 32px; font-size: .85rem; max-width: 100%; }
+
+  /* The editor: a plain textarea over its own colored copy, until CodeMirror takes its place (workshop-editor.js). */
+  .ed { --row: 20px; position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); border: 1px solid var(--line); border-radius: 10px; background: var(--panel); overflow: hidden; height: clamp(320px, calc(100vh - 290px), 900px); margin-top: 8px; }
+  .ed:focus-within { border-color: var(--accent); }
+  .ed-n, .ed pre, .ed textarea { font: 13px/var(--row) ui-monospace, SFMono-Regular, Menlo, monospace; tab-size: 2; margin: 0; padding-top: 8px; padding-bottom: 8px; }
+  .ed-n { overflow: hidden; text-align: right; color: var(--muted); padding-left: 8px; padding-right: 8px; border-right: 1px solid var(--line); user-select: none; }
+  .ed-n span { display: block; min-width: 2ch; }
+  .ed-n span.bad { background: var(--down); color: var(--panel); border-radius: 3px; font-weight: 700; }
+  .ed-t { position: relative; overflow: hidden; }
+  .ed pre, .ed textarea { position: absolute; inset: 0; padding-left: 10px; padding-right: 10px; white-space: pre-wrap; overflow-wrap: break-word; border: 0; background: none; }
+  .ed pre { overflow: hidden; pointer-events: none; }
+  .ed textarea { width: 100%; height: 100%; resize: none; outline: 0; color: transparent; caret-color: var(--ink); overflow: hidden auto; }
+  .ed textarea::selection { background: color-mix(in srgb, var(--accent) 35%, transparent); }
+  .ed .c { color: var(--muted); } .ed .k { color: color-mix(in srgb, var(--link) 60%, #7a5cff); } .ed .n { color: color-mix(in srgb, var(--ink) 35%, #d2691e); } .ed .s { color: var(--up); }
+  .ed-n span.mark, .ed .cm-gutterElement.mark { color: var(--ink); font-weight: 700; box-shadow: inset 3px 0 var(--accent); }
+  .ed .cm-editor { grid-column: 1 / -1; min-width: 0; height: 100%; min-height: 0; color: var(--ink); background: none; } .ed .cm-editor.cm-focused { outline: 0; }
+  .ed .cm-scroller { font: 13px/var(--row) ui-monospace, SFMono-Regular, Menlo, monospace; } .ed .cm-content { padding: 8px 0; caret-color: var(--ink); } .ed .cm-editor .cm-line { padding: 0 10px 0 calc(10px + var(--pad, 0ch)); text-indent: calc(-1 * var(--pad, 0ch)); }
+  .ed .cm-gutters { background: var(--panel); color: var(--muted); border: 0; border-right: 1px solid var(--line); } .ed .cm-lineNumbers .cm-gutterElement { padding: 0 8px; min-width: calc(2ch + 16px); }
+  .ed .cm-gutterElement.bad { background: var(--down); color: var(--panel); font-weight: 700; } .ed .ed-mark { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+  .ed .cm-editor .cm-cursor { border-left-color: var(--ink); } .ed .cm-editor .cm-selectionLayer .cm-selectionBackground { background: color-mix(in srgb, var(--accent) 35%, transparent); }
+  .ed .cm-editor .cm-matchingBracket { background: var(--chip); outline: 1px solid var(--line); } .ed .cm-editor .cm-nonmatchingBracket { background: none; }
+  .ed .cm-lintRange-error { background: none; text-decoration: underline wavy var(--down) 1.5px; text-underline-offset: 3px; }
+  .ed .cm-tooltip { background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 4px 16px rgb(0 0 0 / .18); overflow: hidden; z-index: 20; max-width: min(460px, calc(100vw - 24px)); }
+  .ed .cm-tooltip.cm-tooltip-autocomplete { overflow: visible; } .ed .cm-tooltip.cm-tooltip-autocomplete > ul { font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .ed .cm-tooltip.cm-tooltip-autocomplete > ul > li { display: flex; gap: 14px; justify-content: space-between; padding: 3px 10px; } .ed .cm-tooltip-autocomplete ul li[aria-selected] { background: var(--ink); color: var(--panel); }
+  .ed .cm-completionMatchedText { text-decoration: none; font-weight: 700; } .ed .cm-completionDetail { font-style: normal; opacity: .7; margin: 0; }
+  .ed .cm-tooltip.cm-completionInfo { padding: 8px 10px; width: 260px; font-size: .9rem; line-height: 1.45; white-space: normal; } .ed .cm-tooltip.cm-completionInfo.ed-below { width: auto; max-width: none; border: 0; border-top: 1px solid var(--line); border-radius: 0; box-shadow: none; }
+  .ed-help, .ed .cm-diagnostic { padding: 7px 10px; font-size: .9rem; line-height: 1.45; } .ed-help p { margin: 3px 0 0; } .ed-help code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 700; } .ed .cm-diagnostic-error { border-left: 3px solid var(--down); }
+  .ed .cm-panels { background: var(--panel); color: var(--ink); border-color: var(--line); } .ed .cm-panel.cm-search input, .ed .cm-panel.cm-search button { font: inherit; font-size: .85rem; color: inherit; background: var(--panel); background-image: none; border: 1px solid var(--line); border-radius: 6px; padding: 3px 8px; }
+  .ed .cm-panel.cm-search label { font-size: .85rem; } .ed .cm-panel.cm-search [name="close"] { border: 0; font-size: 1.1rem; }
+  .ed .cm-searchMatch { background: color-mix(in srgb, var(--accent) 25%, transparent); } .ed .cm-searchMatch-selected { background: color-mix(in srgb, var(--accent) 50%, transparent); }
+  @media (pointer: coarse) { .ed { --row: 24px; } .ed-n, .ed pre, .ed textarea, .ed .cm-scroller { font-size: 16px; } .ed .cm-tooltip.cm-tooltip-autocomplete > ul { font-size: 15px; } .ed .cm-tooltip.cm-tooltip-autocomplete > ul > li { padding: 8px 10px; } .ed .cm-panel.cm-search input { font-size: 16px; } }   /* 16px: iOS zooms in on anything smaller */
+
+  .files { margin-top: 8px; }
+  .probs { margin: 8px 0 0; padding: 0; list-style: none; }
+  .probs li { border-left: 3px solid var(--down); background: var(--panel); padding: 6px 10px; margin: 6px 0; overflow-wrap: anywhere; line-height: 1.4; }
+  .probs button { border: 0; background: none; color: var(--link); font: inherit; font-weight: 700; padding: 0; text-decoration: underline; cursor: pointer; }
+  .board { position: relative; width: 100%; aspect-ratio: 15 / 10; background: var(--board); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .board iframe { display: block; width: 100%; height: 100%; border: 0; }
+  .play { display: flex; gap: 6px; align-items: center; margin-top: 8px; }
+  .play input { flex: 1; min-width: 60px; accent-color: var(--accent); }
+  .play .at { min-width: 8.5em; text-align: right; font-size: .9rem; font-variant-numeric: tabular-nums; }
+  .say { font-size: 1.05rem; font-weight: 700; margin: 10px 0 2px; }
+  .say.win { color: var(--up); } .say.loss { color: var(--down); }
+  .grid20 { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 4px; margin: 8px 0 4px; }
+  .grid20 button { min-height: 34px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: inherit; font: inherit; font-size: .8rem; font-weight: 600; padding: 0; cursor: pointer; }
+  .grid20 button.win { background: color-mix(in srgb, var(--up) 28%, var(--panel)); }
+  .grid20 button.loss { background: color-mix(in srgb, var(--down) 28%, var(--panel)); }
+  .grid20 button[aria-pressed="true"] { outline: 2px solid var(--ink); }
+  .log { max-height: 180px; overflow: auto; font: 12px/1.5 ui-monospace, Menlo, monospace; white-space: pre-wrap; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; margin: 6px 0; }
+  .ws details { margin-top: 10px; } .ws summary { cursor: pointer; font-weight: 600; min-height: 32px; }
+  .names h4 { margin: 12px 0 2px; font-size: .95rem; } .names h4 code { color: var(--muted); font-weight: 500; }
+  .names-row { display: grid; grid-template-columns: 9.5em minmax(0, 1fr); gap: 0 10px; align-items: baseline; padding: 2px 0; }
+  .names-row > span { color: var(--muted); font-size: .88rem; } .names-row > div:only-child { grid-column: 1 / -1; }
+  .names-row > div { display: flex; flex-wrap: wrap; gap: 0 2px; min-width: 0; }
+  .names button { border: 0; background: none; color: inherit; font: .85rem/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 2px 6px; border-radius: 5px; cursor: pointer; text-align: left; overflow-wrap: anywhere; }
+  .names button:hover { background: var(--chip); } .names button[aria-expanded="true"] { background: var(--ink); color: var(--panel); }
+  .names-help { margin: 2px 0 8px; padding: 6px 10px; border-left: 3px solid var(--accent); background: var(--panel); line-height: 1.45; font-size: .92rem; overflow-wrap: anywhere; } .names-help code { font-weight: 700; }
+  @media (pointer: coarse) { .names button { padding: 7px 8px; } }
+  @media (max-width: 560px) { .names-row { grid-template-columns: minmax(0, 1fr); } .names-row > span { padding-top: 6px; } }
+  .ref { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: .88rem; } .ref td { border-top: 1px solid var(--line); padding: 5px 8px 5px 0; vertical-align: top; overflow-wrap: anywhere; } .ref td:first-child { width: 42%; }
+  @media (max-width: 860px) {
+    main.ws { grid-template-columns: minmax(0, 1fr); padding: 10px 12px 40px; }
+    .ws-tabs { display: flex; gap: 6px; grid-column: 1 / -1; }
+    .ws-tabs button { flex: 1; min-height: 40px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--muted); font: inherit; font-weight: 600; }
+    .ws-tabs button[aria-selected="true"] { color: var(--ink); border-color: var(--accent); }
+    main.ws[data-tab="code"] #game, main.ws[data-tab="game"] #code { display: none; }
+    .ed { height: clamp(260px, calc(100dvh - 400px), 700px); }
+    .play { flex-wrap: wrap; } .play input { flex: 1 1 100%; order: -1; min-height: 32px; } .play .at { flex: 1; }
+    .grid20 { grid-template-columns: repeat(5, minmax(0, 1fr)); } .grid20 button { min-height: 40px; }
+  }
+</style>
+</head>
+<body data-page="workshop">
+<header>
+  <h1><a href="/" style="color:inherit;text-decoration:none">Battle Lab</a></h1>
+  <nav class="pages site-nav" data-current="bots" aria-label="Site"></nav><script src="/nav.js"></script>
+  <div class="controls" id="controls"></div>
+</header>
+<main class="ws" id="ws" data-tab="code">
+  <div class="ws-top">
+    <h2>Bot tutorial</h2>
+    <p>This is an experiment. What’s missing, or confusing? <a href="mailto:battle-lab@googlegroups.com">battle-lab@googlegroups.com</a></p>
+    <p class="muted">Your code stays in this browser: it’s compiled, played and saved here, and never sent to Battle Lab. Clearing the site’s data deletes it, so download a backup.</p>
+    <nav class="steps" id="steps" aria-label="Lessons"></nav>
+    <div class="lesson way" id="way" hidden></div>
+  </div>
+  <div class="ws-tabs" role="tablist"><button type="button" role="tab" id="tab-code" aria-selected="true" aria-controls="code">Code</button><button type="button" role="tab" id="tab-game" aria-selected="false" aria-controls="game">Game</button></div>
+  <section id="code" aria-label="Code">
+    <div class="lesson" id="lesson" hidden>
+      <h3 id="lesson-title"></h3>
+      <p id="lesson-text"></p>
+      <pre id="lesson-write" hidden></pre>
+      <button type="button" class="btn small" id="show">Show me</button>
+    </div>
+    <div class="bar">
+      <button type="button" class="btn go" id="play" disabled>Play</button>
+      <button type="button" class="btn" id="test" disabled>Test 20 games</button>
+      <button type="button" class="btn" id="stop" hidden>Stop</button>
+      <label>against <select id="opp"></select></label>
+      <label>on <select id="map"></select></label>
+      <span class="muted" id="busy" role="status">Loading the compiler…</span>
+    </div>
+    <form class="bar" id="other" hidden>
+      <label>AWBW map link or number <input id="other-id" autocomplete="off" required></label>
+      <button class="btn">Load</button>
+      <button type="button" class="btn" id="draft">Map editor draft</button>
+      <a href="/editor">Open the map editor</a>
+    </form>
+    <p class="probs" id="map-note" role="status"></p>
+    <p class="muted about" id="about"></p>
+    <ul class="probs" id="errors" aria-live="polite"></ul>
+    <div class="lesson" id="compare" role="status" hidden></div>
+    <div class="ed" id="editor"></div>
+    <div class="bar files">
+      <button type="button" class="btn small" id="save">Download backup</button>
+      <button type="button" class="btn small" id="load">Restore backup</button><input type="file" id="file" accept=".ts,.txt,text/plain" hidden>
+      <button type="button" class="btn small" id="reset">Back to the example</button>
+      <select id="versions" class="small" aria-label="Earlier versions" hidden></select>
+      <button type="button" class="btn small" id="wasm">Download .wasm</button>
+      <span class="muted" id="saved" role="status"></span>
+    </div>
+    <div class="bar files" id="ask" hidden>
+      <button type="button" class="btn small" id="copy">Copy for AI</button>
+      <button type="button" class="btn small" id="paste">Paste its answer</button>
+      <button type="button" class="btn small" id="claude">Work on it with Claude</button>
+      <span class="muted" id="ask-note" role="status">Copies your code, its last games and the rules as one prompt for any AI.</span>
+    </div>
+    <details id="uses"><summary>What score() can use</summary>
+      <p class="muted">The language is <a href="https://www.assemblyscript.org/" target="_blank" rel="noopener">AssemblyScript</a>, which looks like TypeScript. Whole numbers are <code>i32</code>, decimals <code>f64</code>. Pick a name to see what it is.</p>
+      <div class="names" id="names"></div>
+      <p class="muted">Nothing is remembered between decisions, so a variable outside <code>score()</code> starts over each time. The limits are those of rated games: 2 billion instructions and 64 MB a decision, 400 actions a turn, and a draw after day 30.</p>
+      <p class="muted">The compiler is AssemblyScript (<a href="/workshop/asc/LICENSE-assemblyscript.txt" target="_blank">Apache-2.0</a>, <a href="/workshop/asc/NOTICE-assemblyscript.txt" target="_blank">notice</a>) with binaryen and long.js. The editor is <a href="https://codemirror.net/" target="_blank" rel="noopener">CodeMirror</a> (<a href="/workshop/editor/LICENSE-codemirror.txt" target="_blank">MIT</a>).</p>
+    </details>
+  </section>
+  <section id="game" aria-label="Game">
+    <div class="board" id="board"></div>
+    <div class="play" id="ctl" hidden>
+      <button type="button" class="btn small" id="pp">Pause</button>
+      <button type="button" class="btn small" id="pb" aria-label="Back one action">‹</button>
+      <button type="button" class="btn small" id="pn" aria-label="Next action">›</button>
+      <input type="range" id="scrub" min="0" max="0" value="0" aria-label="Place in the game">
+      <button type="button" class="btn small" id="speed" aria-label="Speed">2×</button>
+      <span class="at" id="at"></span>
+    </div>
+    <div id="result" aria-live="polite"></div>
+    <div id="tests"></div>
+  </section>
+</main>
+<script type="module" src="/workshop.js"></script>
+<script src="/visit.js" defer></script>
+<script src="/site-foot.js"></script>
+</body>
+</html>
