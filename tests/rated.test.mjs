@@ -109,6 +109,7 @@ async function arena(browser, at, S, view, q = '') {
     return json(u.endsWith('leaderboard') ? { entries: [] } : u.endsWith('.json') ? {} : null);
   });
   if (S.holds) await p.addInitScript(() => localStorage.setItem('battle-lab-market-session', 'x'));
+  if (S.tab) await p.addInitScript((id) => sessionStorage.setItem('battle-lab-tab:/arena', id), S.tab);
   await p.goto(`${at}/arena${q}`);
   // Nothing is being asked for, and a while later still nothing: what an answer led to has begun too.
   const settled = async () => { for (let quiet = 0; quiet < 3;) { await p.waitForTimeout(5); await p.evaluate(() => 0); quiet = open.size ? 0 : quiet + 1; } };
@@ -208,6 +209,14 @@ test('the models’ picks beside a rated game, and who was right', { skip: no },
     assert.deepEqual(bad, []);
     await p.context().close();
   }
+}));
+
+test('a tab that was taken away isn’t opened again for who had it open', { skip: no }, () => site(async (browser, at) => {
+  const { p, bad, run } = await arena(browser, at, { tab: 'xt-board', feed: feed([game('r1', 'out', 'b')]), games: { r1: live(2) } }, PHONE);
+  await run(8);
+  assert.deepEqual([await p.locator('#xboard').isVisible(), await p.locator('#xleague').isVisible()], [false, true]);
+  assert.deepEqual(bad, []);
+  await p.context().close();
 }));
 
 test('a game that leaves the public feed leaves the page, and nothing says so', { skip: no }, () => site(async (browser, at) => {

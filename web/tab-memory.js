@@ -9,11 +9,11 @@ document.addEventListener('click', (e) => {
 let want = null;
 try { want = sessionStorage.getItem(key); } catch {}
 if (want) {
-  // Some tabs (Recaps) are added by their own script: wait a moment for them.
+  // Some tabs (Recaps) are added by their own script: wait a moment for them. One that stays hidden was taken away since, and is left closed.
   const t0 = Date.now();
   const tryOpen = () => {
     const t = document.getElementById(want);
-    if (t) { if (t.getAttribute('aria-selected') !== 'true') t.click(); return; }
+    if (t && !t.hidden) { if (t.getAttribute('aria-selected') !== 'true') t.click(); return; }
     if (Date.now() - t0 < 4000) setTimeout(tryOpen, 100);
   };
   addEventListener('load', tryOpen);
