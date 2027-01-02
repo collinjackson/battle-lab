@@ -35,7 +35,7 @@ cp $HERE/vendor/workshop/referee.wasm $OUT/workshop/
 for b in greedy jakeman commanderwars-normal commanderwars-counterpoint; do cp $HERE/vendor/workshop/bots/$b.wasm $HERE/vendor/workshop/bots/$b-LICENSE.txt $OUT/workshop/bots/; done
 cp $HERE/web/bots.html $HERE/web/bots.js $HERE/web/bots.css $OUT/   # /bots (noindex): your bots and their keys for the bot API (server/my_bots.py)
 cp $HERE/web/ladder.html $HERE/web/ladder.js $OUT/   # /ladder[/NAME | /season/MONTH] (noindex): the unverified ladder (server/ladder.py)
-cp $HERE/web/league.html $HERE/web/league.js $HERE/web/league-home.js $HERE/web/board-picture.js $OUT/   # /league[/ID | /season/MONTH] (noindex): the league (server/league.py)
+cp $HERE/web/league.html $HERE/web/league.js $HERE/web/league-home.js $HERE/web/board-picture.js $HERE/web/match.css $OUT/   # /league[/ID | /season/MONTH] (noindex): the league (server/league.py)
 cp $HERE/web/bot.html $HERE/web/bot.js $HERE/web/bot-picture.js $HERE/web/badges.js $HERE/web/versions.js $HERE/web/markdown.js $HERE/web/github-mark-black.svg $HERE/web/github-mark-white.svg $OUT/   # /bots/NAME (noindex): a bot's profile (server/profiles.py)
 python3 -I $HERE/tools/bot_guide.py $OUT   # /bots/guide (noindex): the bot authors' guide, made from docs/bot-api.md; the same as /bots/guide.md
 cp $HERE/web/llms.txt $OUT/   # /llms.txt: how a coding agent gets somebody's bot playing
@@ -78,7 +78,7 @@ cat > $OUT/vercel.json <<JSON
     { "source": "/custom", "destination": "/spectate", "permanent": true }],
   "headers": [
   { "source": "/(index.html|arena|arena.html|battleground|battleground.html|exhibition|exhibition.html|lab.js|lab.css|theme-classic.css|exhibition.js|arena-market.js|recaps.js|map-credit.js|recap-text.js|registry.js|replay|replay.html|spectate|spectate.html|replay.js|turn-notes.js|campaign|campaign.html|campaign.js|practice-frame.js|board.js|campaign/leaderboard|campaign/leaderboard.html|campaign/playtest|campaign/playtest.html|plan|plan.html|plan.js|plan-core.js|plan-button.js|controls.js|boardbar.js|arena-game.js|rated.js|rated-core.js|season.js|sound.js|tab-memory.js|visit.js|nav.js|site-foot.js|page-sound.js|stats/traffic|stats/traffic.html|commentary.js|battleground.js|bg-stream.js|stream-rotation.js|stream-layout.js|seat-card.js|config.js)?", "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }] }
-  ,{ "source": "/(bots|bots.html|bots.js|bots.css|bot|bot.html|bot.js|versions.js|markdown.js|league|league.html|league.js|league-home.js|board-picture.js|bot-picture.js|badges.js|ladder|ladder.html|ladder.js|maps/playtest|maps/playtest.html|map-playtest.js|playtest-format.js|local-playtest.js|local-playtest-worker.js|local-playtest-game.js|local-playtest-report.js|workshop-run.js|workshop-bots.js|workshop/.*|editor|editor.html|editor.js|map-core.js|map-image.js|map-check.js|map-png.js|stats|stats.html|stats.js|stats.json|co-portrait.js|co-choice.js|predict|predict.html|predict.js|tournament|tournament.html|tournament.js|featured-stream|featured-stream.html|featured-stream.js|featured-core.js|featured-council.js|laws|laws.html|laws.js|laws-core.js)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }] }
+  ,{ "source": "/(bots|bots.html|bots.js|bots.css|bot|bot.html|bot.js|versions.js|markdown.js|league|league.html|league.js|league-home.js|match.css|board-picture.js|bot-picture.js|badges.js|ladder|ladder.html|ladder.js|maps/playtest|maps/playtest.html|map-playtest.js|playtest-format.js|local-playtest.js|local-playtest-worker.js|local-playtest-game.js|local-playtest-report.js|workshop-run.js|workshop-bots.js|workshop/.*|editor|editor.html|editor.js|map-core.js|map-image.js|map-check.js|map-png.js|stats|stats.html|stats.js|stats.json|co-portrait.js|co-choice.js|predict|predict.html|predict.js|tournament|tournament.html|tournament.js|featured-stream|featured-stream.html|featured-stream.js|featured-core.js|featured-council.js|laws|laws.html|laws.js|laws-core.js)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }] }
  ,{ "source": "/(bots|bots.html|bots/new)", "headers": [{ "key": "Content-Security-Policy", "value": "frame-ancestors 'none'" }, { "key": "X-Frame-Options", "value": "DENY" }, { "key": "Referrer-Policy", "value": "same-origin" }] }
  ,{ "source": "/bots/((?!new$|guide$)[^/]+)", "headers": [{ "key": "Content-Security-Policy", "value": "frame-ancestors 'self'" }, { "key": "X-Frame-Options", "value": "SAMEORIGIN" }, { "key": "Referrer-Policy", "value": "same-origin" }] }
  ,{ "source": "/(news|news/.*)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }] }
@@ -89,14 +89,15 @@ cat > $OUT/vercel.json <<JSON
  ,{ "source": "/t/:slug", "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }, { "key": "X-Robots-Tag", "value": "noindex, nofollow" }] }
 ] }
 JSON
-[[ ${BUILD_ONLY:-0} == 1 ]] && { echo "built $OUT (BUILD_ONLY=1: not deployed)"; exit 0; }
-# A page's script that imports a file not copied above would break the page: no deploy.
+# A page that links, or a page's script that imports, a file not copied above would be broken: no deploy.
 python3 -I - $OUT <<'PY' || exit 1
 import pathlib, re, sys
 out = pathlib.Path(sys.argv[1])
 gone = sorted({f"{f.name} imports {m}" for f in out.glob("*.js") for m in re.findall(r"""^\s*(?:import|export)\b[^;'"]*['"]\./([\w./-]+\.js)['"]""", f.read_text(errors="replace"), re.M) if not (out / m).exists()})
+gone += sorted({f"{f.relative_to(out)} links /{m}" for f in out.rglob("*.html") for m in re.findall(r"""<(?:link|script)\b[^>]*?\b(?:href|src)="/([\w./-]+\.(?:css|js))\"""", f.read_text(errors="replace")) if not (out / m).exists()})
 if gone: sys.exit("web.sh: not copied: " + "; ".join(gone))
 PY
+[[ ${BUILD_ONLY:-0} == 1 ]] && { echo "built $OUT (BUILD_ONLY=1: not deployed)"; exit 0; }
 cd $OUT
 vercel deploy --prod --yes
 # The posts' addresses are live now, so no later deploy may drop one. The next deploy does this too, if it fails here.
