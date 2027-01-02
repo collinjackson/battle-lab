@@ -187,13 +187,16 @@ test('1,000 games: pages of 100, a closed tab, and the last replay', { skip }, (
   assert.match(await p.locator('#eta').textContent(), /for 1,000 games/);
   await p.locator('#go').click();
   await p.waitForURL(/local=/);
-  await p.waitForFunction(() => Number(/^[\d,]+/.exec(document.querySelector('.status-stat .s')?.textContent ?? '')?.[0].replace(',', '')) >= 100, null, { timeout: 90000 });
+  await p.evaluate(async () => {   // on so small a map they'd all be over in seconds: the tab closes early
+    const L = await import('/local-playtest.js'), id = new URLSearchParams(location.search).get('local');
+    while ((await L.load(id)).slots.filter((s) => s.state === 'done').length < 20) await new Promise((ok) => setTimeout(ok, 20));
+  });
   const url = p.url();
   await p.close();
   const two = await ctx.newPage();
   await two.goto(url);
   await two.getByRole('button', { name: 'Play the rest' }).waitFor();
-  assert.ok(Number((await two.locator('.status-stat .s').textContent()).split(' ')[0]) >= 100);   // kept one by one
+  assert.ok(Number((await two.locator('.status-stat .s').textContent()).split(' ')[0]) >= 20);   // kept one by one
   await two.getByRole('button', { name: 'Play the rest' }).click();
   await over(two);
   assert.equal(await two.locator('tr[id^=game-]').count(), 100);
