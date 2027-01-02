@@ -261,7 +261,7 @@ function whyIdle(w, module) {
 }
 
 // Where a switch or form is off because the bot is hidden.
-const SHUT = 'This bot is hidden, and hidden bots can’t play rated games. To turn this on, press Unhide at the bottom of this page.';
+const SHUT = 'This bot is hidden, and hidden bots can’t play rated games. To turn this on, press Unhide on the Settings tab.';
 // Practice games (server/practice.py): the switch, and the rating they give. Not there while they're closed.
 function practiceBox(b) {
   const L = D.practice, l = b.practice;
