@@ -1,8 +1,8 @@
 // The Arena shows one rated League game at a time, each finished turn at watching speed, and its own game when there is none (docs/pages.md, "Rated games on the Arena").
 // The game comes from the public League feed and its public replay; lab.js draws it. The Arena's own game and its market go on underneath.
-// ?game=KEY: that game, if it's being played. ?rated=0: only the Arena's own games.
+// ?game=KEY: that game while it's being played, then its replay. ?rated=0: only the Arena's own games.
 import { RELAY, rated, showRated } from './lab.js';
-import { boardOf, finished, listed, liveText, modelPicks, modelStandings, oddsKey, pick, pickNumber, replayOf, speedFor, standings, startAt } from './rated-core.js';
+import { boardOf, finished, listed, liveText, modelPicks, modelStandings, oddsKey, pick, pickNumber, replayLink, replayOf, speedFor, standings, startAt } from './rated-core.js';
 
 const FEED = '/league/api/live.json', FEED_MS = 10000, GAME_MS = 8000, GAP_MS = 900, STALL_MS = 360000, STUCK_MS = 180000;
 const STREAM = document.documentElement.classList.contains('stream');
@@ -10,7 +10,7 @@ const PICKS_MS = 15000, HOLD_MS = STREAM ? 32000 : 20000;     // a result stays 
 const KEPT = 'battle-lab-rated', Q = new URLSearchParams(location.search), $ = (id) => document.getElementById(id);
 // g: the game in the feed; turns: its finished ones; at: the one on the board; came: when each came; own: the visitor chose the Arena's own game
 const R = { feed: null, g: null, turns: [], at: -1, came: [], idle: true, over: false, ending: false, moved: 0, news: 0, gone: 0, own: false, skip: new Set(), busy: false, timer: 0 };
-let want = Q.get('game');
+let want = Q.get('game'), link = STREAM ? null : want;   // link: the address's own game, until the first look
 if (!want) try { want = sessionStorage.getItem(KEPT); } catch {}
 
 // Never the visitor's own view of the League (a tester sees more): no cookies.
@@ -113,6 +113,8 @@ async function look() {
   try { d = await get(FEED); } catch { return; }        // no network: what is on the board stays
   if (typeof d === 'number') { if (d < 500) { R.feed = null; await leave(false); } return say(); }
   R.feed = d;
+  const over = replayLink(d, link); link = null;
+  if (over) return location.replace(over);
   if (!R.g) await choose();
   else if (listed(d, R.g.key)) R.gone = 0;
   else {        // it has just ended, and its result is a few seconds away; or it isn't everyone's to see any more

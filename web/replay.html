@@ -112,9 +112,9 @@
   #r-seats .sx-seat { padding-top: 4px; padding-bottom: 4px; }
   #r-seats .sx-pn small a { color: inherit; }
   #r-seats .sx-army { font-size: 16px; }
-  /* Room to breathe: the meter on its own row, the bot (a playtest's) on its own line, stats wrap. */
-  #r-seats .sx-seat { grid-template-areas: "pic pn army" "pic meter meter" "pic bot bot" "pic st st"; row-gap: 2px; }
-  #r-seats .sx-botline { grid-area: bot; color: var(--muted); font-size: 12px; }
+  /* Room to breathe: the name, the meter and the army each on their own row, stats wrap. */
+  #r-seats .sx-seat { grid-template-areas: "pic pn pn" "pic meter meter" "pic army army" "pic st st"; row-gap: 2px; }
+  #r-seats .sx-out { justify-self: start; }
   #r-seats .sx-st { white-space: normal; overflow: visible; line-height: 1.35; }
   .keys { color: var(--muted); font-size: 12px; margin: 0 4px; }
   .keys[hidden] { display: none; }

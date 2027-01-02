@@ -29,6 +29,14 @@ export function replayOf(g) {
   return at && /^\/(league|playtest)\/api\//.test(at) ? at : null;
 }
 
+/** Where a link to a game goes once the game is over: its replay. Null while it's being played or checked, or if it isn't known. A game from home keeps its address after it leaves the feed. */
+export function replayLink(d, key) {
+  if (!key || ['playing', 'next'].some((k) => d?.[k]?.some((g) => g.key === key))) return null;
+  const g = d?.games?.find((x) => x.key === key), home = /^home:([0-9a-f]{6,20})-(\d{1,3})$/.exec(key);
+  if (g) return g.href && replayOf(g) ? g.href : null;
+  return home ? `/replay?game=${encodeURIComponent(`/playtest/api/p/${home[1]}/game/${home[2]}.json`)}&kind=arena` : null;
+}
+
 /** The ratings list beside a rated game: the top bots, and the two playing (on), who may have no rating yet. */
 export function standings(rows, names, top) {
   const on = new Set(names), rated = rows.filter((r) => r.rating != null && !r.inactive).sort((a, b) => b.rating - a.rating).map((r, i) => ({ ...r, place: i + 1 }));

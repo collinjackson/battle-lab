@@ -389,6 +389,11 @@ async function recap() {
 // page. The players are their own cards (seats), drawn at each moment shown.
 let RESULT = null;
 const COUNTRY = new Map();   // a playtest's player id -> country ("Orange Star")
+// A playtest's seat by its bot: the card's color is its army already. The army's name too only where one bot plays several seats.
+function seatName(p, all) {
+  const plain = (x) => String(x.name ?? '').replace(/ \([AB]?\d*\)$/, ''), country = COUNTRY.get(all.indexOf(p) + 1), bot = plain(p);
+  return !country ? p.name : !bot ? country : all.filter((o) => plain(o) === bot).length > 1 ? `${bot} (${country})` : bot;
+}
 const BRAIN = new Map();   // player name -> brain (Arena bots), shown on their card
 function card(r) {
   const arena = r.kind === 'arena', aw = r.kind === 'awbw', league = /^\/league\//.test(r.replay ?? '');
@@ -401,7 +406,7 @@ function card(r) {
     // The winners by name ("Fixbot wins.", "A and B win."): at the end the panel names them, not the seat that moved last.
     names: /draw/i.test(r.result) ? [] : r.result.replace(/\s*\(.*$/s, '').replace(/\s+(wins?|won)\.?$/i, '').split(/,\s*|\s+and\s+|\s*&\s*/).map((x) => x.trim()).filter(Boolean) } : null;
   // A storyboard's own result (the last turn's "over": player ids): the winners by id.
-  if (!RESULT && r.over) RESULT = overResult(r.over, (id) => COUNTRY.get(Number(id)) || r.players?.find((p) => String(p.id ?? p.team) === id)?.name);
+  if (!RESULT && r.over) RESULT = overResult(r.over, (id) => { const p = r.players?.find((x) => String(x.id ?? x.team) === id); return p ? seatName(p, r.players) : COUNTRY.get(Number(id)); });
   $('r-result').textContent = ''; $('r-result').hidden = true;
   for (const p of r.players ?? []) if (p.brain) BRAIN.set(p.name, p.brain);
   meta(r);
@@ -881,15 +886,15 @@ function hook(f, w, r) {
   function gameOver(end, won, i) {
     if (!end) { $('r-over').hidden = true; return; }
     const draw = !won.length;
-    // A playtest's seat by its army ("Red Fire wins"), its bot and CO in small text.
     const whoOf = (p) => {
-      const country = COUNTRY.get(i.players.indexOf(p) + 1), bot = country ? String(p.name).replace(/ \([AB]?\d*\)$/, '') : '';
-      const small = [bot, coName(p.co)].filter(Boolean).join(' · ');
-      return el('span', {}, el('i', { style: `background:${p.colour}` }), country ? `${country} wins` : p.name, small ? el('small', { textContent: small }) : null);
+      const playtest = COUNTRY.has(i.players.indexOf(p) + 1), small = coName(p.co);
+      return el('span', {}, el('i', { style: `background:${p.colour}` }), playtest ? `${seatName(p, i.players)} wins` : p.name, small ? el('small', { textContent: small }) : null);
     };
     $('r-over-who').replaceChildren(...(draw ? [RESULT.text.replace(/\s*\(.*$/s, '').replace(/\.$/, '') || 'Draw'] : won.map(whoOf)));
     const why = overWhy(r.reason || (String(r.result ?? '').match(/\((.*)\)\s*$/s) ?? [])[1]);
-    $('r-over-how').textContent = [why, `day ${DAY?.last ?? i.day}`].filter(Boolean).join(' · ').replace(/^./, (c) => c.toUpperCase());
+    // Said of the loser: the winner's name is right above.
+    const lost = i.players.filter((p) => !won.includes(p)), bot = lost.length === 1 && seatName(lost[0], i.players);
+    $('r-over-how').textContent = [why === 'resigned' && !draw ? `${bot || 'the other side'} resigned` : why, `day ${DAY?.last ?? i.day}`].filter(Boolean).join(' · ').replace(/^./, (c) => c.toUpperCase());
     $('r-over').hidden = false;
   }
 
@@ -956,12 +961,10 @@ function seatsHtml(i, won, state, pic) {
   const row = (p) => {
     const st = seatStats(state, p.id), hidden = p.funds == null;
     const x = { ...st, funds: p.funds, income: p.income, unitCount: hidden ? null : st.unitCount, armyValue: hidden ? null : st.armyValue };
-    const on = won.length ? won.includes(p) : p.now, co = coName(p.co), brain = BRAIN.get(p.name), country = COUNTRY.get(i.players.indexOf(p) + 1);   // seat order, as the record's armies
-    const bot = country ? String(p.name).replace(/ \([AB]?\d*\)$/, '') : '';   // its own line under the country
+    const on = won.length ? won.includes(p) : p.now, co = coName(p.co), brain = BRAIN.get(p.name);
     // The CO shows as the portrait (its name on hover), leaving the line to the seat's name.
-    return withCoTitle(seatCard({ army: p.colour, on, toMove: on && !won.length, won: won.includes(p), out: p.out, pic: co ? pic(co) : '', name: country || p.name, co: '',
-      after: brain ? `<small>${brainTag(brain, '')}</small>` : '', armyValue: x.armyValue, unitCount: x.unitCount, meter: co && !p.out ? meterHtml(x, STARS[co]) : '', stats: statsLine(x), pct: bot ? `<span class="sx-botline">${esc(bot)}</span>` : '' }), co);
-
+    return withCoTitle(seatCard({ army: p.colour, on, toMove: on && !won.length, won: won.includes(p), out: p.out, pic: co ? pic(co) : '', name: seatName(p, i.players), co: '',
+      after: brain ? `<small>${brainTag(brain, '')}</small>` : '', armyValue: x.armyValue, unitCount: x.unitCount, meter: co && !p.out ? meterHtml(x, STARS[co]) : '', stats: statsLine(x) }), co);
   };
   const teams = [...new Set(i.players.map((p) => p.team ?? ''))];
   const teamGame = i.players.some((p) => p.team && i.players.filter((o) => o.team === p.team).length > 1);

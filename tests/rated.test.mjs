@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { boardOf, finished, listed, liveText, modelPicks, modelStandings, oddsKey, pick, pickNumber, pickResult, replayOf, speedFor, standings, startAt } from '../web/rated-core.js';
+import { boardOf, finished, listed, liveText, modelPicks, modelStandings, oddsKey, pick, pickNumber, pickResult, replayLink, replayOf, speedFor, standings, startAt } from '../web/rated-core.js';
 import { PHONE, WEB, shot, site, skip } from './playtest-browser.mjs';
 
 const row = (key, kind, rating, more = {}) => ({ key, name: key.toUpperCase(), page: `/bots/${key.toUpperCase()}`, kind, rating, pm: 80, provisional: false, ...more });
@@ -40,6 +40,11 @@ test('a game’s turns, address and place in the feed', () => {
   assert.equal(replayOf(game('k', 'a', 'b')), '/playtest/api/p/k/game/0.json');
   assert.equal(replayOf({ href: '/replay?game=https%3A%2F%2Fexample.test%2Fx' }), null);
   assert.ok(listed(feed([], [game('k', 'a', 'b')]), 'k') && !listed(feed(), 'k'));
+  // A link to a game goes to its replay once it's over, also after it has left the feed (only a game from home has an address then).
+  assert.equal(replayLink(feed([game('k', 'a', 'b')]), 'k'), null);
+  assert.equal(replayLink(feed([], [game('k', 'a', 'b')]), 'k'), game('k', 'a', 'b').href);
+  assert.equal(replayLink(feed(), 'home:c09b51cba2-0'), '/replay?game=%2Fplaytest%2Fapi%2Fp%2Fc09b51cba2%2Fgame%2F0.json&kind=arena');
+  assert.equal(replayLink(feed(), 'league:abc'), null); assert.equal(replayLink(feed(), null), null);
   assert.deepEqual([0, 1, 3, 6].map(speedFor), [1.5, 2, 2.5, 3]);
   assert.deepEqual([liveText(0, 9e6), liveText(2, 5000), liveText(2, 200000)], ['Live', 'Under 1 min behind', '3 min behind']);
   assert.deepEqual([1, 6, 7].map(startAt), [0, 0, 6]);
