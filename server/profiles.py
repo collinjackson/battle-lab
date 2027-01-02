@@ -202,18 +202,21 @@ class Profiles:
     def _league(self, entry_id, operator):
         """(the bot's league games, league.page()), or (None, None)."""
         g = self.league
-        early = g.games_on and (entry_id in self.signup.outside() or self.signup.let_in(entry_id) is not None)        # before the league opens: an author's bot, or one the operator let in, has its rating and games there, and no place
+        there = g.entrants()
+        # Before the league opens: a bot whose games everyone sees in the League's feed (league_live.listed()) has its rating and those games here, and no place. The operator sees the whole of one of ours.
+        early = g.games_on and (entry_id in self.signup.outside() or self.signup.let_in(entry_id) is not None or not self.in_league(operator) and any(there[w]["id"] == entry_id for w in g.listed() if w in there))
         d = g.page(entry_id) if entry_id and (self.in_league(operator) or early) else None
         if not d:
             return None, None
         if early:
             d = {**d, "league": None, "needs": None, "outlook": None, "past": []}
-        there = g.entrants()
         who = next(w for w, e in there.items() if e["id"] == entry_id)
         r = g.facing(who, there[who])
         named = lambda w: {"name": g.title(w), **({"page": f"/bots/{self.home(there[w]['id'])}"} if w in there and there[w].get("page", True) else {})}
         recent = []
         for raw, x in zip(r["recent"], d["recent"]):
+            if early and not g.seen([y["who"] for y in raw["seats"]]):
+                continue        # its opponent has left the list: the feed and the replay don't show the game either
             i = next(i for i, s in enumerate(raw["seats"]) if s["who"] == who)
             seat = lambda n: {**named(raw["seats"][n]["who"]), **{k: x["seats"][n][k] for k in ("co", "version")}}        # "version" is left out below (_point())
             recent.append({**{k: x[k] for k in ("map", "tier", "at", "day", "limit", "fuel", "time", "failed", "unsigned")}, "how": None, "left": None, "forfeit": bool(x["forfeit"]), "late": x["late"].get(str(i + 1)),
@@ -298,10 +301,11 @@ class Profiles:
                 d.update(commitment={"value": "sha256:" + (e.get("commitment") or e["sha256"]).removeprefix("sha256:")})
             key = h["name"].lower() if h else x
         if lg:
+            ours = kind == "house" and not self.in_league(operator)        # before the league opens, what its entry says of it stays there
             # A rating in the league comes before one from practice games. Until it has one, the other stays.
             if lg["rating"] is not None or not d["rating"]:
                 d.update(rating={**self.practice._shown(lg["rating"], lg["pm"], lg["games"], lg["placement"]), "league": lg["league"], **{k: lg[k] for k in ("inactive", "needs", "back") if k in lg}}, version=lg["version"])
-            d.update(verified={"kind": lg["kind"]}, badges=lg["badges"], source=d["source"] or lg["source"], name=d.get("name") or lg["name"], author=d.get("author") or lg["author"], off=lg["off"],
+            d.update(verified={"kind": lg["kind"]}, badges=d["badges"] if ours else lg["badges"], source=d["source"] or (None if ours else lg["source"]), name=d.get("name") or lg["name"], author=d.get("author") or lg["author"], off=lg["off"],
                      **{k: lg[k] for k in ("past", "sealed", "outlook", "alone")})
         rows, writes = self._versions(kind, x, lg, practice, d, uid, operator)
         d["versions"] = [v if writes else {k: y for k, y in v.items() if k != "key"} for v in rows]

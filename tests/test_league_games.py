@@ -1,5 +1,6 @@
 """LEAGUE=games (server/league.py, server/league_live.py): before the league opens everyone sees the games between its listed bots, and no sign of any other."""
 import gzip, hashlib, json, re
+from urllib.parse import unquote
 
 import pytest
 from aiohttp import web
@@ -352,6 +353,53 @@ def test_our_bots_are_committed_with_their_id_and_have_the_operators_pictures(tm
         w.g.counts = False
         assert not any("committed" in r["badges"] for r in w.P.ratings()["rows"])
     site(test, tmp_path, monkeypatch)
+
+
+def test_one_of_ours_has_its_ranked_games_on_its_page(tmp_path, monkeypatch):
+    """Those that the feed showed, and only those: none from before it did, none with a bot that isn't listed (now or then), and no page for an entry that isn't."""
+    more = [entrant("teapot-bot", "open", author="Someone Private")]
+
+    async def test(w):
+        pages = profiles.Profiles(w.p, w.reg, w.P, w.g, w.signup, clock=w.P.clock)
+        league = lambda: next((x for x in pages.page("greedy")["parts"] if x["kind"] == "league"), None)
+
+        async def play(a, b):
+            """Two games. Says whether everyone could see each."""
+            maps, all_ = w.g._maps(), w.g.entrants()
+            w.g.doc.update(season=L.month(w.P.clock()))
+            w.g._queue(w.g._two(a, b, maps, all_))
+            while j := await w.job():
+                await w.end(j)
+            w.late[0] += 3600
+            return [g["public"] for g in w.g.doc["games"][:2]]
+        await w.g.tick()
+        w.g.doc["queue"].clear()
+        w.g.config["on"] = True
+        monkeypatch.setattr(w.g, "_pair", lambda *a, **k: None)
+        ours = next(x for x in sorted(w.ours) if x != "greedy" and w.g.entrants()[x]["kind"] == "open")
+        listed, w.g.listed = w.g.listed, frozenset
+        assert await play(L.ANCHOR, ours) == [False, False] and league() is None        # before the feed
+        w.g.listed = listed
+        assert await play(L.ANCHOR, "teapot-bot") == [False, False] and league() is None and pages.page("teapot-bot") is None
+        ratings = w.P.ratings()
+        league()
+        assert w.P.ratings() == ratings
+        assert await play(L.ANCHOR, ours) == [True, True]
+        source, was = pages.page(ours)["source"], pages.page(ours)["badges"]
+        w.g.entrants()[ours]["source"] = "https://example.com/teapot"
+        assert pages.page(ours)["source"] == source and pages.page(ours)["badges"] == was and clean(json.dumps(pages.page(ours)))
+        x, d, feed = league(), pages.page("greedy"), await w.feed()
+        assert len(x["recent"]) == 2 == x["record"]["all"]["won"] + x["record"]["all"]["lost"] and {g["replay"] for g in x["recent"]} <= {unquote(re.search("game=([^&]+)", g["href"]).group(1)) for g in feed["games"]}
+        assert d["rating"]["league"] is None and not d.get("past") and d.get("outlook") is None and d["rating"]["rating"] == next(r["rating"] for r in feed["rows"] if r["name"] == "Greedy") and clean(json.dumps(d))
+        # One that the operator let in, and then held again.
+        await w.holds()
+        await w.switch(True)
+        assert await play(L.ANCHOR, "secret-kettle") == [True, True]
+        assert len(league()["recent"]) == 4 and league()["recent"][0]["them"]["page"] == "/bots/secret-kettle" and "stand" not in json.dumps(pages.page("greedy")).lower()
+        await w.switch(False)
+        pages.passed = (None, {}, {})
+        assert len(league()["recent"]) == 2 and clean(json.dumps(pages.page("greedy")))
+    site(test, tmp_path, monkeypatch, more=more)
 
 
 @pytest.mark.parametrize("owner", ["Stand In Owner", S.HOUSE])
